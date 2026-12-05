@@ -7,6 +7,7 @@ from app.services.retention.rules import (
     DEFAULT_YEARS,
     RetentionDecision,
     decide,
+    latest,
     retained_types,
 )
 
@@ -16,5 +17,6 @@ __all__ = [
     "RecordDates",
     "RetentionDecision",
     "decide",
+    "latest",
     "retained_types",
 ]

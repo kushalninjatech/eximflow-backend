@@ -17,7 +17,8 @@ import re
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
@@ -26,7 +27,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.config import Settings
-from app.core.constants import DataRequestKind, DataRequestStatus, TaskQueueName
+from app.core.constants import DataRequestKind, DataRequestStatus, TaskQueueName, TradeDirection
 from app.core.data_rights_constants import (
     DATA_RIGHTS_TASK,
     EXPORT_FORMAT_VERSION,
@@ -35,13 +36,23 @@ from app.core.data_rights_constants import (
     DataRightsPhase,
     DataRightsTimer,
 )
+from app.core.document_constants import DocumentCategory
 from app.core.exceptions import ConflictError, NotFoundError, ValidationFailedError
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.models.data_rights import TenantDataRequest
-from app.packs.registry import record_retention
-from app.repositories.data_rights import DataRightsRepositories, DataRightsScope
-from app.schemas.data_rights import DataRequestRead, WorkspaceDeleteRequest
+from app.models.tenant import Tenant
+from app.packs.registry import get_pack, record_retention
+from app.repositories.data_rights import (
+    DataRightsRepositories,
+    DataRightsScope,
+    DeclarationDates,
+    RetentionRepository,
+    RetentionSummaryRow,
+    StoredRetention,
+)
+from app.schemas.data_rights import DataRequestRead, RetentionSummaryItem, WorkspaceDeleteRequest
+from app.services.retention import RecordDates, decide, latest, retained_types
 
 log = get_logger("data_rights")
 
@@ -113,6 +124,7 @@ class DataRightsService:
             )
         if row.kind == DataRequestKind.DELETE:
             extra["retention_basis"] = await self._retention_basis()
+            extra["retention_summary"] = await self._retention_summary()
         return _read(row, **extra)
 
     async def request_export(self) -> DataRequestRead:
@@ -179,6 +191,9 @@ class DataRightsService:
             due_at=due,
             dedupe_key=f"{DataRightsTimer.PURGE.value}:{row.id}",
         )
+        # Each statutory document's retention is decided now and stored, so the purge doesn't
+        # recompute it against pack data changed in the meantime (ADR 0282).
+        await decide_retention(RetentionRepository(self._r.db), tenant, missing_only=False)
         await self._r.audit.record(
             self._ctx,
             action="workspace.delete_scheduled",
@@ -194,14 +209,22 @@ class DataRightsService:
             payload={"scheduled_for": due.isoformat()},
         )
         await self._r.flush()
-        return _read(row, retention_basis=await self._retention_basis())
+        return _read(
+            row,
+            retention_basis=await self._retention_basis(),
+            retention_summary=await self._retention_summary(),
+        )
 
     async def current_delete(self) -> DataRequestRead:
         """The workspace's open deletion request (scheduled or running); 404 when there is none."""
         row = await self._r.requests.active(DataRequestKind.DELETE)
         if row is None:
             raise NotFoundError(copy.DATA_RIGHTS["delete_not_scheduled"])
-        return _read(row, retention_basis=await self._retention_basis())
+        return _read(
+            row,
+            retention_basis=await self._retention_basis(),
+            retention_summary=await self._retention_summary(),
+        )
 
     async def cancel_delete(self) -> DataRequestRead:
         row = await self._r.requests.active(DataRequestKind.DELETE)
@@ -212,6 +235,7 @@ class DataRightsService:
         row.status = DataRequestStatus.CANCELLED.value
         row.finished_at = clock.now()
         await self._r.timers.cancel_for_subject(SUBJECT_TYPE, row.id)
+        await RetentionRepository(self._r.db).clear()  # a later request decides afresh
         await self._r.audit.record(
             self._ctx,
             action="workspace.delete_cancelled",
@@ -231,6 +255,10 @@ class DataRightsService:
     async def _retention_basis(self) -> str:
         tenant = await self._r.tenant(self._ctx.tenant_id)
         return record_retention(tenant.country if tenant else None).basis
+
+    async def _retention_summary(self) -> RetentionSummary:
+        rows = await RetentionRepository(self._r.db).summary(clock.now().date())
+        return retention_summary(rows)
 
 
 # ---------------------------------------------------------------- worker side
@@ -432,7 +460,10 @@ class DataRightsJobs:
             tenant = await r.tenant(ctx.tenant_id)
             rule = record_retention(tenant.country if tenant else None)
             await r.purge.allow_frozen_deletes(ctx)
-            retained = await r.purge.retain_statutory(rule.retain_until, today)
+            # Documents added since the request get their retention now (ADR 0282).
+            retention = RetentionRepository(r.db)
+            await decide_retention(retention, tenant, missing_only=True)
+            retained = await retention.keep(today)
             deleted = await r.purge.delete_rows(ctx, keep_documents=[d.id for d in retained])
             await r.purge.tombstone_tenant(ctx)
             keep_keys = await r.purge.retained_keys()
@@ -464,7 +495,7 @@ class DataRightsJobs:
                     kind=DataRightsTimer.RETENTION_PURGE.value,
                     subject_type=SUBJECT_TYPE,
                     subject_id=request_id,
-                    due_at=datetime.combine(until, datetime.min.time(), tzinfo=clock.now().tzinfo),
+                    due_at=_retention_due(until),
                     dedupe_key=f"{DataRightsTimer.RETENTION_PURGE.value}:{request_id}",
                 )
             else:
@@ -484,9 +515,14 @@ class DataRightsJobs:
             row = await r.requests.get(request_id)
             if row is None or row.status != DataRequestStatus.RETAINING:
                 return row.status if row else "missing"
-            expired = await r.purge.expired_documents(today)
+            retention = RetentionRepository(r.db)
+            expired = await retention.expired(today)
+            # A file is shared by every document with the same content: keep it while any
+            # document using it is still retained.
+            still_kept = await retention.kept_keys(today)
         if expired:
-            await self._storage.delete(ctx, [d.storage_key for d in expired])
+            keys = {d.storage_key for d in expired} - still_kept
+            await self._storage.delete(ctx, sorted(keys))
         async with self._scope(ctx) as r:
             await r.purge.delete_documents([d.id for d in expired])
             count, until = await r.purge.remaining_retained()
@@ -503,7 +539,7 @@ class DataRightsJobs:
                     kind=DataRightsTimer.RETENTION_PURGE.value,
                     subject_type=SUBJECT_TYPE,
                     subject_id=request_id,
-                    due_at=datetime.combine(until, datetime.min.time(), tzinfo=clock.now().tzinfo),
+                    due_at=_retention_due(until),
                     dedupe_key=f"{DataRightsTimer.RETENTION_PURGE.value}:{request_id}",
                 )
                 return DataRequestStatus.RETAINING.value
@@ -513,3 +549,109 @@ class DataRightsJobs:
             row.status = DataRequestStatus.COMPLETED.value
             row.finished_at = clock.now()
         return DataRequestStatus.COMPLETED.value
+
+
+# --- #73 retention per record type (ADR 0282)
+
+
+def _retention_due(until: date) -> datetime:
+    """A document is kept through its `retain_until`; it goes the day after."""
+    return datetime.combine(
+        until + timedelta(days=1), datetime.min.time(), tzinfo=clock.now().tzinfo
+    )
+
+
+def _latest(days: Sequence[date | None]) -> date | None:
+    held = [d for d in days if d is not None]
+    return max(held) if held else None
+
+
+def _direction(value: str | None) -> TradeDirection | None:
+    return TradeDirection(value) if value in {d.value for d in TradeDirection} else None
+
+
+async def decide_retention(
+    repo: RetentionRepository, tenant: Tenant | None, *, missing_only: bool
+) -> int:
+    """Decides and stores the retention of every current statutory document (or only those
+    without a decision). The packs are the legal entity's (its shipment's or order's, else the
+    workspace's default entity's, else the workspace's country) and, for customs records, those
+    of the countries of the shipment's customs declarations (any direction: the document may be
+    either). Returns how many were decided."""
+    records = await repo.records(missing_only=missing_only)
+    if not records:
+        return 0
+    fallback = await repo.default_entity()
+    if fallback is None:
+        fallback = (tenant.country, tenant.fiscal_year_start_month) if tenant else ("", 1)
+    shipments = sorted({r.shipment_id for r in records if r.shipment_id is not None})
+    by_shipment: dict[uuid.UUID, list[DeclarationDates]] = defaultdict(list)
+    for declaration in await repo.declarations(shipments):
+        by_shipment[declaration.shipment_id].append(declaration)
+    on_board = await repo.on_board_dates(shipments)
+    decisions: list[StoredRetention] = []
+    for record in records:
+        direction = _direction(record.direction)
+        declarations = by_shipment[record.shipment_id] if record.shipment_id else []
+        own = [get_pack(record.entity_country or fallback[0])]
+        customs = [get_pack(d.country) for d in declarations]
+        if record.category != DocumentCategory.CUSTOMS:
+            customs = []
+        if record.document_type not in retained_types([*own, *customs]):
+            continue
+        exits = [d.exited_on for d in declarations if d.direction == TradeDirection.EXPORT]
+        if direction is TradeDirection.EXPORT and record.shipment_id is not None:
+            exits = exits or [on_board.get(record.shipment_id)]
+        imports = [d.declared_on for d in declarations if d.direction == TradeDirection.IMPORT]
+        facts = RecordDates(
+            fiscal_year_start_month=record.fiscal_year_start_month or fallback[1],
+            exported_on=_latest(exits),
+            import_entry_on=_latest(imports),
+            cleared_on=_latest([d.cleared_on for d in declarations]),
+            declaration_accepted_on=_latest([d.declared_on for d in declarations]),
+        )
+        # The entity's own decision (its rule, else the default) is the floor: a declaration
+        # country's rule can only keep a customs record longer, never shorter.
+        decision = decide(record.document_type, direction, record.record_date, own, facts)
+        if customs:
+            decision = latest(
+                decision,
+                decide(
+                    record.document_type, direction, record.record_date, [*own, *customs], facts
+                ),
+            )
+        decisions.append(
+            StoredRetention(
+                record.id, decision.retain_until, decision.basis, decision.start_assumed
+            )
+        )
+    await repo.store(decisions)
+    return len(decisions)
+
+
+type RetentionSummary = list[RetentionSummaryItem]
+
+
+def retention_summary(rows: Sequence[RetentionSummaryRow]) -> RetentionSummary:
+    """One line per document type: how many are kept, until when, and the basis of the one kept
+    longest."""
+    by_type: dict[str, list[RetentionSummaryRow]] = defaultdict(list)
+    for row in rows:
+        by_type[row.document_type].append(row)
+    out: list[RetentionSummaryItem] = []
+    for document_type in sorted(by_type):
+        group = by_type[document_type]
+        longest = min(group, key=lambda r: (-r.retain_until_max.toordinal(), r.basis))
+        out.append(
+            RetentionSummaryItem(
+                document_type=document_type,
+                count=sum(r.count for r in group),
+                retain_until_max=longest.retain_until_max,
+                basis=longest.basis,
+                start_assumed=any(r.start_assumed for r in group),
+            )
+        )
+    return out
+
+
+# --- end #73

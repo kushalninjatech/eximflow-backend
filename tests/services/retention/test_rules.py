@@ -17,6 +17,7 @@ from app.services.retention import (
     RecordDates,
     RetentionDecision,
     decide,
+    latest,
     retained_types,
 )
 from app.services.retention.rules import basis_of, candidates
@@ -289,3 +290,12 @@ def test_retained_types_cover_trade_records_legacy_types_and_rule_types() -> Non
     assert types >= TRADE_RECORD_TYPES
     assert {"PACKING_LIST", "MSDS"} <= types
     assert "MSDS" not in retained_types([GLOBAL])
+
+
+def test_latest_orders_by_end_date_then_exactness_then_basis() -> None:
+    a = RetentionDecision(date(2034, 12, 31), "XA:A", True)
+    b = RetentionDecision(date(2034, 12, 31), "XB:B", False)
+    c = RetentionDecision(date(2033, 1, 1), "XC:C", False)
+    assert latest(a, b, c) == b
+    assert latest(c) == c
+    assert latest(a, RetentionDecision(date(2034, 12, 31), "XA:0", True)).basis == "XA:0"

@@ -93,12 +93,19 @@ def decide(
     packs: Sequence[CountryPack],
     facts: RecordDates,
 ) -> RetentionDecision:
-    """The decision ending latest; on a tie, an exact start before an assumed one, then by basis.
-    No applicable rule: the default."""
+    """The applicable decision ending latest (`latest`). No applicable rule: the default."""
     found = candidates(document_type, direction, record_date, packs, facts)
     if not found:
         return default_decision(record_date)
-    return min(found, key=lambda d: (-d.retain_until.toordinal(), d.start_assumed, d.basis))
+    return latest(*found)
+
+
+def latest(first: RetentionDecision, *others: RetentionDecision) -> RetentionDecision:
+    """The decision ending latest; on a tie, an exact start before an assumed one, then by
+    basis."""
+    return min(
+        (first, *others), key=lambda d: (-d.retain_until.toordinal(), d.start_assumed, d.basis)
+    )
 
 
 def retained_types(packs: Sequence[CountryPack]) -> frozenset[str]:
