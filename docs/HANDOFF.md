@@ -1,8 +1,44 @@
 # EximFlow backend — handoff to a new machine / new Claude Code session
 
-*Written 2026-12-01, updated 16:55 IST after stopping Build 1 by the lead Claude Code session on the old Mac. Paste the "Prompt for the new chat" section into a new Claude Code session started in the new Mac's `eximflow-backend` clone. Everything else in this file is reference for that session.*
+*Originally written 2026-12-01 for a new machine; the current section below was rewritten 2026-12-06 and overrides everything under History.*
 
 ---
+
+## Current state (2026-12-06)
+
+Baseline: the T0 baseline of 2026-12-03 plus the ticket-wave merges since. The work is dispatched as tickets, not builds.
+
+| Item | Value |
+|---|---|
+| Backend `main` (T0 baseline, 2026-12-03) | `2204ad6` (Build 3 + masters-ext + platform-access + pack-framework merged; full gate 17,675 passed + 3 fixed; Tally bridge 192 passed) |
+| Backend `dev` when this section was written | `32ea1cb` (`main` = `stage` = `2204ad6` until the first release PR; check `git log origin/dev` for the live head) |
+| Frontend `main` = `dev` = `stage` (T0) | `b06243c` (183 routes, vitest 2,664 green) |
+| Migration head | `0585` (one head; `uv run alembic heads`) |
+| OpenAPI | 615 paths / 870 operations (measured from `app.openapi()` on `dev`; the T0 figure was ~482 / ~666) |
+| ADRs | `docs/adr/` runs to 0455 (0250 = owner decisions, December 2026) |
+
+How to resume:
+
+1. Read `CLAUDE.md` (hard rules), [`docs/AGENT_BRIEF.md`](AGENT_BRIEF.md) and [`docs/agents/TICKET_STANDARD.md`](agents/TICKET_STANDARD.md). Orchestrator state is in [`docs/agents/ORCHESTRATOR.md`](agents/ORCHESTRATOR.md); lessons in [`docs/agents/LESSONS.md`](agents/LESSONS.md).
+2. Pick a GitHub ticket labelled `status:agent-ready` (epics #2 to #15, id ranges per epic; the plan is in [BUILD_PLAN](product/BUILD_PLAN.md) and the epic bodies). One ticket = one branch = one PR to `dev`.
+3. Verify with the scoped commands in the ticket; the full gate runs on `dev`, not per ticket.
+4. Git flow: ticket branch, PR, `dev`, `stage`, `main` (production). Agents do not push or merge; the orchestrator does. Owner decisions: [ADR 0250](adr/0250-owner-decisions-2026-12.md).
+5. Plans: [GLOBAL_PLAN](product/GLOBAL_PLAN.md), [AI-agentic](plans/AI-agentic.md). The autonomy-gates WIP that used to sit in a worktree is now an E05 ticket.
+
+Machine notes learned the hard way:
+
+- **GitHub push:** SSH host `github.com` authenticates as `kushalninjatech` (repo owner). The `gh` CLI account `kushaldulani` has no push rights; use `git@github.com:` remotes and do not use HTTPS for pushes. Never commit secrets or real customer data.
+- **Docker Desktop on macOS:** the testcontainers Ryuk reaper cannot start, so `tests/integration/conftest.py` sets `TESTCONTAINERS_RYUK_DISABLED=true`. Killed runs can orphan containers; remove only ones you started. Docker runs go through `scripts/agents/docker-gate.sh` (3 at a time machine-wide).
+- **Ports:** compose publishes Postgres on 55432 and Redis on 56379; Qdrant 6333, RustFS 9000/9001.
+- **WeasyPrint** needs Pango: set `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` on macOS.
+- **Load:** at most 3 backend test gates and one Playwright run (2 workers or fewer) at a time, or the laptop overheats. Use `<worktree>/.scratch/` (gitignored) for scratch files.
+- **zsh** does not word-split unquoted variables; use `set -o pipefail` when piping tool output.
+
+---
+
+## History
+
+Everything below is historical. Counts, "next free" ids and branch states in it were true when written and are no longer current.
 
 ## Status update — Build 3 round paused (2026-12-02, ~09:00 IST)
 
@@ -108,7 +144,7 @@ Build 2 (core v1, C0–C6) is on `main` (merge branch `merge/build-2`). This sec
 
 - **Merged (rolling integration, one branch at a time):** `feat/import-wizard` (C0), `feat/products-pricing` (C1), `feat/customs-lc-bank` (C4), `feat/documents-messages` (C1–C3), `feat/sales` (C1), `feat/composio-hardening`, `feat/money-india` (C5–C6), `feat/shipment-execution` (C2). Each ships an AI-off end-to-end test of its phase's exit flow (SCOPE_OF_WORK §8).
 - **API plan:** 487 live routes; core v1 endpoints still `new`: 12 (C0 billing — provider not chosen; C7 reports and Tally bridge — Build 3). C1–C6: 0.
-- **Migration chain:** `… 0040 → 0056 → 0050 → 0054 → 0053 → 0051 → 0055 → 0052 → 0057` (head `0057`). Migrations that change shared CHECK lists (subject types, document types, approval routes) **extend the live constraint** and downgrade only their own values; keep that rule. Next free migration id: **0058**; next free ADR: **0109**.
+- **Migration chain:** `… 0040 → 0056 → 0050 → 0054 → 0053 → 0051 → 0055 → 0052 → 0057` (head `0057`). Migrations that change shared CHECK lists (subject types, document types, approval routes) **extend the live constraint** and downgrade only their own values; keep that rule. Next free migration id: **0058**; next free ADR: **0109** (historical).
 - **Fixed during review/merge:** supplier-PO documents leaked to roles without cost visibility (now 403 `costs_hidden` everywhere, incl. attachments at compose/approve/dispatch time); accepting a quotation with `issue_pi` now drafts the PI document; Composio live sends could never work (no toolkit version pinned — `ToolVersionRequiredError`) plus Gmail attachments, Outlook recipients, WhatsApp template variables and inbound attachments (ADR 0108; `scripts/composio_smoke.py` for the first live run); linked incentive claims now refresh when a customs declaration changes; the scheduler's due-work scans could starve tenants beyond the 500-per-scan cap (0057 orders by oldest due item).
 - **Owner checks pending (TODO(verify) in packs):** IN customs formats (port code, SB number, scheme codes, SB types), DGFT e-BRC file headers, 2026 RBI realisation-period rules, AD code length, RoDTEP cap source, ITC-HS full list licence (35 verified lines shipped); Composio items that need a live account (see ADR 0108).
 - **Next:** Build 3 — reports catalogue + data + exports (C7), remaining import kinds, Tally bridge; then P1/P2 waves; final handover.
