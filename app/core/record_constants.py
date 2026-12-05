@@ -39,6 +39,8 @@ class NotificationKind(StrEnum):
 class NotificationChannel(StrEnum):
     IN_APP = "in_app"
     EMAIL = "email"
+    # --- #98 web push (ADR 0432)
+    PUSH = "push"
 
 
 # Immediate email is on by default only where a person is waiting on the reader.
@@ -146,3 +148,22 @@ class PlaybookAnchor(StrEnum):
     ETD = "etd"
     ETA = "eta"
     DELIVERED = "delivered"
+
+
+# --- #98 web push notifications (ADR 0432)
+# Push is on by default only for what a person is waiting on or must act on soon.
+PUSH_BY_DEFAULT = frozenset(
+    {
+        NotificationKind.APPROVAL_WAITING,
+        NotificationKind.CUTOFF_NEAR,
+        NotificationKind.PAYMENT_OVERDUE,
+        NotificationKind.MENTION,
+    }
+)
+# Outbox kind for a browser push to one of a member's own subscriptions.
+NOTIFICATION_PUSH_KIND = "notification.push"
+# What a `notification.push` outbox item is about: the notification it announces.
+NOTIFICATION_PUSH_SUBJECT = "notification"
+# After this many failures in a row a subscription is turned off.
+PUSH_DISABLE_AFTER_FAILURES = 5
+# --- end #98

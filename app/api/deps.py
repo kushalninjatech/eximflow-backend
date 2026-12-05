@@ -4320,3 +4320,25 @@ def get_lc_read_service(
 
 
 # --- end #56
+
+
+# --- #98 web push (ADR 0432)
+from app.repositories.push_subscription import PushSubscriptionRepository  # noqa: E402
+from app.services.push_service import PushService  # noqa: E402
+
+
+def get_push_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> PushService:
+    return PushService(
+        ctx,
+        current.user_id,
+        PushSubscriptionRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #98

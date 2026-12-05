@@ -63,6 +63,8 @@ Rules added by this plan:
 | `GET /notifications` | Notifications for me (cursor, unread filter) | SH-05 | C2 | main |
 | `POST /notifications/{id}/read` · `POST /notifications/read-all` | Mark read | SH-05 | C2 | main |
 | `GET/PUT /me/notification-preferences` | Channels per event type, daily digest | SH-07 | C2 | main |
+| `GET /me/push-config` | Whether web push is on and the public VAPID key a browser subscribes with | SH-07 | C2 | main |
+| `POST/DELETE /me/push-subscriptions` | Register or remove this browser for push notifications (own devices only; same endpoint again keeps its id) | SH-07 | C2 | main |
 | `PATCH /me` | Profile: name, phone, time zone, language | SH-07 | C0 | main |
 | `PUT /me/signature` | Upload signature image used on documents | SH-07 | C0 | main |
 | `POST /support/requests` | Contact support: a message to the EximFlow team with the error reference (10 per member per hour) | ST-02, SH-05 | C0 | main |

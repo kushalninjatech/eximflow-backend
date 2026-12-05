@@ -38,7 +38,7 @@ from app.schemas.notification import (
     NotificationRead,
     ReadAllResult,
 )
-from app.services.notification_prefs import channels_for
+from app.services.notification_prefs import channels_for, push_enabled
 
 PREFERENCES_SUBJECT = "notification_preferences"
 DIGEST_SUBJECT = DIGEST_EMAIL_SUBJECT
@@ -121,7 +121,7 @@ class NotificationService:
         self, data: NotificationPreferencesWrite, *, expected_version: int | None
     ) -> NotificationPreferencesRead:
         row = await self._prefs.for_user(self._user, lock=True)
-        channels = {k.value: v.model_dump() for k, v in data.channels.items()}
+        channels = {k.value: v.model_dump(exclude_none=True) for k, v in data.channels.items()}
         if row is None:
             if expected_version is not None:
                 ensure_version(expected_version, 0)
@@ -179,6 +179,7 @@ class NotificationService:
                     label=copy.NOTIFICATION_KIND_LABELS[kind.value],
                     in_app=in_app,
                     email=email,
+                    push=push_enabled(row, kind),
                 )
             )
         return NotificationPreferencesRead(
@@ -186,6 +187,7 @@ class NotificationService:
             daily_digest=row.daily_digest if row else False,
             digest_hour=row.digest_hour if row else 8,
             email_available=get_settings().mailer_provider != "none",
+            push_available=get_settings().web_push_enabled,
             version=row.version if row else 0,
         )
 
