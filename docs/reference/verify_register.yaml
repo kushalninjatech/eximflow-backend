@@ -1915,14 +1915,12 @@ items:
   - id: ENG-MAILER
     country: global
     topic: Production mailer
-    assumed: A transactional mailer (Amazon SES v2) will be wired per cell; MAILER_PROVIDER=none until then.
+    assumed: The SES v2 adapter is built (MAILER_PROVIDER=ses); it needs a verified sending domain and production access per cell, else MAILER_PROVIDER=none.
     used_in: Member notifications and export links (ADR 0076).
-    why: Notification emails aren't sent in production until wired.
+    why: Notification emails aren't sent from a cell until its SES domain and region are set up.
     source: Amazon SES v2 SendEmail API.
     expert: engineer
     anchors:
-      - {path: app/clients/mailer/factory.py, text: "the production transactional mailer"}
-      - {path: .env.example, text: "a production transactional mailer"}
       - {path: docs/adr/0076-*.md, text: "the production mailer"}
   - id: ENG-MULTIPART-UPLOAD
     country: global
