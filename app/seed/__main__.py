@@ -37,7 +37,9 @@ async def seed_reference(settings: Settings) -> dict[str, UpsertResult]:
         await engine.dispose()
 
 
-async def seed_demo_workspaces(settings: Settings) -> list[DemoReport]:
+async def seed_demo_workspaces(
+    settings: Settings, only: set[str] | None = None
+) -> list[DemoReport]:
     from app.seed.demo import seed_demo
 
     await seed_reference(settings)  # shipments check their ports against reference data
@@ -50,7 +52,7 @@ async def seed_demo_workspaces(settings: Settings) -> list[DemoReport]:
     engine = create_engine(settings)
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
-        return await seed_demo(factory)
+        return await seed_demo(factory, only=only)
     finally:
         await engine.dispose()
 
@@ -58,10 +60,31 @@ async def seed_demo_workspaces(settings: Settings) -> list[DemoReport]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.seed")
     parser.add_argument("dataset", choices=["reference", "demo"], help="what to load")
+    parser.add_argument(
+        "--only",
+        metavar="KEYS",
+        help="demo only: comma-separated seed modules to run (the core workspaces still seed first)",
+    )
     args = parser.parse_args(argv)
+    only = {k.strip() for k in args.only.split(",") if k.strip()} if args.only else None
+    if only is not None and args.dataset != "demo":
+        parser.error("--only applies to the demo dataset")
+    if only:
+        from app.seed.modules.runner import UnknownModuleError, check_only
+
+        try:
+            check_only(only)
+        except UnknownModuleError as exc:
+            parser.error(str(exc))  # exits with code 2
     configure_logging()
     if args.dataset == "demo":
-        for demo in asyncio.run(seed_demo_workspaces(get_settings())):
+        # Without --only the call is unchanged (the settings-only signature).
+        seeded = (
+            seed_demo_workspaces(get_settings(), only)
+            if only
+            else seed_demo_workspaces(get_settings())
+        )
+        for demo in asyncio.run(seeded):
             log.info(
                 "demo_workspace",
                 slug=demo.slug,
@@ -69,6 +92,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 already_seeded=demo.already_seeded,
                 **demo.counts,
             )
+            for module, created in demo.modules.items():
+                log.info(
+                    "demo_module",
+                    slug=demo.slug,
+                    module=module,
+                    created=created if created >= 0 else "skipped (already seeded)",
+                )
         return 0
     report = asyncio.run(seed_reference(get_settings()))
     for table, result in report.items():
