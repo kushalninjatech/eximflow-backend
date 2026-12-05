@@ -10,7 +10,7 @@ Every orchestrator and build agent reads this before starting. **When you get st
 - **Rule:** what to do from now on
 ```
 
-This file is append-only and not single-writer: any session or agent may add entries, in a docs PR or alongside a ticket's PR. Rules that build agents must follow every time also go into `docs/AGENT_BRIEF.md` "Lessons from review". Policies for orchestrators also go into `ORCHESTRATOR.md` §3.
+This file is append-only and not single-writer: any session or agent may add entries, in a docs PR or alongside a ticket's PR. Rules that build agents must follow every time also go into the matching `docs/lessons/<area>.md` (index `docs/lessons/README.md`). Policies for orchestrators also go into `ORCHESTRATOR.md` §3.
 
 ---
 
