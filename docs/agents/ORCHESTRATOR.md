@@ -107,6 +107,19 @@ Details are in `docs/agents/LESSONS.md`.
 - Builders read only the ticket, `docs/AGENT_BRIEF.md` (≤4KB core) and the matching `docs/lessons/` files; final report ≤120 words.
 - Measure every trial with `uv run python scripts/agent_usage.py --since <day> [--ticket <n>]` (cumulative tokens per subagent, totals per model per day).
 
+## 3h. Policies learned (session s7, s6 follow-ups, 2026-12-05)
+
+Details are in `docs/agents/LESSONS.md`.
+
+- **Spec drafts in parallel, one fresh Opus agent per ticket, in a read-only worktree on dev.** Six specs took ~10–25 min wall-clock (≈1.2M tokens). The agents can't comment on other issues (the classifier blocks it): they put cross-ticket notes in their own ticket body, and the orchestrator posts them.
+- **Put research in the owner question.** The owner answered "research what other software does" to the bare $2,500 EEI question. A 3-minute research agent (regulation on govinfo, Census FAQ, Federal Register, vendor docs) got a decision in one more question.
+- **Stack on unmerged branches instead of waiting** (`base` option): #278 on #506, #497 on #506, #510 on #500, the evidence wave on a pushed integration branch (`s7/evidence-base` = the export train tail + #511), #525–#527 on #498, #524 on both train tails. Nothing waited for a merge to start building.
+- **CI is the bottleneck: about one PR run at a time** (17 jobs per run, ~20 concurrent). Cancel every non-tail run right after each push, including the second run GitHub starts when the PR is opened. Make new tickets the tail of an existing train rather than new singles. One green tail can prove a train plus whatever it was stacked on (#549 covered 13 PRs).
+- **One merge script per train**, written to a new file: wait for the tail (`statusCheckRollup`, at least 17 completed checks), merge the head PR, then `train_go.sh` for each step. Never parse `gh pr checks` text: gh prints hint lines into it.
+- **Pre-approve the §9 premises in the dispatch,** and let the builder commit them separately as "test: premise for #N (orchestrator-approved)". Before dispatching a ticket on a stacked base, grep the base's *new* tests for the facts it changes (#515 needed P2 and P3 from #514's and #512's new tests).
+- **Siblings that remove register entries must not be resolved keep-both.** It re-adds what each sibling deleted (#525–#527). Run tests/packs after every stack_fix and drop the re-added ids.
+- **Wave cost:** ~25 builds with review ≈ 9M subagent tokens over ~3 h. Most wall-clock went to CI queueing, not building.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -267,9 +280,47 @@ Ran alone on the backend (de and b5 had stopped; d1 works on the landing site).
   - #115: licence search filters in Python.
 - **Worktrees kept:** `eximflow-wt/t-{60,66,69,115,116,166b,256,275,276,278,287,289}`, `t-60-premise`, `t-60-combined`, `s6-reservations`, `s6-acc-premise`, `s6-acc-usd`, `s6-clean-stop`. The old `t-166` holds a stale s5 train and is not #166's branch.
 
-## 7e. s6 follow-ups stream (session s7 = eximflow-d1, from 2026-12-05 19:40 IST)
+## 7e. s6 follow-ups stream (session s7 = eximflow-d1, 2026-12-05 19:40 → 12-06 00:40 IST)
 
-*In progress; this section is replaced at the session's clean stop.*
+Ran alone on the backend. Other sessions merged #528 and #532 (agent tooling) meanwhile.
 
-- **Tickets owned:** #506 (acceptance harness `Proceeds`), #278 ZA acceptance (stacked on #506), #496 (e-invoice send/share gate), #497 (US EAR/AES, needs owner), #498 (e-invoice labels per scheme), #499 (evidence-rule gaps, split per pack), #500 (#116 follow-ups); if time allows #299 and #301.
-- **Reserved ids:** migrations **0583** (#500, if needed) and **0584** (#497, if needed); ADRs **0453** (#496), **0454** (#497/#499), **0455** (#500). ADR 0452 is held by open PR #481. 0530 + ADR 0414 (#301) and 0538 (#299) stay with those tickets.
+- **Backend `dev`** after this session: Alembic head **0585**; the dev CI run after both trains passed (chain 0582 → 0583 #500 → 0538 #299 → 0530 #301 → 0586 #510 → 0585 #513). `dev-contract` refreshed. Locally on dev after the trains: mypy passes; tests/scripts, tests/packs and tests/services give 10,675 passed.
+- **Merged, 25 tickets (issues closed):**
+  - **Singles:** #506 acceptance harness `Proceeds` (#522), #496 e-invoice send/share gate (#533), #278 ZA acceptance (#534).
+  - **Pack train** (#535–#538, #546–#548): #498 e-invoice reference labels, #518 MX evidence, #521 ZA evidence notes, #497 US EAR/AES/EEI (owner decision C), #525 VN restated on Decree 254/2026, #526 IN IRN pattern + SEZ, #527 AE/EG reference labels.
+  - **Export + evidence train** (#523, #529–#531, #539–#545, #549; one tail CI): #500 export-control follow-ups (0583), #299 sales report + salesperson (0538), #301 job work (0530, ADR 0414), #510 licence give-back (0586, owner decision B), #513 EXIT_CONFIRMATION (0585), #511 `EvidenceRule.any_of`, #512 `Deadline.day_of_month`, #514 EU, #516 AE, #517 CA, #519 EG, #515 PL evidence.
+  - **Last:** #524 ZA verified evidence row restated (#550), built on both train tails.
+  - **Docs:** #509 (reservations), this PR.
+- **Acceptance:** nine home countries now pass the 13-step AI-off test: AE, CA, DE, IN, IT, MX, PL, US, ZA.
+- **Owner decisions this session (on the issues):**
+  - **#497:** option C. The US $2,500 EEI test treats domestic and foreign origin separately (15 CFR 30.37(a), Census FTR FAQ), with an info note when only their sum is over $2,500.
+  - **#510:** option B. A person with approval rights gives a drawdown back with a reason (audited). Drawdowns can also be recorded by hand.
+  - **Stale verified rows:** editing them is approved (PR #486 pattern). Done for VN (#525), IN (#526), AE/EG (#527) and ZA (#524).
+- **Orchestrator decisions (on the issues):**
+  - #497 E7–E10 premises.
+  - #511 *Owns* widened to `coverage._tier_invoice_tax`.
+  - #496 premise: `ShareLinkService(send_gate=…)`, with an open gate in the hermetic rig.
+  - #515 P2 and P3 premises.
+  - #301: the `subjects.py` registry block.
+  - #525–#527 may edit #498's test.
+- **Reserved / used ids:** migrations 0583, 0538, 0530, 0586 and 0585 are used, and 0584 was released. ADRs used: 0453 (#496), 0454 (#497), 0455 (#500 + #510 §5) and 0414 (#301).
+- **Still open:**
+  - **#520** IN evidence: blocked on #346.
+  - **#499:** the parent stays open until #520 lands.
+- **Follow-ups to ticket:**
+  - **#299:** orders from accepted quotations don't apply the salesperson default.
+  - **#301:**
+    - bill lines can't be allocated to a job work order (vendor-bill changes are needed);
+    - return-due reminders reuse `EXPIRY_REMINDER`;
+    - `allowed_loss_pct` has no server default.
+  - **#496:**
+    - a credited, in-scope invoice with no reference blocks its CI for good;
+    - older merged DOCUMENT_SET versions aren't gated (#222 should cover them).
+  - **#510:** the hook's skip on a given-back line is permanent; a drawdown can be recorded by hand on a cancelled shipment.
+  - **#513:** `TRADE_RECORD_TYPES` lacks EXIT_CONFIRMATION, so there is no default retention.
+  - **#515:** day-of-month deadlines don't move off weekends or holidays (Ordynacja art. 12 §5).
+  - **#497:** `eccn_if_controlled` fires only after an ITN.
+  - **#278:** the acceptance README case list lacks ZA; step 11 is still named `irm_ebrc`.
+  - **#511:** the `EVIDENCE_TASKS['closed']` copy still says "every document".
+  - **Italy:** the TU IVA (D.Lgs. 10/2026) renumbers the IT legal references from 2027-01-01.
+- **Worktrees kept:** `eximflow-wt/t-{278,299,301,496,497,498,500,506,510,511,512,513,514,515,516,517,518,519,521,524,525,526,527}`, `spec-{496..500,506}`, `s7-reservations`, `s7-evidence-base`, `s7-clean-stop`. The old `t-299` and `t-301` were moved to `t-299-stale` and `t-301-stale`. Branch `s7/evidence-base` is kept.
