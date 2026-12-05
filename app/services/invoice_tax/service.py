@@ -104,6 +104,7 @@ def _evidence(evidence: EvidenceRule) -> TreatmentEvidence:
         due=_period(deadline),
         day_count=deadline.day_count,
         end_of_month=deadline.end_of_month,
+        day_of_month=deadline.day_of_month,
     )
 
 

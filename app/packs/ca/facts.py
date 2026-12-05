@@ -15,6 +15,7 @@ from app.packs.facts import (
     DeadlineEvent,
     Destination,
     DocumentLanguageRule,
+    EvidenceRule,
     FilingDeadline,
     FilingParty,
     HolidaySource,
@@ -38,6 +39,48 @@ CRA_RECORDS: Final = "https://www.canada.ca/en/revenue-agency/services/tax/busin
 D20_1_1: Final = "https://www.cbsa-asfc.gc.ca/publications/dm-md/d20/d20-1-1-eng.html"
 TRADE_RECORDS: Final = tuple(sorted(TRADE_RECORD_TYPES))
 
+# Proof of export for EXPORT_ZERO_RATED (#517). Excise Tax Act Sch. VI Part V ss.1 and 12 (current
+# to 2026-11-12) and CRA GST/HST Memorandum 4.5.2 (August 2014) paras 4, 9, 16 and 21; read
+# 2026-12-05 (canada.ca refuses curl; the memorandum was read through a fetch tool).
+ETA_SCH_VI_PART_V: Final = (
+    "https://laws-lois.justice.gc.ca/eng/acts/E-15/page-140.html (Excise Tax Act Sch. VI Part V "
+    "ss.1(b), 1(e) and 12, current to 2026-11-12, read 2026-12-05)"
+)
+MEMO_4_5_2: Final = (
+    "https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/4-5-2/"
+    "exports-tangible-personal-property.html (GST/HST Memorandum 4.5.2, August 2014, paras 4, 9, "
+    "16 and 21, read 2026-12-05)"
+)
+# TODO(verify): the CA proof of export for s.12 is the evidence of s.1. Memorandum 4.5.2 para 21
+# (heading "Evidence of export", under the supplier-ships section, s.12) says the supplier's
+# evidence "parallels the evidence required under section 1" (paras 15 to 17), but no s.12 text
+# was found that asks for evidence; para 16 lists the invoice or contract and a transport document,
+# para 21 a courier or postal receipt.
+# TODO(verify): the CA consequence of missing proof of export is that the zero rate fails. Para 4
+# says "all the conditions of the provision must be met"; no text states what happens without the
+# evidence, so the rule's consequence stays empty.
+_EXPORT_EVIDENCE: Final = EvidenceRule(
+    documents=("CI",),
+    any_of=(("BL",), ("SWB",), ("AWB",), ("CMR",)),
+    deadline=None,
+    consequence=None,
+    provenance=to_verify(
+        ETA_SCH_VI_PART_V,
+        MEMO_4_5_2,
+        what=(
+            "Tax adviser, Canada: confirm that for a supplier-shipped export (s.12) CRA accepts "
+            "the evidence of Memorandum 4.5.2 paras 15-17, which explain s.1 (para 21 says s.12 "
+            "evidence parallels them): the sales invoice or contract identifying the property and "
+            "the recipient, plus one transport document (bill of lading, sea waybill, air waybill "
+            "or road consignment note; para 21: a courier or postal receipt). Confirm that no "
+            "fixed deadline applies (para 9: 'will depend on the facts of each situation') and "
+            "state the consequence of missing evidence, which no text read states (inferred: the "
+            "zero rate fails, para 4). The CERS export report (CUSTOMS_DEC) is required only for "
+            "some exports (#134) and is not in this rule."
+        ),
+    ),
+)
+
 TAX_TREATMENTS: Final = (
     TaxTreatment(
         code="EXPORT_ZERO_RATED",
@@ -49,6 +92,7 @@ TAX_TREATMENTS: Final = (
         legal_basis="Excise Tax Act Schedule VI Part V s.12",
         destinations=(Destination.ABROAD,),
         effect=TaxEffect.ZERO_RATED,
+        evidence=_EXPORT_EVIDENCE,
         notes=(
             "A supply to a non-consumer who exports the goods is zero-rated under s.1 when its "
             "conditions are met, including evidence of the exportation satisfactory to the "

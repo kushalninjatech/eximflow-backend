@@ -169,7 +169,8 @@ class DayCount(StrEnum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Deadline:
     """`days` or `months` after `start`. With `end_of_month`, the deadline is the last day of the
-    month the period ends in ("by the end of the second month after the month of clearance")."""
+    month the period ends in ("by the end of the second month after the month of clearance");
+    with `day_of_month`, it is that day of the month the period ends in."""
 
     start: StartEvent
     rule: str  # the deadline in the source's words
@@ -177,6 +178,9 @@ class Deadline:
     months: int | None = None
     day_count: DayCount = DayCount.CALENDAR
     end_of_month: bool = False
+    # The deadline is this day of the month the period ends in ("by the 25th of the month
+    # after"), clamped to the month's last day. Needs `months`; excludes `end_of_month`.
+    day_of_month: int | None = None
 
     def __post_init__(self) -> None:
         _text(self.rule, "a deadline's rule")
@@ -188,6 +192,13 @@ class Deadline:
             raise ValueError("a deadline is at least one day or month")
         if self.day_count is DayCount.WORKING and self.days is None:
             raise ValueError("working days are counted in days")
+        if self.day_of_month is not None:
+            if not 1 <= self.day_of_month <= 31:
+                raise ValueError("a deadline's day of the month is 1 to 31")
+            if self.months is None:
+                raise ValueError("a fixed day of the month needs a deadline in months")
+            if self.end_of_month:
+                raise ValueError("a deadline is a fixed day of the month or its end, not both")
 
 
 # ---------------------------------------------------------------------------------------------

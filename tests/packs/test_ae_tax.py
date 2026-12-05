@@ -73,8 +73,8 @@ def test_ac1_export_zero_rated_90_days() -> None:
     assert ev.status is FactStatus.TO_VERIFY
     assert VAT_REGULATION in ev.provenance.sources
     # Customs declaration with commercial evidence (sea, air, land carriers' documents).
-    assert set(ev.documents) >= {"CUSTOMS_DEC", "BL", "SWB", "AWB", "CMR"}
-    assert set(ev.documents) <= KNOWN_DOCUMENT_TYPES
+    assert set(ev.codes) >= {"CUSTOMS_DEC", "BL", "SWB", "AWB", "CMR"}
+    assert set(ev.codes) <= KNOWN_DOCUMENT_TYPES
     assert ev.deadline is not None
     assert (ev.deadline.start, ev.deadline.days, ev.deadline.months) == (
         StartEvent.TIME_OF_SUPPLY,
@@ -282,7 +282,7 @@ async def test_ac5_ae_contents_and_endpoint(client: httpx.AsyncClient, ae_home: 
     )
     assert zero["evidence"]["deadline"]["days"] == 90
     assert zero["evidence"]["deadline"]["start"] == "time_of_supply"
-    assert "BL" in zero["evidence"]["documents"]
+    assert any("BL" in s for s in zero["evidence"]["any_of"])
     assert zero["evidence"]["consequence"].startswith("Standard rate (5%) applies")
     [scheme] = [s for s in body["e_invoice"] if s["code"] == "UAE_E_INVOICE"]
     assert [p["starts"] for p in scheme["phases"]][:3] == ["2027-01-01", "2027-07-01", "2027-10-01"]
