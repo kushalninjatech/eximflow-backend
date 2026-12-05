@@ -3708,28 +3708,6 @@ items:
     anchors:
       - {path: app/packs/eu/pl_evidence.py, text: "Polish quarterly filers (art. 99 ust. 2 and 3)"}
   # --- end #515
-  # --- #521 [PACK-ZA] Proof of export: register the alternatives and the 90+90-day proof window
-  - id: ZA-EXPORT-PROOF-ALTERNATIVES
-    country: ZA
-    topic: Proof of a direct export needs one transport document for the mode
-    assumed: The verified EXPORT_ZERO_RATED evidence rule lists CUSTOMS_DEC, CI, PO, BL, SWB, AWB, CMR and PAYMENT_ADVICE as all required. IN 30 para 6.3 asks, per mode, for the zero-rated tax invoice, the order or contract, proof the vendor paid the transport costs, the customs documentation, proof of payment and the one transport document for the mode used (sea freight document including a bill of lading or waybill, airfreight document including an air waybill, road manifest or cartage contractor's document plus proof of delivery, rail consignment note). Proposed grouping under any_of - documents CUSTOMS_DEC, CI, PO, PAYMENT_ADVICE plus any_of BL, SWB, AWB, CMR - is not applied; proof of payment can come later under a written contract (para 7(d)). The row stays unchanged until the owner decides (#499).
-    used_in: The proof-of-export task of South African zero-rated exports (EXPORT_ZERO_RATED evidence rule, EXPORT_PROOF).
-    why: The task never closes, because no shipment holds a BL, an SWB, an AWB and a CMR at once, so every zero-rated export shows missing proof.
-    source: SARS Interpretation Note 30 (Issue 3, 5 May 2014) Preamble, paras 6.1, 6.3 and 7(d), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf, read 2026-12-05; SARS Interpretation Note 31 (Issue 5, 17 July 2026) glossary (sea and airfreight transport documents), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf, read 2026-12-05.
-    expert: tax adviser
-    anchors:
-      - {path: app/packs/za/facts.py, text: "the ZA export proof needs one transport document for the mode"}
-  - id: ZA-EXPORT-PROOF-WINDOW
-    country: ZA
-    topic: Time to obtain the proof of a direct export
-    assumed: The verified evidence rule counts 90 days from the earlier of the invoice or payment, which is the export window of IN 30 para 5.1. Para 7(a) gives a further 90 days, counted from the date the goods are required to be exported, to obtain the documents, so the proof is due 180 days from EARLIER_OF_INVOICE_OR_PAYMENT under the general rule. Not applied; the row stays unchanged until the owner decides (#499).
-    used_in: The due date of the proof-of-export task of South African zero-rated exports (EXPORT_ZERO_RATED evidence rule deadline).
-    why: The due date is 90 days early, so exporters are told their proof is late, and to account for output tax, while they still have 90 days to obtain it.
-    source: SARS Interpretation Note 30 (Issue 3, 5 May 2014) paras 5.1 and 7(a)-(c), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf, read 2026-12-05; SARS Interpretation Note 31 (Issue 5, 17 July 2026) item A (refers to IN 30 Issue 3 paras 6 and 8), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf, read 2026-12-05.
-    expert: tax adviser
-    anchors:
-      - {path: app/packs/za/facts.py, text: "the ZA export proof window is 90 days after the 90-day export deadline"}
-  # --- end #521
   # --- #518 MX proof of export: consequence and no-deadline sources
   - id: MX-EXPORT-EVIDENCE
     country: MX
