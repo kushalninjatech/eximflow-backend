@@ -449,3 +449,10 @@ from app.api.v1.endpoints import export_control_decisions  # noqa: E402
 
 api_router.include_router(export_control_decisions.router)
 # --- end #116
+
+
+# --- #301 job work (ADR 0414)
+from app.api.v1.endpoints import job_work  # noqa: E402
+
+api_router.include_router(job_work.router)
+# --- end #301

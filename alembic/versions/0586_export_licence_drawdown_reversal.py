@@ -1,7 +1,7 @@
 """export licence drawdowns: given back and recorded by hand
 
 Revision ID: 0586
-Revises: 0583
+Revises: 0530
 Create Date: 2026-12-05
 
 Written by hand (#510, ADR 0455 §5). Three nullable columns on `export_licence_drawdowns`:
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0586"
-down_revision: str | None = "0583"
+down_revision: str | None = "0530"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

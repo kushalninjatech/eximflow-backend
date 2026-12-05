@@ -19,6 +19,9 @@ class ReportKey(StrEnum):
     # --- #295 lc report
     LC = "lc"
     # --- end #295
+    # --- #299 sales report
+    SALES = "sales"
+    # --- end #299
 
 
 class ColumnType(StrEnum):
@@ -89,3 +92,29 @@ REPORT_PDF_MAX_ROWS: Final = 2_000
 REPORT_EXPORT_BATCH: Final = 1_000
 # The JSON `filters` query parameter, at most (as saved views, MAX_FILTERS_BYTES).
 REPORT_FILTERS_MAX_BYTES: Final = 8_000
+
+
+# --- #299 sales report
+
+
+class SalesCompare(StrEnum):
+    """What the sales report compares the period with."""
+
+    PREVIOUS_PERIOD = "previous_period"  # as many days, just before
+    PREVIOUS_YEAR = "previous_year"  # the same dates a year earlier
+    NONE = "none"
+
+
+class SalesDimension(StrEnum):
+    """What one row of the sales report is (its group-by)."""
+
+    PRODUCT = "product"
+    CATEGORY = "category"
+    COUNTRY = "country"
+    BUYER = "buyer"
+    SALESPERSON = "salesperson"
+    MONTH = "month"
+    QUARTER = "quarter"
+
+
+# --- end #299
