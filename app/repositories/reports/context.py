@@ -45,6 +45,10 @@ class ReportSqlContext:
     rates: Mapping[str, BaseRate] = field(default_factory=dict)
     periods: tuple[DeadlinePeriod, ...] = ()
     default_months: int | None = None
+    # --- #299 sales report: the request's parameter filters (by key, as parsed) and, for a
+    # report whose group-by is a parameter, its key under "group". Filled by the service.
+    params: Mapping[str, object] = field(default_factory=dict)
+    # --- end #299
 
 
 # ---------------------------------------------------------------- expressions

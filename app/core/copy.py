@@ -8102,6 +8102,49 @@ EVENT_LINES.update(
 )
 # --- end #116
 
+
+# --- #299 sales report (ADR 0394)
+REPORT_TITLES.update({"sales": "Sales analysis"})
+REPORT_DESCRIPTIONS.update(
+    {
+        "sales": (
+            "Confirmed sales by product, category, buyer country, buyer, salesperson, month or "
+            "quarter, with the change against the previous period or the same dates last year."
+        )
+    }
+)
+SALES_REPORT: Final[dict[str, str]] = {
+    # Rows whose dimension is empty.
+    "unassigned": "Unassigned",
+    "no_country": "No country",
+    "no_category": "No category",
+}
+SALES_REPORT_COMPARE: Final[dict[str, str]] = {
+    "previous_period": "Previous period",
+    "previous_year": "Same dates last year",
+    "none": "No comparison",
+}
+PRODUCT_CATEGORY_LABELS: Final[dict[str, str]] = {
+    "chemicals": "Chemicals",
+    "pharma": "Pharmaceuticals",
+    "textiles": "Textiles",
+    "agri": "Agricultural products",
+    "food": "Food",
+    "engineering": "Engineering goods",
+    "ceramics": "Ceramics",
+    "electronics": "Electronics",
+    "other": "Other",
+}
+# --- end #299
+
+
+# --- #299 salesperson
+SALESPERSON: Final[dict[str, str]] = {
+    "not_member": "The salesperson must be an active member of this workspace.",
+}
+# --- end #299
+
+
 # --- #496 e-invoice send/share gate (ADR 0453)
 PAYMENTS.update(
     {

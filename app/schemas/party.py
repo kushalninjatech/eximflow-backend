@@ -68,6 +68,8 @@ class PartyCreate(_CreditLimit):
     default_incoterm: IncotermCode | None = None
     default_incoterm_place: ShortText | None = None
     payment_term_id: uuid.UUID | None = None
+    # --- #299 salesperson: an active member of the workspace (422 `salesperson_not_member`)
+    salesperson_user_id: uuid.UUID | None = None
 
     @field_validator("roles")
     @classmethod
@@ -92,6 +94,8 @@ class PartyUpdate(_CreditLimit):
     default_incoterm: IncotermCode | None = None
     default_incoterm_place: ShortText | None = None
     payment_term_id: uuid.UUID | None = None
+    # --- #299 salesperson: an active member of the workspace (422 `salesperson_not_member`)
+    salesperson_user_id: uuid.UUID | None = None
 
     @field_validator("roles")
     @classmethod
@@ -170,6 +174,9 @@ class PartyRead(BaseModel):
     # Merged into another party (ADR 0131): open that one instead; this one is read-only.
     merged_into_id: uuid.UUID | None = None
     merged_at: datetime | None = None
+    # --- #299 salesperson: the member who looks after this buyer, and their name
+    salesperson_user_id: uuid.UUID | None = None
+    salesperson_name: str | None = None
 
     @model_validator(mode="after")
     def _assess_tax_ids(self) -> PartyRead:
