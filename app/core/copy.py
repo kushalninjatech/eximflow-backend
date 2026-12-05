@@ -7943,3 +7943,23 @@ SUBJECT_LABELS.update({"bank_guarantee": "Bank guarantee"})
 # The activity feed reads `EVENT_LINES`, not a payload label.
 EVENT_LINES.update(BANK_GUARANTEE_EVENTS)
 TIMER_KIND_LABELS.update({"guarantee_deadline": "a bank guarantee reaching a deadline"})
+
+
+# --- #69 proof-of-export evidence tasks from the invoice's tax treatment
+EVIDENCE_TASKS: Final[dict[str, str]] = {
+    "title": "Collect proof of export for {ref}",
+    "needed": "Needed: {documents}.",
+    "document": "{name} ({code})",
+    "consequence": "If missing: {consequence}",
+    "to_verify": "Deadline to verify: {note}",
+    "verify_unknown": "the treatment was still to be verified when the invoice was issued",
+    "pending": "No due date yet: it is set when the export date is recorded ({rule}).",
+    "no_start": "No due date: {rule}.",
+    "created": "Proof-of-export task opened for invoice {ref}",
+    "due_set": "Proof-of-export due date set to {date} for invoice {ref}",
+    "closed": (
+        "Closed automatically: every document needed as proof of export for invoice {ref} is on "
+        "shipment {shipment}."
+    ),
+}
+# --- end #69
