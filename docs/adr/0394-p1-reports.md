@@ -111,10 +111,19 @@ or to its start when that is later. `compare` takes one value:
 - `none` leaves `previous_base` and `change` null.
 
 The maths is `sales_windows` in `app/core/reports.py`, pure and unit-tested. The defaults are
-applied by the source, so they don't show in the response's `filters`. Month and quarter rows
-line the previous window up with the current one: a previous-period line is shifted by the
-distance between the two starts (a previous-year line by a year), so "2026-11" shows November and
-the matching month before it.
+applied by the source, so they don't show in the response's `filters`.
+
+Month and quarter rows line the previous window up with the current one by whole months
+(`sales_month_shift`), so "2026-11" shows November and the matching month before it:
+- `previous_year` moves a previous line 12 months (31 August 2025 shows under "2026-08").
+- `previous_period` moves it by the months between the two starts, only when both start on the
+  1st of a month (1 October to 31 December against 1 July to 30 September: 3 months, so 31 August
+  shows under "2026-11", not "2026-12" as 92 days would put it).
+- Otherwise month and quarter rows have no previous value: `previous_base` and `change` are null.
+  This covers the default quarter to date (1 October to 1 December against 31 July to
+  30 September), where a day-shifted window cuts months unevenly, and a `previous_year` period
+  longer than a year, where the windows overlap and one line would belong to two months. The
+  other dimensions compare as usual.
 
 **Change, share, quantity.**
 - `change = (value - previous) / previous × 100`, rounded to 2 places. It is null when previous
@@ -149,8 +158,10 @@ source reads. The engine is unchanged.
   order lines before aggregation.
 
 **Engine limits (accepted for #299).**
-- `country`, `category` and `salesperson` take one value each. A parameter enum takes one value,
-  and the engine's country and user filters take one. The front end's catalogue says "multiple".
+- `country` and `salesperson` take one value each: the engine's country and user filters take
+  one (allowed by the owner's amendment). `category` takes several, as the contract says: a
+  parameter enum takes one value unless its `Filter.multiple` says otherwise (a #299 opt-in,
+  also shown as `multiple` in the catalogue), and the source applies it with `IN`.
 - `period` names the `last_order` column (the latest local confirmation date in the window, a
   visible date column) because every date-range filter of the catalogue targets a date column.
   The source applies it as a parameter.

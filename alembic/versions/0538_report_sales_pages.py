@@ -81,7 +81,7 @@ def upgrade() -> None:
             "users",
             [COLUMN],
             ["id"],
-            ondelete="RESTRICT",
+            ondelete="SET NULL",
         )
         op.create_index(op.f(f"ix_{table}_{COLUMN}"), table, [COLUMN])
 

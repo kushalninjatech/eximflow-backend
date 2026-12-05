@@ -164,7 +164,8 @@ def definition_read(report: Report, base_currency: str) -> ReportDefinitionRead:
                 key=f.key,
                 label=f.title,
                 type=f.type,
-                multiple=f.type is FilterType.ENUM and not f.parameter,
+                # `multiple`: #299 (a parameter enum that takes several values).
+                multiple=f.type is FilterType.ENUM and (f.multiple or not f.parameter),
                 options=_options(f.options),
                 parameter=f.parameter,
             )

@@ -12,9 +12,11 @@ from app.core.report_constants import FilterType, ReportKey, SalesCompare, Sales
 from app.core.reports import (
     CATALOGUE,
     DateRange,
+    SalesWindows,
     Visibility,
     parse_request,
     quarter_start,
+    sales_month_shift,
     sales_windows,
     visible,
     year_earlier,
@@ -147,3 +149,37 @@ def test_group_by_and_compare_parse() -> None:
     # The comparison takes one value.
     with pytest.raises(ValidationFailedError):
         parse_request(report, {"compare": ["previous_year", "none"]}, None, None)
+
+
+@pytest.mark.parametrize(
+    ("period", "compare", "months"),
+    [
+        # A whole quarter against the one before: 3 months.
+        (DateRange(date(2026, 10, 1), date(2026, 12, 31)), SalesCompare.PREVIOUS_PERIOD, 3),
+        # Two whole months (61 days) against August and September.
+        (DateRange(date(2026, 10, 1), date(2026, 11, 30)), SalesCompare.PREVIOUS_PERIOD, 2),
+        # Quarter to date: the previous window starts on 31 July, months can't line up.
+        (DateRange(date(2026, 10, 1), date(2026, 12, 1)), SalesCompare.PREVIOUS_PERIOD, None),
+        # November (30 days) against 2 to 31 October.
+        (DateRange(date(2026, 11, 1), date(2026, 11, 30)), SalesCompare.PREVIOUS_PERIOD, None),
+        (DateRange(date(2026, 10, 1), date(2026, 12, 1)), SalesCompare.PREVIOUS_YEAR, 12),
+        # Longer than a year: the windows overlap.
+        (DateRange(date(2025, 7, 1), date(2026, 12, 31)), SalesCompare.PREVIOUS_YEAR, None),
+        (DateRange(date(2026, 10, 1), date(2026, 12, 31)), SalesCompare.NONE, None),
+    ],
+)
+def test_month_shift(period: DateRange, compare: SalesCompare, months: int | None) -> None:
+    assert sales_month_shift(sales_windows(TODAY, period, compare)) == months
+
+
+def test_month_shift_without_a_previous_window() -> None:
+    w = SalesWindows(date(2026, 10, 1), date(2026, 12, 31), SalesCompare.PREVIOUS_PERIOD)
+    assert sales_month_shift(w) is None
+
+
+def test_category_takes_several_values() -> None:
+    report = CATALOGUE[ReportKey.SALES]
+    req = parse_request(report, {"category": ["chemicals", "textiles"]}, None, None)
+    assert req.filters["category"] == ("chemicals", "textiles")
+    with pytest.raises(ValidationFailedError):
+        parse_request(report, {"dimension": ["product", "buyer"]}, None, None)

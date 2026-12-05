@@ -7,9 +7,11 @@ export; tenant isolation and a statement count that doesn't grow with the rows."
 from __future__ import annotations
 
 import io
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -23,6 +25,7 @@ from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.masters.support import dubai_entity, member_headers
 from tests.integration.reports.support import (
     API,
     EXPORTS,
@@ -373,7 +376,7 @@ async def test_ac4_dimensions_and_local_dates(client: httpx.AsyncClient, sws: Wo
     by_month = rows_by(await report(client, h, "sales", filters=f, group_by="month"))
     assert by_month["2026-10"]["value_base"] == "1000.00"
     assert by_month["2026-11"]["value_base"] == "3000.00"
-    # The previous quarter's September lines up with this quarter's months (+92 days: December).
+    # The previous quarter's September lines up with this quarter's months (+3 months: December).
     assert by_month["2026-12"]["previous_base"] == "500.00"
     by_quarter = rows_by(await report(client, h, "sales", filters=f, group_by="quarter"))
     assert by_quarter["2026-Q4"]["value_base"] == "4000.00"
@@ -441,12 +444,14 @@ async def test_ac6_export(
     body = rows[1 : 1 + len(screen["rows"])]
     assert len(body) == len(screen["rows"]) == 1
     for got, want in zip(body, screen["rows"], strict=True):
-        assert got[keys.index("dimension")] == want["values"]["dimension"]
-        assert got[keys.index("orders")] == want["values"]["orders"]
-        assert str(got[keys.index("value_base")]) in {
-            want["values"]["value_base"],
-            want["values"]["value_base"].rstrip("0").rstrip("."),
-        }
+        # Every column of the row, the money and percentages included, is the screen's value.
+        for i, key in enumerate(keys):
+            assert _cell(got[i]) == _cell(want["values"][key]), key
+    assert screen["rows"][0]["values"]["previous_base"] == "20000.00"
+    assert (screen["rows"][0]["values"]["change"], screen["rows"][0]["values"]["share"]) == (
+        "100.00",
+        "100.00",
+    )
     # The same report by product.
     job = await ok(
         await client.post(
@@ -461,6 +466,140 @@ async def test_ac6_export(
     names = [r[0] for r in list(sheet.worksheets[0].iter_rows(values_only=True))[1:3]]
     by_product = await report(client, h, "sales", filters=filters)
     assert names == [r["values"]["dimension"] for r in by_product["rows"]]
+
+
+def _cell(value: Any) -> Any:
+    """A screen value (JSON) or an XLSX cell, compared as a number, date or text."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        return Decimal(str(value))
+    if isinstance(value, str):
+        try:
+            return Decimal(value)
+        except ArithmeticError:
+            pass
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            return value
+    return value
+
+
+async def test_month_rows_line_up_by_whole_months(
+    client: httpx.AsyncClient, sws: Workspace
+) -> None:
+    h = sws.headers()
+    buyer = await party(client, sws, "Month Buyer Synthetic", ["customer"])
+    p, name = await _named_product(client, sws, "Month product synthetic")
+    # Last quarter: 1 July, 31 August (92 days on is 1 December), 30 September.
+    await sold(client, sws, buyer, [so_line(p, "10", "10.0000")], "2026-07-01T06:00:00")
+    await sold(client, sws, buyer, [so_line(p, "20", "10.0000")], "2026-08-31T06:00:00")
+    await sold(client, sws, buyer, [so_line(p, "40", "10.0000")], "2026-09-30T06:00:00")
+    await sold(client, sws, buyer, [so_line(p, "5", "10.0000")], "2026-11-05T06:00:00")
+    f = {"period": QUARTER, "compare": "previous_period"}
+    months = rows_by(await report(client, h, "sales", filters=f, group_by="month"))
+    # A whole quarter against the one before: 3 months, so August is beside November.
+    assert months["2026-10"]["previous_base"] == "100.00"
+    assert months["2026-11"]["previous_base"] == "200.00"
+    assert (months["2026-11"]["value_base"], months["2026-11"]["change"]) == ("50.00", "-75.00")
+    assert months["2026-12"]["previous_base"] == "400.00"
+    quarters = rows_by(await report(client, h, "sales", filters=f, group_by="quarter"))
+    assert quarters["2026-Q4"]["previous_base"] == "700.00"
+    # The default quarter to date (1 October to 1 December against 31 July to 30 September)
+    # can't line months up: month rows have no previous value; other rows compare as usual.
+    default = await report(client, h, "sales", group_by="month")
+    assert [r["values"]["dimension"] for r in default["rows"]] == ["2026-11"]
+    assert default["rows"][0]["values"]["previous_base"] is None
+    assert default["rows"][0]["values"]["change"] is None
+    by_product = rows_by(await report(client, h, "sales"))
+    assert by_product[name]["previous_base"] == "600.00"
+    # A previous-year period longer than a year overlaps its own comparison (July to September
+    # 2026 are in both): month rows have no previous value, and current sales stay in their
+    # own month.
+    long = {"period": {"from": "2026-07-01", "to": "2027-09-30"}, "compare": "previous_year"}
+    overlap = rows_by(await report(client, h, "sales", filters=long, group_by="month"))
+    assert set(overlap) == {"2026-07", "2026-08", "2026-09", "2026-11"}
+    assert overlap["2026-08"]["value_base"] == "200.00"
+    assert all(r["previous_base"] is None for r in overlap.values())
+    year = rows_by(await report(client, h, "sales", filters=long, group_by="product"))
+    assert (year[name]["value_base"], year[name]["previous_base"]) == ("750.00", "700.00")
+
+
+async def test_several_categories(client: httpx.AsyncClient, sws: Workspace) -> None:
+    h = sws.headers()
+    buyer = await party(client, sws, "Category Buyer Synthetic", ["customer"])
+    chem, _ = await _named_product(client, sws, "Chemical synthetic")
+    ids: dict[str, str] = {}
+    for category in ("textiles", "food"):
+        body = {
+            "sku": f"SYN-{uuid.uuid4().hex[:6]}",
+            "name": f"{category.title()} synthetic",
+            "category": category,
+            "unit": "KGM",
+            "hs_code": "52081100",
+        }
+        ids[category] = (await ok(await client.post(f"{API}/products", json=body, headers=h), 201))[
+            "id"
+        ]
+    when = "2026-10-15T06:00:00"
+    await sold(client, sws, buyer, [so_line(chem, "1", "100.0000")], when)
+    await sold(client, sws, buyer, [so_line(ids["textiles"], "1", "20.0000")], when)
+    await sold(client, sws, buyer, [so_line(ids["food"], "1", "3.0000")], when)
+    two = await report(
+        client,
+        h,
+        "sales",
+        filters={"period": QUARTER, "category": ["chemicals", "textiles"]},
+        group_by="category",
+    )
+    assert sorted(r["values"]["value_base"] for r in two["rows"]) == ["100.00", "20.00"]
+    assert two["filters"]["category"] == ["chemicals", "textiles"]
+    assert total(two["totals"], "value_base") == [("USD", "120.00")]
+    # The catalogue says the category filter takes several values; the others take one.
+    items = {
+        i["key"]: i for i in (await ok(await client.get(f"{API}/reports", headers=h)))["items"]
+    }
+    multiple = {f["key"]: f["multiple"] for f in items["sales"]["filters"]}
+    assert multiple["category"] is True
+    assert multiple["compare"] is False
+    assert multiple["dimension"] is False
+    await report(client, h, "sales", filters={"compare": ["previous_year", "none"]}, status=422)
+
+
+async def test_restricted_member_sees_their_entities(
+    client: httpx.AsyncClient, sws: Workspace
+) -> None:
+    s = await _sales(client, sws)
+    dxb = await dubai_entity(client, sws)
+    # The B order moves to the Dubai entity.
+    ctx = TenantContext(tenant_id=sws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, sws.sessions) as session:
+        await session.execute(
+            text(
+                "UPDATE sales_orders SET entity_id = :e WHERE id IN (SELECT sales_order_id"
+                " FROM sales_order_lines WHERE product_id = :p)"
+            ),
+            {"e": dxb["id"], "p": s.b},
+        )
+    finance, member_id = await member_headers(client, sws, Role.FINANCE)
+    await ok(
+        await client.put(
+            f"{API}/workspace/members/{member_id}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=sws.headers(),
+        )
+    )
+    mine = await report(client, finance, "sales", filters={"period": QUARTER})
+    assert [r["values"]["dimension"] for r in mine["rows"]] == [s.b_name]
+    # The share is of what the member sees.
+    assert (mine["rows"][0]["values"]["value_base"], mine["rows"][0]["values"]["share"]) == (
+        "10000.00",
+        "100.00",
+    )
+    assert total(mine["totals"], "value_base") == [("USD", "10000.00")]
+    every = rows_by(await report(client, sws.headers(), "sales", filters={"period": QUARTER}))
+    assert every[s.b_name]["share"] == "25.00"
 
 
 async def test_ac7_isolation_and_queries(

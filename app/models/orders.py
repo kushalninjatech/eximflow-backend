@@ -415,7 +415,7 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     # --- #299 salesperson: the member credited with the sale; defaulted from the buyer on
     # create, editable while the order is open (ADR 0394, Sales section).
     salesperson_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"), default=None, index=True
+        ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
     )
     # --- end #299
 

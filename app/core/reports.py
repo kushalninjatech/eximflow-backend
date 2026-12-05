@@ -90,6 +90,9 @@ class Filter:
     # A parameter of the report (the FX rate source) rather than a condition on rows.
     parameter: bool = False
     label: str = ""
+    # --- #299 sales report: a parameter enum that takes several values (a parameter takes one).
+    multiple: bool = False
+    # --- end #299
 
     @property
     def target(self) -> str:
@@ -839,6 +842,7 @@ SALES = Report(
             FilterType.ENUM,
             options=_CATEGORIES,
             parameter=True,
+            multiple=True,
             label="Product category",
         ),
         Filter("salesperson", FilterType.USER, parameter=True, label="Salesperson"),
@@ -905,6 +909,30 @@ def sales_windows(
             return SalesWindows(start, end, compare, year_earlier(start), year_earlier(end))
         case SalesCompare.NONE:
             return SalesWindows(start, end, compare)
+
+
+def sales_month_shift(w: SalesWindows) -> int | None:
+    """How many whole months to move a previous-window date so that month and quarter rows show
+    it beside the matching month of the current window, or None when months can't line up:
+    - `previous_year`: 12, unless the windows overlap (a period longer than a year), where one
+      line would belong to two months;
+    - `previous_period`: the months between the two starts when both fall on the 1st of a month
+      (a whole month or quarter against the one before), otherwise None: day-shifted windows
+      cut months unevenly (31 August + 92 days is 1 December);
+    - `none`: None."""
+    if w.previous_start is None or w.previous_end is None:
+        return None
+    match w.compare:
+        case SalesCompare.PREVIOUS_YEAR:
+            return 12 if w.previous_end < w.start else None
+        case SalesCompare.PREVIOUS_PERIOD:
+            if w.start.day != 1 or w.previous_start.day != 1:
+                return None
+            return (w.start.year - w.previous_start.year) * 12 + (
+                w.start.month - w.previous_start.month
+            )
+        case SalesCompare.NONE:
+            return None
 
 
 # --- end #299
@@ -1008,8 +1036,8 @@ def _one(spec: Filter, raw: object) -> FilterValue:
         case FilterType.ENUM:
             values = raw if isinstance(raw, list) else [raw]
             options = spec.options or {}
-            # A parameter (the FX rate source) takes one value.
-            most = 1 if spec.parameter else _MAX_OPTIONS
+            # A parameter (the FX rate source) takes one value, unless it says `multiple`.
+            most = 1 if spec.parameter and not spec.multiple else _MAX_OPTIONS
             if not values or len(values) > most:
                 raise _invalid(key, copy.REPORTS["filter_option"].format(filter=spec.title))
             for v in values:

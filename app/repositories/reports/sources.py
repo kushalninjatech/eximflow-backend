@@ -61,6 +61,7 @@ from app.core.report_constants import (
 from app.core.reports import (
     DateRange,
     SalesWindows,
+    sales_month_shift,
     sales_windows,
 )
 from app.core.shipment_constants import (
@@ -855,15 +856,17 @@ def sales(ctx: ReportSqlContext) -> Source:
     in_cur = and_(on >= w.start, on <= w.end)
     in_prev: ColumnElement[bool] = false()
     aligned: Any = on
-    if w.previous_start is not None and w.previous_end is not None:
+    months = sales_month_shift(w)
+    by_date = dimension in (SalesDimension.MONTH, SalesDimension.QUARTER)
+    # Month and quarter rows have a previous value only when whole months line up: the previous
+    # window's lines move by that many months (31 August + 3 months is 30 November).
+    # (A previous-year window that overlaps the period has no month shift: no previous value.)
+    compared = w.previous_start is not None and not (by_date and months is None)
+    if compared and w.previous_start is not None and w.previous_end is not None:
         in_prev = and_(on >= w.previous_start, on <= w.previous_end)
-        # Month and quarter rows of the previous window line up with the current one's.
-        shift = (
-            func.make_interval(1)
-            if w.compare is SalesCompare.PREVIOUS_YEAR
-            else func.make_interval(0, 0, 0, (w.start - w.previous_start).days)
-        )
-        aligned = case((in_prev, cast(on + shift, Date)), else_=on)
+        if by_date and months is not None:
+            moved = cast(on + func.make_interval(0, months), Date)
+            aligned = case((in_prev, moved), else_=on)
     net = ln.quantity - ln.cancelled_qty
     # The line's value net of its own discount, for what is still ordered (cancelled quantity
     # out); unrounded: rows and totals round once.
@@ -926,9 +929,7 @@ def sales(ctx: ReportSqlContext) -> Source:
         )
 
     value_exact = total_of(cur)
-    prev_exact: ColumnElement[Any] = (
-        total_of(prev) if w.previous_start is not None else cast(null(), Numeric)
-    )
+    prev_exact: ColumnElement[Any] = total_of(prev) if compared else cast(null(), Numeric)
     units = func.count(distinct(lines.c.unit)).filter(cur)
     one_unit = units == 1
     grand = func.sum(value_exact).over()
