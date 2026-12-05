@@ -134,3 +134,48 @@ async def search_tariff(
     """ITC-HS 8 for India first; other countries' lines are added as reference data (ADR 0084).
     `q` is a code prefix (dots and spaces are fine) or words of the description."""
     return await service.tariff(country, q=q, cursor=cursor, limit=limit)
+
+
+# --- #338 languages (ADR 0419)
+from pydantic import BaseModel  # noqa: E402
+
+from app.core import copy  # noqa: E402
+from app.core.localization import api_languages  # noqa: E402
+from app.services.compose.labels import available_languages as document_languages  # noqa: E402
+
+
+class SupportedLanguageRead(BaseModel):
+    code: str
+    # In the request's language (the language picker shows it).
+    name: str
+    # API messages (errors, notifications) come in this language.
+    api: bool
+    # Generated documents can be printed in this language.
+    documents: bool
+
+
+@router.get(
+    "/languages",
+    response_model=list[SupportedLanguageRead],
+    summary="Languages EximFlow speaks: API messages and generated documents",
+    openapi_extra=screens("SH-07"),
+)
+async def list_supported_languages(response: Response) -> list[SupportedLanguageRead]:
+    """English first. A member's profile language (`PATCH /me`) picks the API language; without
+    one, `Accept-Language` does."""
+    response.headers["Vary"] = "Accept-Language"
+    api = api_languages()
+    documents = document_languages()
+    codes = [*api, *(code for code in documents if code not in api)]
+    return [
+        SupportedLanguageRead(
+            code=code,
+            name=copy.LANGUAGE_NAMES.get(code, code),
+            api=code in api,
+            documents=code in documents,
+        )
+        for code in codes
+    ]
+
+
+# --- end #338
