@@ -208,7 +208,10 @@ async def test_ac4_used_amounts_are_not_writable(client: httpx.AsyncClient, ws: 
 @pytest.mark.parametrize(
     ("kw", "status", "error"),
     [
-        ({"regime": "XYZ"}, 422, None),
+        ({"regime": "XYZ"}, 422, "export_control_regime_unknown"),
+        # Not the shape of a regime code: still the ticket's code, not a schema error.
+        ({"regime": "not a regime"}, 422, "export_control_regime_unknown"),
+        ({"regime": "EAR-1"}, 422, "export_control_regime_unknown"),
         ({"regime": "JP_ETCO"}, 422, "export_control_regime_unknown"),
         ({"items": [{"code": "BAD"}]}, 422, "export_control_code_invalid"),
         ({"currency": "JPY", "value_cap": "100.50"}, 422, "amount_precision"),
@@ -555,3 +558,73 @@ async def test_ac7_idempotency_key_replays_the_create(
     assert again == first
     assert len(ok(await client.get(LICENCES, headers=ws.headers()))["items"]) == 1
     assert len(of_type(await events(ws, first["id"]), "export_licence.created")) == 1
+
+
+async def test_ac5_idempotency_key_replays_an_end_user_statement(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    made = await licence(client, ws)
+    end_user = await party(client, ws)
+    doc = await upload(client, ws)
+    statements = f"{LICENCES}/{made['id']}/end-user-statements"
+    headers = {**ws.headers(), "Idempotency-Key": f"eus-{uuid.uuid4()}"}
+    payload = {"party_id": end_user["id"], "document_id": doc}
+    first = ok(await client.post(statements, json=payload, headers=headers), 201)
+    again = ok(await client.post(statements, json=payload, headers=headers), 201)
+    assert again == first
+    assert [s["id"] for s in ok(await client.get(statements, headers=ws.headers()))["items"]] == [
+        first["id"]
+    ]
+    added = [
+        e
+        for e in of_type(await events(ws, made["id"]), "export_licence.changed")
+        if e.payload.get("change") == "end_user_statement_added"
+    ]
+    assert len(added) == 1
+
+
+async def test_ac7_a_member_limited_to_one_entity_cant_reach_other_entities_statements(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    dxb = await dubai_entity(client, ws)
+    home = await licence(client, ws, number="D610001")
+    dubai = await licence(client, ws, number="D610002", entity_id=dxb["id"])
+    end_user = await party(client, ws)
+    doc = await upload(client, ws)
+    statement = ok(
+        await client.post(
+            f"{LICENCES}/{home['id']}/end-user-statements",
+            json={"party_id": end_user["id"], "document_id": doc},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    ops, member_id = await member_headers(client, ws, Role.OPERATIONS)
+    ok(
+        await client.put(
+            f"{API}/workspace/members/{member_id}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    theirs = f"{LICENCES}/{home['id']}/end-user-statements"
+    assert (await client.get(theirs, headers=ops)).status_code == 404
+    r = await client.post(
+        theirs, json={"party_id": end_user["id"], "document_id": doc}, headers=ops
+    )
+    assert r.status_code == 404, r.text
+    assert (await client.delete(f"{theirs}/{statement['id']}", headers=ops)).status_code == 404
+    # Nothing changed on the other entity's licence; their own licence takes statements.
+    assert [s["id"] for s in ok(await client.get(theirs, headers=ws.headers()))["items"]] == [
+        statement["id"]
+    ]
+    ok(
+        await client.post(
+            f"{LICENCES}/{dubai['id']}/end-user-statements",
+            json={"party_id": end_user["id"], "document_id": doc},
+            headers=ops,
+        ),
+        201,
+    )

@@ -68,7 +68,8 @@ class ClassificationCreate(StrictModel):
 class ClassificationUpdate(StrictModel):
     """PATCH: only the fields sent change. The regime identifies the classification and doesn't
     change (archive it and classify again). A new code or `not_listed` is checked against the
-    regime and, unless `list_version` is sent, takes the regime's list version in force."""
+    regime and, unless a `list_version` is sent, takes the regime's list version in force;
+    `list_version: null` also means the regime's list version in force."""
 
     code: CodeInput | None = None
     not_listed: bool | None = None
@@ -111,6 +112,10 @@ class ExportLicenceStatus(StrEnum):
 # (`app/schemas/licence.py`), and two classes with one name would rename both in the schema.
 class ExportLicenceCreate(LicenceCreate):
     """Record an export licence: individual, global or general (with its name)."""
+
+    # Free text like a classification's: an unknown regime, whatever its shape, is 422
+    # `export_control_regime_unknown` from the service, not #109's `RegimeCode` pattern error.
+    regime: RegimeInput
 
 
 class ExportLicenceUpdate(LicenceUpdate):

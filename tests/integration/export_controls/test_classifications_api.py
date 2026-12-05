@@ -467,3 +467,36 @@ async def test_an_archived_product_takes_no_classification(
     ok(await client.delete(f"{PRODUCTS}/{p['id']}", headers=match(ws.headers(), 1)), 204)
     r = await classify(client, ws, p["id"])
     assert (r.status_code, code(r)) == (409, "subject_archived")
+
+
+async def test_patch_with_list_version_null_takes_the_list_version_in_force(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    p = await product(client, ws)
+    made = ok(await classify(client, ws, p["id"], list_version="CCL 2025 (older)"), 201)
+    target = url(p["id"], made["id"])
+    # A new code with `list_version: null` is judged against the list in force, not the old one.
+    changed = ok(
+        await client.patch(
+            target, json={"code": "5A992", "list_version": None}, headers=match(ws.headers(), 1)
+        )
+    )
+    assert (changed["code"], changed["list_version"]) == ("5A992", LIST_VERSION)
+    # An explicit list version with the new code is kept; null alone goes back to the one in force.
+    changed = ok(
+        await client.patch(
+            target,
+            json={"code": "5A002", "list_version": "CCL 2025 (older)"},
+            headers=match(ws.headers(), 2),
+        )
+    )
+    assert changed["list_version"] == "CCL 2025 (older)"
+    changed = ok(
+        await client.patch(target, json={"list_version": None}, headers=match(ws.headers(), 3))
+    )
+    assert (changed["code"], changed["list_version"], changed["version"]) == (
+        "5A002",
+        LIST_VERSION,
+        4,
+    )

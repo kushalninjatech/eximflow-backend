@@ -59,6 +59,7 @@ from app.services.export_controls import (
     ExportLicencePage,
     ExportLicenceRead,
     ExportLicenceStatus,
+    describe_regime,
     pack_codes,
     require_listed_code,
     require_regime,
@@ -106,6 +107,12 @@ def licence_status(row: ExportLicence, today: date) -> ExportLicenceStatus:
     if row.quantity_cap is not None and row.quantity_used >= row.quantity_cap:
         return ExportLicenceStatus.EXHAUSTED
     return ExportLicenceStatus.VALID
+
+
+def regime_name(codes: Iterable[str], regime: str, on: date) -> str:
+    """The regime's name for an audit summary, as on create; its code when no pack states it."""
+    found = describe_regime(codes, regime, on)
+    return found.name if found is not None else regime
 
 
 def balance(cap: Decimal | None, used: Decimal) -> Decimal | None:
@@ -211,6 +218,11 @@ class ExportLicenceService:
             tenant.country if tenant else None, await self._r.packs.codes(), entity.country
         )
         regime = require_regime(codes, data.regime, today)
+        # Two creates of one number wait for each other here, so the second gets 409
+        # `licence_number_exists` rather than the unique index's generic conflict.
+        await self._r.documents.lock_key(
+            f"{self._ctx.tenant_id}:export_licence:{regime.code}:{data.number}"
+        )
         if await self._r.licences.by_number(regime.code, data.number) is not None:
             raise self._number_exists(regime, data.number)
         values = data.model_dump(exclude={"entity_id", "regime"}, mode="python")
@@ -300,7 +312,7 @@ class ExportLicenceService:
         await self._record(
             row,
             summary=copy.EXPORT_CONTROLS["licence_updated"].format(
-                regime=row.regime, number=row.number
+                regime=regime_name(codes, row.regime, tenant_today(tenant)), number=row.number
             ),
             changes=diff,
             event="export_licence.changed",
@@ -324,11 +336,18 @@ class ExportLicenceService:
         row.version += 1
         row.updated_by = self._ctx.actor_id
         await self._r.licences.flush()
+        tenant = await self._tenant()
+        entity = await self._r.entities.get(row.entity_id)
+        codes = pack_codes(
+            tenant.country if tenant else None,
+            await self._r.packs.codes(),
+            entity.country if entity else None,
+        )
         await self._record(
             row,
             action=AuditAction.ARCHIVE,
             summary=copy.EXPORT_CONTROLS["licence_archived"].format(
-                regime=row.regime, number=row.number
+                regime=regime_name(codes, row.regime, tenant_today(tenant)), number=row.number
             ),
             changes={"archived_at": {"from": None, "to": jsonable(at)}},
             event="export_licence.archived",

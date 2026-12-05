@@ -22,7 +22,12 @@ from typing import Any
 from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
 from app.core.pagination import MAX_LIMIT
 from app.core.permissions import Permission
@@ -202,7 +207,7 @@ class ExportControlClassificationService:
             if (code, not_listed) != (row.code, row.not_listed):
                 row.code, row.not_listed = code, not_listed
                 row.classified_by = self._actor()
-                if "list_version" not in sent:
+                if sent.get("list_version") is None:
                     row.list_version = regime.list_version
         if "evidence_document_id" in sent:
             await self._check_document(sent["evidence_document_id"])
@@ -212,8 +217,11 @@ class ExportControlClassificationService:
         for field in ("review_on", "notes"):
             if field in sent:
                 setattr(row, field, sent[field])
-        if sent.get("list_version") is not None:
-            row.list_version = sent["list_version"]
+        if "list_version" in sent:
+            # `null` means the regime's list version in force, as on create.
+            row.list_version = (
+                sent["list_version"] or require_regime(codes, row.regime, today).list_version
+            )
         diff = changes_between(before, self._audit_view(row))
         if not diff:
             return self._read(row, codes, today)
@@ -275,9 +283,10 @@ class ExportControlClassificationService:
         return row.code, False
 
     def _actor(self) -> uuid.UUID:
-        """The person classifying. Only people write through this API; a system write (none
-        today) would have no person, and the workspace stands in."""
-        return self._ctx.actor_id or self._ctx.tenant_id
+        """The person classifying (`classified_by` names a person, never the workspace)."""
+        if self._ctx.actor_id is None:  # pragma: no cover - requests always carry a user
+            raise PermissionDeniedError(copy.RECORDS["no_access"])
+        return self._ctx.actor_id
 
     async def _home_and_today(self) -> tuple[str | None, date]:
         tenant = await self._tenants.get(self._ctx.tenant_id)
