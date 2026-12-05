@@ -29,7 +29,7 @@ from app.core.customs_constants import DeclarationStatus
 from app.core.diff import changes_between
 from app.core.document_constants import DocumentStatus
 from app.core.execution_constants import TransportDocumentStatus
-from app.core.payment_constants import InvoiceStatus
+from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.record_constants import TaskPriority
 from app.core.rules_constants import FactStatus
 from app.core.shipment_constants import (
@@ -363,7 +363,10 @@ class EvidenceTaskService:
     # ---------------------------------------------------------------- the task
 
     async def plan(self, invoice: Invoice) -> EvidencePlan | None:
-        """The evidence the invoice's treatment needs, or None (no treatment, or no rule)."""
+        """The evidence the invoice's treatment needs, or None (no treatment, or no rule). Only
+        a commercial invoice is the supply's tax invoice: a proforma never opens a task."""
+        if invoice.kind != InvoiceKind.COMMERCIAL.value:
+            return None
         snapshot = invoice.tax_treatment or {}
         code = snapshot.get("code") or invoice.tax_treatment_code
         if not isinstance(code, str) or not code:

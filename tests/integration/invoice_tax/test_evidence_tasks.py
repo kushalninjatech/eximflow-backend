@@ -435,6 +435,17 @@ async def test_ac6_no_evidence_rule_no_task(
     assert await task_rows(ws, inv["id"]) == 0
 
 
+async def test_ac6_a_proforma_opens_no_task(
+    client: httpx.AsyncClient, ws: Workspace, use: Use
+) -> None:
+    use(evidence_rule())
+    inv, _ = await issued(client, ws, kind="proforma")
+    assert inv["kind"] == "proforma"
+    assert inv["status"] == "open"
+    assert await evidence_tasks(client, ws, inv["id"]) == []
+    assert await task_rows(ws, inv["id"]) == 0
+
+
 async def test_ac6_to_verify_rule_carries_the_verify_note(
     client: httpx.AsyncClient, ws: Workspace, use: Use
 ) -> None:
