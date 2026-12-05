@@ -423,6 +423,12 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.guarantee_timers import register_guarantee_timers
 
     register_guarantee_timers(registry)
+
+    # --- #301 job work: material due back from a job worker (ADR 0414).
+    from app.services.job_work_service import register_job_work_timers
+
+    register_job_work_timers(registry)
+    # --- end #301
     return registry
 
 

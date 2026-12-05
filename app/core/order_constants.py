@@ -323,3 +323,75 @@ RETURN_REIMPORT_STATUSES: frozenset[ReturnStatus] = frozenset(
 RETURN_SERIES = "return"
 RETURN_SUBJECT = "return"
 # --- end #294
+
+
+# --- #301 job work
+class JobWorkStatus(StrEnum):
+    """A job work order: material sent to a job worker for processing (BM-74, ADR 0414)."""
+
+    DRAFT = "draft"
+    ISSUED = "issued"
+    IN_PROCESS = "in_process"
+    PARTLY_RECEIVED = "partly_received"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class JobWorkChargeBasis(StrEnum):
+    """How the job worker's processing charge is priced: per unit of output, or one amount."""
+
+    PER_UNIT = "per_unit"
+    LUMP_SUM = "lump_sum"
+
+
+class JobWorkGoodsClass(StrEnum):
+    """What was sent: inputs (raw material) or capital goods (moulds, dies, jigs). Packs give each
+    class its own return period (ADR 0414)."""
+
+    INPUT = "input"
+    CAPITAL_GOODS = "capital_goods"
+
+
+class JobWorkLineKind(StrEnum):
+    """What came back on a job-work receipt line."""
+
+    OUTPUT = "output"
+    SCRAP = "scrap"
+    RETURNED_MATERIAL = "returned_material"
+
+
+class JobWorkBalanceResult(StrEnum):
+    OK = "ok"
+    WARN = "warn"
+
+
+# Where `POST /job-work-orders/{id}/transitions` may move an order. `issued` also happens on the
+# first issue of material, `partly_received` and `completed` on receipts; `completed` and
+# `cancelled` are terminal. Cancelling needs every issue settled (the service checks).
+JOB_WORK_TRANSITIONS: dict[JobWorkStatus, frozenset[JobWorkStatus]] = {
+    JobWorkStatus.DRAFT: frozenset({JobWorkStatus.ISSUED, JobWorkStatus.CANCELLED}),
+    JobWorkStatus.ISSUED: frozenset({JobWorkStatus.IN_PROCESS, JobWorkStatus.CANCELLED}),
+    JobWorkStatus.IN_PROCESS: frozenset({JobWorkStatus.CANCELLED}),
+    JobWorkStatus.PARTLY_RECEIVED: frozenset({JobWorkStatus.COMPLETED}),
+    JobWorkStatus.COMPLETED: frozenset(),
+    JobWorkStatus.CANCELLED: frozenset(),
+}
+# Statuses that take more material.
+JOB_WORK_ISSUABLE: frozenset[JobWorkStatus] = frozenset(
+    {
+        JobWorkStatus.DRAFT,
+        JobWorkStatus.ISSUED,
+        JobWorkStatus.IN_PROCESS,
+        JobWorkStatus.PARTLY_RECEIVED,
+    }
+)
+# Statuses that take receipts of processed goods, scrap and returned material.
+JOB_WORK_RECEIVABLE: frozenset[JobWorkStatus] = frozenset(
+    {JobWorkStatus.ISSUED, JobWorkStatus.IN_PROCESS, JobWorkStatus.PARTLY_RECEIVED}
+)
+JOB_WORK_SERIES = "job_work"
+JOB_WORK_SUBJECT = "job_work_order"
+JOB_WORK_RETURN_TIMER = "job_work.return_due"
+# Days before an issue's `due_back_on` the first reminder fires (the second fires on the day).
+JOB_WORK_REMINDER_DAYS = 30
+# --- end #301
