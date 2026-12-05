@@ -14,8 +14,18 @@ and warns on a 12-digit line unless the declaration is marked `gcc_trade`. The b
 so the pack's answer is the 8-digit GCC code. Acetone is `29141100` (12-digit ICT
 `291411000000`) in Dubai Customs' HS Code Master v3.3, row 3961.
 
-The UAE e-invoice starts on 2027-01-01 (phase 1, `facts.E_INVOICE`), after the journey's date,
-so the invoice needs no e-invoice reference today.
+The e-invoice half of AC3 is not proven here. Finalise states an e-invoice requirement only when
+the seller entity has a stated in-scope answer for the scheme (`entity_e_invoice_scopes`,
+`EInvoicingService.in_scope`; `invoice_tax.checks.e_invoice_requirement`). The journey's fresh
+workspace never states one, so no reference is required on any date, before or after phase 1
+(2027-01-01), and the shared steps don't read the snapshot's `e_invoice`. Gap row C1 in
+`docs/plans/C-acceptance-gaps.md`.
+
+The seller and its goods are on the Dubai mainland, outside any Designated Zone (the legal name's
+"FZE" is the ticket's contract): the goods leave through Jebel Ali port as a plain export, not a
+free-zone declaration (`free_zone` unset), zero-rated under art. 45(1) on the 90-day evidence rule.
+A Designated-Zone seller is a different VAT story (art. 30(3), Executive Regulation art. 51).
+The address is invented ("Office 000", "Synthetic Business Centre"); the UAE has no postcodes.
 """
 
 from __future__ import annotations
@@ -43,6 +53,7 @@ IBAN = "AE879990000000000000001"  # bank code 999, account 0000000000000001, mod
 BIC = "SYNBAEA2XXX"
 # Acetone in the GCC Common Customs Tariff: the 8-digit code an export outside the GCC takes.
 ACETONE_EXPORT = "29141100"
+AED_PER_USD = "3.6725"  # the dirham's USD peg
 
 
 def declaration_number() -> str:
@@ -60,8 +71,8 @@ AE_CASE = PackCase(
     fiscal_year_start_month=1,
     timezone="Asia/Dubai",
     legal_name="Synthetic Chemicals Trading FZE",
-    address={"line1": "Plot S20419, Jebel Ali Freezone South", "city": "Dubai",
-             "postal_code": "261777", "country": "AE"},
+    address={"line1": "Office 000, Synthetic Business Centre, Al Quoz Industrial Area 3",
+             "city": "Dubai", "country": "AE"},
     registrations=(
         Registration("TRN", TRN),
         Registration("CUSTOMS_CLIENT_CODE", CLIENT_CODE, scope="AE-DU", valid_to="2027-12-31"),
@@ -80,18 +91,18 @@ AE_CASE = PackCase(
     buyer_tax_id=GSTIN,
     buyer_port="INNSA",
     buyer_city="Mumbai",
-    fx_rate="3.6725",
+    fx_rate=AED_PER_USD,
     open_buyer=OpenBuyer("Aurora Textiles Synthetic AE", "DEHAM", "Germany"),
     costing=Costing(unit_cost="3.40", inland_origin="1200", export_clearance="600",
                     origin_terminal="900"),
     declaration_type="EXPORT_DECLARATION",
     declaration=Declaration(
         number=declaration_number,
-        exchange_rate="3.6725",
+        exchange_rate=AED_PER_USD,
         tariff_code=ACETONE_EXPORT,
         copy_title="EXPORT DECLARATION",
         data={"customs_client_code": CLIENT_CODE, "exit_point": "Jebel Ali"},
-        line_data={"net_mass_kg": "24000"},
+        line_data={"net_mass_kg": "16000"},  # the shared trade: 16 t of acetone
     ),
     # The invoice is zero-rated for VAT (Federal Decree-Law 8/2017 art. 45(1)); the goods must
     # leave within 90 days of supply (Executive Regulation art. 30), so a proof-of-export task
