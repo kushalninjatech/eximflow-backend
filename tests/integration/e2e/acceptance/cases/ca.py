@@ -92,9 +92,9 @@ CA_CASE = PackCase(
         line_data={"hs_code": ACETONE_EXPORT},
     ),
     # The invoice is zero-rated for GST/HST (Excise Tax Act Sch. VI Part V s.12). The pack states
-    # no evidence rule for it, so no proof-of-export task opens.
-    ci_checks=CiChecks(tax_treatment="EXPORT_ZERO_RATED", evidence_task=False),
-    pack_facts=PackFacts(tax_treatment="EXPORT_ZERO_RATED", treatment_evidence=False,
+    # an evidence rule for it (#517), so a proof-of-export task opens.
+    ci_checks=CiChecks(tax_treatment="EXPORT_ZERO_RATED", evidence_task=True),
+    pack_facts=PackFacts(tax_treatment="EXPORT_ZERO_RATED", treatment_evidence=True,
                          ci_languages=()),
     # CERS: proof of report issued (cleared), then the goods leave Canada.
     customs_events=(CustomsEvent("reported", "cleared"), CustomsEvent("exited", "completed")),
