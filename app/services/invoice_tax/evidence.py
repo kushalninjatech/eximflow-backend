@@ -211,13 +211,21 @@ def task_detail(plan: EvidencePlan, names: dict[str, str]) -> str:
     payment" period counts from, the to-verify note, and why there is no due date when there
     isn't one."""
     t = copy.EVIDENCE_TASKS
-    documents = ", ".join(
-        t["document"].format(name=names.get(code, code), code=code)
-        if names.get(code, code) != code
-        else code
-        for code in plan.evidence.documents
-    )
-    parts = [t["needed"].format(documents=documents)]
+
+    def shown(code: str) -> str:
+        name = names.get(code, code)
+        return t["document"].format(name=name, code=code) if name != code else code
+
+    parts: list[str] = []
+    if plan.evidence.documents:
+        documents = ", ".join(shown(code) for code in plan.evidence.documents)
+        parts.append(t["needed"].format(documents=documents))
+    if plan.evidence.any_of:
+        options = "; or ".join(
+            " + ".join(shown(code) for code in option) for option in plan.evidence.any_of
+        )
+        key = "one_of" if plan.evidence.documents else "one_of_only"
+        parts.append(t[key].format(options=options))
     if plan.evidence.consequence:
         parts.append(t["consequence"].format(consequence=_sentence(plan.evidence.consequence)))
     deadline = plan.evidence.deadline
@@ -462,7 +470,7 @@ class EvidenceTaskService:
                 subject_type=EVIDENCE_SUBJECT,
                 subject_id=invoice.id,
                 title=task_title(invoice.ref),
-                detail=task_detail(plan, await self._names(plan.evidence.documents)),
+                detail=task_detail(plan, await self._names(plan.evidence.codes)),
                 assignee_type=TaskAssigneeType.HUMAN.value,
                 assignee_user_id=owner,
                 status=TaskStatus.OPEN.value,
@@ -486,7 +494,7 @@ class EvidenceTaskService:
     async def _set_due(self, task: Task, invoice: Invoice, plan: EvidencePlan) -> None:
         before = _snapshot(task)
         task.due_at = due_at(plan.due)
-        task.detail = task_detail(plan, await self._names(plan.evidence.documents))
+        task.detail = task_detail(plan, await self._names(plan.evidence.codes))
         assert plan.due is not None
         await self._changed(
             task,
@@ -503,7 +511,7 @@ class EvidenceTaskService:
             await self._r.requirements.current_documents(invoice.shipment_id),
             await self._r.requirements.for_shipment(invoice.shipment_id),
         )
-        if not all_on_file(plan.evidence.documents, held):
+        if not plan.evidence.complete(held):
             return
         shipment = await self._r.shipments.get(invoice.shipment_id)
         before = _snapshot(task)

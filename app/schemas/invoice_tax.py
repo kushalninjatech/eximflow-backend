@@ -28,6 +28,8 @@ class TreatmentEvidence(BaseModel):
     to the last day of the month the period ends in, so `due` alone never misstates `rule`."""
 
     documents: list[str]
+    # Alternatives: every code of at least one of these sets is needed too (empty: no choice).
+    any_of: list[list[str]] = []
     rule: str | None
     due: str | None
     day_count: DayCount | None = None

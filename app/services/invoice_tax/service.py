@@ -95,10 +95,14 @@ def _period(deadline: Deadline) -> str:
 
 def _evidence(evidence: EvidenceRule) -> TreatmentEvidence:
     deadline = evidence.deadline
+    any_of = [list(option) for option in evidence.any_of]
     if deadline is None:
-        return TreatmentEvidence(documents=list(evidence.documents), rule=None, due=None)
+        return TreatmentEvidence(
+            documents=list(evidence.documents), any_of=any_of, rule=None, due=None
+        )
     return TreatmentEvidence(
         documents=list(evidence.documents),
+        any_of=any_of,
         rule=deadline.rule,
         due=_period(deadline),
         day_count=deadline.day_count,

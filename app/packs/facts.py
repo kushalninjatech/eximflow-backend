@@ -212,16 +212,42 @@ class TaxEffect(StrEnum):
 class EvidenceRule(PackFact):
     """What proves the treatment, and by when; late evidence usually means tax is due."""
 
-    documents: tuple[str, ...]  # document type codes (CUSTOMS_DEC, BL, ...)
+    documents: tuple[str, ...] = ()  # every one of these is needed (CUSTOMS_DEC, BL, ...)
+    # Alternatives: the evidence is complete only when every code of at least one set is held
+    # too ("the customs declaration and one of these transport documents"). Empty: no choice.
+    any_of: tuple[tuple[str, ...], ...] = ()
     deadline: Deadline | None = None
     consequence: str | None = None
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
-        if not self.documents:
+        if not self.documents and not self.any_of:
             raise ValueError("evidence names its documents")
         _unique(self.documents, "evidence documents")
+        seen: set[frozenset[str]] = set()
+        for option in self.any_of:
+            if not option:
+                raise ValueError("an evidence alternative names its documents")
+            _unique(option, "documents of an evidence alternative")
+            if frozenset(option) in seen:
+                raise ValueError("evidence alternatives are listed once")
+            seen.add(frozenset(option))
+            if set(option) & set(self.documents):
+                raise ValueError("a document needed in every case isn't repeated in an alternative")
         _text(self.consequence, "an evidence consequence")
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        """Every code the rule names: `documents`, then each `any_of` set in order, each once."""
+        return tuple(dict.fromkeys((*self.documents, *(c for o in self.any_of for c in o))))
+
+    def complete(self, held: Iterable[str]) -> bool:
+        """Every code of `documents` is held and, when there are alternatives, every code of at
+        least one of them."""
+        have = frozenset(held)
+        if not all(code in have for code in self.documents):
+            return False
+        return not self.any_of or any(all(c in have for c in o) for o in self.any_of)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

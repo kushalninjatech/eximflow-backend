@@ -7977,6 +7977,10 @@ EVIDENCE_TASKS: Final[dict[str, str]] = {
         "Closed automatically: every document needed as proof of export for invoice {ref} is on "
         "shipment {shipment}."
     ),
+    # --- #511 evidence alternatives
+    "one_of": "And one of: {options}.",
+    "one_of_only": "Needed, one of: {options}.",
+    # --- end #511
 }
 # --- end #69
 
