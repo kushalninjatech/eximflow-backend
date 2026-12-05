@@ -1,7 +1,7 @@
 """customs exit confirmation: the EXIT_CONFIRMATION document type
 
 Revision ID: 0585
-Revises: 0582
+Revises: 0586
 Create Date: 2026-12-05
 
 Written by hand (#513). `EXIT_CONFIRMATION` ("Customs exit confirmation") is customs' own proof
@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0585"
-down_revision: str | None = "0582"
+down_revision: str | None = "0586"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
