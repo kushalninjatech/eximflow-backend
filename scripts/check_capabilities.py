@@ -16,9 +16,11 @@ The register has one row per Build Map capability (ids 1 to 215). The script fai
 - a file path in any evidence does not exist (missing path). Backend paths are relative to the repository;
   paths prefixed `fe:` are relative to the frontend checkout and are skipped when it cannot be found.
 
-Evidence syntax. Parts are separated by `;` or `,`. In the Backend evidence column a part with a `/` or a
-`.py` suffix is a path and a snake_case word is an operationId; anything else (a note) is ignored. In every
-other evidence a part with a `/` and no spaces is a path. Free words such as `real` or `mock` and screen ids
+Evidence syntax. Parts are separated by `;` or `,`. In the Backend evidence column a path is a part with no
+spaces that starts with tests/, src/, app/, docs/, scripts/ or fe:, or has a `/` or `.py` and a file suffix;
+a snake_case word is an operationId; anything else (a note, `n/a`, a route) is ignored. A `done` cell needs
+at least one path or operationId; Backend `done` also needs a `tests/` path; Frontend and the bracketed
+`done` need a path. Free words such as `real` or `mock` and screen ids
 (`LC-01`) are never checked.
 """
 
@@ -113,8 +115,17 @@ def parts(evidence: str) -> list[str]:
     return [p.strip() for p in re.split(r"[;,]", evidence) if p.strip()]
 
 
+PATH_ROOTS = ("tests/", "src/", "app/", "docs/", "scripts/", FE_PREFIX)
+FILE_SUFFIX_RE = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+
+
 def is_path(part: str) -> bool:
-    return (" " not in part) and ("/" in part or part.endswith(".py"))
+    """A file path: no spaces, and a known root or a file suffix (so `n/a` and routes are not paths)."""
+    if " " in part:
+        return False
+    return part.startswith(PATH_ROOTS) or (
+        ("/" in part or part.endswith(".py")) and FILE_SUFFIX_RE.search(part) is not None
+    )
 
 
 def has_evidence(cell: str) -> bool:
@@ -129,6 +140,10 @@ def paths(evidence: str) -> list[str]:
     return [p for p in parts(evidence) if is_path(p)]
 
 
+def verifiable(evidence: str) -> bool:
+    return bool(paths(evidence) or operation_ids(evidence))
+
+
 def split_bracketed(cell: str) -> tuple[str, str] | None:
     m = BRACKETED_RE.match(cell.strip())
     if m is None:
@@ -137,8 +152,9 @@ def split_bracketed(cell: str) -> tuple[str, str] | None:
 
 
 def find_frontend(explicit: str | None) -> Path | None:
-    candidates: list[str | None] = [explicit] if explicit else []
-    candidates += [
+    if explicit:
+        return Path(explicit).resolve() if (Path(explicit) / "package.json").is_file() else None
+    candidates: list[str | None] = [
         os.environ.get("EXIMFLOW_FRONTEND"),
         str(REPO / ".." / ".." / "eximflow-frontend"),
         str(REPO / ".." / "eximflow-frontend"),
@@ -208,10 +224,20 @@ def check_row(row: Row, known: set[str], repo: Path, frontend: Path | None) -> l
             errors.append(
                 f"{where}: {COLUMNS[index]} status '{c[index]}' is not one of {', '.join(STATUSES)}"
             )
-    if c[BACKEND] == "done" and not has_evidence(c[BACKEND_EVIDENCE]):
-        errors.append(f"{where}: Backend is done but 'Evidence (backend)' is empty")
-    if c[FRONTEND] == "done" and not has_evidence(c[FRONTEND_EVIDENCE]):
-        errors.append(f"{where}: Frontend is done but 'Evidence (frontend)' is empty")
+    if c[BACKEND] == "done":
+        if not has_evidence(c[BACKEND_EVIDENCE]):
+            errors.append(f"{where}: Backend is done but 'Evidence (backend)' is empty")
+        elif not verifiable(c[BACKEND_EVIDENCE]):
+            errors.append(
+                f"{where}: Backend is done but 'Evidence (backend)' has no operationId or path"
+            )
+        elif not any(p.startswith("tests/") for p in paths(c[BACKEND_EVIDENCE])):
+            errors.append(f"{where}: Backend is done but 'Evidence (backend)' has no tests/ path")
+    if c[FRONTEND] == "done":
+        if not has_evidence(c[FRONTEND_EVIDENCE]):
+            errors.append(f"{where}: Frontend is done but 'Evidence (frontend)' is empty")
+        elif not paths(c[FRONTEND_EVIDENCE]):
+            errors.append(f"{where}: Frontend is done but 'Evidence (frontend)' has no path")
 
     evidence_cells: list[tuple[str, str]] = [
         (COLUMNS[BACKEND_EVIDENCE], c[BACKEND_EVIDENCE]),
@@ -228,6 +254,8 @@ def check_row(row: Row, known: set[str], repo: Path, frontend: Path | None) -> l
         status, evidence = split
         if status == "done" and not evidence:
             errors.append(f"{where}: {COLUMNS[index]} is done but has no evidence in brackets")
+        elif status == "done" and not paths(evidence):
+            errors.append(f"{where}: {COLUMNS[index]} is done but its evidence has no path")
         if evidence:
             evidence_cells.append((COLUMNS[index], evidence))
 
@@ -267,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     frontend = find_frontend(args.frontend)
+    if args.frontend and frontend is None:
+        print(f"error: --frontend {args.frontend} has no package.json", file=sys.stderr)
+        return 2
     if frontend is None:
         print("note: frontend checkout not found; 'fe:' paths are not checked", file=sys.stderr)
 

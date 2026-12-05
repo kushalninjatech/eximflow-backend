@@ -28,7 +28,7 @@ def make_row(i: int, **over: str) -> str:
         "Capability": f"Capability {i}",
         "Tier": "Core v1",
         "Backend": "done",
-        "Evidence (backend)": "create_letter_of_credit; scripts/check_capabilities.py",
+        "Evidence (backend)": "create_letter_of_credit; tests/scripts/test_check_capabilities.py",
         "Frontend": "partial",
         "Evidence (frontend)": "LC-01; fe:components/lc; mock",
         "Pack data": "n/a",
@@ -84,6 +84,26 @@ def test_done_without_evidence_fails() -> None:
     assert any("row 14" in e and "no evidence in brackets" in e for e in errors)
 
 
+def test_done_evidence_must_be_verifiable() -> None:
+    row = make_row(30, **{"Evidence (backend)": "see service code"})
+    errors = run(register(replace={30: row}))
+    assert any("row 30" in e and "no operationId or path" in e for e in errors)
+    row = make_row(31, **{"Evidence (backend)": "create_letter_of_credit"})
+    errors = run(register(replace={31: row}))
+    assert any("row 31" in e and "no tests/ path" in e for e in errors)
+    row = make_row(32, **{"Proof (AI-off e2e)": "done (shipped)"})
+    errors = run(register(replace={32: row}))
+    assert any("row 32" in e and "evidence has no path" in e for e in errors)
+    row = make_row(33, Frontend="done", **{"Evidence (frontend)": "LC-01; real"})
+    errors = run(register(replace={33: row}))
+    assert any("row 33" in e and "Frontend is done" in e and "no path" in e for e in errors)
+
+
+def test_routes_and_ids_are_not_paths() -> None:
+    row = make_row(34, **{"Evidence (frontend)": "n/a; /payments/invoices; LC-01/02; mock"})
+    assert run(register(replace={34: row})) == []
+
+
 def test_partial_and_none_need_no_evidence() -> None:
     row = make_row(
         15, Backend="partial", **{"Evidence (backend)": "—", "Proof (AI-off e2e)": "none"}
@@ -95,7 +115,7 @@ def test_an_unknown_operation_id_fails() -> None:
     row = make_row(
         16,
         **{
-            "Evidence (backend)": "create_letter_of_credit, nope_not_there; scripts/check_capabilities.py"
+            "Evidence (backend)": "create_letter_of_credit, nope_not_there; tests/scripts/test_check_capabilities.py"
         },
     )
     errors = run(register(replace={16: row}))
@@ -134,7 +154,13 @@ def test_an_empty_cell_and_a_wrong_header_fail() -> None:
     assert any("header is not the exact column list" in e for e in errors)
 
 
-def test_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_exit_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("EXIMFLOW_FRONTEND", raising=False)
+    monkeypatch.setattr(cc, "find_frontend", lambda explicit: tmp_path if explicit else None)
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "components" / "lc").mkdir(parents=True)
     openapi = tmp_path / "openapi.json"
     openapi.write_text(
         json.dumps({"paths": {"/x": {"get": {"operationId": "create_letter_of_credit"}}}}),
@@ -147,3 +173,22 @@ def test_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     assert cc.main([str(reg), "--openapi", str(openapi)]) == 1
     assert "missing rows: 3" in capsys.readouterr().err
     assert cc.main([str(tmp_path / "none.md"), "--openapi", str(openapi)]) == 2
+
+
+def test_find_frontend_is_strict_about_an_explicit_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EXIMFLOW_FRONTEND", str(tmp_path))
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert cc.find_frontend(str(empty)) is None  # no fallback to the environment
+    assert cc.find_frontend(str(tmp_path)) == tmp_path.resolve()
+
+
+def test_an_explicit_frontend_that_is_not_a_checkout_exits_2(tmp_path: Path) -> None:
+    openapi = tmp_path / "openapi.json"
+    openapi.write_text("{}", encoding="utf-8")
+    reg = tmp_path / "register.md"
+    reg.write_text(register(), encoding="utf-8")
+    assert cc.main([str(reg), "--openapi", str(openapi), "--frontend", str(tmp_path)]) == 2

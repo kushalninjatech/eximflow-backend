@@ -22,7 +22,7 @@ ID, Layer, Capability and Tier come from the [BUILD_PLAN](../BUILD_PLAN.md) appe
 
 Rules: `done` requires evidence in the column it claims; no evidence means `none` or `partial`. `none` and `n/a` need none. Pack data, AI twin and Proof use `n/a` where the capability has no such part. Rows of the AI layer have Proof `n/a` (the AI is the capability; its AI-off proof is the switch test in row 185).
 
-`Owner epic` is the E01 to E14 epic (issues #2 to #15) that holds the remaining work, taken from the backend gap, the epics of the screens that are not `Built-real`, and E04 where the proof is missing; `—` when everything is done. `Notes` carries anything the columns cannot (a re-baseline against the old appendix, an open ticket).
+`Owner epic` is the E01 to E14 epic (issues #2 to #15) that holds the remaining work, taken from the backend gap, the epics of the screens that are not `Built-real`, and E04 where the proof is missing; `—` when everything is done. Non-code business rows (all statuses `n/a`) keep the epic that owns the work. `Notes` carries anything the columns cannot (a re-baseline against the old appendix, an open ticket).
 
 Evidence syntax: parts separated by `;` or `,`. In the backend evidence a snake_case word is an operationId, a part with `/` or `.py` is a path. Paths prefixed `fe:` are in the frontend checkout.
 
