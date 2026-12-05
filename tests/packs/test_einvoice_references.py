@@ -4,11 +4,6 @@ Italy's SDI row (to verify) is edited in place; the verified AE and EG rows are 
 proposed labels and patterns are verify notes plus register entries for the expert. India's IRN
 proposals were applied to its verified row on an owner decision (#526, test_in_irn_reference.py).
 VN's row was restated on Decree 254/2026 and unlinked from its export treatment by #525
-
-
-Italy's SDI row (to verify) is edited in place; the verified AE, EG and IN rows are not: their
-proposed labels and patterns are verify notes plus register entries for the expert. VN's row was
-restated on Decree 254/2026 and unlinked from its export treatment by #525
 (tests/packs/test_vn_einvoice.py).
 """
 
@@ -52,24 +47,6 @@ ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
         (
             "https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/",
             "https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/",
-        ),
-    ),
-    "IN-IRN-PATTERN": (
-        "app/packs/in_/facts.py",
-        "IRN is 64 hexadecimal characters",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
-            "https://einvoice1.gst.gov.in/Documents/GST_eInvoiceSystemDetailedOverview.pdf",
-            "https://einvoice1.gst.gov.in/Documents/SampleJson.json",
-        ),
-    ),
-    "IN-IRN-SEZ-SUPPLIES": (
-        "app/packs/in_/facts.py",
-        "SEZ supplies (SEZWP/SEZWOP) are in the IRN schema",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
         ),
     ),
 }
