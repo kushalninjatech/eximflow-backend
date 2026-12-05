@@ -184,7 +184,7 @@ class ReceivablesService:
                 invoice, taken_on=tenant_today(tenant)
             )
             await self._r.invoices.flush()
-        event ="invoice.drafted" if draft else "invoice.issued"
+        event = "invoice.drafted" if draft else "invoice.issued"
         if not draft:
             await schedule_collection(self._ctx, self._l, invoice, tenant)
         await self._l.audit.record(

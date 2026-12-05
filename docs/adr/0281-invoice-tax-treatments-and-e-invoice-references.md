@@ -103,3 +103,40 @@ stay out of scope until a ticket adds tax lines.
   person sees why instead of silently getting another treatment.
 - A treatment chosen on a draft is not re-checked when the issue date or buyer later changes; the
   finalise checks (wave 1) validate it against the snapshot they take.
+
+## Amendment: finalise checks (#60, 2026-12-05)
+
+1. **Where.** `POST /invoices/{id}/finalize` runs the checks after its existing checks (status,
+   order, shipment, screening holds) and after applying the `issue_date` it was given, before the
+   invoice is numbered. `POST /invoices` with `draft=false` runs the same checks after storing the
+   treatment. The pure part is `app/services/invoice_tax/checks.py` (`problems`, `snapshot`); its
+   `InvoiceTaxGate` loads the inputs. A refusal rolls the whole write back: no number is used and
+   no issued invoice is created.
+2. **What, in order.** Treatment present (when `treatment_required`) → every
+   `required_registrations` code held by the invoice's legal entity, not archived, with
+   `valid_from <= issue_date <= valid_to` (open-ended where null; any location of the entity) →
+   every `buyer_ids` type on the buyer party, accepted by the **buyer's** country pack
+   (`assess_tax_id`, not `invalid`) → when the treatment names an `e_invoice` scheme and the
+   entity is in scope of it on the issue date (`EInvoicingService.in_scope`, the stated answer),
+   a reference recorded on the invoice for that scheme. The reference itself was checked against
+   the scheme's pattern when it was recorded (§8); it isn't re-validated here.
+3. **One 422.** Every unmet condition is returned together: `invoice_tax_requirements_unmet`,
+   `details.problems[]` with `kind` `treatment_missing`, `registration_missing`,
+   `registration_expired` (+ `valid_to`, the latest end date of that type before the issue date),
+   `buyer_id_missing`, `buyer_id_invalid` (+ `value` as stored) or
+   `e_invoice_reference_missing` (+ `scheme`). A registration that hasn't started yet on the issue
+   date is `registration_missing`. Every problem that comes from a treatment also carries
+   `fact_status` and `verify`: a `to_verify` rule still refuses and says it is a rule to verify
+   (ADR 0230 §6).
+4. **Treatment missing.** A stored code that is no longer a treatment of the seller pack in force
+   on the (final) issue date for the invoice's direction counts as missing: the person picks
+   again. A pack with no treatments in force for the direction asks for nothing and finalises as
+   before (no snapshot).
+5. **Destination is not re-checked.** A supply to a special zone is never inferred (§3, §6), so a
+   person may issue an `abroad`/`special_zone` treatment to a `domestic` buyer; the finalise
+   checks enforce the treatment's stated conditions (registrations, buyer ids, e-invoice
+   reference), which is where buyer registration is re-checked.
+6. **Snapshot.** On success `invoices.tax_treatment` =
+   `{code, name, effect, legal_basis, legend, legend_verbatim, status, sources, taken_on}`;
+   `taken_on` is the tenant's date at issue. The API's `TaxTreatmentSnapshot` keeps the keys of
+   §1 (`taken_on` is stored, not yet returned).
