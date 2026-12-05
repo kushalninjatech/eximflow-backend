@@ -1,7 +1,7 @@
 """cloud drives: connected drives, shipment folders, uploaded document versions
 
 Revision ID: 0535
-Revises: 0560
+Revises: 0359
 Create Date: 2026-12-06
 
 Written by hand (#332, ADR 0418).
@@ -33,7 +33,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0535"
-down_revision: str | None = "0560"
+down_revision: str | None = "0359"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
