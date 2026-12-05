@@ -24,6 +24,7 @@ from app.ai.schemas.intake import (
 )
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
+from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
 from app.ai.schemas.transcript import Transcript
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
@@ -43,6 +44,8 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "desk_selection.v1": DeskSelection,
     "buyer_po_extraction.v1": BuyerPoExtraction,
     "coa_reading.v1": CoaReading,
+    # --- #56 swift_text
+    "swift_text.v1": SwiftText,
 }
 
 

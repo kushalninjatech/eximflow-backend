@@ -46,6 +46,8 @@ class ReadAllResult(BaseModel):
 class ChannelChoice(StrictModel):
     in_app: bool = True
     email: bool = False
+    # --- #98 web push: left out, the kind keeps its default.
+    push: bool | None = None
 
 
 class KindPreferenceRead(BaseModel):
@@ -53,6 +55,7 @@ class KindPreferenceRead(BaseModel):
     label: str
     in_app: bool
     email: bool
+    push: bool = False
 
 
 class NotificationPreferencesRead(BaseModel):
@@ -60,6 +63,7 @@ class NotificationPreferencesRead(BaseModel):
     daily_digest: bool
     digest_hour: int
     email_available: bool
+    push_available: bool = False
     version: int
 
 
