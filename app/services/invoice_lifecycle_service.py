@@ -218,6 +218,12 @@ class InvoiceLifecycleService:
                 invoice.due_date = data.issue_date + timedelta(days=invoice.payment_terms_days)
             if invoice.due_date < invoice.issue_date:
                 raise UnprocessableError("The due date can't be before the issue date.")
+        # --- #60 invoice tax: the treatment's conditions on the issue date, then its snapshot.
+        from app.services.invoice_tax.checks import InvoiceTaxGate
+
+        await InvoiceTaxGate(self._ctx, self._r.invoices.db).issue(
+            invoice, taken_on=tenant_today(await self._tenant())
+        )
         invoice.ref = await self._receivables.next_ref(
             kind, so, exclude=invoice.id, shipment=invoice.shipment_id
         )

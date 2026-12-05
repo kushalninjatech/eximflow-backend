@@ -7943,3 +7943,14 @@ SUBJECT_LABELS.update({"bank_guarantee": "Bank guarantee"})
 # The activity feed reads `EVENT_LINES`, not a payload label.
 EVENT_LINES.update(BANK_GUARANTEE_EVENTS)
 TIMER_KIND_LABELS.update({"guarantee_deadline": "a bank guarantee reaching a deadline"})
+
+
+# --- #60 invoice finalise tax checks (ADR 0281 amendment)
+PAYMENTS.update(
+    {
+        "invoice_tax_requirements_unmet": (
+            "This invoice can't be issued under its tax treatment yet. Fix each problem listed "
+            "(a registration, the buyer's tax id or the e-invoice reference) and issue it again."
+        ),
+    }
+)
