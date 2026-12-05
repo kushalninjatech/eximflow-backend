@@ -1,7 +1,7 @@
 """Tracking providers available in this process (ADR 0004, 0055). One registry per process.
 
 Terminal49 is enabled when `TERMINAL49_API_KEY` is set, a DCSA endpoint when `DCSA_TNT_BASE_URL`
-is set, and the fake only in development and test. `TRACKING_PROVIDER` names the default for new
+is set, ShipsGo when `SHIPSGO_API_KEY` is set (#321), and the fake only in development and test. `TRACKING_PROVIDER` names the default for new
 subscriptions; in development/test it falls back to the fake when the named one isn't configured.
 """
 
@@ -48,6 +48,17 @@ def build_tracking_providers(settings: Settings) -> TrackingProviders:
             api_key=key.get_secret_value() if key else None,
             webhook_secret=secret.get_secret_value() if secret else None,
         )
+    # --- #321 shipsgo
+    if settings.shipsgo_api_key is not None:
+        from app.clients.tracking.shipsgo import ShipsGoProvider
+
+        shipsgo_secret = settings.shipsgo_webhook_secret
+        providers[TrackingProviderName.SHIPSGO.value] = ShipsGoProvider(
+            settings.shipsgo_api_key.get_secret_value(),
+            webhook_secret=shipsgo_secret.get_secret_value() if shipsgo_secret else None,
+            base_url=settings.shipsgo_base_url,
+        )
+    # --- end #321 shipsgo
     if settings.allows_fakes:
         from app.clients.tracking.fake import FakeTrackingProvider
 

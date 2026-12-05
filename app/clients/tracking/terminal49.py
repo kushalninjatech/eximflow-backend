@@ -17,7 +17,12 @@ catalog, payload examples):
 - Webhooks: header `X-T49-Webhook-Signature` = hex HMAC-SHA256 of the raw body keyed with the
   webhook's secret. `data.id` is the notification id (idempotency key); retried up to 12 times.
 
-Unverified details are marked `TODO(verify)`.
+Re-verified on 2026-12-06 (ticket #320) against the published OpenAPI document
+https://terminal49.com/docs/openapi.json ("Terminal49 API Reference", version 0.2.0) and the guides
+under https://terminal49.com/docs/api-docs/ (in-depth-guides/webhooks, in-depth-guides/
+tracking-request-lifecycle, webhooks/best-practices, useful-info/webhook-events-examples). The
+documented example payloads are the fixtures in `tests/clients/tracking/fixtures/`.
+What the docs leave open stays marked and is listed in `docs/reference/verify_register.yaml`.
 """
 
 from __future__ import annotations
@@ -255,11 +260,18 @@ def event_from_resource(
     rid = _str(resource.get("id"))
     if at is None or rid is None:
         return None
+    # A transport event Terminal49 withdrew (a carrier or terminal correction) is listed by
+    # GET /containers/{id}/transport_events with `invalidated_at` set (OpenAPI 0.2.0, accessed
+    # 2026-12-06); its replacement points back through `previous_version`. Never record a withdrawn one.
+    if attrs.get("invalidated_at"):
+        return None
     vessel = _obj(included.get(_rel_id(resource, "vessel")).get("attributes"))
     location = _obj(included.get(_rel_id(resource, "location")).get("attributes"))
     container = _obj(included.get(_rel_id(resource, "container")).get("attributes"))
     # An estimate keeps its id while its time changes; each new time is a new event for us.
-    # TODO(verify): whether Terminal49 issues a new estimated_event id per change.
+    # TODO(verify): whether Terminal49 issues a new estimated_event id per change. The webhook guide
+    # (accessed 2026-12-06) says only that each ETA change sends a notification referencing an
+    # `estimated_event`; keying by time is safe whichever way it behaves (see verify_register.yaml).
     event_id = f"{rid}:{at.isoformat()}" if mapping.classifier is EST else rid
     raw: dict[str, JsonValue] = {
         "id": rid,
@@ -458,8 +470,8 @@ class Terminal49Provider:
             transport=self._transport,
             headers={
                 "Authorization": f"Token {self._api_key}",
-                # TODO(verify): whether the API requires `application/vnd.api+json`; the examples
-                # send plain JSON.
+                # The OpenAPI document (0.2.0, accessed 2026-12-06) declares `application/json` as
+                # the only request and response media type of every operation we call.
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             },
@@ -489,8 +501,10 @@ class Terminal49Provider:
             attributes["scac"] = request.carrier_scac
         else:
             attributes["auto_detect_vocc_scac"] = True
-        # TODO(verify): how Terminal49 answers a second request for a number already tracked
-        # (a crash between its 201 and our commit retries the request).
+        # The create call documents only 201 and 422 (+429). A request for a shipment that already
+        # exists ends `failed` with `failed_reason: "duplicate"` ("Tracking request lifecycle",
+        # accessed 2026-12-06), so a crash-retry shows up as a failed subscription, not as an HTTP
+        # error; `STATUS_MAP` carries it through as failed.
         try:
             async with self._client() as client:
                 response = await client.post(
@@ -554,8 +568,9 @@ class Terminal49Provider:
             cid = _str(container.get("id"))
             if cid is None:
                 continue
-            # TODO(verify): accepted `include` names for transport events (the spec lists none;
-            # the relationships are `vessel` and `location`).
+            # `include` is a comma-delimited list of the transport_event relationships (OpenAPI
+            # 0.2.0, GET /containers/{id}/transport_events, accessed 2026-12-06): shipment,
+            # container, vessel, location, terminal, previous_version.
             url: str | None = f"/containers/{cid}/transport_events"
             params: dict[str, str] | None = {"include": "vessel,location"}
             while url:
@@ -581,18 +596,40 @@ class Terminal49Provider:
         )
 
     async def unsubscribe(self, ref: SubscriptionRef) -> None:
-        if ref.external_ref is None:
-            # TODO(verify): the "cancel a tracking request" endpoint's method and path; until then
-            # an unlinked request is left to fail or expire at the provider.
-            return
         try:
             async with self._client() as client:
-                response = await client.patch(f"/shipments/{ref.external_ref}/stop_tracking")
+                if ref.external_ref is not None:
+                    response = await client.patch(f"/shipments/{ref.external_ref}/stop_tracking")
+                    if response.status_code != 404:
+                        self._check(response)
+                elif ref.external_id is not None:
+                    await self._cancel_request(client, ref.external_id)
         except httpx.HTTPError as exc:
             raise TrackingError(f"terminal49 unreachable: {type(exc).__name__}") from exc
+
+    async def _cancel_request(self, client: httpx.AsyncClient, request_id: str) -> None:
+        """`PATCH /tracking_requests/{id}/cancel` (OpenAPI 0.2.0, accessed 2026-12-06).
+
+        Only a `pending` or `awaiting_manifest` request can be cancelled; any other status (and a
+        request of another account) answers 422, and an unknown id answers 500, not 404. A 422 can
+        mean the shipment now exists, so then the shipment is looked up and stopped instead.
+        """
+        response = await client.patch(f"/tracking_requests/{request_id}/cancel")
         if response.status_code == 404:
             return
-        self._check(response)
+        if response.status_code != 422:
+            self._check(response)
+            return
+        doc = self._check(
+            await client.get(
+                f"/tracking_requests/{request_id}", params={"include": "tracked_object"}
+            )
+        )
+        tracked = _rel_id(_obj(doc.get("data")), "tracked_object")
+        if tracked is not None:
+            stop = await client.patch(f"/shipments/{tracked[1]}/stop_tracking")
+            if stop.status_code != 404:
+                self._check(stop)
 
     def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> None:
         verify_signature(self._secret, body, headers)
