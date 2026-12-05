@@ -334,6 +334,10 @@ class PackCase:
     # Pack facts the case expects (checked against `GET /country-packs/{country}` in step 7).
     pack_facts: PackFacts = PackFacts()
     step_marks: Mapping[str, Mark] = field(default_factory=dict)
+    # --- #497 export control: how step 04 classifies the product and decides its order line
+    # under the seller pack's regime before confirming (None: the pack declares none).
+    export_control: ExportControlCase | None = None
+    # --- end #497
 
     def __post_init__(self) -> None:
         if not _CODE.fullmatch(self.code):
@@ -383,3 +387,19 @@ def pack_fact_problems(case: PackCase, pack: Mapping[str, Any]) -> list[str]:
         if set(stated) != set(expected.ci_languages):
             problems.append(f"CI languages {stated}, expected {expected.ci_languages}")
     return problems
+
+
+# --- #497 export control
+@dataclass(frozen=True)
+class ExportControlCase:
+    """Step 04 under the seller pack's export-control regime: the product's classification
+    (`code`, or the regime's not-listed code when `not_listed`) and the order line's decision,
+    no licence required, with the catch-all answers for a not-listed product."""
+
+    regime: str
+    not_listed: bool
+    code: str | None
+    catch_all: Mapping[str, bool]
+
+
+# --- end #497

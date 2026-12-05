@@ -34,6 +34,7 @@ from app.models.share_link import ShareLink
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.share_link import ShareLinkRepository
 from app.schemas.share_links import ShareLinkCreate
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from app.services.share_link_service import ShareLinkService, may_share_commercial, share_url
 
 TENANT = uuid.uuid4()
@@ -114,6 +115,16 @@ class Rig:
     shipment: FakeShipment
 
 
+class _OpenGate:
+    """The e-invoice send gate (#496) lets everything through here; its own tests cover it."""
+
+    async def require_documents(self, document_ids: Any) -> None:
+        return None
+
+    async def require_shipment(self, shipment_id: Any) -> None:
+        return None
+
+
 def rig(
     role: Role = Role.OPERATIONS,
     *,
@@ -135,6 +146,7 @@ def rig(
         permissions=perms,
         policy=AccessPolicy.build(perms, hidden),
         web_app_url=WEB,
+        send_gate=cast(EInvoiceSendGate, _OpenGate()),
     )
     return Rig(service, links, audit, events, user, shipment)
 

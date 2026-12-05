@@ -12,7 +12,7 @@ The rule behind everything here: **the ticket is the prompt.** An agent (usually
 |---|---|---|
 | **Owner** | Decides product scope, countries, pricing, paid services; approves promotion to `main` | — |
 | **Orchestrator** (lead session, strongest model) | Writes epics and tickets; reserves migration ids and ADR numbers; owns the single-writer files (§5); dispatches agents; pushes branches; opens PRs; reviews; merges to `dev`; promotes `dev → stage → main` | Leaves a ticket ambiguous; merges without the evidence in §8 |
-| **Agent** (Sonnet by default; Opus for tickets labelled `model:opus` or `risk:high`, ADR 0250 decision 10) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Pushes, merges, rebases, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
+| **Agent** (Sonnet by default; Opus for tickets labelled `model:opus` or `risk:high`, ADR 0250 decision 10) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Merges, rebases, pushes anything but its own ticket branch, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
 
 ## 2. Lifecycle and git flow
 
@@ -156,12 +156,12 @@ A fresh-context reviewer (a separate Opus session that never saw the author's re
 | area | `area:backend`, `area:frontend`, `area:packs`, `area:ai`, `area:docs`, `area:ops` |
 | size | `size:S`, `size:M` |
 | wave | `wave:0`, `wave:1`, `wave:2` |
-| model | `model:sonnet` (default), `model:opus` (cross-cutting design, RLS/auth/security, migrations touching many tables, regulatory research) |
+| model | Exactly one per issue. `model:sonnet` (default); `model:opus` (`risk:high`, access control or security, a migration touching 3 or more tables, cross-cutting design, regulatory research whose legal source isn't verified yet); `model:haiku` (mechanical: translations, renames, counts, copy edits, label or data chores; also every `type:epic`, `[INDEX]` and parent tracker, since they are never built) |
 | risk | `risk:high` (auth, tenancy, money movement, approvals, migrations, regulatory facts) |
 | country | `country:<iso2>` for pack work |
 | epic | `epic:<code>` on every ticket of an epic (e.g. `epic:E02`) |
 
-Dispatch query: `is:open label:status:agent-ready -label:status:blocked`.
+Dispatch query: `is:open label:status:agent-ready -label:status:blocked -label:type:epic`. Epics are never dispatched.
 
 ## 10. Country-pack tickets (regulatory facts)
 
