@@ -112,8 +112,6 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "shipments/[^/]+/customs-job/checklists",
         # --- #331 signing certificates (PKCS#12 upload, ADR 0362)
         "company/signatories/[^/]+/signing-certificate",
-
-
         # --- #56 an LC read from a PDF or scan
         "ai/read-swift",
     )
