@@ -750,7 +750,8 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
         {"invoice_number": invoice, "buyer": buyer, "order_number": order,
          "shipment_number": shipment, "currency": "USD", "invoice_date": day_first(-10),
          "due_date": day_first(20), "invoice_amount": "3300.00", "outstanding_amount": "2300.00",
-         "fx_rate": case.fx_rate},
+         # A USD company has no rate to give for a USD invoice (the import refuses one).
+         **({"fx_rate": case.fx_rate} if case.base_currency != "USD" else {})},
     ], as_="finance", created=1)  # fmt: skip
     [lc_row] = await import_open(api, "open_lcs", [
         {"lc_number": lc, "applicant": buyer, "issuing_bank": "Synthetic Handelsbank AG",
@@ -879,13 +880,14 @@ async def test_step_03_enquiry_cost_sheet_quotation_emailed_and_revised(
     api = Api(client, j)
     case = j.case
 
-    # Today's rate for costing (finance keeps the rates).
-    await api.post(
-        "/fx-rates",
-        {"base": "USD", "quote": case.base_currency, "rate": case.fx_rate,
-         "rate_date": TODAY.isoformat()},
-        as_="finance", code=201,
-    )  # fmt: skip
+    # Today's rate for costing (finance keeps the rates); none when the base currency is USD.
+    if case.base_currency != "USD":
+        await api.post(
+            "/fx-rates",
+            {"base": "USD", "quote": case.base_currency, "rate": case.fx_rate,
+             "rate_date": TODAY.isoformat()},
+            as_="finance", code=201,
+        )  # fmt: skip
 
     # ---- the enquiry (ENQ-02)
     enquiry = await api.post(
