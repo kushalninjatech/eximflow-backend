@@ -4212,3 +4212,33 @@ def get_export_control_decision_service(
 
 
 # --- end #116
+
+
+# --- #510 drawdowns by hand (ADR 0455 §5)
+from app.services.export_controls.manual_drawdowns import (  # noqa: E402
+    ManualDrawdownRepositories,
+    ManualDrawdownService,
+)
+
+
+def get_manual_drawdown_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ManualDrawdownService:
+    """Give an export licence drawdown back, or record one by hand (ECL-02)."""
+    return ManualDrawdownService(
+        ctx,
+        ManualDrawdownRepositories(
+            licences=ExportLicenceRepository(db),
+            drawdowns=ExportLicenceDrawdownRepository(db),
+            lookups=ExportControlLookups(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        get_export_licence_service(db, ctx, current),
+        permissions=current.permissions,
+    )
+
+
+# --- end #510
