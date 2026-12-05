@@ -3,6 +3,12 @@
 > Paste this into Claude Code from the repo root, or tell it: "Read CLAUDE.md and docs/BUILD_PROMPT.md, then start milestone M0."
 > Work through the milestones in §16 in order. Each one has acceptance criteria; don't start the next until they pass.
 
+> **Amendments (2026-12-03) — historical brief; these supersede the text below**
+>
+> - **Exports first, imports later** is superseded: both directions from day one on one model (`trade_direction`); see [ADR 0003](adr/0003-global-scope-country-packs-and-cells.md) and [GLOBAL_PLAN](product/GLOBAL_PLAN.md).
+> - **India region by default (ap-south-1)** is superseded: regional cells are parked and a per-tenant region comes later; see ADR 0003 and [ADR 0250](adr/0250-owner-decisions-2026-12.md).
+> - **Milestone order (M0, M1, ...)** is superseded by epics and tickets (`#2` to `#15`); see [BUILD_PLAN](product/BUILD_PLAN.md), [TICKET_STANDARD](agents/TICKET_STANDARD.md) and [HANDOFF](HANDOFF.md).
+
 ---
 
 ## Amendments (2026-12-01) — these override the text below
@@ -51,7 +57,7 @@ How to work:
 
 Small and mid-size exporters and merchant trading houses (5–200 staff). Multi-industry: chemicals (often dangerous goods), pharma APIs, textiles, spices and agri, engineering goods, ceramics, frozen food. Teams are small: an owner, 1–5 ops people, an accountant, sometimes a sales person. They live in email, WhatsApp and Excel, and keep accounts in Tally (or Zoho Books, Busy, SAP B1).
 
-**Exports first.** Imports come later; keep `trade_direction` on shipments so imports can be added without a rewrite.
+**Exports first.** Imports come later; keep `trade_direction` on shipments so imports can be added without a rewrite. *(superseded, see Amendments)*
 
 ### 1.2 The export lifecycle we automate
 
@@ -503,7 +509,7 @@ Every user confirmation or correction writes `feedback` and updates the field's 
 - AuthN/Z: OIDC, short-lived tokens, RBAC + approval limits, per-tenant API keys for the Tally bridge (scoped, rotatable).
 - Secrets in a secret manager; Composio connected-account ids stored, never raw OAuth tokens in our DB unless required.
 - Encryption at rest (DB, storage), TLS everywhere; field-level encryption for bank details.
-- Data residency: India region by default (AWS ap-south-1); document the sub-processors (LLM providers, Composio, tracking provider).
+- Data residency: India region by default (AWS ap-south-1) *(superseded, see Amendments)*; document the sub-processors (LLM providers, Composio, tracking provider).
 - Audit log is append-only; export per tenant; delete per tenant (with retention rules for statutory documents).
 - Dependency and container scanning in CI; OWASP ASVS L2 as the checklist.
 

@@ -408,3 +408,18 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "1.00"
     allow_bank_details: false
+  lc_swift_read:
+    # An LC (MT700) or amendment (MT707) sent as a PDF or scan: SWIFT tags with value + quote;
+    # code assembles and parses the text (#56).
+    tier: fast
+    feature: document_reading
+    mode: structured
+    prompt_version: v1
+    output_schema: swift_text.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: false

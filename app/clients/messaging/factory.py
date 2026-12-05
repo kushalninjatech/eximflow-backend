@@ -109,6 +109,17 @@ def build_action_senders(
     )
     for kind in webhook_sender.kinds:
         senders[kind] = webhook_sender
+    # --- #98 web push (ADR 0432): wired only with VAPID keys; without them nothing is enqueued.
+    from app.clients.push.factory import build_push_client
+
+    push_client = build_push_client(settings)
+    if push_client is not None:
+        from app.services.push_sender import PushDeliverySender
+
+        push_sender = PushDeliverySender(_sessions(sessions), push_client)
+        for kind in push_sender.kinds:
+            senders[kind] = push_sender
+    # --- end #98
     return senders
 
 
