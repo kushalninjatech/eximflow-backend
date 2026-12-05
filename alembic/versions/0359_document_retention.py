@@ -1,7 +1,7 @@
 """documents: retention basis and assumed start (retention per record type)
 
 Revision ID: 0359
-Revises: 0560
+Revises: 0443
 Create Date: 2026-12-06
 
 Written by hand (#73, ADR 0282). When a workspace deletion is requested, every statutory document
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0359"
-down_revision: str | None = "0560"
+down_revision: str | None = "0443"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
