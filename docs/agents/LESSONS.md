@@ -98,7 +98,7 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Symptom:** a verified fact (UAE e-invoicing) went stale; web summaries disagreed on which 2026 decision did what (66 vs 173 vs 168/2026).
 - **Cause:** secondary sites mix up ministerial decisions (scope, timeline, accreditation) with the Cabinet penalties decision.
 - **Fix:** list every PDF on the regulator's legislation page (for the UAE, `mof.gov.ae/en/about-us/initiatives/einvoicing/`), download each with `curl`, read it with `pdftotext -layout`, and check the official guidelines' date and version for anything newer. Quote the article and paragraph in the row.
-- **Rule:** never update a verified row from secondary sources. Cite the primary PDFs in `provenance`, and once the owner decides, remove the register entry that flagged the gap together with its `TODO(verify)` note.
+- **Rule:** never update a verified row from secondary sources. Cite the primary PDFs in `provenance`, and once the owner decides, remove the register entry that flagged the gap together with its TODO-verify note.
 
 ## Build tickets (core modules)
 
