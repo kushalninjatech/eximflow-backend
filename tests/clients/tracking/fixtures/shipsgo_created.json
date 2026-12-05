@@ -1,0 +1,9 @@
+{
+  "message": "SUCCESS",
+  "shipment": {
+    "id": 1001,
+    "reference": "11111111-2222-4333-8444-555555555555",
+    "booking_number": null,
+    "container_number": "CSQU3054383"
+  }
+}
