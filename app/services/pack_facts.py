@@ -67,6 +67,7 @@ def _deadline(d: Deadline | None) -> DeadlineRead | None:
         months=d.months,
         day_count=d.day_count,
         end_of_month=d.end_of_month,
+        day_of_month=d.day_of_month,
         rule=d.rule,
     )
 
