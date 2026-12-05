@@ -1,7 +1,7 @@
 """PDF signer factory — `SIGNING_PROVIDER=local|fake` (fake: development/test only, ADR 0362).
 
-TODO(verify): cloud signing services and remote HSMs (E11, #12) add adapters here; their APIs
-must be checked against the providers' current docs when they are written.
+Cloud signing services and remote HSMs (E11, #12) add their adapters here, each checked against
+its provider's current docs when it is written.
 """
 
 from __future__ import annotations
