@@ -1,6 +1,6 @@
 """tracking: allow `shipsgo` as a provider name (ADR 0415)
 
-Revision ID: 0415
+Revision ID: 0587
 Revises: 0585
 Create Date: 2026-12-06
 
@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0415"
+revision: str = "0587"
 down_revision: str | None = "0585"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
