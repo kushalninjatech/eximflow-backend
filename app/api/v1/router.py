@@ -456,3 +456,10 @@ from app.api.v1.endpoints import job_work  # noqa: E402
 
 api_router.include_router(job_work.router)
 # --- end #301
+
+
+# --- #98 web push (ADR 0432)
+from app.api.v1.endpoints import push  # noqa: E402
+
+api_router.include_router(push.router)
+# --- end #98

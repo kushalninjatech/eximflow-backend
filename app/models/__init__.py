@@ -713,3 +713,9 @@ __all__ += [
     "JobWorkReceiptLine",
 ]
 # --- end #301
+
+# --- #98 web push subscriptions (ADR 0432)
+from app.models.push_subscription import PushSubscription  # noqa: E402
+
+__all__ += ["PushSubscription"]
+# --- end #98

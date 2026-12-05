@@ -3717,6 +3717,18 @@ items:
       - {path: app/packs/eu/pl_evidence.py, text: "Polish quarterly filers (art. 99 ust. 2 and 3)"}
   # --- end #515
 
+  # --- #98 web push (ADR 0432)
+  - id: ENG-WEB-PUSH-LIVE
+    country: global
+    topic: Web push against the real push services (FCM, Mozilla autopush, Apple) with our VAPID keys
+    assumed: pywebpush 2.5.0 signs with VAPID and encrypts with aes128gcm so every browser's push service accepts it (tested against a local key pair and a stubbed HTTP call only); 404 and 410 mean the subscription is gone.
+    used_in: Browser push notifications for approvals, cut-offs, overdue payments and mentions (`notification.push`).
+    why: A rejected key or a changed status code would silently stop every push, or keep sending to dead devices.
+    source: RFC 8030, RFC 8291, RFC 8292; a test push from a staging deployment to Chrome, Firefox and Safari with the production VAPID key pair.
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0432-*.md, text: "behaviour against a real push service"}
+  # --- end #98
   # --- #321 shipsgo
   - id: ENG-SHIPSGO
     country: global

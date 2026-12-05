@@ -483,6 +483,24 @@ class Settings(BaseSettings):
     clamav_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
     # --- end #89
 
+    # --- #98 web push (ADR 0432): VAPID keys. Without both keys the channel is off, no error.
+    web_push_vapid_public_key: str | None = None
+    web_push_vapid_private_key: SecretStr | None = None
+    # A `mailto:` address (or https URL) the push services can reach us on (RFC 8292 `sub`).
+    web_push_subject: str | None = None
+    web_push_timeout_s: float = Field(default=10.0, gt=0)
+
+    @property
+    def web_push_enabled(self) -> bool:
+        """Push is on only with both VAPID keys and a subject."""
+        return bool(
+            self.web_push_vapid_public_key
+            and self.web_push_subject
+            and self.web_push_vapid_private_key is not None
+            and self.web_push_vapid_private_key.get_secret_value()
+        )
+
+    # --- end #98
     # --- #320 tracking: DCSA Track & Trace endpoints per carrier (JSON in DCSA_TNT_CARRIERS, keyed
     # by the carrier's SCAC). The single DCSA_TNT_BASE_URL above stays the fallback.
     dcsa_tnt_carriers: dict[str, DcsaCarrierSettings] = Field(default_factory=dict)
