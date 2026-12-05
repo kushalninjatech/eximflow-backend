@@ -506,6 +506,13 @@ class Settings(BaseSettings):
     dcsa_tnt_carriers: dict[str, DcsaCarrierSettings] = Field(default_factory=dict)
     # --- end #320
 
+    # --- #331 signing (ADR 0362): PDFs are signed in process with the signatory's uploaded
+    # certificate (`local`, pyHanko) or marked by the fake (development/test only).
+    signing_provider: Literal["local", "fake"] = "local"
+    # Largest PKCS#12 archive accepted at upload (a key, a certificate and its chain).
+    signing_certificate_max_bytes: int = Field(default=256 * 1024, ge=1024)
+    # --- end #331
+
 
 class DcsaCarrierSettings(BaseModel):
     """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
