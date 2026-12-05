@@ -1,7 +1,7 @@
 """the sales analysis report: report keys, and the salesperson on parties and sales orders
 
 Revision ID: 0538
-Revises: 0582
+Revises: 0583
 Create Date: 2026-12-05
 
 Written by hand (ticket #299, ADR 0394 Sales section).
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0538"
-down_revision: str | None = "0582"
+down_revision: str | None = "0583"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
