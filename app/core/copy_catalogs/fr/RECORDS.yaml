@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+untitled: "Enregistrement sans titre"
+no_access: "Vous n'avez pas accès à ce type d'enregistrement."
+subject_not_found: "Nous n'avons pas trouvé cet enregistrement."
+subject_archived: "Cet enregistrement est archivé. Restaurez-le d'abord."
+subject_pair: "Indiquez ensemble le type et l'identifiant de l'enregistrement."

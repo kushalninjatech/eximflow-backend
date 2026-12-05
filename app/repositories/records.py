@@ -388,6 +388,8 @@ class Member:
     # The member's access: their custom role's when one is assigned (ADR 0145), else the fixed
     # role's. None (direct construction) means the fixed role's.
     access: AccessPolicy | None = None
+    # --- #338 languages: the profile language notifications for this member are written in.
+    language: str | None = None
 
     @property
     def policy(self) -> AccessPolicy:
@@ -422,7 +424,7 @@ class MemberDirectory:
             (live.permissions, live.hidden_fields) if live is not None else None,
             custom_assigned=m.custom_role_id is not None,
         )
-        return Member(u.id, role, u.email, u.full_name, u.timezone, access)
+        return Member(u.id, role, u.email, u.full_name, u.timezone, access, u.locale)
 
     async def by_ids(self, user_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Member]:
         if not user_ids:

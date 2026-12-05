@@ -725,3 +725,10 @@ from app.models.drive import DriveConnection, DriveUpload, ShipmentDriveSync  # 
 
 __all__ += ["DriveConnection", "DriveUpload", "ShipmentDriveSync"]
 # --- end #332
+
+
+# --- #331 signing certificates (ADR 0362)
+from app.models.signing_certificate import SigningCertificate  # noqa: E402
+
+__all__ += ["SigningCertificate"]
+# --- end #331

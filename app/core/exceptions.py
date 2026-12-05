@@ -243,6 +243,7 @@ def problem(
         body["traceId"] = trace_id
     if extra:
         body.update(extra)
+    _localize_problem(body, error_class)  # --- #338 languages
     return JSONResponse(body, status_code=http_status, media_type=PROBLEM_MEDIA_TYPE)
 
 
@@ -358,3 +359,30 @@ async def scanner_unavailable_handler(request: Request, exc: Exception) -> JSONR
         request,
         {"details": {"code": SCANNER_UNAVAILABLE}},
     )
+
+
+# --- #338 languages (ADR 0419)
+from app.core.localization import (  # noqa: E402
+    DEFAULT_LANGUAGE,
+    LocalizedGroup,
+    current_language,
+)
+
+# The problem titles as a copy group, so a catalog can translate them (keys: the `type` slugs).
+PROBLEM_TITLES: LocalizedGroup[str] = LocalizedGroup(
+    "PROBLEM_TITLES", {error_class.value: title for error_class, title in _TITLES.items()}
+)
+
+
+def _localize_problem(body: dict[str, Any], error_class: ErrorClass) -> None:
+    """A problem answered in another language than English carries its translated title and
+    `lang`; English problems stay byte-identical. `type`, `status` and every `code` never
+    change: clients key on codes, never on text."""
+    language = current_language()
+    if language == DEFAULT_LANGUAGE:
+        return
+    body["title"] = PROBLEM_TITLES[error_class.value]
+    body["lang"] = language
+
+
+# --- end #338

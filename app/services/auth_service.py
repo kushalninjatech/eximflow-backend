@@ -25,6 +25,7 @@ from app.core.access_policy import AccessPolicy, member_policy
 from app.core.config import Settings, get_settings
 from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
+from app.core.localization import use_member_language
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.entities import EntityForbiddenError
@@ -121,6 +122,7 @@ class _Account:
     email: str
     tenant_id: uuid.UUID
     require_two_factor: bool
+    locale: str | None = None  # --- #338 languages: the member's profile language
 
 
 @dataclass(frozen=True)
@@ -194,6 +196,7 @@ class AuthService:
             )
 
         structlog.contextvars.bind_contextvars(user_id=str(user_id), tenant_id=str(tenant_id))
+        use_member_language(account.locale)  # --- #338 languages (ADR 0419)
         return CurrentUser(
             user_id=user_id,
             tenant_id=tenant_id,
@@ -227,7 +230,7 @@ class AuthService:
             raise PermissionDeniedError(copy.DATA_RIGHTS["workspace_deleted"])
         if tenant.status != TenantStatus.ACTIVE:
             raise PermissionDeniedError("This workspace is suspended.")
-        return _Account(user.id, user.email, tenant.id, tenant.require_two_factor)
+        return _Account(user.id, user.email, tenant.id, tenant.require_two_factor, user.locale)
 
     async def _access(
         self, s: DbSession, membership: Membership, entity_id: uuid.UUID | None

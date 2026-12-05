@@ -110,6 +110,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "workspace/letterhead",
         "me/signature",
         "shipments/[^/]+/customs-job/checklists",
+        # --- #331 signing certificates (PKCS#12 upload, ADR 0362)
+        "company/signatories/[^/]+/signing-certificate",
         # --- #56 an LC read from a PDF or scan
         "ai/read-swift",
     )
@@ -198,6 +200,13 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
     app.add_middleware(RequestContextMiddleware)
+    # --- #338 languages: copy in the member's / Accept-Language's language (ADR 0419).
+    from app.api.middleware.language import LanguageMiddleware
+    from app.core.localization import install as install_copy_catalogs
+
+    install_copy_catalogs()
+    app.add_middleware(LanguageMiddleware)
+    # --- end #338
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     install_openapi(app)
 

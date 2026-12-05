@@ -367,6 +367,11 @@ class Settings(BaseSettings):
     # `fake` is a fixed development/test key. A KMS adapter replaces `local` in cells (ADR 0069).
     field_encryption_provider: str = "fake"
     field_encryption_keys: SecretStr | None = None
+    # `aws_kms` (ADR 0430): the KMS key (key ARN, alias name or alias ARN) data keys are wrapped
+    # with, and its region (blank: boto3's default). Credentials come from the default chain. With
+    # FIELD_ENCRYPTION_KEYS also set, values wrapped by that keyring still decrypt (migration).
+    field_encryption_kms_key_id: str | None = None
+    field_encryption_kms_region: str | None = None
 
     # Tenant data rights (ADR 0068): export archives and scheduled deletion.
     data_export_url_ttl_s: int = 900
@@ -505,6 +510,13 @@ class Settings(BaseSettings):
     # by the carrier's SCAC). The single DCSA_TNT_BASE_URL above stays the fallback.
     dcsa_tnt_carriers: dict[str, DcsaCarrierSettings] = Field(default_factory=dict)
     # --- end #320
+
+    # --- #331 signing (ADR 0362): PDFs are signed in process with the signatory's uploaded
+    # certificate (`local`, pyHanko) or marked by the fake (development/test only).
+    signing_provider: Literal["local", "fake"] = "local"
+    # Largest PKCS#12 archive accepted at upload (a key, a certificate and its chain).
+    signing_certificate_max_bytes: int = Field(default=256 * 1024, ge=1024)
+    # --- end #331
 
 
 class DcsaCarrierSettings(BaseModel):

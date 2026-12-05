@@ -22,6 +22,7 @@ from app.core import copy
 from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
 from app.core.constants import ActorType
+from app.core.localization import copy_language
 from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
@@ -546,7 +547,6 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
     costly = await _cost_bearing(scope, drafts)
     for draft in drafts:
         params = {**draft.params, "actor": _actor_name(actor, event)}
-        title, body = render(draft.kind, params)
         for recipient in dict.fromkeys(draft.recipients):
             member = members.get(recipient)
             if member is None or recipient == event.actor_id or not _may_read(member, draft):
@@ -561,6 +561,10 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
             )
             if not (in_app or email or subscriptions):
                 continue
+            # --- #338 languages: in the recipient's language, never the actor's (ADR 0419).
+            with copy_language(member.language):
+                title, body = render(draft.kind, params)
+                footer = copy.NOTIFICATIONS["email_footer"]
             row = await notifications.add_once(
                 Notification(
                     tenant_id=ctx.tenant_id,
@@ -595,9 +599,7 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
                     payload={
                         "to": member.email,
                         "subject": title,
-                        "body_text": "\n\n".join(
-                            p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                        ),
+                        "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                         "summary": title,
                         "notification_id": str(row.id),
                     },

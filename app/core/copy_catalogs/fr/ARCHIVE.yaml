@@ -1,0 +1,8 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+blocked: "Il est encore utilisé par des travaux en cours. Terminez-les ou annulez-les d'abord."
+not_archived: "Cet enregistrement n'est pas archivé."
+admins_only: "Seuls les administrateurs de l'espace de travail peuvent voir les enregistrements archivés."
+sku_taken: "Un autre produit utilise déjà ce SKU. Modifiez l'un des deux d'abord."
+code_taken: "Un autre ensemble de règles utilise déjà ce code. Modifiez l'un des deux d'abord."
+template_taken: "Un autre modèle a déjà ce type, cette variante et cette langue."

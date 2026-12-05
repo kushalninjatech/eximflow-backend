@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.constants import AuditAction
 from app.core.exceptions import NotFoundError
 from app.core.http import ensure_version
+from app.core.localization import copy_language, english
 from app.core.record_constants import (
     DIGEST_EMAIL_SUBJECT,
     NOTIFICATION_EMAIL_KIND,
@@ -162,7 +163,7 @@ class NotificationService:
                 action=AuditAction.UPDATE,
                 subject_type=PREFERENCES_SUBJECT,
                 subject_id=row.id,
-                summary=copy.NOTIFICATIONS["preferences_updated"],
+                summary=english(copy.NOTIFICATIONS, "preferences_updated"),  # shared log: English
                 changes=changes,
             )
         if row.daily_digest:
@@ -232,10 +233,12 @@ class NotificationService:
         )
         if not rows:
             return 0
-        subject = copy.NOTIFICATIONS["digest_subject"].format(count=len(rows))
-        lines = [copy.NOTIFICATIONS["digest_intro"], ""]
-        lines += [copy.NOTIFICATIONS["digest_line"].format(title=r.title) for r in rows]
-        lines += ["", copy.NOTIFICATIONS["email_footer"]]
+        # --- #338 languages: in the member's own language (ADR 0419).
+        with copy_language(member.language):
+            subject = copy.NOTIFICATIONS["digest_subject"].format(count=len(rows))
+            lines = [copy.NOTIFICATIONS["digest_intro"], ""]
+            lines += [copy.NOTIFICATIONS["digest_line"].format(title=r.title) for r in rows]
+            lines += ["", copy.NOTIFICATIONS["email_footer"]]
         await self._outbox.enqueue(
             tenant_id=self._ctx.tenant_id,
             kind=NOTIFICATION_EMAIL_KIND,
