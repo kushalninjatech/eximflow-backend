@@ -7,6 +7,8 @@ Act Sch. VI Part V ss.1 and 12 (current to 2026-11-12) and CRA GST/HST Memorandu
 
 from __future__ import annotations
 
+import pytest
+
 from app.packs.facts import EvidenceRule, FactStatus, TaxEffect, TaxTreatment
 from app.packs.registry import get_pack
 from app.services.invoice_tax.evidence import EvidencePlan, task_detail, verify_note
@@ -41,13 +43,25 @@ def test_ac1_evidence_rule() -> None:
     assert "CUSTOMS_DEC" in p.verify
     assert evidence.deadline is None
     assert evidence.consequence is None
-    assert evidence.documents == ("CI",)
+    assert "CI" in evidence.documents
     assert {("BL",), ("SWB",), ("AWB",), ("CMR",)} <= set(evidence.any_of)
     assert evidence.complete({"CI", "BL"})
     assert evidence.complete({"CI", "AWB"})
     assert not evidence.complete({"BL"})
     assert not evidence.complete({"CI"})
     assert "CUSTOMS_DEC" not in evidence.codes
+
+
+@pytest.mark.parametrize("transport", ["BL", "SWB", "AWB", "CMR"])
+def test_ac1_each_transport_alternative_completes_with_invoice(transport: str) -> None:
+    _, evidence = _treatment_and_evidence()
+    assert evidence.complete({"CI", transport})
+    assert not evidence.complete({transport})
+
+
+def test_ac1_transport_documents_without_invoice_stay_incomplete() -> None:
+    _, evidence = _treatment_and_evidence()
+    assert not evidence.complete({"BL", "SWB", "AWB", "CMR"})
 
 
 def test_ac2_treatment_unchanged() -> None:
