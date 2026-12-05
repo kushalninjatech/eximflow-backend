@@ -29,6 +29,7 @@ from app.packs.registry import PACKS, get_pack
 from app.services.compose.agreement import extract_fields
 from tests.integration.compose.support import GEN, GENERATED, World, generate, post, world
 from tests.integration.conftest import Workspace
+from tests.integration.payments.support import live_lut
 
 API = "/api/v1"
 PREVIEW = f"{GEN}/preview"
@@ -62,6 +63,8 @@ async def _confirmed(client: httpx.AsyncClient, ws: Workspace, w: World) -> None
 
 
 async def _invoice(client: httpx.AsyncClient, ws: Workspace, w: World, **kw: Any) -> dict[str, Any]:
+    if not kw.get("draft"):
+        await live_lut(ws)  # issued on create: #60's finalise checks need a live LUT (IN)
     body = {"sales_order_id": w.sales_order["id"], "shipment_id": w.shipment["id"], **kw}
     return await post(client, ws, f"{API}/invoices", body)
 
@@ -281,7 +284,12 @@ async def test_ac5_an_invoice_without_a_treatment_keeps_the_old_declaration(
     w = await world(client, ws)
     await _confirmed(client, ws, w)
     inv = await _invoice(client, ws, w)
-    await _sql(ws, "UPDATE invoices SET tax_treatment_code = NULL WHERE id = :id", id=inv["id"])
+    # Since #60 an issued invoice also carries its snapshot: a legacy invoice has neither.
+    await _sql(
+        ws,
+        "UPDATE invoices SET tax_treatment_code = NULL, tax_treatment = NULL WHERE id = :id",
+        id=inv["id"],
+    )
     html = await _ci_html(client, ws, w)
     assert f"{OLD_LUT} INTEGRATED TAX (LUT ARN {LUT_ARN})" in html
     assert LUT_LEGEND not in html
@@ -326,9 +334,10 @@ async def test_two_invoices_on_the_shipment_print_the_old_declaration(
     await _confirmed(client, ws, w)
     await _invoice(client, ws, w, amount="5000.00")
     await _invoice(client, ws, w, amount="1000.00")
-    # A CI can't tell which of the two it prints: nothing is guessed.
+    # A CI can't tell which of the two it prints: nothing is guessed. Since #60 issuing needs a
+    # live LUT (IN), so the old declaration is the LUT one.
     html = await _ci_html(client, ws, w)
-    assert OLD_IGST in html
+    assert OLD_LUT in html
     assert LUT_LEGEND not in html
 
 
@@ -400,7 +409,7 @@ async def test_ac6_the_ci_passes_the_agreement_check_with_every_block(
         ).scalar_one()
     # The stored context carries what was printed, so a later re-render prints the same.
     assert context["master"]["invoice_tax"] == {
-        "source": "pack",
+        "source": "snapshot",  # since #60 an issued invoice carries its snapshot
         "treatment_code": "EXPORT_LUT",
         "legend": LUT_LEGEND,
         "legal_basis": get_pack("IN").tax_treatment("EXPORT_LUT").legal_basis,  # type: ignore[union-attr]
