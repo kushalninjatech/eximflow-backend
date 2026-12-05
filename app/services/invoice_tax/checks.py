@@ -1,16 +1,21 @@
 """Finalise checks: may this invoice be issued under its tax treatment? (ADR 0281, amendment)
 
-`problems` is pure: it takes the treatment, the seller's registrations, the buyer's tax ids, the
-e-invoice scope flag and the reference recorded on the invoice, and lists every condition that
-isn't met, in a fixed order (treatment → registrations → buyer ids → e-invoice reference). Only
-pack data decides; the core never branches on a country (hard rule 9). Buyer ids are checked by
-the buyer's own country pack (`assess_tax_id`).
+`problems` is pure: it takes the treatment, the seller's registrations and the buyer's tax ids,
+and lists every condition that isn't met, in a fixed order (treatment → registrations → buyer
+ids). Only pack data decides; the core never branches on a country (hard rule 9). Buyer ids are
+checked by the buyer's own country pack (`assess_tax_id`).
+
+The e-invoice reference never refuses an issue: the scheme builds its id from the number the
+invoice gets when it is issued (ADR 0281 amendment §2). `e_invoice_requirement` states, in the
+snapshot, that the reference is required; `e_invoice_reference_problem` is the pure check the
+later send/share gate uses.
 
 `snapshot` is the treatment as it stood when the invoice was issued (`invoices.tax_treatment`),
 so a later pack change never rewrites an issued invoice.
 
 `InvoiceTaxGate` is the one impure part: it loads those inputs for an invoice, raises one 422
-`invoice_tax_requirements_unmet` with every problem, or stores the snapshot.
+`invoice_tax_requirements_unmet` with every problem, or stores the snapshot. A proforma isn't a
+tax invoice: it is never refused, but still gets the snapshot.
 """
 
 from __future__ import annotations
@@ -26,12 +31,12 @@ from typing import Final
 from app.core import copy
 from app.core.constants import TradeDirection
 from app.core.exceptions import UnprocessableError
+from app.core.payment_constants import InvoiceKind
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.models.company import CompanyRegistration
 from app.models.payments import Invoice
-from app.packs.facts import TaxTreatment
-from app.packs.registry import get_pack
+from app.packs.facts import EInvoiceScheme, TaxTreatment
 from app.packs.tax_id_check import assess_tax_id
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.company import CompanyRegistrationRepository
@@ -39,12 +44,20 @@ from app.repositories.e_invoicing import EntityEInvoiceScopeRepository
 from app.repositories.entity import LegalEntityRepository
 from app.repositories.party import PartyRepository
 from app.services.e_invoicing_service import EInvoicingService
-from app.services.invoice_tax.selection import known_treatment, tax_treatments_in_force
+from app.services.invoice_tax.selection import (
+    Selection,
+    destination,
+    known_treatment,
+    select,
+)
+from app.services.invoice_tax.service import InvoiceTaxService
 
 PROBLEM_CODE: Final = "invoice_tax_requirements_unmet"
 
 # One problem as the API returns it (`details.problems[]`): `kind` plus the kind's own keys.
 Problem = dict[str, str | None]
+# The snapshot's `e_invoice`: `{"scheme", "label", "required"}` (None: no reference required).
+EInvoiceRequirement = dict[str, str | bool]
 
 
 class ProblemKind(StrEnum):
@@ -80,19 +93,16 @@ class InvoiceTaxFacts:
     buyer_country: str | None = None
     # The buyer party's stored ids: `[{"type": "VAT", "value": "..."}]`.
     buyer_tax_ids: Sequence[Mapping[str, object]] = ()
-    # The seller entity is in scope of the treatment's e-invoice scheme on the issue date (#57).
-    e_invoice_in_scope: bool = False
-    # The reference recorded on the invoice and its scheme (both or neither, a DB CHECK).
-    e_invoice_scheme: str | None = None
-    e_invoice_reference: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CheckOutcome:
-    """The treatment to issue under (None: none needed or none resolvable) and what's unmet."""
+    """The treatment to issue under (None: none needed or none resolvable), what's unmet, and
+    the e-invoice reference the snapshot states as required (None: none)."""
 
     treatment: TaxTreatment | None
     problems: list[Problem] = field(default_factory=list)
+    e_invoice: EInvoiceRequirement | None = None
 
     @property
     def ok(self) -> bool:
@@ -137,12 +147,23 @@ def buyer_id_problem(
     return ProblemKind.BUYER_ID_INVALID, str(of_type[0].get("value") or "").strip()
 
 
+def treatment_required(selection: Selection, stored_code: str | None) -> bool:
+    """Whether an invoice with no resolvable treatment is `treatment_missing`. Only when the
+    seller pack states treatments in force for the direction and date, and either a code was
+    stored (it is no longer one of them: the person picks again) or one of them applies to this
+    buyer and destination. A supply none of them covers (a domestic sale, a sale to an
+    unregistered buyer in another member state) is one the pack states nothing for: it asks for
+    nothing, as a pack with no treatments (ADR 0281 amendment §4)."""
+    if not selection.options:
+        return False
+    return stored_code is not None or any(o.applicable for o in selection.options)
+
+
 def problems(
     treatment: TaxTreatment | None, facts: InvoiceTaxFacts, *, required: bool
 ) -> list[Problem]:
-    """Every unmet condition, in order: treatment, registrations, buyer ids, e-invoice reference.
-    `required`: the seller pack states treatments in force for the invoice's direction and date
-    (`Selection.treatment_required`); a pack with none asks for nothing."""
+    """Every unmet condition, in order: treatment, registrations, buyer ids. `required`: see
+    `treatment_required`. The e-invoice reference is never one of them (module docstring)."""
     if treatment is None:
         return [{"kind": ProblemKind.TREATMENT_MISSING.value}] if required else []
     fact = _fact(treatment)
@@ -165,20 +186,49 @@ def problems(
         if kind is ProblemKind.BUYER_ID_INVALID:
             item["value"] = value
         out.append({**item, **fact})
-    scheme = treatment.e_invoice
-    if scheme is not None and facts.e_invoice_in_scope:
-        recorded = bool((facts.e_invoice_reference or "").strip()) and (
-            _upper(facts.e_invoice_scheme) == _upper(scheme)
-        )
-        if not recorded:
-            out.append(
-                {"kind": ProblemKind.E_INVOICE_REFERENCE_MISSING.value, "scheme": scheme, **fact}
-            )
     return out
 
 
-def snapshot(treatment: TaxTreatment, taken_on: date) -> dict[str, object]:
-    """`invoices.tax_treatment`: the treatment as issued (ADR 0281 §1, plus `taken_on`)."""
+def e_invoice_requirement(
+    treatment: TaxTreatment, *, in_scope: bool, scheme: EInvoiceScheme | None = None
+) -> EInvoiceRequirement | None:
+    """The snapshot's `e_invoice`: required when the treatment names a scheme and the seller
+    entity is in scope of it on the issue date, else None. `scheme` is the seller pack's scheme
+    of that code (for its `reference_label`); the label falls back to the scheme code."""
+    code = treatment.e_invoice
+    if code is None or not in_scope:
+        return None
+    label = scheme.reference_label if scheme is not None else None
+    return {"scheme": code, "label": label or code, "required": True}
+
+
+def e_invoice_reference_problem(
+    treatment: TaxTreatment,
+    *,
+    in_scope: bool,
+    recorded_scheme: str | None,
+    reference: str | None,
+) -> Problem | None:
+    """`e_invoice_reference_missing` when the entity is in scope of the treatment's scheme and
+    no reference of that scheme is recorded, else None. Not a finalise check: the gate that
+    refuses to send or share an invoice without its reference uses it (a follow-up ticket)."""
+    code = treatment.e_invoice
+    if code is None or not in_scope:
+        return None
+    if (reference or "").strip() and _upper(recorded_scheme) == _upper(code):
+        return None
+    return {
+        "kind": ProblemKind.E_INVOICE_REFERENCE_MISSING.value,
+        "scheme": code,
+        **_fact(treatment),
+    }
+
+
+def snapshot(
+    treatment: TaxTreatment, taken_on: date, *, e_invoice: EInvoiceRequirement | None = None
+) -> dict[str, object]:
+    """`invoices.tax_treatment`: the treatment as issued (ADR 0281 §1, plus `taken_on` and
+    `e_invoice`, see `e_invoice_requirement`)."""
     return {
         "code": treatment.code,
         "name": treatment.name,
@@ -189,6 +239,7 @@ def snapshot(treatment: TaxTreatment, taken_on: date) -> dict[str, object]:
         "status": treatment.status.value,
         "sources": list(treatment.provenance.sources),
         "taken_on": taken_on.isoformat(),
+        "e_invoice": dict(e_invoice) if e_invoice is not None else None,
     }
 
 
@@ -206,6 +257,8 @@ class InvoiceTaxGate:
 
     def __init__(self, ctx: TenantContext, db: DbSession) -> None:
         self._ctx = ctx
+        # The seller pack comes from the same place as the treatment stamped on the invoice.
+        self._taxes = InvoiceTaxService.on(ctx, db)
         self._entities = LegalEntityRepository(db)
         self._parties = PartyRepository(db)
         self._registrations = CompanyRegistrationRepository(db)
@@ -239,34 +292,54 @@ class InvoiceTaxGate:
         return held
 
     async def check(self, invoice: Invoice) -> CheckOutcome:
-        """The treatment the invoice would be issued under and every unmet condition."""
+        """The treatment the invoice would be issued under, every unmet condition, and the
+        e-invoice reference it requires. A proforma isn't the supply's tax invoice (the
+        registrations, buyer ids and e-invoice reference attach to the commercial invoice): no
+        refusal and no reference, only the treatment for its snapshot."""
+        seller = await self._taxes.seller(invoice)
+        direction = TradeDirection(invoice.trade_direction)
+        on = invoice.issue_date
+        code = invoice.tax_treatment_code
+        treatment = (
+            known_treatment(seller.pack, code, direction=direction, on=on)
+            if code is not None
+            else None
+        )
+        if invoice.kind != InvoiceKind.COMMERCIAL.value:
+            return CheckOutcome(treatment)
+        buyer = await self._parties.get(invoice.customer_id)
+        buyer_country = buyer.country if buyer is not None else None
+        buyer_ids = list(buyer.tax_ids or []) if buyer is not None else []
+        if treatment is None:
+            selection = select(
+                seller.pack,
+                direction=direction,
+                on=on,
+                dest=destination(seller.country, buyer_country),
+                buyer_id_types=_accepted(buyer_country, buyer_ids),
+            )
+            required = treatment_required(selection, code)
+            return CheckOutcome(None, problems(None, InvoiceTaxFacts(on), required=required))
         entity = await self._entities.get(invoice.entity_id) if invoice.entity_id else None
         if entity is None:
             entity = await self._entities.default()
-        pack = get_pack(entity.country.strip().upper())
-        direction = TradeDirection(invoice.trade_direction)
-        on = invoice.issue_date
-        required = bool(tax_treatments_in_force(pack, direction, on))
-        code = invoice.tax_treatment_code
-        treatment = (
-            known_treatment(pack, code, direction=direction, on=on) if code is not None else None
-        )
-        if treatment is None:
-            return CheckOutcome(None, problems(None, InvoiceTaxFacts(on), required=required))
-        buyer = await self._parties.get(invoice.customer_id)
-        scheme = treatment.e_invoice
         facts = InvoiceTaxFacts(
             issue_date=on,
             registrations=await self._held(entity.id, treatment.required_registrations),
-            buyer_country=buyer.country if buyer is not None else None,
-            buyer_tax_ids=list(buyer.tax_ids or []) if buyer is not None else [],
-            e_invoice_in_scope=(
-                scheme is not None and await self._scopes.in_scope(entity.id, scheme, on)
-            ),
-            e_invoice_scheme=invoice.e_invoice_scheme,
-            e_invoice_reference=invoice.e_invoice_reference,
+            buyer_country=buyer_country,
+            buyer_tax_ids=buyer_ids,
         )
-        return CheckOutcome(treatment, problems(treatment, facts, required=required))
+        scheme = treatment.e_invoice
+        in_scope = scheme is not None and await self._scopes.in_scope(entity.id, scheme, on)
+        return CheckOutcome(
+            treatment,
+            problems(treatment, facts, required=True),
+            e_invoice_requirement(
+                treatment,
+                in_scope=in_scope,
+                scheme=seller.pack.e_invoice_scheme(scheme, on) if scheme is not None else None,
+            ),
+        )
 
     async def issue(self, invoice: Invoice, *, taken_on: date) -> None:
         """Refuse with every unmet condition (422), else snapshot the treatment onto the invoice
@@ -275,7 +348,19 @@ class InvoiceTaxGate:
         if not outcome.ok:
             raise unmet(outcome.problems)
         if outcome.treatment is not None:
-            invoice.tax_treatment = snapshot(outcome.treatment, taken_on)
+            invoice.tax_treatment = snapshot(
+                outcome.treatment, taken_on, e_invoice=outcome.e_invoice
+            )
+
+
+def _accepted(country: str | None, tax_ids: Iterable[Mapping[str, object]]) -> list[str]:
+    """The buyer's id types its own pack accepts (what the treatment selection looks at)."""
+    out: list[str] = []
+    for entry in tax_ids:
+        assessed = assess_tax_id(country, str(entry.get("type", "")), str(entry.get("value", "")))
+        if assessed.ok:
+            out.append(assessed.type)
+    return out
 
 
 def _held(row: CompanyRegistration) -> HeldRegistration:

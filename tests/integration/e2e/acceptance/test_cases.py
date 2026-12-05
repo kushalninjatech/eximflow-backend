@@ -152,7 +152,9 @@ def test_ac1_every_step_is_parametrised_by_case_code_with_the_former_names() -> 
 
 
 def test_ac1_the_cases_are_in_and_de_sorted_by_code() -> None:
-    assert list(cases.discover()) == ["DE", "IN"]
+    found = cases.discover()
+    assert {"DE", "IN"} <= set(found)  # every country adds its own case
+    assert list(found) == sorted(found)
     assert cases.discover()["IN"] is IN_CASE
     assert cases.discover()["DE"] is DE_CASE
     assert list(acceptance.STEP_NEEDS) == [step_of(name) for name in STEP_TESTS]
@@ -163,7 +165,8 @@ def test_ac1_the_cases_are_in_and_de_sorted_by_code() -> None:
 
 def test_ac2_discover_picks_up_a_new_case_file(zz_case_file: Path) -> None:
     found = cases.discover()
-    assert list(found) == ["DE", "IN", "ZZ"]
+    assert {"DE", "IN", "ZZ"} <= set(found)
+    assert list(found) == sorted(found)
     assert found["ZZ"] == replace(DE_CASE, code="ZZ")
 
 
@@ -218,8 +221,8 @@ def test_ac3_select_narrows_to_the_named_cases() -> None:
     every = cases.discover()
     assert list(cases.select(every, "IN")) == ["IN"]
     assert list(cases.select(every, " in , de ")) == ["DE", "IN"]
-    assert list(cases.select(every, None)) == ["DE", "IN"]
-    assert list(cases.select(every, "")) == ["DE", "IN"]
+    assert list(cases.select(every, None)) == list(every)
+    assert list(cases.select(every, "")) == list(every)
 
 
 def test_ac3_an_unknown_case_is_an_error_not_an_empty_run() -> None:

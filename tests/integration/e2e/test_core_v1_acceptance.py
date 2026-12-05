@@ -1819,8 +1819,10 @@ async def test_step_10b_the_advance_applied_and_the_buyers_account_settled(
     assert order_money["invoiced"] == money(TOTAL)
     # Nothing owed on the order in any currency, net of advances.
     assert [r for r in order_money["receivable"] if Decimal(r["net"] or 0) != 0] == []
+    # Up to tomorrow (UTC): the journey dates payments with TODAY (the UTC date), the statement
+    # ends on the company's own day by default, and the two differ by a day either side of UTC.
     statement = await api.get(f"/parties/{j.ids['buyer']}/statement", as_="finance",
-                              currency="USD")  # fmt: skip
+                              currency="USD", date_to=(TODAY + timedelta(days=1)).isoformat())  # fmt: skip
     [account] = statement["currencies"]
     assert account["closing_balance"] == money(Decimal(0))
 

@@ -1,10 +1,12 @@
 """Finalising (and creating as issued) checks the invoice's tax treatment end to end (#60, ADR 0281
-amendment): seller registrations live on the issue date, the buyer's tax ids, the e-invoice
-reference when the entity is in scope, every problem in one 422, `to_verify` rules flagged, the
-snapshot on success, and packs that state nothing. All data is synthetic."""
+amendment): seller registrations live on the issue date, the buyer's tax ids, every problem in one
+422, `to_verify` rules flagged, the snapshot on success (with the e-invoice reference it requires
+when the entity is in scope; a missing reference never refuses), proformas never refused, and
+packs or supplies that state nothing. All data is synthetic."""
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -16,7 +18,8 @@ from sqlalchemy import text
 from app.core import clock
 from app.core.constants import TradeDirection
 from app.db.session import tenant_session
-from app.packs.facts import Destination, FactStatus, TaxTreatment
+from app.packs.base import CountryPack
+from app.packs.facts import Destination, FactStatus, TaxEffect, TaxTreatment, verified
 from app.packs.registry import EU_MEMBER_STATES, get_pack
 from app.services.invoice_tax.selection import tax_treatments_in_force
 from tests.integration.conftest import Workspace, WorkspaceFactory
@@ -42,6 +45,13 @@ FR_VAT_BAD_KEY = "FR99303265045"
 IRN = "c0ffee00" * 8  # 64 hex characters, as the IRP returns
 TODAY = NOW.date()
 VERIFIED = {"fact_status": "verified", "verify": None}
+
+
+def _irn_required() -> dict[str, Any]:
+    """The snapshot's `e_invoice` for an IN invoice in scope of IRN (label from the pack)."""
+    scheme = get_pack("IN").e_invoice_scheme("IRN", TODAY)
+    label = (scheme.reference_label if scheme is not None else None) or "IRN"
+    return {"scheme": "IRN", "label": label, "required": True}
 
 
 @pytest.fixture(autouse=True)
@@ -177,7 +187,7 @@ async def test_ac1_no_lut_refuses_then_a_live_lut_issues_with_the_snapshot(
         "sources": list(lut.provenance.sources),
     }
     stored = await _stored_snapshot(ws, draft["id"])
-    assert stored == {**snap, "taken_on": TODAY.isoformat()}
+    assert stored == {**snap, "taken_on": TODAY.isoformat(), "e_invoice": None}
 
 
 async def test_ac1_an_archived_lut_does_not_count(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -309,37 +319,78 @@ async def test_ac3_intra_eu_with_a_valid_buyer_vat_issues(
     )
 
 
-async def test_treatment_required_but_none_chosen_is_treatment_missing(
-    client: httpx.AsyncClient, make_workspace: WorkspaceFactory
-) -> None:
-    """A DE invoice to an unregistered FR buyer has no default: a person must choose."""
-    de = await _de_workspace(make_workspace)
-    draft = await _draft(client, de, country="FR", currency="EUR")
-    assert draft["tax_treatment_code"] is None
-    assert _problems(await _finalize(client, de, draft)) == [{"kind": "treatment_missing"}]
-
-
-# ---------------------------------------------------------------- AC4: e-invoice reference
-
-
-async def test_ac4_in_scope_of_irn_without_a_reference_refuses_then_issues_with_it(
+async def test_a_treatment_that_applies_but_was_cleared_is_treatment_missing(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    """An IN export has an applicable treatment (the default): with none on the invoice at
+    finalise, a person must choose."""
+    await _lut(client, ws)
+    draft = await _draft(client, ws)
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE invoices SET tax_treatment_code = NULL WHERE id = :id"),
+            {"id": draft["id"]},
+        )
+    assert _problems(await _finalize(client, ws, draft)) == [{"kind": "treatment_missing"}]
+
+
+@pytest.mark.parametrize(
+    ("buyer_country", "currency"), [("DE", "EUR"), ("FR", "EUR")], ids=["domestic", "union_b2c"]
+)
+async def test_a_supply_no_stated_treatment_covers_issues_without_one(
+    client: httpx.AsyncClient, make_workspace: WorkspaceFactory, buyer_country: str, currency: str
+) -> None:
+    """A DE domestic sale, or one to a FR buyer without a VAT id, matches none of the DE pack's
+    treatments (export, intra-EU B2B): the pack states nothing for it, so it issues as before."""
+    de = await _de_workspace(make_workspace)
+    draft = await _draft(client, de, country=buyer_country, currency=currency)
+    assert draft["tax_treatment_code"] is None
+    issued = ok(await _finalize(client, de, draft))
+    assert (issued["status"], issued["tax_treatment"]) == ("open", None)
+    created = ok(await _create(client, de, country=buyer_country, currency=currency), 201)
+    assert (created["status"], created["tax_treatment"]) == ("open", None)
+
+
+# ---------------------------------------------------------------- AC4 (amended): e-invoice
+
+
+async def test_ac4_in_scope_without_a_reference_issues_and_the_snapshot_requires_it(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """Finalise numbers the invoice, and the IRN is built from that number: it never refuses for
+    the reference. The snapshot states it as required; the person records it on the open
+    invoice."""
     await _lut(client, ws)
     await _scope(client, ws, "IRN", in_scope=True, since="2026-01-01")
     draft = await _draft(client, ws)
-    assert _problems(await _finalize(client, ws, draft)) == [
-        {"kind": "e_invoice_reference_missing", "scheme": "IRN", **VERIFIED}
-    ]
+    issued = ok(await _finalize(client, ws, draft))
+    assert (issued["status"], issued["e_invoice_reference"]) == ("open", None)
+    assert issued["ref"]
+    stored = await _stored_snapshot(ws, draft["id"])
+    assert stored is not None
+    assert stored["e_invoice"] == _irn_required()
+    assert stored["e_invoice"]["required"] is True
+
     recorded = ok(
         await client.put(
             f"{INVOICES}/{draft['id']}/e-invoice",
             json={"scheme": "IRN", "reference": IRN},
-            headers=if_match(ws.headers(), draft["version"]),
+            headers=if_match(ws.headers(), issued["version"]),
         )
     )
-    issued = ok(await _finalize(client, ws, recorded))
-    assert (issued["status"], issued["e_invoice_reference"]) == ("open", IRN)
+    assert (recorded["status"], recorded["e_invoice_reference"]) == ("open", IRN)
+
+
+async def test_ac4_issued_on_create_in_scope_without_a_reference_is_created(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await _lut(client, ws)
+    await _scope(client, ws, "IRN", in_scope=True, since="2026-01-01")
+    created = ok(await _create(client, ws), 201)
+    assert (created["status"], created["e_invoice_reference"]) == ("open", None)
+    stored = await _stored_snapshot(ws, created["id"])
+    assert stored is not None
+    assert stored["e_invoice"] == _irn_required()
 
 
 @pytest.mark.parametrize(
@@ -347,7 +398,7 @@ async def test_ac4_in_scope_of_irn_without_a_reference_refuses_then_issues_with_
     [(False, None), (True, "2027-01-01")],
     ids=["out_of_scope", "in_scope_after_the_issue_date"],
 )
-async def test_ac4_out_of_scope_needs_no_reference(
+async def test_ac4_out_of_scope_states_no_reference(
     client: httpx.AsyncClient, ws: Workspace, in_scope: bool, since: str | None
 ) -> None:
     await _lut(client, ws)
@@ -355,25 +406,59 @@ async def test_ac4_out_of_scope_needs_no_reference(
     draft = await _draft(client, ws)
     issued = ok(await _finalize(client, ws, draft))
     assert (issued["status"], issued["e_invoice_reference"]) == ("open", None)
+    stored = await _stored_snapshot(ws, draft["id"])
+    assert stored is not None
+    assert stored["e_invoice"] is None
 
 
-async def test_ac4_no_scope_answer_needs_no_reference(
+async def test_ac4_no_scope_answer_states_no_reference(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     await _lut(client, ws)
     draft = await _draft(client, ws)
     assert ok(await _finalize(client, ws, draft))["status"] == "open"
+    stored = await _stored_snapshot(ws, draft["id"])
+    assert stored is not None
+    assert stored["e_invoice"] is None
 
 
 # ---------------------------------------------------------------- AC5: together
 
 
+SYN_ALL = TaxTreatment(
+    code="SYN_ALL_CONDITIONS",
+    name="Synthetic export with every condition",
+    applies_when="Goods leave the country",
+    legal_basis="Synthetic Act s.1",
+    destinations=(Destination.ABROAD,),
+    effect=TaxEffect.ZERO_RATED,
+    required_registrations=("LUT", "EORI"),
+    buyer_ids=("VAT",),
+    e_invoice="IRN",
+    provenance=verified("https://example.test/synthetic-statute"),
+)
+
+
+@pytest.fixture
+def every_condition(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seller pack states only a synthetic treatment with registrations, a buyer id and an
+    e-invoice scheme (no real treatment has all three; the real pack stays as it is)."""
+
+    def pack(code: str | None) -> CountryPack:
+        return dataclasses.replace(get_pack(code), tax_treatments=(SYN_ALL,))
+
+    monkeypatch.setattr("app.services.invoice_tax.service.get_pack", pack)
+
+
+@pytest.mark.usefixtures("every_condition")
 async def test_ac5_every_failure_in_one_response(client: httpx.AsyncClient, ws: Workspace) -> None:
     await _scope(client, ws, "IRN", in_scope=True, since="2026-01-01")
     draft = await _draft(client, ws)
+    assert draft["tax_treatment_code"] == SYN_ALL.code
     assert _problems(await _finalize(client, ws, draft)) == [
         {"kind": "registration_missing", "registration": "LUT", **VERIFIED},
-        {"kind": "e_invoice_reference_missing", "scheme": "IRN", **VERIFIED},
+        {"kind": "registration_missing", "registration": "EORI", **VERIFIED},
+        {"kind": "buyer_id_missing", "buyer_id": "VAT", **VERIFIED},
     ]
 
 
@@ -494,3 +579,55 @@ async def test_a_stored_code_the_pack_no_longer_offers_is_treatment_missing(
             {"id": draft["id"]},
         )
     assert _problems(await _finalize(client, ws, draft)) == [{"kind": "treatment_missing"}]
+
+
+# ---------------------------------------------------------------- proformas
+
+
+async def _pi_order(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
+    buyer = await _buyer(client, ws, "DE")
+    return await sales_order(client, ws, buyer, status="pi_issued", advance_pct="30")
+
+
+async def test_a_proforma_without_a_lut_finalises_with_the_snapshot(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A proforma isn't the tax invoice: no refusal checks, but the snapshot is written (#66
+    prints its legend). No e-invoice reference is stated for it."""
+    await _scope(client, ws, "IRN", in_scope=True, since="2026-01-01")
+    so = await _pi_order(client, ws)
+    draft = ok(
+        await client.post(
+            INVOICES,
+            json={"sales_order_id": so["id"], "kind": "proforma", "draft": True},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert (draft["kind"], draft["tax_treatment_code"]) == ("proforma", "EXPORT_LUT")
+    issued = ok(await _finalize(client, ws, draft))
+    assert issued["status"] == "open"
+    assert issued["tax_treatment"]["code"] == "EXPORT_LUT"
+    stored = await _stored_snapshot(ws, draft["id"])
+    assert stored is not None
+    assert (stored["code"], stored["taken_on"], stored["e_invoice"]) == (
+        "EXPORT_LUT",
+        TODAY.isoformat(),
+        None,
+    )
+
+
+async def test_a_proforma_without_a_lut_is_created_issued(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    so = await _pi_order(client, ws)
+    created = ok(
+        await client.post(
+            INVOICES,
+            json={"sales_order_id": so["id"], "kind": "proforma", "draft": False},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert (created["kind"], created["status"]) == ("proforma", "open")
+    assert created["tax_treatment"]["code"] == "EXPORT_LUT"

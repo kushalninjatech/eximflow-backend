@@ -246,3 +246,65 @@ class EndUserStatement(
     )
     signed_on: Mapped[date | None] = mapped_column(Date, default=None)
     valid_to: Mapped[date | None] = mapped_column(Date, default=None)
+
+
+# --- #116 export-control checks (ADR 0284)
+class ExportControlDecision(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """A person's decision for one sales-order line under one regime: no licence needed (with the
+    reason), or the licence that covers it; for a product not on the list, the catch-all answers
+    (military end use, WMD concern, sanctioned end user), and an owner-level override when one is
+    "yes". It holds for the product and code it was made for: a changed product or classification
+    needs a new decision. Never decided automatically (migration 0582)."""
+
+    __tablename__ = "export_control_decisions"
+    __table_args__ = (
+        Index(
+            "uq_export_control_decisions_line_regime",
+            "tenant_id",
+            "sales_order_line_id",
+            "regime",
+            unique=True,
+        ),
+        CheckConstraint("length(trim(regime)) > 0", name="regime_not_blank"),
+        CheckConstraint("code IS NULL OR length(trim(code)) > 0", name="code_not_blank"),
+        CheckConstraint("licence_id IS NULL OR licence_required", name="licence_when_required"),
+        CheckConstraint("reason IS NULL OR length(trim(reason)) > 0", name="reason_not_blank"),
+        CheckConstraint(
+            "catch_all IS NULL OR jsonb_typeof(catch_all) = 'object'", name="catch_all_object"
+        ),
+        CheckConstraint(
+            "(overridden_by IS NULL) = (overridden_at IS NULL)", name="override_complete"
+        ),
+        Index("ix_export_control_decisions_order", "tenant_id", "sales_order_id"),
+    )
+
+    sales_order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="RESTRICT")
+    )
+    # A draft's lines are replaced on edit: the decision goes with its line.
+    sales_order_line_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sales_order_lines.id", ondelete="CASCADE"), index=True
+    )
+    regime: Mapped[str] = mapped_column(String(24))
+    # The product and its classification code (None: not listed) when the decision was made.
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), index=True
+    )
+    code: Mapped[str | None] = mapped_column(String(32), default=None)
+    licence_required: Mapped[bool] = mapped_column()
+    licence_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("export_licences.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # {"military_end_use": false, "wmd_concern": false, "sanctioned_end_user": false}
+    catch_all: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), default=None)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    decided_at: Mapped[datetime] = mapped_column()
+    # Who let a "yes" catch-all answer go ahead (`approvals:decide`, with the reason).
+    overridden_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    overridden_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+# --- end #116
