@@ -16,6 +16,7 @@ from tests.integration.e2e.acceptance.case import (
     Declaration,
     Filing,
     Incentive,
+    OpenBookStage,
     OpenBuyer,
     PackCase,
     Proceeds,
@@ -98,6 +99,7 @@ IN_CASE = PackCase(
     advance_filings=(Filing("ENS", "Entry summary declaration: filed by the carrier in ICS2"),),
     realisation=True,
     proceeds=Proceeds(
+        open_book=OpenBookStage("Bank advice", "bank_advice", reference_prefix="FIRA"),
         remittance={"purpose_code": "P0102", "bank_code": BANK_CODE, "branch_code": "1234567"},
         allocation={"port_code": "INNSA1"},
         certificate=dgft_ebrc_file,
