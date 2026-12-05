@@ -1,6 +1,6 @@
 # EximFlow global plan: importers and exporters in every country from day 1
 
-*2 Dec 2026 · v1 for owner review. The owner decided that EximFlow serves exporters, importers and merchant traders anywhere from day 1. India is one country pack among many. It is not "the market" or "phase one". This plan covers four things: what "serving country X" means, which countries get which depth at launch, what exists in the code today, and the waves that close the gap.*
+*2 Dec 2026 · v1 for owner review. The owner decided that EximFlow serves exporters, importers and merchant traders anywhere from day 1. India is one country pack among many. It is not "the market" or "phase one". This plan covers four things: what "serving country X" means, which countries are Deep at launch, what exists in the code today, and the waves that close the gap.*
 
 *Read with [BUILD_PLAN.md](BUILD_PLAN.md), [SCOPE_OF_WORK.md](SCOPE_OF_WORK.md), ADRs 0003, 0012, 0045, 0068, 0069, 0098, 0104 and 0105, and [country-packs.md](../reference/country-packs.md).*
 
@@ -17,9 +17,9 @@
 | Core | Jurisdiction-free (hard rule 9) | Unchanged. Going global is mostly pack data. Small extensions to the pack framework (§5.1) make the new data expressible |
 | Government filings | Drafted, never filed | Unchanged. New for e-invoicing: EximFlow records the government e-invoice reference the tenant's invoicing system obtained (IRN, ZATCA UUID, MyInvois id, eTIMS number, NF-e key…). On day 1 it never clears or reports an invoice itself (§5.3) |
 | Screening, export controls, destination rules | P1 | Day 1 (§5.5–5.7) |
-| Hosting | One India cell | Regional cells at launch, chosen at sign-up (§5.8) |
-| Languages | English UI and documents | English UI on day 1. Documents in the languages the law requires (Arabic for Saudi tax invoices). Arabic and Spanish UI in G5 (§5.9) |
-| Billing | Not designed | Global billing through a merchant of record (§5.10) |
+| Hosting | One India cell | Regional cells are a design only; hosting is parked by the owner (ADR 0250 §7, §5.8) |
+| Languages | English UI and documents | English UI on day 1. Documents in the languages the law requires (Arabic for Saudi tax invoices). Other UI languages follow the single list in §5.9 |
+| Billing | Not designed | Provider-agnostic billing behind a `BillingProvider` port (E13, §5.10) |
 
 Unchanged: the four shipment tracks, Approvals, the outbox, manual twins, AI switches and the AI-off acceptance test.
 
@@ -70,7 +70,9 @@ Unchanged: the four shipment tracks, Approvals, the outbox, manual twins, AI swi
 
 ## 3. Day-1 tiering
 
-**Method.** Five tests decide a country's tier:
+**Decided: ADR 0250 §2** ([0250-owner-decisions-2026-12.md](../adr/0250-owner-decisions-2026-12.md)). The owner overrode this plan's earlier tiering (6 Deep, 21 Standard). Every major trading country is Deep from day 1. The earlier method and its figures are kept below, because they still explain why each country matters.
+
+**Method.** Five tests were used to rank countries:
 
 1. Merchandise trade in 2025 (WTO, extra-EU basis).
 2. Official counts of SME traders.
@@ -80,65 +82,62 @@ Unchanged: the four shipment tracks, Approvals, the outbox, manual twins, AI swi
 
 All trade figures are US$bn for 2025, from WTO's *Global Trade Outlook and Statistics*, March 2026 ([research/global/cross-cutting.md](research/global/cross-cutting.md) §A).
 
-### Deep (6 packs)
+**What "Deep" means here.** The 13-step AI-off acceptance test passes with that country as the home country (§2 "How each depth is accepted"; the definition moves to [ACCEPTANCE_SPEC.md](ACCEPTANCE_SPEC.md), ticket #209, which is pending). Every regulatory datum stays `verified=False` (shown as "to verify") until a qualified person signs it off (ADR 0250 §9). Deep does not mean verified.
 
-| Pack | Exports | Imports | SME traders (official) | Why Deep on day 1 |
+### Deep at launch (26 packs; the EU counts as one)
+
+Epic for every row: **E07 (#8)**; Asia-Pacific packs sit in child epic #298. Ticket lists are in §6.
+
+| Pack | Exports | Imports | SME traders (official) | Notes (facts not yet verified are marked "(to verify)") |
 |---|---|---|---|---|
+| **HK** (own pack, owner priority) | 754 | 832 | not found | Merchant traders, trading houses and re-exporters. BRN (to verify). TDEC lodged through the Trade Single Window within 14 days (to verify). Strategic and dutiable-commodity licences (to verify). Re-export, transshipment and merchant-trade documents (to verify). HK certificates of origin and CEPA origin for mainland trade (to verify). No VAT/GST and no FX controls (to verify). Profits-tax year (to verify). 7-year record retention (to verify). PDPO (to verify) |
+| **AE** | 707 | 619 | not found | Re-export and merchant-trading hub for South Asia, Africa and the GCC; English business language. E-invoicing will cover exports from 2027 |
 | **EU** (27 + XI; member-state overrides for DE, NL, FR, IT, ES, PL, BE) | 2,985 (13.8%) | 2,835 | 712,065 enterprises export outside the EU and 1,205,894 import (2024); 95% are SMEs | The largest SME trader pool. It is also the destination for most customers: ICS2, CBAM, EUDR and REACH |
 | **US** | 2,185 | 3,507 (largest importer) | 271,250 exporters and 240,535 importers (2024); 97% are SMEs | Every exporter to the US meets AES, ISF and FDA rules. US traders expect screening and export controls |
-| **GB** (new pack) | 556 | 949 (4th largest importer) | 120,000 exporters and 251,000 importers (2024) | English-speaking, and CDS and the zero-rating evidence rules are clear. Cheap to do well |
-| **AE** | 707 | 619 | not found | Re-export and merchant-trading hub for South Asia, Africa and the GCC; English business language. E-invoicing will cover exports from 2027 |
+| **CA** | 555 | 577 | not found | Partner of the US. Customs and tax records must be kept in Canada unless authorised (§5.8) |
+| **MX** | 665 | 683 | not found | USMCA partner. No Mexican official site was reachable, so the facts are unverified. Spanish documents and UI needed |
+| **GB** (new pack) | 556 | 949 (4th largest importer) | 120,000 exporters and 251,000 importers (2024) | English-speaking, and CDS and the zero-rating evidence rules are clear |
+| **CH** (new pack) | 554 | 507 | not found | Duty is charged by gross weight, so the pack needs gross mass per line |
+| **TR** (new pack) | 273 | 365 | not found | Export invoices must be e-Fatura. Turkish needed |
+| **SA** (new pack) | 311 | 254 | not found | Big importer. Arabic tax invoices are mandatory, and export e-invoices need ZATCA's flags. Arabic UI; the Saudi cell is parked (§5.8) |
+| **CN** | 3,772 | 2,583 | 780,000+ firms with trade records | The largest partner for every tenant. Chinese-resident tenants need a Chinese UI and an in-country cell (AWS China plus an ICP licence): see D-GLB-7 in [DECISIONS.md](DECISIONS.md) |
+| **JP** | 738 | 756 | not found | A big partner market. Japanese UI needed |
+| **KR** | 709 | 632 | not found | A KR destination rule pack already exists. Korean UI needed |
+| **TW** (new pack) | not in this plan's sources | not in this plan's sources | not found | Large trade volume; pack data per #144–#149 |
 | **SG** (new pack) | 567 (of which re-exports 349) | 506 | not found | Merchant-trading hub. English-speaking, with a simple regime whose facts are verified: TradeNet permits, 60-day evidence rule, Major Exporter Scheme |
-| **IN** | 445 | 753 (7th largest importer) | Total IEC count not published; 14,761–19,188 new IECs per month (2025–26) | Already deep, with the first design partners. It also has the most complex rules: realisation, RoDTEP, IGST refund, e-BRC |
+| **TH** | 340 | 345 | not found | Proceeds rule: USD 1m or more must come home within 360 days |
+| **VN** | 473 | 454 | not found | Textiles and agri fit. E-invoice due the next working day after customs clearance |
+| **MY** (new pack) | 376 | 340 | not found | MyInvois e-invoices cover exports. Business records must be kept in Malaysia (ITA s.82(8)) |
+| **ID** | 283 | 242 | not found | Rules on export proceeds from natural resources (DHE SDA). Indonesian needed |
+| **PH** (new pack) | not in this plan's sources | not in this plan's sources | not found | Pack data per #243–#247 |
+| **BD** | Not in top 30 | Not in top 30 | not found | Strong fit with textiles. Proceeds due in 4 months, with an export retention quota. Its realisation scheme reuses India's machinery |
+| **LK** (new pack) | Not in top 30 | Not in top 30 | not found | Fits spices, tea and apparel. The invoice format is mandatory, and residual proceeds must be converted to rupees by the 10th of the next month (verified) |
+| **AU** (new pack) | 338 | 311 | not found | English-speaking; ABN check verified; customs value is FOB |
+| **BR** (new pack) | 348 | 294 | not found | New alphanumeric CNPJ (July 2026) must validate. DUIMP becomes the only import route on 10 Dec 2026. Portuguese needed |
+| **ZA** | 116 | 128 | not found | 90-day proof-of-export pack per shipment |
+| **IN** (completed to Deep) | 445 | 753 (7th largest importer) | Total IEC count not published; 14,761–19,188 new IECs per month (2025–26) | Already deep, with the first design partners. It also has the most complex rules: realisation, RoDTEP, IGST refund, e-BRC |
 
-Deep packs cover **34.5% of world goods exports and 41.6% of imports** (extra-EU basis).
+### Deep after launch: candidates outside the owner's list
 
-### Standard (21 packs, 8 of them new)
+Countries the owner has not named Deep keep the tier this plan gave them until the owner decides otherwise (ADR 0250 §2; open item D-GLB-10 in [DECISIONS.md](DECISIONS.md)). Their data is kept as researched.
 
-| Pack | Exports / imports | Why Standard on day 1 |
+| Pack | Exports / imports | Why not Deep at launch |
 |---|---|---|
-| CN | 3,772 / 2,583; 780,000+ firms with trade records | The largest partner for every tenant. Chinese SMEs as customers need a Chinese UI and an in-country cell (AWS China plus an ICP licence), which is an owner decision (§8) |
-| HK (new) | 754 / 832 | Trading houses (merchant traders). Simple regime: TDEC due 14 days after shipment, no VAT |
-| JP | 738 / 756 | A big partner market. SMEs there need a Japanese UI |
-| KR | 709 / 632 | Same reasoning as Japan. A KR destination rule pack already exists |
-| MX | 665 / 683 | USMCA partner. No Mexican official site was reachable, so the facts are unverified. Spanish needed for Deep |
-| CA | 555 / 577 | Partner of the US. Customs and tax records must be kept in Canada unless authorised (§5.8) |
-| CH (new) | 554 / 507 | Duty is charged by gross weight, so the pack needs gross mass per line |
-| VN | 473 / 454 | Textiles and agri fit. E-invoice due the next working day after customs clearance |
-| MY (new) | 376 / 340 | MyInvois e-invoices cover exports. Business records must be kept in Malaysia (ITA s.82(8)) |
-| BR (new) | 348 / 294 | New alphanumeric CNPJ (July 2026) must validate. DUIMP becomes the only import route on 10 Dec 2026. Portuguese needed for Deep |
-| TH | 340 / 345 | Proceeds rule: USD 1m or more must come home within 360 days |
-| AU (new) | 338 / 311 | English-speaking; ABN check verified; customs value is FOB. Could move to Deep cheaply after launch |
-| SA (new) | 311 / 254 | Big importer. Arabic tax invoices are mandatory, and export e-invoices need ZATCA's flags. Deep later, with an Arabic UI and a cell in the Kingdom |
-| ID | 283 / 242 | Rules on export proceeds from natural resources (DHE SDA). Indonesian needed for Deep |
-| TR (new) | 273 / 365 | Export invoices must be e-Fatura. Turkish needed for Deep |
-| ZA | 116 / 128 | 90-day proof-of-export pack per shipment |
-| BD | Not in top 30 | Strong fit with textiles. Proceeds due in 4 months, with an export retention quota. Candidate for Deep after launch |
-| LK (new) | Not in top 30 | Fits spices, tea and apparel. The invoice format is mandatory, and residual proceeds must be converted to rupees by the 10th of the next month (verified) |
 | KE | Not in top 30 | From May 2026 every export entry must carry the eTIMS invoice number |
 | NG | Not in top 30 | Every export needs a Form NXP; every import a Form M. Proceeds are due in 180 days (90 for oil), with no extensions |
 | EG | 98 (imports) | Destination for many exporters. Every importer needs an ACI/ACID number before shipment, with documents sent through CargoX |
-
-Deep plus Standard cover **about 84% of world goods exports and 84% of imports** (extra-EU basis).
 
 ### Basic (every other country)
 
 Basic runs on `_global` plus a small pack (tax-id shape, currency, fiscal year) where one helps:
 
-- TW (Taiwan): large but few SME customers.
-- NZ, PH, QA, OM, KW, BH, IL, NO, CL, CO, AR, PE, GH.
+- NZ, QA, OM, KW, BH, IL, NO, CL, CO, AR, PE, GH.
 - **MA** keeps its existing pack (ICE validated), but its other facts are unverified.
-- **PK**: strong textile fit, but every fact is unverified because the official sites were unreachable. Moves to Standard when [UNVERIFIED.md](research/global/UNVERIFIED.md) clears.
+- **PK**: strong textile fit, but every fact is unverified because the official sites were unreachable. Moves up when [UNVERIFIED.md](research/global/UNVERIFIED.md) clears.
 
 **Not served.** Tenants in comprehensively sanctioned jurisdictions are refused at sign-up (Build Map row 207). Russia and Belarus are an owner decision (§8).
 
-**Upgrade path after launch:**
-- CN to Deep, with a China cell and a Chinese UI.
-- MX and BR to Deep, with Spanish and Portuguese documents and UI.
-- SA to Deep, with an Arabic UI and a cell in the Kingdom.
-- BD to Deep; its realisation scheme reuses India's machinery.
-- AU to Deep, at low cost.
-- VN, TR, JP and KR once a local-language UI exists.
+**Language and hosting are not tiers.** A Deep pack in a country whose language the UI does not yet carry still ships: documents print in the languages the law requires (pack data), and the UI languages follow the order in §5.9.
 
 ---
 
@@ -153,10 +152,10 @@ The cell shows **now → day-1 target**.
 
 **Target:**
 - **D**: Deep.
-- **S**: Standard.
+- **S**: Standard (only KE, NG and EG, which are not on the owner's Deep list).
 - **–**: no such rule in that country.
 
-The residency column shows the target home cell (§5.8). **(U)** means the target rests on an unverified fact.
+Every country on the owner's list targets Deep (ADR 0250 §2; TW and PH have no row yet, and their packs are new). The residency column shows the design's home cell (§5.8); cells are parked. **(U)** means the target rests on an unverified fact.
 
 | Country | Registrations | Tax ids | Export decl. | Import decl. + duty | Invoice tax treatment | Proceeds rules | Refunds / incentives | Destination reqs | FY / numbering | Retention | Residency |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -166,24 +165,24 @@ The residency column shows the target home cell (§5.8). **(U)** means the targe
 | **GB** | M→D | M→D | P→D | P→D | M→D | – | M→D | M→D | P→D | P→D | M→eu-1 |
 | **AE** | P→D | E→D | P→D | P→D | M→D | – | P→D | P→D | E→D | P→D (U) | M→me-1 |
 | **SG** | M→D | M→D | P→D | P→D | M→D | – | M→D | M→D | P→D | P→D | M→ap-1 |
-| CN | P→S | E→S | P→S | P→S | M→S | M→S | P→S | M→S | E→S | P→S | M→ap-1; cn cell for CN tenants (owner) |
-| HK | M→S | M→S | P→S | P→S | M→S | – | – | M→S | P→S | P→S | M→ap-1 |
-| JP | P→S | E→S | P→S | P→S | M→S | – | P→S | M→S | E→S | P→S | M→ap-1 |
-| KR | P→S | E→S | P→S | P→S | M→S | – (U) | P→S | P→S | E→S | P→S | M→ap-1 |
-| MX | P→S | E→S | P→S | P→S | M→S (U) | – (U) | P→S | M→S | E→S | P→S (U) | M→us-1 |
-| CA | P→S | E→S | P→S | P→S | M→S | – | P→S | M→S | E→S | P→S | M→ca-1, or us-1 with authorisation |
-| BR | M→S | M→S | P→S | P→S | M→S | – | M→S | M→S (U) | P→S | P→S (U) | M→us-1 |
-| CH | M→S | M→S | P→S | P→S | M→S (U) | – | M→S | M→S | P→S | P→S (U) | M→eu-1 |
-| TR | M→S | M→S (U) | P→S | P→S | M→S | M→S (U) | M→S | M→S | P→S | P→S | M→eu-1 |
-| AU | M→S | M→S | P→S | P→S | M→S | – | M→S | M→S | P→S | P→S | M→ap-1 |
-| SA | M→S | M→S | P→S | P→S | M→S | – | M→S | P→S | P→S | P→S | M→me-1; sa cell later |
-| VN | P→S | E→S | P→S | P→S | M→S | M→S | P→S | M→S | E→S | P→S | M→ap-1 |
-| MY | M→S | M→S | P→S | P→S | M→S | M→S | M→S | M→S | P→S | P→S | M→ap-1; my cell on demand |
-| TH | P→S | E→S | P→S | P→S | M→S | M→S | P→S | M→S | E→S | P→S (U) | M→ap-1 |
-| ID | P→S | E→S | P→S | P→S | M→S (U) | M→S | P→S | M→S (U) | E→S | P→S (U) | M→ap-1 |
-| BD | M→S | E→S | P→S | P→S | M→S | M→S | P→S (U) | M→S | E→S | P→S | M→in-1 (U) |
-| LK | M→S | M→S | P→S | P→S | M→S | M→S | M→S | M→S | P→S | M→S | M→in-1 |
-| ZA | P→S | E→S | P→S | P→S | M→S | M→S (U) | P→S | M→S | E→S | P→S | M→eu-1 |
+| CN | P→D | E→D | P→D | P→D | M→D | M→D | P→D | M→D | E→D | P→D | M→ap-1; cn cell for CN tenants (owner) |
+| HK | M→D | M→D | P→D | P→D | M→D | – | – | M→D | P→D | P→D | M→ap-1 |
+| JP | P→D | E→D | P→D | P→D | M→D | – | P→D | M→D | E→D | P→D | M→ap-1 |
+| KR | P→D | E→D | P→D | P→D | M→D | – (U) | P→D | P→D | E→D | P→D | M→ap-1 |
+| MX | P→D | E→D | P→D | P→D | M→D (U) | – (U) | P→D | M→D | E→D | P→D (U) | M→us-1 |
+| CA | P→D | E→D | P→D | P→D | M→D | – | P→D | M→D | E→D | P→D | M→ca-1, or us-1 with authorisation |
+| BR | M→D | M→D | P→D | P→D | M→D | – | M→D | M→D (U) | P→D | P→D (U) | M→us-1 |
+| CH | M→D | M→D | P→D | P→D | M→D (U) | – | M→D | M→D | P→D | P→D (U) | M→eu-1 |
+| TR | M→D | M→D (U) | P→D | P→D | M→D | M→D (U) | M→D | M→D | P→D | P→D | M→eu-1 |
+| AU | M→D | M→D | P→D | P→D | M→D | – | M→D | M→D | P→D | P→D | M→ap-1 |
+| SA | M→D | M→D | P→D | P→D | M→D | – | M→D | P→D | P→D | P→D | M→me-1; sa cell later |
+| VN | P→D | E→D | P→D | P→D | M→D | M→D | P→D | M→D | E→D | P→D | M→ap-1 |
+| MY | M→D | M→D | P→D | P→D | M→D | M→D | M→D | M→D | P→D | P→D | M→ap-1; my cell on demand |
+| TH | P→D | E→D | P→D | P→D | M→D | M→D | P→D | M→D | E→D | P→D (U) | M→ap-1 |
+| ID | P→D | E→D | P→D | P→D | M→D (U) | M→D | P→D | M→D (U) | E→D | P→D (U) | M→ap-1 |
+| BD | M→D | E→D | P→D | P→D | M→D | M→D | P→D (U) | M→D | E→D | P→D | M→in-1 (U) |
+| LK | M→D | M→D | P→D | P→D | M→D | M→D | M→D | M→D | P→D | M→D | M→in-1 |
+| ZA | P→D | E→D | P→D | P→D | M→D | M→D (U) | P→D | M→D | E→D | P→D | M→eu-1 |
 | KE | P→S | E→S | P→S | P→S | M→S | – (U) | P→S | M→S | E→S | P→S (U) | M→eu-1 |
 | NG | P→S | E→S (U) | P→S | P→S | M→S (U) | M→S | P→S | M→S | E→S | P→S (U) | M→eu-1 |
 | EG | P→S | E→S | P→S | P→S | M→S | M→S (U) | P→S | M→S | E→S | P→S (U) | M→me-1 |
@@ -319,7 +318,7 @@ Each rule becomes a task with a due date on the invoice, cleared by the evidence
 | Switzerland SECO | XML |
 | Japan METI End User List | — (for export controls) |
 
-**Alternative:** OpenSanctions. Its licence is CC BY-NC, so embedding it in a SaaS needs an OEM/reseller licence (owner decision 6).
+**Alternative:** OpenSanctions. Its licence is CC BY-NC, so embedding it in a SaaS needs an OEM/reseller licence (D-GLB-6 in [DECISIONS.md](DECISIONS.md)).
 
 **Screening:**
 - Parties are screened on create and change, and when a list updates.
@@ -392,7 +391,9 @@ Rules that fire when goods **enter** a country. They come from the destination's
 
 ### 5.8 Data residency cells
 
-**At launch** (ADR 0069's module, one Terraform root per cell):
+**Parked by the owner (ADR 0250 §7).** Hosting is not decided, ADR 0069 stays proposed and no infrastructure tickets exist. The tables below are the residency design (what data lives where), which E06 retention and residency tickets (#73, #74) still use. They are not a launch commitment.
+
+**Design cells** (ADR 0069's module, one Terraform root per cell):
 
 | Cell | AWS region | Home for | Why |
 |---|---|---|---|
@@ -402,7 +403,7 @@ Rules that fire when goods **enter** a country. They come from the destination's
 | `me-1` | me-central-1 UAE | AE, SA (until a Saudi region), QA, OM, KW, BH, EG, MA | Latency; Gulf customers expect regional hosting |
 | `ap-1` | ap-southeast-1 Singapore | SG, HK, MY, TH, ID, VN, PH, JP, KR, AU, NZ, TW, and partner data for CN | Latency |
 
-**On demand** (opened by the first contract that needs it):
+**Design cells on demand** (would open on the first contract that needs it):
 
 | Cell | AWS region | Driver |
 |---|---|---|
@@ -423,13 +424,31 @@ Rules that fire when goods **enter** a country. They come from the destination's
 | MA | CNDP authorisation (U) |
 | BD | Localisation of restricted data (U) |
 
-**Cost:** five cells at ADR 0069's estimate (US$650–1,000 a month each, (U)) is about US$3,300–5,000 a month before revenue. That is owner decision 2.
+**Cost (design estimate only):** the 5 cells at ADR 0069's estimate (US$650–1,000 a month each, (U)) would be about US$3,300–5,000 a month before revenue. Parked: see D-INF-2 in [DECISIONS.md](DECISIONS.md).
 
 ### 5.9 Languages, locale and number formats
 
-**UI.** English on day 1, i18n-ready: copy keys in `app/core/copy.py` (ADR 0003 §3). Arabic (RTL) and Spanish come first in G5, then Portuguese, Simplified Chinese and French.
+**UI: the one authoritative language list.** English first, i18n-ready (copy keys in `app/core/copy.py`, ADR 0003 §3). Then the languages of the Deep packs, in E14 (#15) order:
 
-**Documents.** Per-pack required languages and bilingual templates (G4):
+1. English
+2. Arabic (RTL)
+3. Spanish
+4. Simplified Chinese
+5. Traditional Chinese (HK, TW)
+6. Portuguese (BR)
+7. Japanese
+8. Korean
+9. Thai
+10. Vietnamese
+11. Indonesian
+12. Malay
+13. Turkish
+14. French
+15. German
+
+Frontend builds the screens; the order is the owner's to change (D-GLB-9 in [DECISIONS.md](DECISIONS.md)).
+
+**Documents.** Document languages required by law stay pack data (§5.1 `document_languages`), independent of the UI list above. Per-pack required languages and bilingual templates (G4, #142):
 - SA tax invoices must be in Arabic; all fields in Arabic, with Arabic as the conclusive text (verified).
 - MX, BR, CN and MA rules are (U).
 - PDF rendering must shape Arabic, lay out mixed-direction tables and print day/month/year dates where the pack requires them.
@@ -443,7 +462,14 @@ Rules that fire when goods **enter** a country. They come from the destination's
 
 ### 5.10 Global billing and tax on our own service (G4)
 
-**Recommendation: a merchant of record such as Paddle.** It collects and remits VAT, GST and US sales tax, and applies the B2B reverse charge when the buyer gives a tax id. Without one, EximFlow needs registrations from the first B2C sale in:
+**Decided: provider-agnostic billing (ADR 0250 §8, E13 #14).** Plans have a fixed monthly price. The payment provider (Stripe, Razorpay or Paddle) is chosen later; each is one adapter (#303, #304, #305) behind the `BillingProvider` port, which has a fake. Paddle stays one option in [DECISIONS.md](DECISIONS.md) (D-BIL-1), not a launch recommendation.
+
+**Tax on EximFlow's own invoices (confirm with the CA before the first paid invoice; D-BIL-2):**
+- **Indian customers:** Indian GST.
+- **Foreign business customers:** zero-rated export of services, with reverse-charge wording.
+- Everything else (consumers abroad, a merchant of record, other registrations) is a question for the CA.
+
+If EximFlow ever sells without a merchant of record, it would need registrations from the first B2C sale in the places below. This list is for the CA, not a plan:
 - EU OSS (non-Union);
 - UK (no threshold for non-established businesses);
 - India OIDAR (if the seller is not Indian);
@@ -453,7 +479,7 @@ Rules that fire when goods **enter** a country. They come from the destination's
 - Australia (A$75,000) (U);
 - US states with economic nexus.
 
-**The seller entity matters for our own export proceeds.** An Indian entity exports services zero-rated and must realise its proceeds under FEMA, which is a nice use of our own India pack. A Singapore entity has no FX rules. This is owner decision 4.
+**The seller entity matters for our own export proceeds.** An Indian entity exports services zero-rated and must realise its proceeds under FEMA, which is a nice use of our own India pack. A Singapore entity has no FX rules. Seller details printed on invoices: D-BIL-4.
 
 **Build:** billing lives in the control plane (ADR 0003 §4), behind a `BillingProvider` port with a fake.
 
@@ -518,90 +544,114 @@ Deadline rules the packs will declare:
 
 ## 6. Waves G1–G5
 
-Each wave runs 5–6 engineers (agents), one worktree each, with rolling integration (BUILD_PLAN §8). Every agent's acceptance test runs with AI off. Content agents load only facts that are verified, or marked `verify`, and cite their sources (ADR 0018 posture).
+The G waves stay as the design grouping. Work is now assigned as tickets in two epics (ADR 0250 §5): framework items in **E06 (#7)**, country packs in **E07 (#8)** (Asia-Pacific in child epic #298). Every agent's acceptance test runs with AI off. Content agents load only facts that are verified, or marked `verify`, and cite their sources (ADR 0018 posture). Agents never mark a fact verified (ADR 0250 §9).
 
-**Numbers reserved:** migrations **0140–0159**, ADRs **0230–0249**.
+**Reserved numbers (replace the old 0140–0159 and 0230–0249 placeholders for everything not yet built):**
+
+| Epic | Migrations | ADRs |
+|---|---|---|
+| E06 (#7) | 0350–0359 (0350 port time zones, 0351 holiday overrides, 0352 invoice tax treatment, 0353 e-invoice scopes, 0354 import side, 0355–0356 export controls, 0357 destination requirements, 0358 origin worksheets, 0359 document retention) | 0280 calendars, 0281 invoice tax, 0282 retention and residency, 0283 import side, 0284 export controls, 0285 destination requirements, 0287 origin worksheets, 0288 acceptance (optional) |
+| E07 (#8), Asia-Pacific (#298) | 0380–0404 | 0300–0324 |
+| E07 (#8), the rest | 0405–0429 | 0325–0349 |
+
+Migration 0380 and ADR 0301 are the trade-flow ticket (#38).
 
 ### G1: Foundations (frameworks; every later wave is mostly data)
 
-| Agent | Scope | Migrations / ADRs | Acceptance test |
+| Item | Scope | Epic and tickets | Status | Acceptance test |
+|---|---|---|---|---|
+| `pack-framework` | Pack fields of §5.1; pack contents test; `GET /country-packs/{code}` returns them | E06 (#7): authoring guide #20 | **Done on dev** (ADR 0230) | Every pack passes the contents test; IN, EU and US return tax treatments, retention rows, value basis, calendar and residency notes |
+| `invoice-tax` | Treatment on PI and invoice; legend printing; required registrations and buyer ids; e-invoice reference (scheme, id, QR payload, status); evidence-deadline tasks | E06 (#7): #53, #57, #60, #66, #69; migrations 0352–0353; ADR 0281 | Not built | An IN LUT export prints the Rule 46 endorsement and won't finalise without a live LUT; a DE→FR invoice won't finalise without a valid buyer VAT; a KE export needs an eTIMS number; a ZA zero-rated invoice gets a 90-day evidence task |
+| `calendars` | Business-day calendars, holiday overrides, port time zones, deadline helpers | E06 (#7): #26, #31, #35, #41, #46; migrations 0350–0351; ADR 0280 | Not built | A US entry summary falls due 10 working days later, skipping federal holidays; an SA deadline skips Friday–Saturday; an ISF deadline is 24 h before loading in the foreign port's time zone |
+| `retention-residency` | Retention per record type and start event; `_global` default 10 years; tenant home-cell field; residency notes at sign-up | E06 (#7): #73, #74; migration 0359; ADR 0282 | Not built | Deleting a DE workspace keeps customs documents and invoices 10 years; a CA or MY sign-up shows the records-in-country note and the suggested cell |
+| `screening` | List-source port (CSL, UK, UN, EU, CA, AU, CH) with fakes; normalised entries; deterministic matcher; screening records; holds; re-screen on list update | E06 (#7) | **Done on dev** (ADRs 0234, 0235) | A party near-matching a synthetic listed entity blocks order confirmation (409 `screening_unresolved`) until an owner clears it with a reason; a list update re-screens every live party; each result names list and version |
+| `import-core` | Import shipments, pre-alerts, advance-filing records, import declaration duty and tax by pack formula, landed cost (rows 90, 114, 119) | E06 (#7): #78, #86, #88, #93, #103; migration 0354; ADR 0283 | Not built | CN→IN: bill of entry computes BCD, SWS and IGST on CIF assessable value, and landed cost is apportioned per line; CN→US: FOB value, ISF deadline, entry summary due date; all by hand |
+
+### G2: Deep packs and export controls
+
+One row per country pack. Every pack is Deep (ADR 0250 §2) and belongs to **E07 (#8)**. Asia-Pacific rows use child epic #298 and the Asia-Pacific ranges (migrations 0380–0404, ADRs 0300–0324); the others use migrations 0405–0429 and ADRs 0325–0349. Shared contracts: #21 pack tiers, `NoRule` and `assert_deep`; #25 skeleton packs (HK, TW, SG, MY, PH, LK, AU); #38 trade flow (direct, re-export, transshipment, merchant). Acceptance tickets need the harness #155 and the E06 invoice-tax tickets #53 and #60.
+
+| Pack | Scope | Epic and tickets | Acceptance test |
 |---|---|---|---|
-| `pack-framework` | Pack fields of §5.1; pack contents test; `GET /country-packs/{code}` returns them | — / 0230 | Every pack passes the contents test; IN, EU and US return tax treatments, retention rows, value basis, calendar and residency notes |
-| `invoice-tax` | Treatment on PI and invoice; legend printing; required registrations and buyer ids; e-invoice reference (scheme, id, QR payload, status); evidence-deadline tasks | 0140 / 0231 | An IN LUT export prints the Rule 46 endorsement and won't finalise without a live LUT; a DE→FR invoice won't finalise without a valid buyer VAT; a KE export needs an eTIMS number; a ZA zero-rated invoice gets a 90-day evidence task |
-| `calendars` | Business-day calendars, holiday overrides, port time zones, deadline helpers | 0141 / 0232 | A US entry summary falls due 10 working days later, skipping federal holidays; an SA deadline skips Friday–Saturday; an ISF deadline is 24 h before loading in the foreign port's time zone |
-| `retention-residency` | Retention per record type and start event; `_global` default 10 years; tenant home-cell field; residency notes at sign-up | 0142 / 0233 | Deleting a DE workspace keeps customs documents and invoices 10 years; a CA or MY sign-up shows the records-in-country note and the suggested cell |
-| `screening` | List-source port (CSL, UK, UN, EU, CA, AU, CH) with fakes; normalised entries; deterministic matcher; screening records; holds; re-screen on list update | 0143–0144 / 0234, 0235 | A party near-matching a synthetic listed entity blocks order confirmation (409 `screening_unresolved`) until an owner clears it with a reason; a list update re-screens every live party; each result names list and version |
-| `import-core` | Import shipments, pre-alerts, advance-filing records, import declaration duty and tax by pack formula, landed cost (rows 90, 114, 119) | 0145–0146 / 0236 | CN→IN: bill of entry computes BCD, SWS and IGST on CIF assessable value, and landed cost is apportioned per line; CN→US: FOB value, ISF deadline, entry summary due date; all by hand |
+| **EU** | Export (MRN, procedure codes, office of export/exit, exit event) and H1 import schemas; ICS2 ENS; member-state overrides for invoice wording, e-invoicing references (IT SDI, PL KSeF, FR e-reporting) and retention (DE 10/8, FR 10/6, NL 7, IT, ES, PL); €3 low-value duty; inward processing rules | E07 (#8): #190, #197, #211, #218, #289 | An export with a valid 18-character MRN and an exit event clears the regulatory track; the ENS deadline is right for container sea; a DE tenant's invoice prints the art. 146 reference |
+| **US** | EEI schema (ITN, NOEEI 30.37(a) exemption at $2,500 per Schedule B line, licence and ECCN fields, per-mode deadlines); 3461/7501 entry; ISF; FDA prior notice; drawback rules (5 years); 5-year retention | E07 (#8): #176, #183, #287 | A vessel export gets an AES deadline 24 h before loading; a line over $2,500 needs an ITN or a valid exemption; a drawback claim after 5 years is blocked |
+| **GB** | New pack: VAT, EORI, CDS export and import (MRN, DUCR/MUCR), zero-rating with the 3-month evidence rule, postponed VAT accounting, S&S GB ENS, 6-year retention; `UK` and `GB` resolve here, `XI` stays EU | E07 (#8): #27, #33, #39, #44, #231 | A GB export invoice is zero-rated with an evidence task at 3 months; `get_pack("UK")` returns GB; `XI` VAT still validates in the EU pack |
+| **AE** | 12-digit GCC tariff (8 in free zones); per-emirate customs client codes (several, expiring); export declaration with exit-certificate event; VAT zero-rating with 90-day evidence; e-invoice reference required from 2027 by revenue tier; MoFA attestation for imports | E07 (#8): #113, #114, #126, #256 | An AE export invoice requires an e-invoice reference when the workspace is in scope; an import into AE lists the attested invoice and CoO |
+| **SG** | New pack: UEN; customs account and declaring-agent registrations; export permit before export with return of permit within 7 days; import permit at CIF with 9% GST and the S$400 air/post relief; 0% with 60-day evidence and the endorsement "Goods delivered are for export"; MES; 5-year retention | E07 (#8), #298: #160, #163, #164, #165 | An SG export invoice gets a 60-day evidence task; shipping without a permit number is refused by the declaration check |
+| **HK** (own pack) | New pack: BRN (to verify); TDEC via the Trade Single Window within 14 days after shipment (to verify); strategic and dutiable licences (to verify); re-export, transshipment and merchant trade per trade flow (to verify); HK certificates of origin and CEPA (to verify); no VAT/GST and no FX controls (to verify); profits-tax year (to verify); 7-year retention (to verify); PDPO (to verify) | E07 (#8), #298: #58, #65, #70, #72, #76, #77 | An HK shipment gets a TDEC task due 14 days after departure; a transshipment through HK prints the transshipment wording and keeps the original origin; a merchant-trade order (supplier in one country, buyer in another) never needs HK goods to land |
+| **CN** | Customs filing registration, 18-digit declaration number, VAT zero-rate and export refund programme, proceeds by 30 April, 10-year rebate records | E07 (#8), #298: #91, #95, #104, #106 | A CN export's refund claim shows a blocker after 30 April Y+1 without proceeds |
+| **JP** | T-number registration, export exemption with 7-year evidence, AFR | E07 (#8), #298: #117, #119, #121, #123 | JP retention rows apply at deletion; an AFR filing deadline is tracked for goods entering Japan |
+| **KR** | Customs clearance code, 0% e-tax invoice for local L/C supplies, retention 3/5/7 years | E07 (#8), #298: #135, #136, #137, #139 | A KR local-L/C supply requires a 0% tax-invoice reference; KR retention rows apply at deletion |
+| **TW** | Unified Business Number (divisible-by-5 check), export and import declarations, zero-rated exports with evidence, e-GUI, drawback | E07 (#8), #298: #144, #145, #147, #149 | The 13-step AI-off test passes for a Taiwanese exporter |
+| **TH** | TIN, zero-rating, tax-invoice heading, USD 1m or more within 360 days | E07 (#8), #298: #174, #175, #177, #180 | A TH export of USD 1m or more gets a 360-day proceeds deadline |
+| **VN** | MST and personal id, 0% conditions, e-commercial invoice timing, transfer dossier note | E07 (#8), #298: #189, #191, #192, #194 | A VN export invoice gets an e-invoice deadline the next working day after clearance |
+| **MY** | New pack: TIN, 12-digit BRN, K1/K2, MyInvois references with placeholders, self-billed import e-invoice, records-in-Malaysia note | E07 (#8), #298: #212, #213, #215, #217 | An MY export invoice to a foreign buyer prints the MyInvois id; an MY import creates a self-billed e-invoice task due at the end of the 2nd month |
+| **ID** | NPWP, NIB, PEB/PIB, 11% effective VAT, DHE SDA proceeds (≥ USD 250k) | E07 (#8), #298: #229, #230, #232, #234 | An ID export shows the DHE SDA retention obligation |
+| **PH** | BIR TIN with branch code, BOC accreditation, export and import entry, zero-rated export sales wording, EIS | E07 (#8), #298: #243, #244, #245, #247 | The 13-step AI-off test passes for a Philippine exporter |
+| **BD** | ERC/IRC registrations, EXP form, bill of export, 4-month proceeds with retention quota, 5-year retention including customs documents | E07 (#8), #298: #262, #265, #268, #270 | A BD export gets a 4-month deadline from shipment and the close guard lists it |
+| **LK** | New pack: TIN, VAT registration mandatory for importers and exporters, invoice-format numbering, LKR amounts on foreign-currency invoices, paperless CusDec, 180-day proceeds with conversion by the 10th | E07 (#8), #298: #307, #309, #310, #312 | An LK invoice series renders `26JUL_…_00001` and shows LKR amounts at the CBSL rate; an LK workspace gets a conversion task on the 10th of the next month |
+| **AU** | New pack: ABN mod 89, EDN over AUD 2,000 or EXLV, GST-free 60 days, FOB value, 5 years | E07 (#8), #298: #341, #342, #343, #344 | An AU export over AUD 2,000 needs an EDN |
+| **IN** (completion) | IRN reference rule (aggregate turnover over ₹5 crore); bill-of-entry duties and timing; customs 5-year retention (U); SCOMET classification; destination rules for India (BIS, FSSAI, plant quarantine); IDPMS for import payments | E07 (#8), #298: #345, #346, #347, #348, #485, #499, #520 | A CN→IN sea import's bill of entry is due by the end of the day before arrival (end of arrival day by air); an export invoice of a workspace in scope can't finalise without an IRN |
+| **CA** | BN with RM account, CARM, CERS proof-of-report shape and NDR exemptions, CAD within 5 business days, records-in-Canada note, 6 years | E07 (#8): #129, #134, #140, #275 | A CA export to the US needs no declaration (NDR1) |
+| **MX** | RFC, padrón, 15-digit pedimento, CFDI reference (U) | E07 (#8): #143, #148, #151, #276 | A pedimento number with a bad shape is refused |
+| **BR** | New pack: alphanumeric CNPJ, RADAR, DU-E from NF-e, RUC, DUIMP, no repatriation rule | E07 (#8): #49, #54, #59, #62, #248 | A new-format alphanumeric CNPJ validates and a wrong check digit fails |
+| **CH** | New pack: UID, Passar BP id, export assessment decision as evidence, duty by gross weight, 8.1% VAT | E07 (#8): #68, #71, #75, #250 | A CH import declaration line without gross mass is refused |
+| **TR** | New pack: VKN, e-Fatura reference mandatory on exports, KDV art. 11 exemption, 10-year retention, proceeds rule (U) | E07 (#8): #79, #84, #90, #251 | A TR export invoice can't finalise without an e-Fatura reference |
+| **SA** | New pack: VAT, CR, FASAH, Arabic invoice rule, VATEX-SA-32, export flag, 90-day evidence, 6-year Arabic records | E07 (#8): #92, #100, #105, #254 | An SA export invoice without Arabic text or with a buyer VAT number is refused |
+| **ZA** | Customs client 4A1/4A2, 90-day proof pack, 5 years | E07 (#8): #159, #166, #167, #278 | A ZA zero-rated invoice gets a 90-day evidence task |
+| `export-controls` | Classification per product per regime; licences with drawdown; end-user statements; checks at order confirmation and declaration; DCS and ECCN printed (row 116) | E06 (#7): #109, #115, #116; migrations 0355–0356; ADR 0284 | Shipping a product classified 5A002 to a licence-required destination is refused until a licence with enough balance is linked; drawdown lowers the balance; the US invoice prints the DCS |
 
-### G2: Deep packs (EU, US, GB, AE, SG) and export controls
+KE, NG and EG are not on the owner's Deep list. They keep their Standard data (D-GLB-10 in [DECISIONS.md](DECISIONS.md)) and have no E07 pack tickets: KE (eTIMS link, PIN), NG (NXP, Form M, CCI, NESS 0.5%), EG (ETA "ei" reference, ACI). A NG export can't be marked shipped without an NXP number.
 
-| Agent | Scope | Migrations / ADRs | Acceptance test |
+### G3: Destination requirements and origin
+
+| Item | Scope | Epic and tickets | Acceptance test |
 |---|---|---|---|
-| `pack-eu` | Export (MRN, procedure codes, office of export/exit, exit event) and H1 import schemas; ICS2 ENS; member-state overrides for invoice wording, e-invoicing references (IT SDI, PL KSeF, FR e-reporting) and retention (DE 10/8, FR 10/6, NL 7, IT, ES, PL); €3 low-value duty; inward processing rules | — / 0238 | An export with a valid 18-character MRN and an exit event clears the regulatory track; the ENS deadline is right for container sea; a DE tenant's invoice prints the art. 146 reference |
-| `pack-us` | EEI schema (ITN, NOEEI 30.37(a) exemption at $2,500 per Schedule B line, licence and ECCN fields, per-mode deadlines); 3461/7501 entry; ISF; FDA prior notice; drawback rules (5 years); 5-year retention | — / — | A vessel export gets an AES deadline 24 h before loading; a line over $2,500 needs an ITN or a valid exemption; a drawback claim after 5 years is blocked |
-| `pack-gb` | New GB pack: VAT, EORI, CDS export and import (MRN, DUCR/MUCR), zero-rating with the 3-month evidence rule, postponed VAT accounting, S&S GB ENS, 6-year retention; `UK` and `GB` resolve here, `XI` stays EU | — / 0239 | A GB export invoice is zero-rated with an evidence task at 3 months; `get_pack("UK")` returns GB; `XI` VAT still validates in the EU pack |
-| `pack-ae` | 12-digit GCC tariff (8 in free zones); per-emirate customs client codes (several, expiring); export declaration with exit-certificate event; VAT zero-rating with 90-day evidence; e-invoice reference required from 2027 by revenue tier; MoFA attestation for imports | 0149 (if emirate registrations need columns) / — | An AE export invoice requires an e-invoice reference when the workspace is in scope; an import into AE lists the attested invoice and CoO |
-| `pack-sg` | New SG pack: UEN; customs account and declaring-agent registrations; export permit before export with return of permit within 7 days; import permit at CIF with 9% GST and the S$400 air/post relief; 0% with 60-day evidence and the endorsement "Goods delivered are for export"; MES; 5-year retention | — / — (covered by 0239) | An SG export invoice gets a 60-day evidence task; shipping without a permit number is refused by the declaration check |
-| `export-controls` | Classification per product per regime; licences with drawdown; end-user statements; checks at order confirmation and declaration; DCS and ECCN printed (row 116) | 0147–0148 / 0237 | Shipping a product classified 5A002 to a licence-required destination is refused until a licence with enough balance is linked; drawdown lowers the balance; the US invoice prints the DCS |
+| `destination-reqs` | Requirement records and rules of §5.7: CBAM, EUDR, REACH, GPSR, FDA prior notice and facility registration, UFLPA, GCC attestation, SABER, ACI/ACID, GACC 248, BICON and ISPM 15, Form M and PAAR, IDF (row 117) | E06 (#7): #128, #132, #133; migration 0357; ADR 0285 | An IN→DE steel shipment lists the CBAM requirements; an IN→EG shipment can't be marked ready to ship without an ACID; an IN→AU shipment with timber packaging prints the ISPM 15 statement |
+| `origin-worksheets` | Starter FTA rules of origin for the main agreements of the Deep countries (includes HK CEPA) | E06 (#7): #153; migration 0358; ADR 0287 | A worksheet for a listed agreement shows the origin rule per HS chapter |
 
-### G3: India complete, destination requirements, Standard packs I
+### G4: Proceeds beyond India, document languages, billing
 
-| Agent | Scope | Migrations / ADRs | Acceptance test |
+| Item | Scope | Epic and tickets | Acceptance test |
 |---|---|---|---|
-| `pack-in-complete` | IRN reference rule (aggregate turnover over ₹5 crore); bill-of-entry duties and timing; customs 5-year retention (U); SCOMET classification; destination rules for India (BIS, FSSAI, plant quarantine); IDPMS for import payments | — / — | A CN→IN sea import's bill of entry is due by the end of the day before arrival (end of arrival day by air); an export invoice of a workspace in scope can't finalise without an IRN |
-| `destination-reqs` | Requirement records and rules of §5.7: CBAM, EUDR, REACH, GPSR, FDA prior notice and facility registration, UFLPA, GCC attestation, SABER, ACI/ACID, GACC 248, BICON and ISPM 15, Form M and PAAR, IDF (row 117) | 0150 / 0240 | An IN→DE steel shipment lists the CBAM requirements; an IN→EG shipment can't be marked ready to ship without an ACID; an IN→AU shipment with timber packaging prints the ISPM 15 statement |
-| `pack-cn-hk` | CN Standard (customs filing registration, 18-digit declaration number, VAT zero-rate and export refund programme, proceeds by 30 April, 10-year rebate records); new HK pack (BRN, TDEC within 14 days after shipment, dutiable and strategic licences, 7-year retention) | — / 0241 | A CN export's refund claim shows a blocker after 30 April Y+1 without proceeds; an HK shipment gets a TDEC task due 14 days after departure |
-| `pack-jp-kr-au` | JP (T-number registration, export exemption with 7-year evidence, AFR); KR (customs clearance code, 0% e-tax invoice for local L/C supplies, retention 3/5/7 years); new AU pack (ABN mod 89, EDN over AUD 2,000 or EXLV, GST-free 60 days, FOB value, 5 years) | — / — | An AU export over AUD 2,000 needs an EDN; a KR local-L/C supply requires a 0% tax-invoice reference; JP and KR retention rows apply at deletion |
-| `pack-americas` | CA (BN with RM account, CARM, CERS proof-of-report shape and NDR exemptions, CAD within 5 business days, records-in-Canada note, 6 years); MX (RFC, padrón, 15-digit pedimento, CFDI reference (U)); new BR pack (alphanumeric CNPJ, RADAR, DU-E from NF-e, RUC, DUIMP, no repatriation rule) | — / — | A new-format alphanumeric CNPJ validates and a wrong check digit fails; a CA export to the US needs no declaration (NDR1); a pedimento number with a bad shape is refused |
-| `pack-ch-tr` | New CH pack (UID, Passar BP id, export assessment decision as evidence, duty by gross weight, 8.1% VAT); new TR pack (VKN, e-Fatura reference mandatory on exports, KDV art. 11 exemption, 10-year retention, proceeds rule (U)) | — / — | A CH import declaration line without gross mass is refused; a TR export invoice can't finalise without an e-Fatura reference |
+| `proceeds-global` | Realisation schemes or deadline periods per country, delivered inside each pack's "Tax and money" ticket in G2: BD (EXP, 4 months, retention quota), LK (180 days; conversion by the 10th), NG (180/90 days, NXP), MY (6 months, up to 24), TH (≥ USD 1m, 360 days), CN (refund link), ID (DHE SDA ≥ USD 250k), VN (contract term) | E07 (#8): the "Tax and money" ticket of each country in G2 | A BD export gets a 4-month deadline from shipment and the close guard lists it; an LK workspace gets a conversion task on the 10th of the next month |
+| `doc-languages` | Bilingual templates (Arabic RTL and the other languages of §5.9); per-pack required languages; Arabic shaping in the PDF renderer; locale number and date formats (row 107) | E06 (#7): #142 | An SA invoice renders Arabic and English with correct shaping, day/month/year dates and Arabic as the first language |
+| `billing-global` | `BillingProvider` port with a fake; plans, trials, seats; customer tax ids; control-plane tables (row 206). Provider adapters #303, #304, #305 | E13 (#14) | A fake provider webhook activates a subscription; a B2B buyer with a valid EU VAT id is billed with reverse charge, and an Indian customer is billed GST (§5.10) |
 
-### G4: Standard packs II, proceeds beyond India, document languages, billing
+### G5: Launch (UI languages, coverage, sign-off, acceptance)
 
-| Agent | Scope | Migrations / ADRs | Acceptance test |
+| Item | Scope | Epic and tickets | Acceptance test |
 |---|---|---|---|
-| `proceeds-global` | Realisation schemes or deadline periods for BD (EXP, 4 months, retention quota), LK (180 days; conversion by the 10th), NG (180/90 days, NXP), MY (6 months, up to 24), TH (≥ USD 1m, 360 days), CN (refund link), ID (DHE SDA ≥ USD 250k), VN (contract term); conversion and retention-quota parameters | 0152 / 0242 | A BD export gets a 4-month deadline from shipment and the close guard lists it; an LK workspace gets a conversion task on the 10th of the next month |
-| `pack-gcc-africa` | New SA pack (VAT, CR, FASAH, Arabic invoice rule, VATEX-SA-32, export flag, 90-day evidence, 6-year Arabic records); EG (ETA "ei" reference, ACI); ZA (customs client 4A1/4A2, 90-day proof pack, 5 years); KE (eTIMS link, PIN); NG (NXP, Form M, CCI, NESS 0.5%) | — / — | An SA export invoice without Arabic text or with a buyer VAT number is refused; an NG export can't be marked shipped without an NXP number |
-| `pack-south-asia` | BD (ERC/IRC registrations, bill of export, 5-year retention including customs documents); new LK pack (TIN, VAT registration mandatory for importers and exporters, invoice-format numbering, LKR amounts on foreign-currency invoices, paperless CusDec); PK stub | — / — | An LK invoice series renders `26JUL_…_00001` and shows LKR amounts at the CBSL rate |
-| `pack-asean` | VN (MST and personal id, 0% conditions, e-commercial invoice timing, transfer dossier note); new MY pack (TIN, 12-digit BRN, K1/K2, MyInvois references with placeholders, self-billed import e-invoice, records-in-Malaysia note); TH (TIN, zero-rating, tax-invoice heading); ID (NPWP, NIB, PEB/PIB, 11% effective VAT) | — / — | An MY export invoice to a foreign buyer prints the MyInvois id; an MY import creates a self-billed e-invoice task due at the end of the 2nd month |
-| `doc-languages` | Bilingual templates (Arabic RTL, Spanish, Portuguese, French, Simplified Chinese labels); per-pack required languages; Arabic shaping in the PDF renderer; locale number and date formats (row 107) | 0153 / 0243 | An SA invoice renders Arabic and English with correct shaping, day/month/year dates and Arabic as the first language |
-| `billing-global` | `BillingProvider` port (merchant-of-record adapter and fake); plans, trials, seats; customer tax ids; control-plane tables (row 206) | 0154 / 0244 | A fake provider webhook activates a subscription; a B2B buyer with a valid EU VAT id is billed with reverse charge |
-
-### G5: Launch (cells, UI languages, coverage, sign-off)
-
-| Agent | Scope | Migrations / ADRs | Acceptance test |
-|---|---|---|---|
-| `cells` | Control-plane tenant directory and routing; region choice at sign-up; Terraform roots for eu-1, us-1, me-1 and ap-1 from ADR 0069's modules; cell-move runbook (row 21) | 0155 / 0245 | Two tenants in two local cells (compose) share no row, object or vector; the directory routes sign-in; a tenant move is rehearsed |
-| `i18n-ui` | Copy catalogue with keys, user locale, RTL flag in the API; Arabic and Spanish first (frontend builds the screens) (row 24) | 0156 / 0246 | `ar` and `es` return complete copy (a test fails on any missing key); RTL flag set for `ar` |
-| `basic-coverage` | Small packs for TW, NZ, PH, PK, MA, QA, OM, KW, BH, IL, NO, CL, CO, AR, PE and GH (tax-id shape, currency, FY); tier and verification state on `GET /country-packs`; pack coverage page data (row 211) | — / — | Every ISO country resolves to a pack with a tier; `NO` gets its own Basic pack, never the EU pack |
-| `verify-signoff` | Verification state per fact group (verified / to verify / expert-signed) in packs and the API; `docs/reference/VERIFY.md` merged with [UNVERIFIED.md](research/global/UNVERIFIED.md); regulatory-watch process | 0157 / 0247 | No Deep pack has an open `TODO(verify)` on a blocking rule; Standard packs return their "to verify" items |
-| `global-acceptance` | Six end-to-end AI-off scenarios over the API: IN→DE export (LUT, IRN, CBAM, EUDR); CN→US import (ISF, entry, FDA prior notice, screening); AE re-export to SA (attestation, Arabic invoice); GB→US export (DCS, 3-month evidence); SG merchant trade (VN supplier, AU buyer); US→MX export (EEI, pedimento reference) | — / — | All six pass in CI |
-
-**Reserved and unused:** migrations 0151, 0158 and 0159; ADRs 0248 and 0249.
+| `cells` | Control-plane tenant directory and routing; region choice at sign-up; Terraform roots; cell-move runbook (row 21) | **Parked by the owner** (ADR 0250 §7); no tickets until the owner reopens it | Not planned. §5.8 keeps the design |
+| `i18n-ui` | Copy catalogue with keys, user locale, RTL flag in the API; languages in the order of §5.9 (frontend builds the screens) (row 24) | E14 (#15) | `ar` and `es` return complete copy (a test fails on any missing key); RTL flag set for `ar` |
+| `basic-coverage` | Small packs for countries outside the owner's Deep list: NZ, PK, MA, QA, OM, KW, BH, IL, NO, CL, CO, AR, PE and GH (tax-id shape, currency, FY); tier and verification state on `GET /country-packs`; pack coverage page data (row 211) | E07 (#8); tier decisions in D-GLB-10 | Every ISO country resolves to a pack with a tier; `NO` gets its own Basic pack, never the EU pack |
+| `verify-signoff` | Verification state per fact group (verified / to verify / expert-signed) in packs and the API; `docs/reference/VERIFY.md` merged with [UNVERIFIED.md](research/global/UNVERIFIED.md); regulatory-watch process. Only a qualified person signs off (ADR 0250 §9; D-REG-3) | E07 (#8), E06 (#7) | No Deep pack has an open `TODO(verify)` on a blocking rule once signed off; unsigned facts show as "to verify" |
+| `global-acceptance` | Seven end-to-end AI-off scenarios over the API: IN→DE export (LUT, IRN, CBAM, EUDR); CN→US import (ISF, entry, FDA prior notice, screening); AE re-export to SA (attestation, Arabic invoice); GB→US export (DCS, 3-month evidence); SG merchant trade (VN supplier, AU buyer); US→MX export (EEI, pedimento reference); **HK merchant trade and transshipment** (CN or VN supplier, US or EU buyer, goods transshipped via HK, TDEC task, CO or CEPA evidence where relevant). The definition of the 13-step test is [ACCEPTANCE_SPEC.md](ACCEPTANCE_SPEC.md) (ticket #209, pending) | E06 (#7): harness #155, scenarios #162; per-country acceptance tickets in G2 | All seven pass in CI |
 
 ### Order and relation to BUILD_PLAN
 
 - G1 starts after B3B. It **replaces** two P1-W1 agent scopes: the residency part of `platform-access`, and `import-side`. The rest of P1-W1 runs unchanged.
 - G2 replaces P1-W2's `screening-controls` (screening now lands in G1, export controls in G2).
 - G1–G2 should land before design partners outside India (BUILD_PLAN stage 3). G3–G5 should land before general availability (stage 4).
-- **Expert review is the critical path, not code.** Book a customs broker and an indirect-tax adviser per Deep pack during G2.
+- **Expert review is the critical path, not code.** A customs broker and an indirect-tax adviser per Deep pack (D-GLB-8 in [DECISIONS.md](DECISIONS.md)).
 
 | Build Map row | Was | Now |
 |---|---|---|
-| 21 Data residency by region | P1-W1 | G1 (notes) + G5 (cells) |
-| 24 UI in other languages | P2-W2 | G5 (Arabic, Spanish) |
-| 90, 114, 119 Import shipments, import declaration with duty and tax, landed cost | P1-W1 | G1 |
-| 107 Documents in the buyer's language | P1-W2 | G4 |
-| 115 Screening log; 181 Sanctions list provider | P1-W2; P1-W3 | G1 |
-| 116 Export control classification and licences | P1-W2 | G2 |
-| 117 Destination requirement packs | P1-W2 | G3 |
-| 132 Invoices with tax treatment per pack | done | **reopened**, G1 |
-| 146 Refund tracker beyond India | B3B | G2 (US drawback), G3 (CN refund) |
-| 206 Billing and subscriptions | Business | G4 |
+| 21 Data residency by region | P1-W1 | G1 (notes); cells parked (ADR 0250 §7) |
+| 24 UI in other languages | P2-W2 | G5 (order in §5.9), E14 (#15) |
+| 90, 114, 119 Import shipments, import declaration with duty and tax, landed cost | P1-W1 | G1, E06 |
+| 107 Documents in the buyer's language | P1-W2 | G4, E06 (#142) |
+| 115 Screening log; 181 Sanctions list provider | P1-W2; P1-W3 | G1, done on dev |
+| 116 Export control classification and licences | P1-W2 | G2, E06 |
+| 117 Destination requirement packs | P1-W2 | G3, E06 |
+| 132 Invoices with tax treatment per pack | done | **reopened**, G1, E06 |
+| 146 Refund tracker beyond India | B3B | G2 (US drawback, CN refund), E07 |
+| 206 Billing and subscriptions | Business | G4, E13 (#14) |
 | 211 Pack coverage page | Business | G5 |
 
 ---
 
-## 7. What day 1 looks like for four tenants
+## 7. What day 1 looks like for five tenants
 
 - **A chemicals exporter in Gujarat (IN, Deep).** Everything in core v1, plus:
   - the Rule 46 endorsement, and IRN and LUT checks;
@@ -618,26 +668,37 @@ Each wave runs 5–6 engineers (agents), one worktree each, with rolling integra
   - The Saudi buyer's requirements (attestation, Arabic documents) come from the SA pack.
   - Its own e-invoice reference is required from 2027.
   - Hosted in `me-1`.
-- **A garment exporter in Ho Chi Minh City (VN, Standard).**
+- **A garment exporter in Ho Chi Minh City (VN, Deep).**
   - Gets VN tax ids, the 0% VAT conditions and a deadline for the e-invoice after clearance.
   - The destination rules for the EU and the US apply in full.
-  - Uses English UI and documents; Vietnamese wording is checked "to verify".
+  - Uses English UI and documents until the Vietnamese UI ships (§5.9); Vietnamese wording is marked "to verify".
+
+- **A merchant trader in Hong Kong (HK, Deep).**
+  - Buys from a supplier in China or Vietnam and sells to a buyer in the US or the EU. The goods are transshipped through Hong Kong and never cleared for local use (to verify).
+  - The order carries the trade flow (merchant trade or transshipment, #38), so the documents and wording follow it.
+  - A TDEC task is due 14 days after shipment, lodged through the Trade Single Window (to verify).
+  - A certificate of origin or CEPA evidence is requested where the origin rules need it (to verify).
+  - No VAT or GST wording is printed; the profits-tax year drives the books (to verify).
+  - Strategic or dutiable goods stop at the licence check (to verify). Records are kept 7 years (to verify).
+  - Buyers and suppliers are screened.
 
 ---
 
 ## 8. Owner decisions
 
-| # | Decision | Recommendation |
+Open decisions and their options live in [DECISIONS.md](DECISIONS.md). This table links each one.
+
+| # | Decision | Status |
 |---|---|---|
-| 1 | Tiering | Approve Deep (IN, EU, US, GB, AE, SG), Standard (21), Basic (rest) |
-| 2 | Cells at launch | in-1, eu-1, us-1, me-1, ap-1 (about US$3.3–5k a month, (U)); ca-1, my-1, au-1 and sa-1 on the first contract that needs them |
-| 3 | E-invoicing | Day 1: record references only, never issue or clear. Becoming an e-invoice issuer (UAE accredited provider, Peppol access point, ZATCA, IRP) is a later product line |
-| 4 | Billing | Merchant of record (Paddle) at launch; choose the seller entity (India or Singapore) with the accountant |
-| 5 | Who we refuse at sign-up | Comprehensively sanctioned jurisdictions (list (U)); decide Russia and Belarus |
-| 6 | Screening data | Start with the free official lists; revisit an OpenSanctions OEM licence when match quality or coverage needs it |
-| 7 | China | Partner data in `ap-1` now. Chinese-resident tenants only with an AWS China account, an ICP licence and a Chinese UI (separate decision) |
-| 8 | Experts and legal | A customs broker and an indirect-tax adviser per Deep pack. A legal opinion on the records-in-country rules (CA, MY, SA, DE). DPA templates per region (VN dossier, TR notification, EG and MA authorisations) |
-| 9 | UI languages after English | Arabic and Spanish, then Portuguese, Simplified Chinese and French |
+| 1 | Tiering | **Decided: ADR 0250 §2.** 26 Deep packs (§3) |
+| 2 | Cells at launch | **Parked (ADR 0250 §7).** D-INF-2 in [DECISIONS.md](DECISIONS.md) |
+| 3 | E-invoicing | Day 1: record references only, never issue or clear. Becoming an e-invoice issuer is a later product line. D-GLB-3 in [DECISIONS.md](DECISIONS.md) |
+| 4 | Billing | **Decided: provider-agnostic (ADR 0250 §8).** Provider: D-BIL-1; tax on our invoices: D-BIL-2 (confirm with the CA) |
+| 5 | Who we refuse at sign-up | Comprehensively sanctioned jurisdictions; Russia and Belarus open. D-GLB-5 in [DECISIONS.md](DECISIONS.md) |
+| 6 | Screening data | D-GLB-6 in [DECISIONS.md](DECISIONS.md) |
+| 7 | China | D-GLB-7 in [DECISIONS.md](DECISIONS.md) |
+| 8 | Experts and legal | D-GLB-8 in [DECISIONS.md](DECISIONS.md) (a customs broker and an indirect-tax adviser per Deep pack) |
+| 9 | UI languages after English | One list, in §5.9 ([§5.9](#59-languages-locale-and-number-formats)). D-GLB-9 in [DECISIONS.md](DECISIONS.md) |
 
 ---
 
@@ -645,9 +706,9 @@ Each wave runs 5–6 engineers (agents), one worktree each, with rolling integra
 
 | Risk | Mitigation |
 |---|---|
-| 290 facts unverified, plus the existing `TODO(verify)` items | Standard packs show "to verify" in the API. A Deep pack ships only after sign-off (G5). Effective-dated data |
+| 290 facts unverified, plus the existing `TODO(verify)` items | Every pack shows "to verify" in the API until a qualified person signs the fact off (ADR 0250 §9). Deep means the acceptance test passes, not that facts are verified. Effective-dated data |
 | Regulatory churn. In 2026 alone: China's VAT Law, refund rules and Foreign Trade Law; the EU €3 duty; the US de minimis suspension; Brazil's DUIMP cut-over; UAE e-invoicing; Kenya's iCMS–eTIMS link; Sri Lanka's invoice format; India's new FEMA regulations | Pack data with effective dates (ADR 0105); a regulatory watch per pack (BUILD_PLAN §7); sources on every row |
-| Scope: 27 packs × 11 capabilities | Frameworks first (G1), so Standard packs are data plus tests. One agent covers 2–4 packs |
+| Scope: 26 Deep packs × 11 capabilities | Frameworks first (G1, E06), so packs are data plus tests (E07). One ticket chain per country: identity, customs, money, acceptance |
 | Customers rely on drafted wording as advice | Copy says the text is drafted for their broker or adviser to confirm; every legend shows its source |
-| Residency cost before revenue | Five cells at launch, others on demand; one AWS account per cell (ADR 0069 question 1) |
-| English-only UI limits adoption in CN, JP, KR, LatAm and MENA | Those countries are Standard until their language ships (upgrade path, §3) |
+| Residency cost before revenue | Hosting is parked (ADR 0250 §7); the cell design stays in §5.8 |
+| English-only UI limits adoption in CN, JP, KR, LatAm and MENA | The packs are Deep in data; documents print the languages the law requires, and UI languages follow §5.9 |
