@@ -1,8 +1,7 @@
-"""System mailer factory — `MAILER_PROVIDER=fake|none` (fake: development/test only).
+"""System mailer factory — `MAILER_PROVIDER=none|ses|fake` (fake: development/test only).
 
-TODO(verify): the production transactional mailer (Amazon SES v2 `SendEmail`, per the AWS cell
-deployment, ADR 0069) is not wired yet; until it is, production runs with `none` and members get
-in-app notifications only.
+`ses` is Amazon SES v2 (AWS cell deployment, ADR 0069); `none` sends no notification email, so
+members get in-app notifications only.
 """
 
 from __future__ import annotations
@@ -22,6 +21,11 @@ def build_mailer(settings: Settings) -> SystemMailer | None:
             from app.clients.mailer.fake import FakeSystemMailer
 
             return FakeSystemMailer()
+        case "ses":
+            from app.clients.mailer.ses import SesSystemMailer
+            from app.core.redis import get_redis
+
+            return SesSystemMailer(settings, redis=get_redis())
     raise ConfigError(f"Unsupported mailer provider: {settings.mailer_provider!r}")
 
 

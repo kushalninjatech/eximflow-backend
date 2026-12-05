@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.record_constants import EMAIL_BY_DEFAULT, NotificationKind
+from app.core.record_constants import EMAIL_BY_DEFAULT, PUSH_BY_DEFAULT, NotificationKind
 from app.models.notification import NotificationPreference
 
 
@@ -19,3 +19,19 @@ def channels_for(pref: NotificationPreference | None, kind: NotificationKind) ->
     if not isinstance(chosen, dict):
         return in_app, email
     return bool(chosen.get("in_app", in_app)), bool(chosen.get("email", email))
+
+
+# --- #98 web push (ADR 0432)
+def push_enabled(pref: NotificationPreference | None, kind: NotificationKind) -> bool:
+    """Whether this member wants a browser push for `kind`; unset kinds use the defaults."""
+    default = kind in PUSH_BY_DEFAULT
+    if pref is None:
+        return default
+    chosen = pref.channels.get(kind.value)
+    if not isinstance(chosen, dict):
+        return default
+    value = chosen.get("push")
+    return value if isinstance(value, bool) else default
+
+
+# --- end #98
