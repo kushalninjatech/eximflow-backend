@@ -8048,7 +8048,7 @@ EXPORT_CONTROL_CHECKS: Final[dict[str, str]] = {
     ),
     "order_not_open": "A {status} sales order's export-control decisions can't change.",
     "reason_required": "Give the reason no licence is needed.",
-    "override_reason_required": "Give the reason for letting a \"yes\" answer go ahead.",
+    "override_reason_required": 'Give the reason for letting a "yes" answer go ahead.',
     "licence_missing": "Choose the licence that covers this line.",
     "licence_unexpected": "A licence is linked only when one is needed.",
     "licence_not_found": "Choose a licence the selling company holds.",
@@ -8057,15 +8057,15 @@ EXPORT_CONTROL_CHECKS: Final[dict[str, str]] = {
         "Answer the catch-all questions for a product that isn't on the list: military end use, "
         "a concern about weapons of mass destruction, a sanctioned end user."
     ),
-    "override_unneeded": "Nothing to override: no answer is \"yes\".",
-    "override_forbidden": "Only people who decide approvals can let a \"yes\" answer go ahead.",
+    "override_unneeded": 'Nothing to override: no answer is "yes".',
+    "override_forbidden": 'Only people who decide approvals can let a "yes" answer go ahead.',
     "decision_forbidden": "Only people who write trade data can record this decision.",
     "decided": "Export controls for line {line_no} of {ref} ({regime}): {outcome}",
     "outcome_no_licence": "no licence needed",
     "outcome_licence": "licence {number}",
     "outcome_licence_needed": "a licence is needed",
-    "outcome_flagged": "a catch-all answer is \"yes\"",
-    "outcome_override": "a \"yes\" catch-all answer let through: {reason}",
+    "outcome_flagged": 'a catch-all answer is "yes"',
+    "outcome_override": 'a "yes" catch-all answer let through: {reason}',
     "drawn": "Licence {number} drawn down for shipment {ref}",
     "drawdown_reversed": "Drawdowns of licence {number} for shipment {ref} reversed",
 }
