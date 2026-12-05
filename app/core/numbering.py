@@ -233,3 +233,8 @@ DEFAULT_SERIES["package_labels"] = ("LBL-{yy}-{seq:4}", NumberingReset.CALENDAR_
 
 # --- #308 cases: complaints and requests from buyers and suppliers (CASE-26-0001).
 DEFAULT_SERIES["case"] = ("CASE-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+
+
+# --- #301 job work: material sent out for processing (ADR 0414).
+DEFAULT_SERIES["job_work"] = ("JW-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+# --- end #301

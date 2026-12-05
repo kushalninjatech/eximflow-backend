@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TradeDirection
 from app.core.customs_constants import CLEARED_DECLARATION_STATUSES
+from app.core.export_control_constants import DrawdownSource
 from app.models.customs import CustomsDeclaration
 from app.models.entity import LegalEntity
 from app.models.export_controls import (
@@ -140,10 +141,10 @@ class ExportControlLookups:
         return {r.id: r for r in (await self.db.execute(stmt)).scalars()}
 
     async def live_drawdowns(
-        self, shipment_id: uuid.UUID, *, lines_only: bool = False
+        self, shipment_id: uuid.UUID, *, source: DrawdownSource | None = None
     ) -> builtins.list[ExportLicenceDrawdown]:
-        """The shipment's drawdowns not reversed, oldest first (`lines_only`: those of a shipment
-        line, which is what the clearance hook writes)."""
+        """The shipment's drawdowns not reversed, oldest first (`source`: only those that writer
+        wrote, such as the clearance hook's own; None: all of them)."""
         stmt = (
             select(ExportLicenceDrawdown)
             .where(
@@ -152,8 +153,8 @@ class ExportControlLookups:
             )
             .order_by(ExportLicenceDrawdown.created_at, ExportLicenceDrawdown.id)
         )
-        if lines_only:
-            stmt = stmt.where(ExportLicenceDrawdown.shipment_line_id.is_not(None))
+        if source is not None:
+            stmt = stmt.where(ExportLicenceDrawdown.source == source.value)
         return list((await self.db.execute(stmt)).scalars())
 
     async def drawn_quantities(
@@ -209,3 +210,23 @@ class ExportControlLookups:
             CustomsDeclaration.status.in_([s.value for s in CLEARED_DECLARATION_STATUSES]),
         )
         return int((await self.db.execute(stmt)).scalar_one())
+
+    # --- #510 drawdowns by hand
+    async def given_back_by_hand(
+        self, shipment_id: uuid.UUID
+    ) -> builtins.set[tuple[uuid.UUID, uuid.UUID]]:
+        """(licence, shipment line) pairs of the shipment whose clearance drawdown a person gave
+        back (`reversal_reason` set): the hook never draws them again (ADR 0455 §5)."""
+        stmt = select(
+            ExportLicenceDrawdown.licence_id, ExportLicenceDrawdown.shipment_line_id
+        ).where(
+            ExportLicenceDrawdown.shipment_id == shipment_id,
+            ExportLicenceDrawdown.source == DrawdownSource.CLEARANCE.value,
+            ExportLicenceDrawdown.reversal_reason.is_not(None),
+            ExportLicenceDrawdown.shipment_line_id.is_not(None),
+        )
+        return {
+            (licence_id, line_id)
+            for licence_id, line_id in (await self.db.execute(stmt)).all()
+            if line_id is not None
+        }

@@ -548,6 +548,9 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
     payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=200)]
+    # --- #299 salesperson: left out = the buyer's salesperson (or the creator when they are in
+    # sales); an active member of the workspace (422 `salesperson_not_member`).
+    salesperson_user_id: uuid.UUID | None = None
 
 
 class SalesOrderUpdate(_Charges, _SalesOrderTerms):
@@ -565,6 +568,8 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
     # Live locations of the order's entity (ADR 0130 §6).
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
+    # --- #299 salesperson: an active member of the workspace, or null to clear it.
+    salesperson_user_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> SalesOrderUpdate:
@@ -638,6 +643,9 @@ class SalesOrderRead(_PricedRead):
     agent_id: uuid.UUID | None = None
     agent_name: str | None = None
     commission_agreement_id: uuid.UUID | None = None
+    # --- #299 salesperson: the member credited with the sale, and their name.
+    salesperson_user_id: uuid.UUID | None = None
+    salesperson_name: str | None = None
 
 
 class PurchaseOrderRef(_ReadModel):

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -28,7 +28,6 @@ from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.export_control_constants import LicenceKind
 from app.core.http import ensure_version
-from app.core.pagination import MAX_LIMIT, clamp_limit, encode_cursor
 from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.db.entities import EntityForbiddenError
@@ -121,7 +120,8 @@ def balance(cap: Decimal | None, used: Decimal) -> Decimal | None:
 
 def matches(row: ExportLicence, q: str) -> bool:
     """`q` (case-insensitive) in the number, authority, general licence name, an end user's name
-    or an item's code."""
+    or an item's code. `ExportLicenceRepository.search(q=...)` applies the same match in SQL (the
+    register's list); this is its reference in Python."""
     needle = q.casefold()
     texts: list[str] = [row.number, row.authority, row.general_name or ""]
     texts += [str(u.get("name") or "") for u in row.end_users or []]
@@ -169,20 +169,15 @@ class ExportLicenceService:
         ensure_can_see_archived(self._permissions, include_archived)
         regime_key = regime.strip().upper() if regime and regime.strip() else None
         needle = q.strip() if q and q.strip() else None
-        scope = self._ctx.entity_scope
-
-        def keep(row: ExportLicence) -> bool:
-            if scope is not None and row.entity_id not in scope:
-                return False
-            return needle is None or matches(row, needle)
-
-        rows, next_cursor = await self._page(
+        # One query: the member's entities and `q` are applied in SQL (ADR 0455).
+        rows, next_cursor = await self._r.licences.search(
             regime=regime_key,
             valid_on=valid_on,
             include_archived=include_archived,
             cursor=cursor,
             limit=limit,
-            keep=None if scope is None and needle is None else keep,
+            entity_ids=self._ctx.entity_scope,
+            q=needle,
         )
         tenant = await self._tenant()
         return ExportLicencePage(
@@ -487,48 +482,6 @@ class ExportLicenceService:
             raise EntityForbiddenError(entity_id)
 
     # ---------------------------------------------------------------- helpers
-
-    async def _page(
-        self,
-        *,
-        regime: str | None,
-        valid_on: date | None,
-        include_archived: bool,
-        cursor: str | None,
-        limit: int | None,
-        keep: Callable[[ExportLicence], bool] | None,
-    ) -> tuple[builtins.list[ExportLicence], str | None]:
-        """One page of licences. With a filter the repository can't apply in SQL (`q`, a member's
-        entity scope), it walks the repository's pages and keeps the matches; the next cursor is
-        the last kept row's position in the same (created_at, id) descending order."""
-        if keep is None:
-            return await self._r.licences.search(
-                regime=regime,
-                valid_on=valid_on,
-                include_archived=include_archived,
-                cursor=cursor,
-                limit=limit,
-            )
-        size = clamp_limit(limit)
-        kept: builtins.list[ExportLicence] = []
-        after = cursor
-        while True:
-            rows, after = await self._r.licences.search(
-                regime=regime,
-                valid_on=valid_on,
-                include_archived=include_archived,
-                cursor=after,
-                limit=MAX_LIMIT,
-            )
-            for row in rows:
-                if not keep(row):
-                    continue
-                kept.append(row)
-                if len(kept) > size:
-                    last = kept[size - 1]
-                    return kept[:size], encode_cursor((last.created_at, last.id))
-            if after is None:
-                return kept, None
 
     async def _tenant(self) -> Tenant | None:
         return await self._r.tenants.get(self._ctx.tenant_id)

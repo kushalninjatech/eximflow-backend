@@ -369,6 +369,9 @@ class ViewPage(StrEnum):
     # --- #295 lc report page
     REPORT_LC = "report:lc"
     # --- end #295
+    # --- #299 sales report page
+    REPORT_SALES = "report:sales"
+    # --- end #299
 
 
 class ViewLayout(StrEnum):

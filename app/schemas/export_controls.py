@@ -33,7 +33,7 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
-from app.schemas.money import Money, Notes, Ref120
+from app.schemas.money import Money, Notes, Reason, Ref120
 from app.validators.iso import is_country, validate_currency
 
 
@@ -269,6 +269,13 @@ class DrawdownRead(BaseModel):
     created_by: uuid.UUID | None
     # Set when the drawdown was reversed; it no longer counts against the licence.
     reversed_at: datetime | None
+    # Who wrote it: "clearance" (the customs clearance hook) or "manual" (ADR 0455).
+    source: str
+    # Given back by hand (#510): who and why (null when the hook reversed it).
+    reversed_by: uuid.UUID | None
+    reversal_reason: str | None
+    # Why it was recorded by hand (#510; null for the hook's rows).
+    note: str | None
 
 
 class LicenceRead(BaseModel):
@@ -330,3 +337,29 @@ class EndUserStatementRead(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+# --- #510 drawdowns by hand (ADR 0455 §5)
+
+
+class DrawdownReverse(BaseModel):
+    """Give a drawdown back to the licence (approvers): why, in words."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Reason
+
+
+class DrawdownCreate(BaseModel):
+    """Record by hand what a shipment (line) used of the licence: the value in the licence's
+    currency and/or the quantity in its unit (the licence decides which it keeps)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shipment_id: uuid.UUID
+    shipment_line_id: uuid.UUID | None = None
+    # In the licence's currency (no currency field).
+    value: Money | None = None
+    # In the licence's quantity unit.
+    quantity: Quantity | None = None
+    note: Reason

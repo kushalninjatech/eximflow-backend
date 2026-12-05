@@ -1092,6 +1092,23 @@ class CountryPack:
 
     # --- end #294
 
+    # --- #301 job work (ADR 0414): how long material sent for job work may stay out before the
+    # law treats it as supplied, per goods class (`input`, `capital_goods`), in days; and the
+    # document types sending material for job work needs (a job-work challan). Empty: the pack
+    # states none (the `_global` default), so no return period is set and no document required.
+    job_work_return_days: tuple[tuple[str, int], ...] = ()
+    job_work_document_types: tuple[str, ...] = ()
+
+    def job_work_return_period(self, goods_class: str) -> int | None:
+        """Days the goods class may stay at the job worker; None when the pack sets no limit."""
+        return dict(self.job_work_return_days).get(goods_class)
+
+    def job_work_documents(self) -> list[str]:
+        """Document type codes material sent for job work needs (empty: none)."""
+        return list(self.job_work_document_types)
+
+    # --- end #301
+
 
 # ---------------------------------------------------------------------------------------------
 # Helpers for writing tax-id validators

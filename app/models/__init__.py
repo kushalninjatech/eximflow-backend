@@ -692,3 +692,24 @@ __all__ += ["LegalisationJob", "LegalisationJobDocument", "LegalisationStepRow"]
 from app.models.bank_guarantee import BankGuarantee, BankGuaranteeEvent  # noqa: E402
 
 __all__ += ["BankGuarantee", "BankGuaranteeEvent"]
+
+
+# --- #301 job work
+from app.models.job_work import (  # noqa: E402
+    JobWorkConsumption,
+    JobWorkIssue,
+    JobWorkOrder,
+    JobWorkOrderBill,
+    JobWorkReceipt,
+    JobWorkReceiptLine,
+)
+
+__all__ += [
+    "JobWorkConsumption",
+    "JobWorkIssue",
+    "JobWorkOrder",
+    "JobWorkOrderBill",
+    "JobWorkReceipt",
+    "JobWorkReceiptLine",
+]
+# --- end #301

@@ -37,6 +37,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.archive import DependentsRepository
 from app.repositories.company import PaymentTermRepository
 from app.repositories.party import ContactRepository, PartyAddressRepository, PartyRepository
+from app.repositories.records import MemberDirectory  # --- #299 salesperson
 from app.schemas.pagination import Page
 from app.schemas.party import (
     AddressCreate,
@@ -149,7 +150,8 @@ class PartyService:
             cursor=cursor,
             limit=limit,
         )
-        return Page(items=[PartyRead.model_validate(p) for p in rows], next_cursor=next_cursor)
+        reads = [PartyRead.model_validate(p) for p in rows]
+        return Page(items=await self._named(reads), next_cursor=next_cursor)  # --- #299
 
     async def board(
         self,
@@ -174,8 +176,9 @@ class PartyService:
         counts = dict(await self._parties.group_counts(group_by.value, **filters))
         heads = await self._parties.group_heads(group_by.value, per_group, **filters)
         items: dict[str, builtins.list[PartyRead]] = {}
-        for key, party in heads:
-            items.setdefault(key, []).append(PartyRead.model_validate(party))
+        named = await self._named([PartyRead.model_validate(p) for _, p in heads])  # --- #299
+        for (key, _), read in zip(heads, named, strict=True):
+            items.setdefault(key, []).append(read)
         keys = list(counts)
         if show_empty:
             every = {
@@ -208,7 +211,7 @@ class PartyService:
         contacts = await self._contacts.for_party(party_id)
         return PartyDetail.model_validate(
             {
-                **PartyRead.model_validate(party).model_dump(),
+                **(await self._named([PartyRead.model_validate(party)]))[0].model_dump(),
                 "addresses": [AddressRead.model_validate(a) for a in addresses],
                 "contacts": [ContactRead.model_validate(c) for c in contacts],
             }
@@ -219,6 +222,9 @@ class PartyService:
         values["tax_ids"] = validate_tax_ids(data.country, values["tax_ids"])
         values["payment_term_id"] = data.payment_term_id
         await self._check_payment_term(data.payment_term_id)
+        # --- #299 salesperson
+        values["salesperson_user_id"] = data.salesperson_user_id
+        await self._check_salesperson(data.salesperson_user_id)
         party = await self._parties.add(
             Party(
                 tenant_id=self._ctx.tenant_id,
@@ -243,7 +249,7 @@ class PartyService:
             subject_id=party.id,
             payload={"legal_name": party.legal_name, "roles": party.roles},
         )
-        return read
+        return (await self._named([read]))[0]  # --- #299
 
     async def update(
         self, party_id: uuid.UUID, data: PartyUpdate, *, expected_version: int
@@ -262,6 +268,10 @@ class PartyService:
         if "payment_term_id" in changes:
             changes["payment_term_id"] = data.payment_term_id
             await self._check_payment_term(data.payment_term_id)
+        # --- #299 salesperson
+        if "salesperson_user_id" in changes:
+            changes["salesperson_user_id"] = data.salesperson_user_id
+            await self._check_salesperson(data.salesperson_user_id)
         for field, value in changes.items():
             setattr(party, field, value)
         party.version += 1
@@ -286,7 +296,7 @@ class PartyService:
                 subject_id=party.id,
                 payload={"fields": sorted(diff)},
             )
-        return read
+        return (await self._named([read]))[0]  # --- #299
 
     async def delete(self, party_id: uuid.UUID, *, expected_version: int) -> None:
         """Archive (ADR 0074): 409 with the open work that still uses the party."""
@@ -305,7 +315,7 @@ class PartyService:
             raise BadRequestError(copy.ARCHIVE["not_archived"])
         ensure_not_merged(party)
         await self._set_archived(party, None)
-        return PartyRead.model_validate(party)
+        return (await self._named([PartyRead.model_validate(party)]))[0]  # --- #299
 
     async def _set_archived(self, party: Party, at: datetime | None) -> None:
         before = jsonable(party.archived_at)
@@ -529,6 +539,33 @@ class PartyService:
             summary=summary[:1].upper() + summary[1:],
             changes=changes,
         )
+
+    # --- #299 salesperson: an active member of the workspace; reads carry their name.
+
+    def _members(self) -> MemberDirectory:
+        return MemberDirectory(self._parties.db)
+
+    async def _check_salesperson(self, user_id: uuid.UUID | None) -> None:
+        if user_id is not None and user_id not in await self._members().by_ids([user_id]):
+            raise UnprocessableError(
+                copy.SALESPERSON["not_member"],
+                details={"code": "salesperson_not_member", "field": "salesperson_user_id"},
+            )
+
+    async def _named(self, reads: builtins.list[PartyRead]) -> builtins.list[PartyRead]:
+        """The salespeople's names in one lookup (none when no party has one)."""
+        ids = list(dict.fromkeys(r.salesperson_user_id for r in reads if r.salesperson_user_id))
+        if not ids:
+            return reads
+        members = await self._members().by_ids(ids)
+        return [
+            r.model_copy(update={"salesperson_name": m.full_name})
+            if r.salesperson_user_id and (m := members.get(r.salesperson_user_id))
+            else r
+            for r in reads
+        ]
+
+    # --- end #299
 
 
 def ensure_not_merged(party: Party) -> None:

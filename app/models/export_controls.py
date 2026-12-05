@@ -20,7 +20,7 @@ from sqlalchemy import CHAR, CheckConstraint, Date, ForeignKey, Index, String, T
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.export_control_constants import ClassificationMethod, LicenceKind
+from app.core.export_control_constants import ClassificationMethod, DrawdownSource, LicenceKind
 from app.db.base import (
     ArchiveMixin,
     AuditMixin,
@@ -200,6 +200,11 @@ class ExportLicenceDrawdown(UUIDPrimaryKeyMixin, TenantMixin, Base):
         CheckConstraint("value IS NULL OR value > 0", name="value_positive"),
         CheckConstraint("(value IS NULL) = (currency IS NULL)", name="value_has_currency"),
         CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="currency_format"),
+        CheckConstraint("source IN ('clearance', 'manual')", name="source_known"),
+        # A give-back by hand (#510) always marks the row reversed.
+        CheckConstraint(
+            "reversal_reason IS NULL OR reversed_at IS NOT NULL", name="reason_needs_reversal"
+        ),
         Index("ix_export_licence_drawdowns_licence", "tenant_id", "licence_id", "created_at"),
     )
 
@@ -219,6 +224,17 @@ class ExportLicenceDrawdown(UUIDPrimaryKeyMixin, TenantMixin, Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     created_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     reversed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Who wrote it (`DrawdownSource`): the clearance hook gives back only its own rows (ADR 0455).
+    source: Mapped[str] = mapped_column(
+        String(16),
+        default=DrawdownSource.MANUAL.value,
+        server_default=DrawdownSource.MANUAL.value,
+    )
+    # A give-back by hand (#510): who gave it back and why (null when the hook reversed it).
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reversal_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # Why it was recorded by hand (#510; null for the hook's rows).
+    note: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class EndUserStatement(

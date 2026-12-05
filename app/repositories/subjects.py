@@ -580,3 +580,13 @@ KINDS[SubjectType.RETURN] = _Kind(
 )
 _SOURCES[SubjectType.RETURN] = [_own(SubjectType.RETURN, "ref", TradeReturn.ref)]
 # --- end #294
+
+
+# --- #301 job work (ADR 0414): a job work order is found by its reference.
+from app.models.job_work import JobWorkOrder  # noqa: E402
+
+KINDS[SubjectType.JOB_WORK_ORDER] = _Kind(
+    JobWorkOrder, JobWorkOrder.id, JobWorkOrder.ref, JobWorkOrder.process, JobWorkOrder.archived_at
+)
+_SOURCES[SubjectType.JOB_WORK_ORDER] = [_own(SubjectType.JOB_WORK_ORDER, "ref", JobWorkOrder.ref)]
+# --- end #301
