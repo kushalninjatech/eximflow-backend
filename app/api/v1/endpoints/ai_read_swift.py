@@ -19,7 +19,7 @@ from app.core.permissions import Permission
 from app.schemas.lc_read import SwiftKind, SwiftReadingRead
 from app.services.lc_read_service import MAX_BYTES, LcReadService
 
-router = APIRouter(prefix="/ai", tags=["ai", "letters-of-credit"])
+router = APIRouter(prefix="/ai", tags=["ai"])
 
 
 @router.post(
