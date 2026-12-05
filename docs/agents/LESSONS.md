@@ -37,6 +37,15 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Country-pack tickets (E07)
 
+### Pack tests pin the read date of sources (2026-12-05, s7, #498 #497)
+- **Symptom:** two re-citation tickets hit `assert source.endswith("(read 2026-12-04)")` / `"read 2026-12-04" in s` (test_eu_einvoice.py, test_us_customs.py). Re-reading a source on a later day fails an unrelated pack test.
+- **Fix:** orchestrator test-only commits: `re.search(r"read \d{4}-\d{2}-\d{2}", s)` (437a2409, 94b94252).
+- **Rule:** tests assert that a source *has* a read date, never which one. Before dispatching a re-citation ticket, `grep -rn 'read 20' tests/packs` and relax exact dates in the premise commit.
+
+### A "pre-approved premise" list goes stale when an earlier ticket in the same chain adds a pinning test (2026-12-05, s7, #515 after #514)
+- **Symptom:** #515 stopped. #514 (merged into its base) had added `test_eu_evidence.py::test_ac3_variants_copy_union_evidence`, which pins PL = the union rule. #515's §9 premise list predated it.
+- **Rule:** before dispatching a ticket stacked on siblings, grep the base's *new* test files for the facts the ticket changes, and add any hits to the approved premises.
+
 ### The first country cases beyond IN/DE hit four harness premises (2026-12-05, s6, #275 #276 #289 #287 #278)
 - **Symptom:** all three case builders stopped. (1) `acceptance/test_cases.py` asserted `discover() == ["DE", "IN"]` (3 tests). (2) Step 10b's buyer statement closed at 20000 instead of 0 for CA and MX, but only between 00:00 UTC and local midnight.
 - **Cause:** (1) an exact-set premise in the harness's own tests. (2) The journey dates payments with `TODAY = clock.now().date()` (UTC), while `GET /parties/{id}/statement` ends on `tenant_today()`. West of UTC the payments were "tomorrow".
@@ -108,6 +117,22 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Rule:** never update a verified row from secondary sources. Cite the primary PDFs in `provenance`, and once the owner decides, remove the register entry that flagged the gap together with its TODO-verify note.
 
 ## Build tickets (core modules)
+
+### A pre-flight grep for "who confirms an order" misses shared helpers that confirm by default (2026-12-05, s7, #497)
+- **Symptom:** #497 (US pack declares EAR) stopped: `test_realised_fx_api.py::test_same_currency_as_the_base_has_no_fx` failed 409 `export_control_unresolved`. The spec's pre-flight said no US-workspace test confirms a sales order.
+- **Cause:** `tests/integration/payments/support.py::sales_order()` confirms by default (`status="confirmed"`); the grep looked for `transitions`/`confirmed` in test files, not in shared support helpers.
+- **Fix:** amendment E7: an opt-in keyword on the helper that classifies + records the catch-all decision; only that test passes it.
+- **Rule:** when a pack ticket switches on a guard for a home country, grep `tests/**/support.py` and `conftest.py` helpers for default statuses that pass through the guarded transition, not only the test files.
+
+### "Ask the owner" can come back as "research it first" (2026-12-05, s7, #497)
+- **Symptom:** the owner answered the $2,500 EEI question with "research what other software does".
+- **Fix:** a 3-minute research agent (regulation on govinfo, Census FTR FAQ, Federal Register, vendor docs) → the owner picked C in one more question.
+- **Rule:** put a primary-source research summary and vendor practice in the owner question up front; it saves a round trip.
+
+### A new required field on a read schema breaks schema tests that build it from a namespace (2026-12-05, s7, #500)
+- **Symptom:** #500's PR CI: `tests/schemas/test_export_controls_schemas.py::test_drawdown_read_serialises_amounts_as_strings` → `ValidationError: 1 validation error for DrawdownRead` (missing `source`). The ticket's own paths passed; the test lives in tests/schemas.
+- **Fix:** orchestrator test-only commit adding `source="clearance"` to the SimpleNamespace row; merged forward through the train.
+- **Rule:** when a ticket adds a required field to a `*Read` schema, `grep -rn "<Read>.model_validate\|<Read>(" tests` and list the fixtures as premise fixes before dispatch.
 
 ### App seeds hit a new guard too, not only tests (2026-12-05, s6, #60)
 - **Symptom:** #60's PR CI failed 17 `tests/integration/demo` tests at setup: `DemoSeedError: POST invoices: 422 invoice_tax_requirements_unmet [registration_missing LUT]`.
@@ -207,6 +232,18 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### CI runs one PR at a time: cancel every non-tail run as soon as a branch joins a train (2026-12-05, s7)
+- **Symptom:** nine PR runs queued behind one dev run; nothing merged for ~40 min.
+- **Cause:** a PR run is 17 jobs and the account runs ~20 jobs at once, so effectively one run executes at a time. Each push to a train branch (premise commit, dev merge) re-queued a run that the tail would cover anyway.
+- **Fix:** cancelled the non-tail runs and replaced per-PR watchers with one script per train: wait for the tail green → merge the head PR → `train_go.sh` for the rest.
+- **Rule:** when a branch is stacked under another, cancel its run immediately (after every push). Keep singles few; prefer making a new ticket the tail of an existing train over a new single PR.
+
+### Keep-both resolution re-adds register entries that a sibling ticket deleted (2026-12-05, s7, #525-#527)
+- **Symptom:** after stacking three siblings that each removed some of #498's register entries, `test_vn_einvoice.py::test_ac4_register_clean` (and 7 more) failed: the removed entries were back.
+- **Cause:** `stack_fix.py` keeps both sides of a register conflict. Side A removed VN's entry and kept IN's; side B removed IN's and kept VN's, so the union kept both.
+- **Fix:** delete the entries each sibling meant to remove, `make verify-report`, then run tests/packs. Resolve the shared test file by hand, keeping only what still holds after all siblings.
+- **Rule:** when siblings *remove* register entries (restating verified rows), keep-both is wrong. Stack them in a chain from the start (each on the previous), or run tests/packs right after every stack_fix and drop the re-added ids.
+
 ### Prove a premise fix on an old-base branch with a cherry-pick, not a merge (2026-12-05, s6)
 - **Symptom:** merging the premise branch (built on the new dev) into the MX case branch (built on an old base) conflicted in ten files, and the run died on conflict markers.
 - **Fix:** `git merge --abort`, then `git cherry-pick -n <premise sha>` (two test files), run, then `git checkout HEAD -- <files>` to restore. The branch gets the fix later through dev.
@@ -288,6 +325,10 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### gh prints "hint:" lines that break naive check parsing (2026-12-05, s7)
+- **Symptom:** a merge watcher parsing `gh pr checks` reported a green PR as failed.
+- **Rule:** parse `gh pr view <n> --json statusCheckRollup` (status/conclusion per check) and require ≥17 checks, all COMPLETED.
 
 ### `/usr/bin/timeout` strips `DYLD_*` (2026-12-05, de: train tails, #317)
 - **Symptom:** WeasyPrint tests skipped (or `test_labels_document` failed) inside the Docker gate even with `env DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` in the command.
