@@ -63,4 +63,6 @@ def test_ac4_register_and_provenance() -> None:
     # #498's proposal block is gone from the pack.
     text = (vr.ROOT / "app/packs/in_/facts.py").read_text(encoding="utf-8")
     assert "# --- #498" not in text
-    assert vr.MARKER not in text.split("E_INVOICE: Final")[1].split("RETENTION: Final")[0]
+    # Its two verify notes are gone too (their anchor texts, as #498's register entries named them).
+    assert "IRN is 64 hexadecimal characters" not in text
+    assert "SEZ supplies (SEZWP/SEZWOP) are in the IRN schema" not in text
