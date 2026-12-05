@@ -109,6 +109,8 @@ from app.services.automation_readiness_service import (
     GateEvidenceSource,
     require_gate,
 )
+from app.services.invoice_tax.send_gate import CODE as E_INVOICE_REFERENCE_MISSING
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from app.services.payee_checks import payee_risk_flags
 from app.services.shadow.sink import ShadowSink
 from app.services.subject_access import SubjectAccess
@@ -276,6 +278,11 @@ class ApprovalService:
             flags.add(RiskFlag.FIRST_CONTACT.value)
         if data.action_type is ActionType.MOVE_MONEY:
             flags |= set(await self._money_flags(data.recipient_party_id, payload, data.money))
+        if spec.sends_message and await self._carries_gated_invoice(payload):
+            # An automation's message carrying an invoice that lacks its e-invoice reference is
+            # flagged, never refused (that would break its job): a person always decides, and
+            # approving refuses until the reference is recorded (#496, ADR 0453).
+            flags.add(E_INVOICE_REFERENCE_MISSING)
         # Where it came from (ADR 0213): shown as flags; routing answers them with its own
         # reasons (an unstated provenance is routed to a person too).
         # Routing sees every flag the caller and the checks raised (a caller's own
@@ -1032,6 +1039,24 @@ class ApprovalService:
         )
         for raw in ids:
             await access.require(SubjectType.DOCUMENT, uuid.UUID(str(raw)))
+        # On the edited payload, before any write: an approver can't send (or add in an edit)
+        # an invoice that lacks its e-invoice reference (#496, ADR 0453).
+        await self._send_gate().require_documents([uuid.UUID(str(raw)) for raw in ids])
+
+    def _send_gate(self) -> EInvoiceSendGate:
+        return EInvoiceSendGate(self._r.session)
+
+    async def _carries_gated_invoice(self, payload: Mapping[str, Any]) -> bool:
+        raw = payload.get("attachments") or []
+        if not isinstance(raw, list) or not raw:
+            return False
+        ids: list[uuid.UUID] = []
+        for value in raw:
+            try:
+                ids.append(uuid.UUID(str(value)))
+            except ValueError:
+                continue
+        return await self._send_gate().documents_problem(ids) is not None
 
     def _apply_edits(
         self, approval: Approval, request: ApproveRequest
