@@ -517,7 +517,6 @@ items:
     expert: tax adviser
     anchors:
       - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
-      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
   - id: MX-CFDI
     country: MX
     topic: CFDI 4.0 and its folio fiscal
@@ -3567,6 +3566,19 @@ items:
     anchors:
       - {path: app/packs/za/customs.py, text: "an export has exited when the outbound manifest acquits it"}
   # --- end #166
+  # --- #518 MX proof of export: consequence and no-deadline sources
+  - id: MX-EXPORT-EVIDENCE
+    country: MX
+    topic: Proof of a zero-rated export (pedimento) and what happens without it
+    assumed: The export pedimento (CUSTOMS_DEC) is the proof of the definitive export that LIVA art. 29 fr. I taxes at 0%; no deadline to obtain it was found in LIVA arts. 29-31 or RLIVA ch. VI (arts. 57-70), and the RMF 2026 was not searched for one; without it the 0% rate does not apply, since the export must be definitive, the IVA refund for exported goods is due only once the export is completed (LIVA art. 30 last paragraph; RLIVA art. 57, once all the acts and formalities of the definitive export are concluded), and goods that return must repay the export's tax benefits before release (Ley Aduanera art. 103 third paragraph). The pedimento clave A1 comes from Anexo 22 RGCE, which was not read.
+    used_in: The "Collect proof of export" task for Mexican export invoices (invoice-tax, #69), its detail line "If missing".
+    why: A deadline in the RMF would leave the task without a due date, and wrong consequence wording misleads the user on the IVA at stake.
+    source: Ley del IVA arts. 29 fr. I and 30, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, copy https://web.archive.org/web/20261126163402/https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf); Reglamento de la Ley del IVA art. 57 and ch. VI, last reform DOF 25-09-2014 (https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf, copy https://web.archive.org/web/20261126163404/https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf); Ley Aduanera arts. 36, 36-A fr. II a) and 103, last reform DOF 19-11-2025 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, copy https://web.archive.org/web/20261030081859/http://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, same text as the copy of 2026-11-15 cited for MX customs); RGCE 2026 rule 3.1.38 (read 2026-12-04, see MX-EXPORT-ZERO-RATE). diputados.gob.mx timed out; the archive copies were read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
+      - {path: app/packs/mx/facts.py, text: "the RMF 2026 was not searched for a deadline to obtain the export proof"}
+  # --- end #518
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
