@@ -41,3 +41,11 @@ Open: none. The acceptance module passes for both exporters with no xfail.
 - **Packs without a realisation regime** (EU): `POST /irms` answers 422
   `remittances_not_in_pack`, `POST /ebrcs/import` 422 `certificates_not_in_pack`; the shipment's
   regulatory track completes at exit and the shipment closes once paid (step 11, DE).
+
+<!-- #256 AE acceptance -->
+## Not asserted (per-country cases)
+
+| # | Step | Gap | Why | Needs |
+|---|---|---|---|---|
+| C1 | 10c (AE, #256) | The UAE e-invoice reference requirement (AC3's second half: in scope → required, not yet in scope → not required) is never asserted. Finalise states `e_invoice` only when the seller entity has a stated in-scope answer (`entity_e_invoice_scopes.in_scope`, `EInvoicingService.in_scope`, `invoice_tax.checks.e_invoice_requirement`); the journey's fresh workspace never states one, so nothing is required on any date, before or after phase 1 (2027-01-01) | The shared steps don't read the finalise snapshot's `e_invoice` and don't state scope; the case file can't change them | A shared-step change: state the AE entity in scope of `UAE_E_INVOICE` from a date, then assert the snapshot's `e_invoice` (required, label) on an invoice issued after it and none before |
+<!-- end #256 -->
