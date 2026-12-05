@@ -341,8 +341,8 @@ Ran alone on both repos. It drained the whole agent-ready queue in 5 waves and 5
   - #56: Owns widened by the `swift_text.v1` registry line and two `app/main.py` upload/body-limit lines.
   - #188: re-baseline BUILD_PLAN to measured dev numbers; rows not decidable quickly are `unverified`.
   - #73: option 1, the one assertion at `test_workspace_delete.py:218` became pack-accurate (8 years from FY close); 0359 adds `retention_basis` and `retention_start_assumed`; coverage EXPECTED rows raised for US/EU/CA/JP.
-  - #332: option A, a non-message `save_to_drive` action with recipient class `own_storage`, always-confirm by default; Google Drive only (OneDrive/Dropbox `TODO(verify)`).
+  - #332: option A, a non-message `save_to_drive` action with recipient class `own_storage`, always-confirm by default; Google Drive only (OneDrive and Dropbox left unverified in the register).
   - #112: the bare Indonesian "mohon transfer ke rekening" is not held on its own (it is on ordinary invoices); change-cue phrasings are.
   - #321: outside-Owns enum, production check and provider CHECK migration accepted (needed for AC1).
-- **Follow-ups noted, not ticketed:** #56 LC eval cases not wired into the extraction runner; #237 role-keyed users and UTC `today`; #338 500 responses stay English; #87 `TODO(verify)` against a real KMS key; #13 margin-approval 409 (#575).
+- **Follow-ups noted, not ticketed:** #56 LC eval cases not wired into the extraction runner; #237 role-keyed users and UTC `today`; #338 500 responses stay English; #87 check against a real KMS key; #13 margin-approval 409 (#575).
 - **Cost:** 65 Sonnet agents ≈ 64M and 34 Opus agents ≈ 179M cumulative tokens (`agent_usage.py`; Opus = reviews + `model:opus` tickets).
