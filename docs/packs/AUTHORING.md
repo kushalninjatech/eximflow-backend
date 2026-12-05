@@ -316,7 +316,35 @@ To be written by #53 (contract); #57, #60, #66 and #69 add to it.
 
 ### Retention and residency
 
-To be written by #73 (retention per record type) and #74 (residency notes).
+Retention written by #73 (ADR 0282); #74 adds residency notes.
+
+What the core does with a pack's `retention` rows when a workspace is deleted:
+
+- **The longest applicable row keeps the document.** A row applies to a document when its
+  `document_types` list the document's type, it is in force on the document's date, and its
+  `direction` is empty or the document's (shipment's or order's) direction; unknown direction
+  means both. The row whose period ends latest wins, so list every row the law has: a shorter row
+  never cuts a longer one short. An empty `document_types` means records the product doesn't hold
+  as documents (books): the row is shown but keeps no document.
+- **Which packs.** The legal entity's pack, and for customs records (document category `customs`)
+  also the packs of the shipment's declaration countries. An EU member state gets the union rows
+  plus its own (`member_state`); give a state's row its own code or the same code with
+  `member_state` set.
+- **The start event decides the date.** `ISSUE`, `INVOICE_DATE`, `END_OF_CALENDAR_YEAR`,
+  `END_OF_FISCAL_YEAR` (the entity's fiscal year) are exact; `EXPORT`, `IMPORT_ENTRY`,
+  `CUSTOMS_CLEARANCE` and `DECLARATION_ACCEPTANCE` are exact when the shipment's declaration (or BL)
+  holds the date. Any other start is **assumed**, and the document says so: time of supply and
+  earlier of invoice or payment at the end of the record's fiscal year; annual return due, filing
+  deadline, end of tax year, end of the transaction, claim payment, and a customs event whose date
+  isn't held one year after it (they come after the close); a later trade date held wins. Choose the start the statute
+  states; if it counts from something `StartEvent` lacks, take the nearest one that is never
+  earlier and say so in `notes`.
+- **No row: the default.** 10 years from the end of the calendar year, basis `default`. The
+  documents kept are `TRADE_RECORD_TYPES`, the types of `record_retention` and the types of any
+  row; every other document is deleted with the workspace (ADR 0282 §1), so list a type in a row
+  to keep it. `record_retention` itself is only the sentence on the deletion screen.
+- **Codes are contracts.** The basis `<pack>:<code>[:<member state>]` is stored on each retained
+  document (≤ 120 characters); renaming a row's code leaves old decisions with the old name.
 
 ### Import side (customs value, levies, advance filings)
 

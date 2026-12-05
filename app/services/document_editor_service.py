@@ -623,5 +623,44 @@ class DocumentEditorService(ComposeService):
     async def _documents_changed(self, shipment_id: uuid.UUID | None) -> None:
         await self._documents.shipment_facts_changed(shipment_id)
 
+    # --- #331 signing (ADR 0362)
+    async def finalize_and_sign(
+        self,
+        document_id: uuid.UUID,
+        actor: CurrentUser,
+        sign: SignRequest,
+        signing: SigningService,
+    ) -> FinalizeResult:
+        """Finalise, then sign the finalised PDF with the signatory's certificate. Who may sign
+        and with which certificate is checked first, so a refused signature locks nothing; the
+        whole request is one transaction. The signed file becomes the next version of the same
+        lineage (`signed: true`); a generated document's record follows it, so revising works
+        from the signed version as it did from the finalised one."""
+        plan = await signing.authorise(document_id, sign, actor)
+        result = await self.finalize(document_id, actor)
+        signed, created = await signing.sign_finalised(result.document.id, plan)
+        if not created:
+            return result.model_copy(update={"document": signed})
+        gen = await self._r.generated.by_document(result.document.id, lock=True)
+        if gen is not None:
+            gen.document_id = signed.id
+            gen.updated_by = actor.user_id
+            await self._r.generated.flush()
+        await self._documents_changed(signed.shipment_id)
+        return result.model_copy(
+            update={
+                "document": signed,
+                "generated_document": await self._read(gen) if gen else None,
+            }
+        )
+
+    # --- end #331
+
 
 __all__ = ["DocumentEditorService"]
+
+# --- #331 signing (ADR 0362): types of `finalize_and_sign`
+from app.schemas.signing import SignRequest  # noqa: E402
+from app.services.signing_service import SigningService  # noqa: E402
+
+# --- end #331
