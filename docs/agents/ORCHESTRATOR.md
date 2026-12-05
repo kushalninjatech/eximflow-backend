@@ -89,6 +89,18 @@ Details, commands and the rest are in `docs/agents/LESSONS.md`.
 - **Merging core trains:** `scripts/agents/train_go.sh` per step. After the train, diff dev against the CI-tested tail on the shared files (this caught an unreachable `return` that keep-both had left). A stack on another train's unmerged tail is built by merging that tail, not rebasing onto it.
 - **Waves of 4–6 mixed tickets ≈ 1.8–2.2M subagent tokens and 40–80 min each.** Three trains (6 + 4 + 2 tickets) plus 4 singles merged in ~6.5 h.
 
+## 3g. Policies learned (session s6, invoice tax, export controls, acceptance cases, 2026-12-05)
+
+Details are in `docs/agents/LESSONS.md`.
+
+- **Research a guard ticket's inputs before dispatch.** #60's AC4 asked finalise to require an e-invoice reference that every scheme builds from the invoice number finalise assigns. Research found it, and the AC was amended before review (send/share gate → #496). Ask: does the guarded action itself create what the guard needs?
+- **A refusal on the default happy path is a premise round of its own,** often several. #60 needed one test-only PR (#492: an idempotent `live_lut` helper), one orchestrator commit for tests that merged in the meantime (#66's legends, reports helper), and one for app code (the demo seed). Budget a full-CI round on the ticket's PR to enumerate the rest, and grep `app/seed/` as well as `tests/`.
+- **When another PR merges into code the ticket touches, merge dev and re-run CI before merging** (#116 landed before #60). A green run on the old base proves nothing about the pair.
+- **Dispatch the first new acceptance case alone.** The harness carried four IN/DE-only premises: the case-list pin, the UTC vs company-day statement window, a USD base currency, and India's realisation process. Three builders in parallel all stopped on the same two. Premise fixes: #495, #501. Harness extension: #506.
+- **Test-only branches built on a squashed tail:** `git merge -X theirs origin/dev`, then check `git diff --stat origin/dev HEAD` shows only the branch's own new files. To try a fix on an old-base branch, `git cherry-pick -n` it; never merge across a squash.
+- **Approve Owns widening in the dispatch, not after.** API_PLAN/SCREEN_INVENTORY rows (#115, #116), the compose `loader.py` step (#66, #116) and hook installs in `main.py`/`celery_app.py` (#69, #116) were needed every time. Saying so in `extra`/`approved` saved checker rounds.
+- **Wave cost:** a 5-ticket Opus wave with review ≈ 2.5M subagent tokens and ~55 min; acceptance cases ≈ 0.3–0.5M each; three research agents ≈ 0.65M in total.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -216,10 +228,35 @@ Ran in parallel with s4/f4 (trains 5–7) and s5/b5 (country packs). Queue: E08 
   - #308: the `return` link type now has a target (#294) and can be enabled.
   - Duplicated markers already on dev before this session: `# --- #410` in copy.py and `# --- #233` in compose/context.py (CI green; check whether both are intended).
 
-## 7d. Invoice tax, export controls and acceptance stream (session s6 = eximflow-77, from 2026-12-05 07:12 IST)
+## 7d. Invoice tax, export controls and acceptance stream (session s6 = eximflow-77, 2026-12-05 07:12 → ~12:30 IST)
 
-*In progress; this section is replaced at the session's clean stop.*
+Ran alone on the backend (de and b5 had stopped; d1 works on the landing site).
 
-- **Tickets owned:** #60 #66 #69 #115 #166 (wave 1), #116 (wave 2), acceptance #256 AE, #275 CA, #276 MX, #278 ZA, #287 US, #289 EU (IT + PL). #280 was closed as a duplicate of #287 (epic #8 indexes #287).
-- **Reserved ids:** migrations **0582–0584** (0582 = #116 `export_control_decisions`, replacing the ticket's stale 0356); ADRs **0453–0455**. ADR 0452 is taken by open PR #481. 0530 (#301) and 0538 (#299) stay with those tickets.
-- **Harness path:** the per-country cases live in `tests/integration/e2e/acceptance/cases/<cc>.py`, not `tests/integration/e2e/cases/` (corrected on every acceptance ticket). Step 10c is a strict xfail (`CiChecks.gap`) until #60 and #69 both land; the orchestrator removes that default in `acceptance/case.py` on the train that lands the second one.
+- **Backend `dev`** = `f029f8ff` after this session's merges. Alembic head **0582** (#116, `export_control_decisions`, → 0532). `dev-contract` refreshed after #116.
+- **Merged, 11 tickets (issues closed):**
+  - **Train T1** (#488–#491): #166 ZA customs, #115 export-control API, #66 invoice legends, #69 proof-of-export tasks.
+  - **Singles:** #116 export-control checks (#493, migration 0582), #60 finalise tax checks (#494).
+  - **Train T3** (#501–#507): #275 CA, #276 MX, #289 IT + PL, #256 AE, #287 US acceptance cases.
+  - **Test-only premise PRs:** #492 (`live_lut` for IN invoices), #495 (any number of case files; step 10b on both sides of UTC), #501 (USD home country). **Docs:** #487 (reservations), this PR (§3g, §7d, lessons, research notes in `docs/agents/research/s6-*.md`).
+- **Acceptance:** eight home countries now run the 13-step AI-off test: AE, CA, DE, IN, IT, MX, PL, US. Step 10c (tax treatment + proof-of-export task) runs unmarked for all of them.
+- **Blocked:** #278 ZA acceptance, on #506 (the harness's `Proceeds` must carry a country's own realisation process). Branch `t/278-za-acceptance` @ `14a6a2d5` holds the finished case file.
+- **Closed as duplicate:** #280 (of #287).
+- **Orchestrator decisions (on the issues; the owner may revisit):**
+  - **#60 AC4:** finalise never refuses for a missing e-invoice reference (finalise assigns the number the reference is built from). The snapshot records `e_invoice.required`. A send/share gate is #496.
+  - **#60 proformas:** no refusal checks, but they are snapshotted.
+  - **#116 AC6:** the drawdown reversal stays, but can't run while ADR 0098 forbids cancelling a cleared declaration (#500).
+  - **#116 routes:** under `/orders/sales-orders/…`; screen SO-02i.
+  - **#256:** an 8-digit tariff line for a non-Gulf export (the AE pack's `tariff_digits`), not the ticket's 12.
+  - **#289 AC2:** covered by #60's tests, not by case files.
+  - **Demo seed:** the demo company files a synthetic LUT valid to the end of the Indian financial year.
+- **Owner decisions open:** US \$2,500 EEI test (domestic and foreign origin summed vs separate, #497).
+- **Draft follow-up tickets (spec to finish before agent-ready):** #496 e-invoice send/share gate, #497 US EAR regime and AES codes, #498 e-invoice labels per scheme, #499 evidence-rule gaps, #500 #116 follow-ups, #506 acceptance harness `Proceeds`.
+- **Other follow-ups:**
+  - No shared step states an e-invoice scope or asserts the snapshot's `e_invoice` (gap C1 in `docs/plans/C-acceptance-gaps.md`).
+  - MX EFIRMA isn't in the MX case (no synthetic value given).
+  - US ABA 099999999 and Schedule D 5301 still need checking.
+  - Shared step 8 posts a placeholder ITN reference.
+  - Flaky: `tests/api/test_ratelimits.py::test_webhooks_are_limited_per_provider` (401 vs 429 once in CI, 3/3 locally).
+  - #66: the QR prints as text (compose has no QR helper).
+  - #115: licence search filters in Python.
+- **Worktrees kept:** `eximflow-wt/t-{60,66,69,115,116,166b,256,275,276,278,287,289}`, `t-60-premise`, `t-60-combined`, `s6-reservations`, `s6-acc-premise`, `s6-acc-usd`, `s6-clean-stop`. The old `t-166` holds a stale s5 train and is not #166's branch.

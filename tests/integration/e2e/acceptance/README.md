@@ -39,7 +39,7 @@ uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py -k "[HK]"
 error, so a typo never gives you an empty green run. Cases run in code order, each in its own
 freshly signed-up workspace, so the order doesn't change any result.
 
-Today a full run gives `34 passed`. Each case passes all 17 steps, including step 10c (what
+Today there are eight cases (AE, CA, DE, IN, IT, MX, PL, US), and a full run passes 17 steps per case with no marks. Each case passes every step, including step 10c (what
 the invoice carries); see `ci_checks` below.
 
 ## Add a home country

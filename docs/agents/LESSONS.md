@@ -37,6 +37,13 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Country-pack tickets (E07)
 
+### The first country cases beyond IN/DE hit four harness premises (2026-12-05, s6, #275 #276 #289 #287 #278)
+- **Symptom:** all three case builders stopped. (1) `acceptance/test_cases.py` asserted `discover() == ["DE", "IN"]` (3 tests). (2) Step 10b's buyer statement closed at 20000 instead of 0 for CA and MX, but only between 00:00 UTC and local midnight.
+- **Cause:** (1) an exact-set premise in the harness's own tests. (2) The journey dates payments with `TODAY = clock.now().date()` (UTC), while `GET /parties/{id}/statement` ends on `tenant_today()`. West of UTC the payments were "tomorrow".
+- **Fix:** test-only PR #495: subset plus sorted order; the statement runs to `TODAY + 1 day`. Proved by running MX at 05:06 UTC, inside the failing window.
+- **Later in the wave:** (3) a USD home country: steps 2b and 3 sent a USD→USD rate (`fx_same_currency`); fixed by #501 (skip the rate when the base is USD). (4) A second realisation country (ZA): steps 2b and 11 hard-code India's IRM/eBRC process and the 'Bank advice' stage, which needs a harness extension (#506), not a quick fix.
+- **Rule:** time-dependent failures in shared steps are time-zone bugs until proven otherwise. Reproduce inside the window (or set the case's timezone to UTC as a probe), and fix the step, never the case. Dispatch the first new case alone, so harness premises surface once instead of once per builder.
+
 ### Integration tests pin pack premises too, and only CI runs them all (2026-12-05, #126)
 - **Symptom:** train 3's tail CI failed once: `tests/integration/invoice_tax/test_invoice_tax_api.py::test_ac3_pack_without_treatments[AE-AED-AE]` used AE as "a pack with no tax treatments", and #126 (UAE VAT) adds them. The ticket's own verification paths (tests/packs, tests/integration/packs) never ran this file.
 - **Fix:** `tests.packs.no_pack.pack_without_treatments()` picks the pack from the registry (like #394's `country_without_a_pack()`). It's in the train's test-only head PR (#457), merged forward through the train.
@@ -101,6 +108,28 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Rule:** never update a verified row from secondary sources. Cite the primary PDFs in `provenance`, and once the owner decides, remove the register entry that flagged the gap together with its TODO-verify note.
 
 ## Build tickets (core modules)
+
+### App seeds hit a new guard too, not only tests (2026-12-05, s6, #60)
+- **Symptom:** #60's PR CI failed 17 `tests/integration/demo` tests at setup: `DemoSeedError: POST invoices: 422 invoice_tax_requirements_unmet [registration_missing LUT]`.
+- **Cause:** the demo seed (`app/seed/demo.py`, ADR 0064) is product code that issues IN export invoices through the API, and it had no LUT.
+- **Fix:** the seed files a synthetic LUT once, valid to the end of the current Indian financial year (computed from the seed's `today`, so it never expires under the tests), before its invoices.
+- **Rule:** when a ticket adds a guard on a write path, grep `app/seed/` for that write too (`grep -rn '"invoices"' app/seed`). Seeds are app code: fix them on the ticket's branch with an orchestrator commit and say so in the PR.
+
+### A guard ticket also breaks the tests of tickets merged just before it (2026-12-05, s6, #60 after #66/#69)
+- **Symptom:** after the first LUT premise fix, #60's re-check still failed: #66's new `test_tax_legends.py` and the `reports/support.py` helper issued IN invoices with no LUT. #66's test also expected `source: "pack"` for an issued invoice, which became `"snapshot"` once #60 writes snapshots.
+- **Cause:** the premise fix was computed against dev before train T1 merged. Train T1 added new tests with the old premise.
+- **Fix:** made the premise helper (`live_lut`) idempotent (it skips when a LUT is on file), called it from every helper that issues invoices, and fixed the snapshot premise in an orchestrator commit on #60's branch. Then let the PR's full CI find the rest.
+- **Rule:** recompute a guard ticket's premise failures after every merge that lands before it. Make premise helpers idempotent so they can be called from any issuing helper without clashing with tests that file their own.
+
+### A new refusal on the default path breaks hundreds of tests (2026-12-05, s6, #60)
+- **Symptom:** #60 stopped. 205 tests in 26 files failed with `registration_missing LUT`: integration workspaces default to IN, buyers default to DE, `POST /invoices` defaults to issued, so the default treatment is EXPORT_LUT, and no fixture had a LUT.
+- **Fix:** one test-only premise branch that gives integration IN workspaces a live LUT (with an opt-out), proved on dev alone and merged with the ticket's branch. The ticket's branch merges it.
+- **Rule:** when a ticket adds a refusal on the default happy path (default country, default treatment), grep the shared fixtures for that default and plan the premise PR before dispatch. Expect it to be large.
+
+### A guard can't require an id that the guarded action itself creates (2026-12-05, s6, #60)
+- **Symptom:** #60's AC4 refused finalise when an in-scope entity had no e-invoice reference. Research found every scheme (IRN, CFDI UUID, SdI id, KSeF number, PINT AE UUID) builds its id from the invoice number or issues it together with that number, and `finalize` is what assigns the number (`next_ref`).
+- **Fix:** amended AC4 before the review: finalise records `e_invoice.required` in the snapshot, and refusing to send or share without the reference becomes a follow-up ticket.
+- **Rule:** before dispatching a guard ticket, check where each required input comes from. If the guarded action produces it, move the guard to the next step (send, share, file).
 
 ### Exact-set inventory tests stop core tickets too (2026-12-05, de: #295 #308 #316 #324)
 - **Symptom:** builders stopped, or the train tail failed, on tests that pin a whole registry: the report catalogue (`test_seven_p0_reports_and_their_screens`), every report having rows in a P0-only fixture, the timer kinds (`test_default_registry_handles_cutoff_reminders`), the `ViewPage` enum (`test_view_pages_widened.py`), import kinds per role (`test_kinds_per_role`), and the per-type English snapshot (`test_rtl_view.py`).
@@ -177,6 +206,20 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Merge trains and stacking
+
+### Prove a premise fix on an old-base branch with a cherry-pick, not a merge (2026-12-05, s6)
+- **Symptom:** merging the premise branch (built on the new dev) into the MX case branch (built on an old base) conflicted in ten files, and the run died on conflict markers.
+- **Fix:** `git merge --abort`, then `git cherry-pick -n <premise sha>` (two test files), run, then `git checkout HEAD -- <files>` to restore. The branch gets the fix later through dev.
+- **Rule:** to try a small fix on a branch with a different base, cherry-pick it without committing. Don't merge branches whose bases differ by a squash.
+
+### A test-only branch built on a squashed train tail: take dev's side (2026-12-05, s6, #275 #276 #289)
+- **Symptom:** the acceptance case branches were built on #60's pre-merge branch state. After #60 and its train squash-merged, `git merge origin/dev` conflicted in ten app files the branches never touched.
+- **Fix:** the branches' only own changes were new case files, so `git merge -X theirs origin/dev` (dev's side for every conflicting hunk), then `git diff --stat origin/dev HEAD` to check that only the case files differ.
+- **Rule:** use `-X theirs` only when the branch's own changes are files dev doesn't have, and always check the diff against dev afterwards.
+
+### train_go.sh assumes the worktree is eximflow-wt/t-<n> (2026-12-05, s6)
+- **Symptom:** #166 was rebuilt in `t-166b` (the old `t-166` held a stale train), and `train_go.sh 166 …` would cd into the stale worktree.
+- **Rule:** put a re-built ticket at the head of its train (merged by hand), or name the new worktree `t-<n>` after moving the old one aside. Never reuse a stale worktree that holds only another train's merges.
 
 ### Keep-both can leave dead code; diff dev against the CI-tested tail (2026-12-05, de)
 - **Symptom:** after the train merges, dev's `compose/loader.py` had an unreachable second `return await self.dg_declaration(...)` under the real return. Keep-both resolved a hunk whose two sides were different versions of the same chain. mypy, ruff and the tests all passed.
