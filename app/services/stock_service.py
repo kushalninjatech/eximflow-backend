@@ -832,3 +832,220 @@ def _json(value: object) -> object:
     if isinstance(value, date):
         return value.isoformat()
     return value
+
+
+# --- #301 job work (ADR 0414): the stock entry points a job work order uses. Material leaves a
+# lot with an `issue_job_work` movement; processed goods and returned material come back as new
+# lots with source `job_work` (no goods receipt). The order's service owns the job-work rules;
+# these keep the ledger's: the lot's row lock, its unit, on hand never below what is free.
+
+
+@dataclass(frozen=True)
+class JobWorkIssued:
+    """What left a lot for job work."""
+
+    lot_id: uuid.UUID
+    lot_ref: str
+    quantity: Decimal
+    unit: str
+    unit_cost: Decimal | None
+    cost_currency: str | None
+    movement_id: uuid.UUID
+    location_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class JobWorkLotIn:
+    """A lot to create from a job-work receipt line."""
+
+    product_id: uuid.UUID
+    quantity: Decimal
+    unit: str
+    location_id: uuid.UUID
+    entity_id: uuid.UUID | None
+    supplier_id: uuid.UUID
+    received_on: date
+    reference: str
+    batch_number: str | None = None
+    unit_cost: Decimal | None = None
+    cost_currency: str | None = None
+    notes: str | None = None
+
+
+class JobWorkStock(StockService):
+    async def product_facts(self, ids: builtins.list[uuid.UUID]) -> dict[uuid.UUID, ProductFacts]:
+        return await self._r.lookups.products(ids)
+
+    async def unit_converters(
+        self, ids: builtins.list[uuid.UUID]
+    ) -> dict[uuid.UUID, UnitConverter]:
+        return await self._converters(await self._r.lookups.products(ids))
+
+    async def lot_place(self, lot_id: uuid.UUID) -> uuid.UUID | None:
+        """The warehouse location a lot is in (None: in a container, or not found)."""
+        lot = await self._r.lots.get_one(lot_id)
+        if lot is None or lot.destination != ReceiptDestination.WAREHOUSE.value:
+            return None
+        return lot.location_id
+
+    async def location_entity(self, location_id: uuid.UUID, entity_id: uuid.UUID | None) -> None:
+        """422 `location_invalid` unless a live location of `entity_id` (when given)."""
+        await self._live_location(location_id, entity_id=entity_id)
+
+    async def issue_to_job_work(
+        self,
+        lot_id: uuid.UUID,
+        *,
+        product_id: uuid.UUID,
+        quantity: Decimal,
+        unit: str,
+        occurred_on: date,
+        reference: str,
+        reason: str,
+        entity_id: uuid.UUID | None = None,
+    ) -> JobWorkIssued:
+        """Take `quantity` `unit` out of the lot (its free stock) for a job worker. With
+        `entity_id`, the lot must belong to that legal entity (422 `lot_entity_mismatch`): stock
+        never crosses entities through a job work order."""
+        lot = await self._r.lots.get_one(lot_id, lock=True)
+        if lot is None:
+            raise UnprocessableError(
+                copy.JOB_WORK["lot_not_found"],
+                details={"code": "lot_not_found", "lot_id": str(lot_id)},
+            )
+        if lot.product_id != product_id:
+            raise UnprocessableError(
+                copy.JOB_WORK["lot_product_mismatch"].format(ref=lot.ref),
+                details={"code": "lot_product_mismatch", "lot": lot.ref},
+            )
+        if entity_id is not None and lot.entity_id != entity_id:
+            raise UnprocessableError(
+                copy.JOB_WORK["lot_entity_mismatch"].format(ref=lot.ref),
+                details={"code": "lot_entity_mismatch", "lot": lot.ref},
+            )
+        self._ensure_usable(lot)
+        products = await self._r.lookups.products([lot.product_id])
+        converter = (await self._converters(products))[lot.product_id]
+        size = self._convert(quantity, unit, lot.unit, converter)
+        free = lot.on_hand_qty - lot.allocated_qty
+        if size > free:
+            raise UnprocessableError(
+                copy.JOB_WORK["lot_insufficient"].format(
+                    ref=lot.ref, available=fmt(free), unit=lot.unit
+                ),
+                details={
+                    "code": "lot_insufficient",
+                    "lot": lot.ref,
+                    "available": fmt(free),
+                    "unit": lot.unit,
+                },
+            )
+        before = lot.on_hand_qty
+        lot.on_hand_qty -= size
+        self._touch(lot)
+        await self._r.lots.flush()
+        movement = await self._movement(
+            lot,
+            kind=MovementKind.ISSUE_JOB_WORK.value,
+            quantity=-size,
+            occurred_on=occurred_on,
+            reason=reason[:500],
+            reference=reference[:120],
+        )
+        await self._log(
+            action=AuditAction.UPDATE,
+            subject_type=LOT,
+            subject_id=lot.id,
+            summary=copy.BUYING["moved"].format(
+                ref=lot.ref,
+                kind=copy.MOVEMENT_LABELS[MovementKind.ISSUE_JOB_WORK.value].lower(),
+                quantity=fmt(-size),
+                unit=lot.unit,
+            ),
+            event="lot.issue_job_work",
+            payload={
+                "ref": lot.ref,
+                "kind": MovementKind.ISSUE_JOB_WORK.value,
+                "quantity": fmt(-size),
+                "unit": lot.unit,
+                "reference": reference,
+            },
+            changes={"on_hand_qty": {"from": fmt(before), "to": fmt(lot.on_hand_qty)}},
+        )
+        return JobWorkIssued(
+            lot_id=lot.id,
+            lot_ref=lot.ref,
+            quantity=size,
+            unit=lot.unit,
+            unit_cost=lot.unit_cost,
+            cost_currency=lot.cost_currency,
+            movement_id=movement.id,
+            location_id=(
+                lot.location_id if lot.destination == ReceiptDestination.WAREHOUSE.value else None
+            ),
+        )
+
+    async def receive_from_job_work(self, data: JobWorkLotIn) -> tuple[uuid.UUID, str]:
+        """A new lot (source `job_work`) in the product's own unit with its `receipt` movement;
+        returns its id and ref."""
+        products = await self._r.lookups.products([data.product_id])
+        product = products.get(data.product_id)
+        if product is None:
+            raise UnprocessableError(
+                copy.BUYING["product_not_found"], details={"code": "product_not_found"}
+            )
+        converter = (await self._converters(products))[product.id]
+        quantity = self._convert(data.quantity, data.unit, product.unit, converter)
+        lot = await self._r.lots.add(
+            Lot(
+                tenant_id=self._ctx.tenant_id,
+                entity_id=data.entity_id,
+                ref=await self._numbering.next("lot", entity_id=data.entity_id),
+                product_id=product.id,
+                unit=product.unit,
+                status=LotStatus.AVAILABLE.value,
+                source=LotSource.JOB_WORK.value,
+                batch_number=data.batch_number,
+                supplier_id=data.supplier_id,
+                destination=ReceiptDestination.WAREHOUSE.value,
+                location_id=data.location_id,
+                received_qty=quantity,
+                on_hand_qty=quantity,
+                allocated_qty=Decimal(0),
+                unit_cost=data.unit_cost,
+                cost_currency=data.cost_currency if data.unit_cost is not None else None,
+                notes=data.notes,
+                created_by=self._ctx.actor_id,
+                updated_by=self._ctx.actor_id,
+            )
+        )
+        await self._movement(
+            lot,
+            kind=MovementKind.RECEIPT.value,
+            quantity=quantity,
+            occurred_on=data.received_on,
+            reason=copy.JOB_WORK["lot_reason"],
+            reference=data.reference[:120],
+        )
+        await self._log(
+            action=AuditAction.CREATE,
+            subject_type=LOT,
+            subject_id=lot.id,
+            summary=copy.BUYING["lot_created"].format(
+                ref=lot.ref, quantity=fmt(quantity), unit=lot.unit
+            ),
+            event="lot.created",
+            payload={
+                "ref": lot.ref,
+                "product_id": str(lot.product_id),
+                "quantity": fmt(quantity),
+                "unit": lot.unit,
+                "source": LotSource.JOB_WORK.value,
+                "reference": data.reference,
+            },
+            changes={"on_hand_qty": {"from": None, "to": fmt(quantity)}},
+        )
+        return lot.id, lot.ref
+
+
+# --- end #301

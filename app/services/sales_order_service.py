@@ -17,7 +17,7 @@ from app.core.access_policy import (
     SensitiveResource,
     hidden_keys,
 )
-from app.core.constants import AuditAction, PartyRole, ProductCategory, TradeDirection
+from app.core.constants import AuditAction, PartyRole, ProductCategory, Role, TradeDirection
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -37,6 +37,8 @@ from app.core.tenancy import TenantContext
 from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine
 from app.models.sales import SalesOrderLineCancellation, SalesOrderVersion
 from app.repositories.orders import ListFilters
+from app.repositories.party import PartyRepository
+from app.repositories.records import MemberDirectory
 from app.repositories.sales import DocumentFact, ShipmentLineFact
 from app.rules.requirements import ShipmentFacts as RuleFacts
 from app.schemas.credit import CreditApprovalRequest
@@ -287,6 +289,7 @@ class SalesOrderService(OrderBase):
         self._check_line_currency(data.currency, data.lines)
         header = data.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
         await self._payment_term(header, customer_id=data.customer_id, default_from_party=True)
+        header["salesperson_user_id"] = await self._salesperson_for(data)  # --- #299
         header["entity_id"] = await self._entity_for(data.entity_id)
         await self._check_locations(
             header["entity_id"], data.ship_from_location_id, data.bill_from_location_id
@@ -335,6 +338,7 @@ class SalesOrderService(OrderBase):
             )
         header = order.model_dump(exclude={"lines", "advance_pct", "advance_amount"})
         await self._payment_term(header, customer_id=order.customer_id, default_from_party=True)
+        header["salesperson_user_id"] = await self._salesperson_for(order)  # --- #299
         draft = SalesOrder(
             ref=data.ref,
             status=SalesOrderStatus.DRAFT.value,
@@ -401,6 +405,8 @@ class SalesOrderService(OrderBase):
             exclude_unset=True, exclude={"lines", "advance_pct", "advance_amount"}
         )
         await self._payment_term(changes, customer_id=None, default_from_party=False)
+        if "salesperson_user_id" in changes:  # --- #299 salesperson
+            await self._check_salesperson(changes["salesperson_user_id"])
         await self._check_locations(
             so.entity_id,
             changes.get("ship_from_location_id"),
@@ -544,6 +550,10 @@ class SalesOrderService(OrderBase):
         # --- #255 commissions: the sales representative's name (ADR 0411).
         if so.agent_id is not None:
             detail.agent_name = (await self._names([so.agent_id])).get(so.agent_id)
+        # --- #299 salesperson
+        if so.salesperson_user_id is not None:
+            people = await self._salesperson_names([so])
+            detail.salesperson_name = people.get(so.salesperson_user_id)
         if self._credit is not None:
             hold = await self._credit.latest_hold(so.id)
             if hold is not None:
@@ -1202,12 +1212,16 @@ class SalesOrderService(OrderBase):
     async def _reads(self, rows: builtins.list[SalesOrder]) -> builtins.list[SalesOrderRead]:
         # --- #255 commissions: the representatives' names come in the same lookup.
         names = await self._names([*(r.customer_id for r in rows), *(r.agent_id for r in rows)])
+        names |= await self._salesperson_names(rows)  # --- #299 salesperson
         return [self.sales_order_read(r, names) for r in rows]
 
     # --- #255 commissions: the sales representative on an order (ADR 0411)
 
     def sales_order_read(self, so: SalesOrder, names: dict[uuid.UUID, str]) -> SalesOrderRead:
         read = super().sales_order_read(so, names)
+        # --- #299 salesperson: user names share the lookup dict (ids never collide)
+        if so.salesperson_user_id is not None:
+            read = read.model_copy(update={"salesperson_name": names.get(so.salesperson_user_id)})
         if so.agent_id is None:
             return read
         return read.model_copy(update={"agent_name": names.get(so.agent_id)})
@@ -1274,8 +1288,46 @@ class SalesOrderService(OrderBase):
                 changes=changes_between(before, after),
             )
         names = await self._names([so.customer_id, so.agent_id])
+        names |= await self._salesperson_names([so])  # --- #299 salesperson
         read = self.sales_order_read(so, names)
         return SalesOrderAgentRead(**read.model_dump(), warnings=warnings)
+
+    # --- #299 salesperson (ADR 0394, Sales section)
+
+    def _members(self) -> MemberDirectory:
+        return MemberDirectory(self._r.sales_orders.db)
+
+    async def _check_salesperson(self, user_id: uuid.UUID | None) -> None:
+        """A salesperson is an active member of the workspace (422 otherwise)."""
+        if user_id is not None and user_id not in await self._members().by_ids([user_id]):
+            raise UnprocessableError(
+                copy.SALESPERSON["not_member"],
+                details={"code": "salesperson_not_member", "field": "salesperson_user_id"},
+            )
+
+    async def _salesperson_for(self, data: SalesOrderCreate) -> uuid.UUID | None:
+        """The order's salesperson: the one sent (checked); else the buyer's while they are an
+        active member; else the creating member when their role is sales; else none."""
+        if "salesperson_user_id" in data.model_fields_set:
+            await self._check_salesperson(data.salesperson_user_id)
+            return data.salesperson_user_id
+        buyer = await PartyRepository(self._r.sales_orders.db).get(data.customer_id)
+        wanted = [
+            u for u in (buyer.salesperson_user_id if buyer else None, self._ctx.actor_id) if u
+        ]
+        members = await self._members().by_ids(wanted) if wanted else {}
+        if buyer is not None and buyer.salesperson_user_id in members:
+            return buyer.salesperson_user_id
+        actor = members.get(self._ctx.actor_id) if self._ctx.actor_id else None
+        return actor.user_id if actor is not None and actor.role is Role.SALES else None
+
+    async def _salesperson_names(self, rows: builtins.list[SalesOrder]) -> dict[uuid.UUID, str]:
+        ids = list(dict.fromkeys(r.salesperson_user_id for r in rows if r.salesperson_user_id))
+        if not ids:
+            return {}
+        return {k: m.full_name for k, m in (await self._members().by_ids(ids)).items()}
+
+    # --- end #299
 
 
 def _text(value: uuid.UUID | None) -> str | None:

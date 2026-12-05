@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, tzinfo
 from decimal import Decimal
 from typing import Any
@@ -164,7 +164,8 @@ def definition_read(report: Report, base_currency: str) -> ReportDefinitionRead:
                 key=f.key,
                 label=f.title,
                 type=f.type,
-                multiple=f.type is FilterType.ENUM and not f.parameter,
+                # `multiple`: #299 (a parameter enum that takes several values).
+                multiple=f.type is FilterType.ENUM and (f.multiple or not f.parameter),
                 options=_options(f.options),
                 parameter=f.parameter,
             )
@@ -437,6 +438,22 @@ class ReportService:
         vis = self.visibility(report)
         shown = visible(resolve(report, terms), vis)
         request = parse_request(shown, filters, group_by, sort)
+        # --- #299 sales report: a group-by that is a parameter becomes the `dimension` filter
+        # (sent group, else the filter, else the first group); the engine doesn't group.
+        if shown.group_as_parameter and shown.groups:
+            sent = request.filters.get("dimension")
+            key = (
+                request.group.key
+                if request.group is not None
+                else sent[0]
+                if isinstance(sent, tuple) and sent
+                else shown.groups[0].key
+            )
+            request = replace(request, filters={**request.filters, "dimension": (key,)}, group=None)
+        params: dict[str, object] = {
+            k: v for k, v in request.filters.items() if (f := shown.filter(k)) and f.parameter
+        }
+        # --- end #299
         today = tenant_today(tenant)
         base = self._base(tenant)
         rates: dict[str, ReportRate] = {}
@@ -452,6 +469,7 @@ class ReportService:
             rates={c: BaseRate(r.rate, r.rate_date) for c, r in rates.items()},
             periods=periods,
             default_months=default_months,
+            params=params,  # --- #299 sales report
         )
         return PreparedReport(
             request=request,
@@ -544,7 +562,7 @@ class ReportService:
             generated_at=clock.now().astimezone(prep.zone),
             base_currency=prep.base_currency,
             filters=request.filters_json(),
-            group_by=request.group.key if request.group is not None else None,
+            group_by=request.group.key if request.group is not None else _dimension(prep),
             sort=str(request.sort),
             columns=[column_read(c, prep.base_currency) for c in prep.report.columns],
             costs_visible=prep.visibility.costs,
@@ -570,3 +588,17 @@ class ReportService:
         self, prep: PreparedReport, *, batch: int, max_rows: int
     ) -> AsyncIterator[builtins.list[dict[str, Any]]]:
         return self._reports.stream(prep.request, prep.sql, batch=batch, max_rows=max_rows)
+
+
+# --- #299 sales report
+
+
+def _dimension(prep: PreparedReport) -> str | None:
+    """A report whose group-by is a parameter answers with it as its group-by."""
+    if not prep.report.group_as_parameter:
+        return None
+    value = prep.request.filters.get("dimension")
+    return value[0] if isinstance(value, tuple) and value else None
+
+
+# --- end #299

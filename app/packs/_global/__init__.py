@@ -20,3 +20,9 @@ from app.packs.origin import GLOBAL_PACK, no_origin_forms, register_origin_forms
 
 register_origin_forms(GLOBAL_PACK, no_origin_forms)
 # --- end #317
+
+
+# --- #301 job work: `_global` sets no return period and needs no job-work document (ADR 0414);
+# a country pack states its own (India: 1 year for inputs, 3 for capital goods, in a pack ticket).
+PACK = replace(PACK, job_work_return_days=(), job_work_document_types=())
+# --- end #301

@@ -51,6 +51,9 @@ TREATMENT_CHANGED = "invoice.tax_treatment_changed"
 E_INVOICE_RECORDED = "invoice.e_invoice_recorded"
 # A reference is recorded around issue: on drafts and on open (issued, unpaid) invoices.
 _E_INVOICE_STATUSES = frozenset({InvoiceStatus.DRAFT.value, InvoiceStatus.OPEN.value})
+# --- #496 an invoice paid before anyone recorded its reference can still get one, once
+# (otherwise the send gate would hold it forever; ADR 0453).
+_E_INVOICE_ONCE_STATUSES = frozenset({InvoiceStatus.PARTIALLY_PAID.value, InvoiceStatus.PAID.value})
 
 
 class InvoiceReader(Protocol):
@@ -246,10 +249,14 @@ class InvoiceTaxService:
     async def record_e_invoice(
         self, invoice_id: uuid.UUID, data: EInvoiceRecord, *, expected_version: int
     ) -> InvoiceDetail:
-        """Record the reference a tenant obtained from the scheme (draft or open invoices)."""
+        """Record the reference a tenant obtained from the scheme: on draft or open invoices, or
+        once on a paid or part-paid invoice that has none yet (#496)."""
         invoice = await self._invoice(invoice_id, lock=True)
         # Status before version: repeating on a locked invoice still says why.
-        if invoice.status not in _E_INVOICE_STATUSES:
+        recordable = invoice.status in _E_INVOICE_STATUSES or (
+            invoice.status in _E_INVOICE_ONCE_STATUSES and invoice.e_invoice_reference is None
+        )
+        if not recordable:
             raise ConflictError(
                 copy.PAYMENTS["e_invoice_locked"], details={"code": "e_invoice_locked"}
             )

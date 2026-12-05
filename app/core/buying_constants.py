@@ -39,6 +39,8 @@ class LotSource(StrEnum):
     RECEIPT = "receipt"
     # Stock that was there before (opening balance), recorded by hand.
     OPENING = "opening"
+    # --- #301 job work: processed goods or returned material back from a job worker (ADR 0414).
+    JOB_WORK = "job_work"
 
 
 class ExpiryState(StrEnum):
@@ -55,6 +57,8 @@ class MovementKind(StrEnum):
     ISSUE = "issue"
     ADJUSTMENT = "adjustment"
     WRITE_OFF = "write_off"
+    # --- #301 job work: material sent to a job worker (ADR 0414).
+    ISSUE_JOB_WORK = "issue_job_work"
 
 
 class ManualMovementKind(StrEnum):
@@ -182,6 +186,8 @@ class CostCategory(StrEnum):
     INSURANCE = "insurance"
     PORT = "port"
     OTHER = "other"
+    # --- #301 job work: a job worker's processing charge (ADR 0414).
+    PROCESSING = "processing"
 
 
 class BillAllocationSubject(StrEnum):
@@ -189,6 +195,9 @@ class BillAllocationSubject(StrEnum):
 
     SHIPMENT = "shipment"
     SALES_ORDER = "sales_order"
+    # --- #301 job work: reserved for charging a line to a job work order (ADR 0414); the order
+    # links its bills itself until vendor-bill allocations carry a job work order.
+    JOB_WORK_ORDER = "job_work_order"
 
 
 # A service line given as one amount: quantity 1, UN/ECE Rec 20 "one".

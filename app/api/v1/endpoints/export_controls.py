@@ -320,3 +320,79 @@ async def delete_export_licence_end_user_statement(
     licence_id: uuid.UUID, statement_id: uuid.UUID, service: Licences
 ) -> None:
     await service.archive_statement(licence_id, statement_id)
+
+
+# --- #510 drawdowns by hand (ECL-02, ADR 0455 §5)
+from app.api.deps import get_manual_drawdown_service  # noqa: E402
+from app.schemas.export_controls import DrawdownCreate, DrawdownReverse  # noqa: E402
+from app.services.export_controls.manual_drawdowns import ManualDrawdownService  # noqa: E402
+
+ManualDrawdowns = Annotated[ManualDrawdownService, Depends(get_manual_drawdown_service)]
+
+
+@router.post(
+    "/{licence_id}/drawdowns/{drawdown_id}/reverse",
+    response_model=ExportLicenceRead,
+    dependencies=TRADE_WRITE,
+    summary="Give back a drawdown (approvers, with a reason)",
+    description=(
+        "Needs `approvals:decide` too (403 `drawdown_reverse_forbidden`). The customs declaration "
+        "is not changed. 404 `drawdown_not_found`; 409 `subject_archived` or "
+        "`drawdown_already_reversed` (before the version check); If-Match is the licence's ETag."
+    ),
+    openapi_extra=screens("ECL-02"),
+)
+async def reverse_export_licence_drawdown(
+    licence_id: uuid.UUID,
+    drawdown_id: uuid.UUID,
+    body: DrawdownReverse,
+    response: Response,
+    service: ManualDrawdowns,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ExportLicenceRead:
+    row = await service.give_back(
+        licence_id, drawdown_id, body, expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(row.version)
+    return row
+
+
+@router.post(
+    "/{licence_id}/drawdowns",
+    response_model=ExportLicenceRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=TRADE_WRITE,
+    summary="Record a drawdown by hand",
+    description=(
+        "The value is in the licence's currency, the quantity in its unit. 422 "
+        "`drawdown_amount_required`, `drawdown_value_not_tracked`, "
+        "`drawdown_quantity_not_tracked`, `amount_precision`, `drawdown_shipment_invalid`, "
+        "`drawdown_line_invalid`. If-Match is the licence's ETag."
+    ),
+    openapi_extra=screens("ECL-02"),
+)
+async def create_export_licence_drawdown(
+    licence_id: uuid.UUID,
+    body: DrawdownCreate,
+    request: Request,
+    response: Response,
+    service: ManualDrawdowns,
+    idempotency: Idempotency,
+    if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> ExportLicenceRead:
+    expected = parse_if_match(if_match)
+    row = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=body,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.record(licence_id, body, expected_version=expected),
+        model=ExportLicenceRead,
+    )
+    response.headers["ETag"] = etag_for(row.version)
+    return row
+
+
+# --- end #510

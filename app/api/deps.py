@@ -4212,3 +4212,72 @@ def get_export_control_decision_service(
 
 
 # --- end #116
+
+
+# --- #510 drawdowns by hand (ADR 0455 §5)
+from app.services.export_controls.manual_drawdowns import (  # noqa: E402
+    ManualDrawdownRepositories,
+    ManualDrawdownService,
+)
+
+
+def get_manual_drawdown_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ManualDrawdownService:
+    """Give an export licence drawdown back, or record one by hand (ECL-02)."""
+    return ManualDrawdownService(
+        ctx,
+        ManualDrawdownRepositories(
+            licences=ExportLicenceRepository(db),
+            drawdowns=ExportLicenceDrawdownRepository(db),
+            lookups=ExportControlLookups(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        get_export_licence_service(db, ctx, current),
+        permissions=current.permissions,
+    )
+
+
+# --- end #510
+
+
+# --- #301 job work (ADR 0414)
+from app.repositories.job_work import JobWorkRepository  # noqa: E402
+from app.services.job_work_service import JobWorkRepositories, JobWorkService  # noqa: E402
+from app.services.stock_service import JobWorkStock  # noqa: E402
+
+
+async def get_job_work_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> JobWorkService:
+    """Job work orders: material leaves and comes back through the stock ledger (ADR 0140);
+    costs follow the purchase-order cost rule (ADR 0025)."""
+    numbering = await get_numbering_service(db, ctx)
+    costs_visible = field_visible(current.policy, FieldClass.COST, SensitiveResource.PURCHASE_ORDER)
+    return JobWorkService(
+        ctx,
+        JobWorkRepositories(
+            orders=JobWorkRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+            timers=TimerRepository(db),
+            fx_rates=FxRateRepository(db),
+        ),
+        numbering,
+        JobWorkStock(
+            ctx,
+            BuyingRepositories.on(db),
+            numbering,
+            costs_visible=costs_visible,
+        ),
+        permissions=frozenset(current.permissions),
+        costs_visible=costs_visible,
+    )
+
+
+# --- end #301

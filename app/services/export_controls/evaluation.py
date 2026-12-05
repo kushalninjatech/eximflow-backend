@@ -323,6 +323,10 @@ def _line(facts: CheckFacts, line: LineFact, regime: str) -> tuple[LineResult, u
     elif not decision.licence_required:
         status = CheckStatus.OK if decision.reason else CheckStatus.NEEDS_DECISION
         return result(status, cls), None
+    if line.quantity <= 0 and decision.licence_id is not None:
+        # Nothing left to deliver: its shipments already drew the licence (which may be used up
+        # by exactly that), so there is nothing to cover and no balance to take (ADR 0455).
+        return result(CheckStatus.OK, cls, decision.licence_id), None
     licence = facts.licences.get(decision.licence_id) if decision.licence_id else None
     if licence is None or not covers(
         licence,

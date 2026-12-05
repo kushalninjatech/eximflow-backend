@@ -6,9 +6,10 @@ line has a decision naming a licence draws that licence down, once: the value in
 currency (the newest rate within 30 days) and the quantity in its unit, with `value_used` and
 `quantity_used` raised under a row lock on the licence. A replayed event finds the line's live
 drawdown and draws nothing. When an export declaration is cancelled and the shipment has no other
-cleared export declaration, its drawdowns are reversed (`reversed_at`) and the used amounts given
-back. Audited on the licence with an `export_licence.*` event. Nothing is reported to an
-authority: this is the register of what was used.
+cleared export declaration, the drawdowns this hook wrote (`source = clearance`, ADR 0455) are
+reversed (`reversed_at`) and the used amounts given back; a `manual` drawdown is left alone.
+Audited on the licence with an `export_licence.*` event. Nothing is reported to an authority: this
+is the register of what was used.
 
 A line whose use can't be measured in the licence's terms (no price, no exchange rate within 30
 days, a unit of another dimension) draws what can be measured and never fails quietly: the
@@ -30,6 +31,7 @@ from app.core import clock, copy
 from app.core.constants import ActorType, AuditAction, TradeDirection
 from app.core.customs_constants import CustomsEffect
 from app.core.diff import changes_between
+from app.core.export_control_constants import DrawdownSource
 from app.core.logging import get_logger
 from app.core.record_constants import TaskPriority
 from app.core.sales_constants import FX_MAX_AGE_DAYS
@@ -162,6 +164,9 @@ class ExportLicenceDrawdownService:
             (d.licence_id, d.shipment_line_id)
             for d in await self._r.lookups.live_drawdowns(shipment.id)
         }
+        # A clearance drawdown a person gave back (#510, ADR 0455 §5) is never drawn again: a
+        # later exit or a replayed clearance leaves it to the person to record the right use.
+        drawn |= await self._r.lookups.given_back_by_hand(shipment.id)
         orders = await self._r.lookups.orders(sorted({s.sales_order_id for s in sources.values()}))
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         today = tenant_today(tenant)
@@ -202,6 +207,7 @@ class ExportLicenceDrawdownService:
                     value=value,
                     currency=licence.currency if value is not None else None,
                     created_by=self._ctx.actor_id,
+                    source=DrawdownSource.CLEARANCE.value,
                 )
             )
             drawn.add((licence.id, line.id))
@@ -215,13 +221,14 @@ class ExportLicenceDrawdownService:
         shipment = await self._r.lookups.shipment(shipment_id)
         if shipment is None:
             return 0
-        # Only what this hook draws: one row per shipment line (never a whole-shipment row).
-        live = await self._r.lookups.live_drawdowns(shipment.id, lines_only=True)
+        # Only what this hook drew (`clearance`): a drawdown recorded any other way is never given
+        # back here (ADR 0455).
+        live = await self._r.lookups.live_drawdowns(shipment.id, source=DrawdownSource.CLEARANCE)
         if not live:
             return 0
         licences = await self._r.lookups.licences([d.licence_id for d in live], lock=True)
         # Read again under the locks: a concurrent reversal may have taken some already.
-        live = await self._r.lookups.live_drawdowns(shipment.id, lines_only=True)
+        live = await self._r.lookups.live_drawdowns(shipment.id, source=DrawdownSource.CLEARANCE)
         at = clock.now()
         by_licence: dict[uuid.UUID, list[ExportLicenceDrawdown]] = defaultdict(list)
         for d in live:
