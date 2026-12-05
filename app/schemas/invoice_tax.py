@@ -24,8 +24,10 @@ QrPayload = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 
 class TreatmentEvidence(BaseModel):
     """What proves the treatment, and by when. `due` is an ISO 8601 period from `rule`'s start;
-    `day_count="working"` counts its days as working days, and `end_of_month` moves the deadline
-    to the last day of the month the period ends in, so `due` alone never misstates `rule`."""
+    `day_count="working"` counts its days as working days, `end_of_month` moves the deadline
+    to the last day of the month the period ends in, and `day_of_month` moves it to that day of
+    the month the period ends in (clamped to the month's last day), so `due` alone never
+    misstates `rule`."""
 
     documents: list[str]
     # Alternatives: every code of at least one of these sets is needed too (empty: no choice).
@@ -34,6 +36,7 @@ class TreatmentEvidence(BaseModel):
     due: str | None
     day_count: DayCount | None = None
     end_of_month: bool = False
+    day_of_month: int | None = None
 
 
 class TaxTreatmentOption(BaseModel):

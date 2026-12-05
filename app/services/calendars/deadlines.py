@@ -28,11 +28,18 @@ def _end_of_month(day: date) -> date:
     return day.replace(day=calendar.monthrange(day.year, day.month)[1])
 
 
+def _day_of_month(day: date, day_of_month: int) -> date:
+    return day.replace(day=min(day_of_month, calendar.monthrange(day.year, day.month)[1]))
+
+
 def due_date(deadline: Deadline, start_on: date, calendar: CountryCalendar) -> date:
     """When a pack `Deadline` falls due: calendar or working days, or months (clamped to the
-    month end), then optionally the end of the month the period ends in."""
+    month end), then optionally the end of, or a fixed day of, the month the period ends in.
+    A fixed day is not moved off a non-working day."""
     if deadline.months is not None:
         due = _add_months(start_on, deadline.months)
+        if deadline.day_of_month is not None:
+            return _day_of_month(due, deadline.day_of_month)
     else:
         days = deadline.days
         assert days is not None  # Deadline guarantees days XOR months
