@@ -5,11 +5,10 @@ VAT, so the invoice carries no tax treatment; drawback offered by the pack but n
 no export-proceeds regime, so step 11 runs its not-required form. Base currency USD (fx 1.00).
 All synthetic.
 
-No Destination Control Statement is printed, but this case does not prove that rule: the US pack
-declares no ExportControlRegime yet (app/packs/us/pack.py sets no export_control_regimes; #116
-AC8), so legend_treatment() never prints a DCS for a US workspace whatever the item's class, and
-the product is never classified. The DCS is not exercised until the US export-control regime
-ticket lands."""
+The US pack declares the EAR (#497), so #116's checks run for this exporter: step 04 classifies
+the acetone as EAR99 (not on the Commerce Control List) and decides its order line, no licence
+required, with the catch-all answers all "no", before the order is confirmed. An EAR99 item
+needs no Destination Control Statement (15 CFR 758.6), so none is printed."""
 
 from __future__ import annotations
 
@@ -22,6 +21,7 @@ from tests.integration.e2e.acceptance.case import (
     Costing,
     CustomsEvent,
     Declaration,
+    ExportControlCase,
     Filing,
     OpenBuyer,
     PackCase,
@@ -88,8 +88,8 @@ US_CASE = PackCase(
                     origin_terminal="300"),
     declaration_type="EEI",
     # USD 20,000 on one Schedule B number: over the $2,500 low-value exemption (15 CFR
-    # 30.37(a)), so the EEI is filed and AES returns an ITN. No licence (C33); EAR99 is EEI line
-    # data only (no classification is recorded and no DCS rule runs: see the module docstring).
+    # 30.37(a)), so the EEI is filed and AES returns an ITN. No licence (C33); the EEI line's
+    # EAR99 matches the product's EAR classification recorded in step 04.
     declaration=Declaration(
         number=itn,
         customs_office=HOUSTON,
@@ -101,8 +101,8 @@ US_CASE = PackCase(
     ),
     # No federal VAT or sales tax on exports: the pack states no tax treatment for the invoice,
     # and its one export treatment (the Destination Control Statement) is export control, not
-    # tax. Step 10c checks only the tax treatment, so it says nothing about the DCS: the invoice
-    # tax selection keeps only TAX-kind treatments, and the pack declares no EAR regime yet.
+    # tax. Step 10c checks only the tax treatment: the invoice tax selection keeps only TAX-kind
+    # treatments, and the product is EAR99, so no DCS is printed (15 CFR 758.6).
     ci_checks=CiChecks(tax_treatment=None, evidence_task=False),
     customs_events=(CustomsEvent("accepted", "cleared"), CustomsEvent("exported", "completed")),
     supplier_documents=(
@@ -112,6 +112,12 @@ US_CASE = PackCase(
     advance_filings=(Filing("ENS", "Entry summary declaration: filed by the carrier in ICS2"),),
     realisation=False,
     incentives=(),
+    # --- #497 the EAR: the product is EAR99, catch-all answered "no"
+    export_control=ExportControlCase(
+        "EAR", True, None,
+        {"military_end_use": False, "wmd_concern": False, "sanctioned_end_user": False},
+    ),
+    # --- end #497
     step_marks={
         "step_11": not_required(
             "the US pack has no export-proceeds regime, and drawback is offered but not claimed"
