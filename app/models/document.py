@@ -233,7 +233,6 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     )
     # --- end #73
 
-
     # --- #331 signing (ADR 0362): this version's file carries a digital signature made when it
     # was finalised; the unsigned finalised file stays as the version before it.
     signed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
