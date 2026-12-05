@@ -1,0 +1,17 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+internal: "حدث خطأ ما"
+bad-request: "الطلب غير صالح"
+validation: "بعض الحقول تحتاج إلى مراجعة"
+not-found: "غير موجود"
+unauthenticated: "يلزم تسجيل الدخول"
+forbidden: "ليست لديك صلاحية للقيام بذلك"
+conflict: "تعارض"
+precondition-failed: "تغيّر السجل منذ أن فتحته"
+precondition-required: "أعد تحميل السجل قبل تعديله"
+payload-too-large: "الملف كبير جدًا"
+unsupported-media-type: "هذا النوع من الملفات غير مدعوم"
+file-rejected: "تم رفض الملف"
+unavailable: "إحدى الخدمات المتصلة لا تستجيب"
+rate-limited: "طلبات كثيرة جدًا"
+http: "فشل الطلب"

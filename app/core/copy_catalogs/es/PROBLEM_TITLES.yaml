@@ -1,0 +1,17 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+internal: "Algo salió mal"
+bad-request: "La solicitud no es válida"
+validation: "Algunos campos necesitan atención"
+not-found: "No encontrado"
+unauthenticated: "Inicie sesión para continuar"
+forbidden: "No tiene permiso para hacer esto"
+conflict: "Conflicto"
+precondition-failed: "El registro cambió desde que lo abrió"
+precondition-required: "Vuelva a cargar el registro antes de modificarlo"
+payload-too-large: "El archivo es demasiado grande"
+unsupported-media-type: "Este tipo de archivo no es compatible"
+file-rejected: "El archivo fue rechazado"
+unavailable: "Un servicio conectado no responde"
+rate-limited: "Demasiadas solicitudes"
+http: "La solicitud falló"

@@ -1,0 +1,8 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+not_found: "Nous n'avons pas trouvé cette notification."
+unknown_kind: "Type de notification inconnu : {kind}."
+digest_subject: "EximFlow : {count} nouveautés pour vous"
+digest_intro: "Voici ce qui s'est passé depuis votre dernier récapitulatif :"
+email_footer: "Choisissez les e-mails que vous recevez dans Paramètres > Profil > Notifications."
+preferences_updated: "Préférences de notification mises à jour"
