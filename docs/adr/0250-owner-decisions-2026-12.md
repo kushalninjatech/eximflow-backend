@@ -188,6 +188,9 @@ labelled `model:opus`).
 
 - **Already consistent:** `TICKET_STANDARD.md` §1 (Sonnet by default, Opus for `model:opus`), §8
   (fresh-context review) and §9 (labels).
+- **Enforced mechanically (2026-12-05):** `.claude/agents/` pins the model per role: `builder` (Sonnet),
+  `builder-opus` (Opus, `risk:high`/`model:opus`), `reviewer` (Opus, blind), `mech` and `Explore` (Haiku).
+  Trials compare cumulative tokens from `scripts/agent_usage.py`, not final context.
 
 ## Consequences
 
