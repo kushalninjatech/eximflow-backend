@@ -7950,7 +7950,7 @@ PAYMENTS.update(
     {
         "invoice_tax_requirements_unmet": (
             "This invoice can't be issued under its tax treatment yet. Fix each problem listed "
-            "(a registration, the buyer's tax id or the e-invoice reference) and issue it again."
+            "(the treatment, a registration or the buyer's tax id) and issue it again."
         ),
     }
 )
