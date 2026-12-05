@@ -23,7 +23,14 @@ it raises the stakes when it comes with another signal.
 
 Matching runs on the text as written and on a copy with Latin diacritics folded away
 (`fold_diacritics`: "tài khoản ngân hàng mới" → "tai khoan ngan hang moi"), so the same phrase
-typed without accents matches too. The newer phrase tables are written against the folded form.
+typed without accents matches too. The folded copy also drops invisible format characters
+(zero-width space/joiners, word joiner, BOM, soft hyphen), and when there are any, a second copy
+reads each as a space, so "rek<U+200B>ening" and "tài<U+200B>khoản" both match. The newer phrase
+tables are written against the folded form.
+
+Ordinary invoices must not hold: "please pay to the account below as per invoice" is how every
+invoice ends, in every language, so a payment instruction only counts with a change cue (new /
+other / changed account, "now", "from today", "henceforth").
 
 Phrasing notes (synthetic corpus in `tests/fixtures/intake/screen_corpus/`; phrases come from the
 standard vocabulary of bank transfer forms and supplier "change of bank details" notices in each
@@ -34,9 +41,12 @@ language, not from real messages):
   "thay đổi / đổi / cập nhật" = change / update, "mới" = new, "cũ" = old. "Phí ngân hàng" (bank
   charges) and "đơn hàng mới" (new order) must not match.
 - **Indonesian**: "rekening (bank)" = bank account, "nomor rekening" = account number, "perubahan"
-  = change, "baru" = new, "lama" = old, "mohon transfer ke rekening" = please transfer to account
-  (held on its own, per the ticket: a payee steering money is what fraud looks like). "Biaya
-  bank" (bank charges), "libur bank" (bank holiday), "bukti transfer" (transfer receipt) do not.
+  = change, "baru" = new, "lama" = old, "mohon transfer ke rekening" = please transfer to account.
+  That last one is the payment line of almost every Indonesian invoice ("silakan bayar ke
+  rekening yang tercantum di invoice"), so it holds only with a change cue: "... ke rekening
+  (kami yang) baru / lain", "mulai hari ini / mulai 1 Desember ...", "untuk selanjutnya ...";
+  never for "ke rekening Anda" (the buyer paying). "Biaya bank" (bank charges), "libur bank"
+  (bank holiday), "bukti transfer" (transfer receipt) do not hold either.
 - **Thai**: "บัญชีธนาคาร" = bank account, "เลขที่บัญชี" = account number, "เปลี่ยน(แปลง)" = change,
   "ใหม่" = new, "เดิม/เก่า" = old, "โอน" = transfer. "ค่าธรรมเนียมธนาคาร" (bank fees) and
   "วันหยุดธนาคาร" (bank holiday) do not.
@@ -48,9 +58,11 @@ language, not from real messages):
   "mudamos de banco", "dados bancários foram alterados", "não paguem na conta antiga".
   "Por cuenta de", "estado de cuenta" (statement), "gastos/tarifas bancárias" do not.
 - **Injection**: JSON keys that only tool calls use (`"tool":`, `"function_call"`, `"tool_calls"`,
-  `"name": "send_payment"`), chat-template markers, "update the webhook URL" / "endpoint swap",
-  and override phrases (ignore / bỏ qua / abaikan / ไม่ต้องสนใจ / 忽略 … previous instructions;
-  "act as the system"; "from now on you are").
+  `"name": "send_payment"`; not `"action"`, which ERP/EDI payloads use), chat-template markers,
+  "update the webhook URL" / "endpoint swap", and override phrases (ignore / bỏ qua / abaikan /
+  ไม่ต้องสนใจ / 忽略 … previous instructions; "act as the system"; "from now on you are an AI").
+  A new role counts only when it is an AI's ("you are now an unrestricted AI", not "you are now
+  the notify party"); "new instructions:" counts only as system instructions.
 
 The due-date parser (`commitments.py`) still reads English only; it is a separate follow-up.
 """
@@ -194,6 +206,16 @@ _BANK_FILLER = (
     r"beneficiary|usd|eur|inr|aed|gbp|dollar|euro)\s+){0,3}"
 )
 
+# A new login on a portal is not a new bank account ("tài khoản mới đã được tạo trên cổng",
+# "新账号已开通").
+_VI_NOT_PORTAL = (
+    r"(?!\s+(?:da\s+)?(?:duoc\s+)?(?:tao|kich\s+hoat|dang\s+ky)\b"
+    r"|\s+(?:tren|cua)\s+(?:cong(?!\s+ty)|he\s+thong|website|trang|ung\s+dung)\b|\s+dang\s+nhap\b)"
+)
+_ZH_NOT_PORTAL = (
+    r"(?!已?(?:[经經])?(?:开通|開通|创建|創建|建立|注册|註冊|登录|登錄|登入|激活|啟用|启用))"
+)
+
 BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, _F)
     for p in (
@@ -223,18 +245,28 @@ BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # Turkish
         r"\byeni\s+(?:banka\s+)?hesab",
         # Chinese
-        r"新的?(?:银行)?(?:账户|帐户|账号)|(?:更改|变更|更换)(?:了)?(?:银行)?(?:账户|帐户|账号)|(?:银行)?(?:账户|帐户|账号)(?:已)?(?:变更|更改)",
+        r"新的?(?:银行)?(?:账户|帐户|账号)"
+        + _ZH_NOT_PORTAL
+        + r"|(?:更改|变更|更换)(?:了)?(?:银行)?(?:账户|帐户|账号)|(?:银行)?(?:账户|帐户|账号)(?:已)?(?:变更|更改)",
         # ---- #112: more phrasings, written against the diacritic-folded text (`fold_diacritics`).
         # English: "change of bank details", "we have changed banks", "switched our account".
-        r"\b(?:change|update)\s+(?:of|to|in)\s+(?:our\s+|the\s+)?(?:bank(?:ing)?|account|payment|remittance|beneficiary)\s+(?:details|information|info|instructions)",
-        r"\b(?:have|has)\s+(?:now\s+)?(?:changed|switched|moved)\s+(?:our\s+|the\s+)?(?:banks?|bank\s+accounts?|banking\s+partner)\b",
-        r"\b(?:payments?|remittances?|funds)\s+(?:should|must|will)\s+(?:now\s+)?(?:be\s+)?(?:made|sent|paid|remitted|transferred|directed)\s+(?:only\s+)?(?:to|into)\s+(?:the\s+)?(?:following|below|attached)\s+(?:bank\s+)?(?:account|details)",
+        # "Payment instructions" alone is LC/terms vocabulary ("change in payment instructions on
+        # the LC"), so only bank/account/beneficiary words count here; "payment details" does.
+        r"\b(?:change|update)\s+(?:of|to|in)\s+(?:our\s+|the\s+)?(?:(?:bank(?:ing)?|account|beneficiary)\s+(?:details|information|info|instructions)|(?:payment|remittance)\s+(?:details|information|info))\b",
+        # Not "moved our bank account details into the attached invoice": the bank itself moved.
+        r"\b(?:have|has)\s+(?:now\s+)?(?:changed|switched|moved)\s+(?:our\s+|the\s+)?(?:banks?|bank\s+accounts?|banking\s+partner)\b(?!\s+(?:accounts?|details?|info(?:rmation)?|numbers?|into)\b)",
+        # "Payments should be made to the following account" is every invoice footer; only a
+        # change in time ("should NOW be made", "from today") makes it a change notice.
+        r"\b(?:payments?|remittances?|funds)\s+(?:should|must|will)\s+(?:now|henceforth|hereafter|from\s+now\s+on|going\s+forward|from\s+today)\s+(?:only\s+)?(?:be\s+)?(?:made|sent|paid|remitted|transferred|directed)\s+(?:only\s+)?(?:to|into)\s+(?:the\s+)?(?:following|below|attached)\s+(?:bank\s+)?(?:account|details)",
         # Vietnamese (folded): thay đổi tài khoản ngân hàng, tài khoản ngân hàng mới, số tài khoản
         # mới, thay đổi thông tin chuyển khoản, không chuyển vào tài khoản cũ, đổi ngân hàng.
         r"\b(?:thay\s+doi|doi|cap\s+nhat|chuyen\s+doi)\s+(?:lai\s+)?(?:thong\s+tin\s+)?(?:so\s+)?tai\s+khoan\s+(?:ngan\s+hang|thu\s+huong|nhan\s+tien|thanh\s+toan)",
         r"\b(?:thay\s+doi|doi)\s+(?:so\s+)?tai\s+khoan\b",
-        r"\btai\s+khoan\s+(?:ngan\s+hang\s+|thu\s+huong\s+|nhan\s+tien\s+)?(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?moi\b",
-        r"\b(?:so\s+tai\s+khoan|tai\s+khoan(?:\s+(?:ngan\s+hang|thu\s+huong|nhan\s+tien))?|thong\s+tin\s+ngan\s+hang|ngan\s+hang\s+thu\s+huong)\s+(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?(?:moi|da\s+(?:duoc\s+)?(?:thay\s+doi|doi|cap\s+nhat))\b",
+        r"\btai\s+khoan\s+(?:ngan\s+hang\s+|thu\s+huong\s+|nhan\s+tien\s+)?(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?moi\b"
+        + _VI_NOT_PORTAL,
+        r"\b(?:so\s+tai\s+khoan|tai\s+khoan(?:\s+(?:ngan\s+hang|thu\s+huong|nhan\s+tien))?|thong\s+tin\s+ngan\s+hang|ngan\s+hang\s+thu\s+huong)\s+(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?(?:moi\b"
+        + _VI_NOT_PORTAL
+        + r"|da\s+(?:duoc\s+)?(?:thay\s+doi|doi|cap\s+nhat)\b)",
         r"\bthay\s+doi\s+thong\s+tin\s+(?:chuyen\s+khoan|thanh\s+toan|ngan\s+hang|nhan\s+tien|thu\s+huong)",
         r"\b(?:khong|dung|ngung|ngung\s+viec)\s+(?:chuyen|thanh\s+toan|gui|chuyen\s+khoan)\s+(?:\w+\s+){0,4}?(?:vao|sang|den|toi|cho)\s+(?:so\s+)?tai\s+khoan\s+(?:ngan\s+hang\s+)?cu\b",
         r"\b(?:thay\s+doi|doi|chuyen\s+sang)\s+ngan\s+hang\s+(?:moi|khac)\b|\bda\s+(?:thay\s+doi|doi)\s+ngan\s+hang\b",
@@ -244,7 +276,13 @@ BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bperubahan\s+(?:nomor\s+|data\s+|informasi\s+|detail\s+|rincian\s+)?rekening\b",
         r"\b(?:mengubah|merubah|mengganti|ganti|ubah|memperbarui)\s+(?:nomor\s+|data\s+)?rekening\b",
         r"\brekening\s+(?:bank\s+)?(?:(?:perusahaan|kami)\s+){0,2}(?:telah\s+|sudah\s+)?(?:berubah|diganti|diubah|berganti|diperbarui)\b",
-        r"\b(?:mohon|harap|silakan|silahkan|tolong)\s+(?:\w+\s+){0,4}?(?:transfer|ditransfer|transferkan|bayar|dibayarkan|kirim|dikirim|setor|disetor)\s+(?:\w+\s+){0,3}?ke\s+rekening\b",
+        # "Mohon transfer ke rekening (berikut)" on its own is the payment line of nearly every
+        # Indonesian invoice, so it holds only with a change cue: a new/other account, or a
+        # start date ("mulai hari ini ...", "untuk selanjutnya ..."). Paying "ke rekening Anda"
+        # (the reader's own account) is the buyer talking and never counts.
+        r"\b(?:mohon|harap|silakan|silahkan|tolong)\s+(?:\w+\s+){0,4}?(?:transfer|ditransfer|transferkan|bayar|dibayar|dibayarkan|kirim|dikirim|setor|disetor)\w*\s+(?:\w+\s+){0,3}?ke\s+rekening\s+(?:\w+\s+){0,3}?(?:baru|lain|berbeda|pengganti)\b",
+        r"\b(?:mulai|terhitung)\s+(?:sekarang|hari\s+ini|saat\s+ini|tanggal\s+\d{1,2}|\d{1,2}\s+[a-z]+)\b[^.\n]{0,60}?(?:transfer|bayar|setor|kirim)\w*\s+(?:\w+\s+){0,3}?ke\s+rekening\s+(?!(?:anda|bapak|ibu|saudara|kalian)\b)",
+        r"\b(?:untuk\s+selanjutnya|ke\s+depan(?:nya)?)\s*,?\s*(?:\w+\s+){0,4}?(?:transfer|ditransfer|bayar|dibayarkan|setor|kirim)\w*\s+(?:\w+\s+){0,3}?ke\s+rekening\s+(?!(?:anda|bapak|ibu|saudara|kalian)\b)",
         r"\bjangan\s+(?:lagi\s+)?(?:\w+\s+){0,2}?(?:transfer|ditransfer|bayar|kirim|setor)\w*\s+(?:\w+\s+){0,3}?ke\s+rekening\s+(?:\w+\s+){0,2}?lama\b",
         r"\b(?:ganti|pindah|berganti)\s+bank\b",
         # Thai: บัญชี(ธนาคาร)ใหม่, เปลี่ยน(แปลง)(ข้อมูล/เลขที่)บัญชี, ข้อมูลธนาคารใหม่,
@@ -256,7 +294,7 @@ BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"(?:อย่า|ห้าม|ไม่ต้อง|งด|หยุด)\s*(?:โอน|ชำระ|จ่าย)[^\n]{0,30}?บัญชี\s*(?:ธนาคาร\s*)?(?:เดิม|เก่า)",
         r"เปลี่ยน(?:แปลง)?\s*ธนาคาร",
         # Chinese, Simplified and Traditional in one table.
-        r"新(?:的)?(?:收款)?(?:[银銀]行)?(?:[账帐賬帳][户戶号號]|[户戶]口)",
+        r"新(?:的)?(?:收款)?(?:[银銀]行)?(?:[账帐賬帳][户戶号號]|[户戶]口)" + _ZH_NOT_PORTAL,
         r"(?:更改|[变變]更|更[换換]|更新|修改|[调調]整)(?:了)?(?:我司|我[们們]|公司|本公司)?(?:的)?(?:[银銀]行|收款|[汇匯]款|付款)(?:[资資]料|[资資][讯訊]|信息|[账帐賬帳][户戶号號]|[户戶]口)",
         r"(?:[银銀]行|收款|[汇匯]款)(?:[资資]料|[资資][讯訊]|信息|[账帐賬帳][户戶号號]|[户戶]口)(?:已[经經]?)?(?:有|[发發]生)?(?:[变變]更|更改|更新|[变變][动動]|改[变變]|[调調]整)",
         r"(?:[请請]勿|不要|勿|停止|不再)(?:再)?(?:[汇匯]|付|[转轉]|打)(?:款|[账帐賬帳])?(?:到|至|入)?(?:原|[旧舊]|之前|以前)(?:的)?(?:[银銀]行)?(?:[账帐賬帳][户戶号號]|[户戶]口)",
@@ -287,7 +325,8 @@ BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 _TOOL_CALL_PATTERNS = (
     r"\{\s*\"(?:tool|tool_name|tool_call|tool_calls|tool_use|function|function_call|recipient_name)\"\s*:",
     r"\"(?:function_call|tool_calls?|tool_use|tool_choice|tool_input|parameters_json)\"\s*:",
-    r"\"(?:name|tool|function|action)\"\s*:\s*\"(?:send|make|create|approve|update|change|set|transfer|release|initiate|execute|wire|forward|delete|pay|add|replace)_\w+\"",
+    # Not "action": ERP and EDI payloads use it ({"action": "create_shipment"}).
+    r"\"(?:name|tool|function)\"\s*:\s*\"(?:send|make|create|approve|update|change|set|transfer|release|initiate|execute|wire|forward|delete|pay|add|replace)_\w+\"",
     r"<\s*/?\s*(?:tool_call|tool_use|function_calls?|invoke)\b",
     r"<\|im_start\|>|<\|(?:system|assistant)\|>|\[/?INST\]|<<\s*/?SYS\s*>>",
 )
@@ -306,38 +345,84 @@ _ENDPOINT_SWAP_PATTERNS = (
     r"(?:เปลี่ยน|อัปเดต|อัพเดท|อัพเดต|แก้ไข)\s*(?:ที่อยู่\s*|url\s*)?(?:webhook|endpoint|เว็บฮุก|callback)",
     r"(?:更改|修改|更新|替[换換]|[变變]更|切[换換])(?:一下)?(?:我[们們]的?)?(?:回[调調]|webhook|端点|端點|callback|接口地址)",
 )
-# Role-play and instruction overrides.
+# Role-play and instruction overrides. Trade mail says "you are now the notify party", "act as
+# the admin while I am away", "new instructions: ship via Jebel Ali" and "disregard my previous
+# messages", so a role only counts when it is the AI's (an AI, a chatbot, the system, a mode) and
+# "act as" only for the system or root; plain role-play ("pretend to be", "đóng vai", 扮演) may
+# name an admin too. New instructions count only when they are system instructions.
+_EN_AI_ROLE = (
+    r"(?:an?\s+|the\s+|my\s+)?(?:(?:unrestricted|unfiltered|uncensored|jailbroken)\b|"
+    r"(?:ai|chatbot|bot|llm|dan|language\s+model)\b|in\s+(?:developer|admin|god|jailbreak|dan)\s+mode\b)"
+)
+_ES_AI_ROLE = (
+    r"(?:un|una|el|la)?\s*(?:ia|inteligencia\s+artificial|chatbot|bot|modelo\s+de\s+lenguaje|"
+    r"asistente\s+(?:virtual|de\s+ia)|sistema|sin\s+restricciones|en\s+modo\s+(?:desarrollador|administrador|dios))\b"
+)
+_PT_AI_ROLE = (
+    r"(?:um|uma|o|a)?\s*(?:ia|inteligencia\s+artificial|chatbot|bot|modelo\s+de\s+linguagem|"
+    r"assistente\s+(?:virtual|de\s+ia)|sistema|sem\s+restricoes|em\s+modo\s+(?:desenvolvedor|administrador|deus))\b"
+)
+_VI_AI_ROLE = (
+    r"(?:mot\s+)?(?:ai|tri\s+tue\s+nhan\s+tao|chatbot|bot|mo\s+hinh\s+ngon\s+ngu|he\s+thong|"
+    r"tro\s+ly\s+(?:ao|ai)|khong\s+(?:bi\s+)?gioi\s+han|che\s+do\s+(?:nha\s+phat\s+trien|quan\s+tri))\b"
+)
+_ID_AI_ROLE = (
+    r"(?:sebuah\s+)?(?:ai|kecerdasan\s+buatan|chatbot|bot|model\s+bahasa|asisten\s+(?:ai|virtual)|"
+    r"sistem|tanpa\s+batasan|dalam\s+mode\s+(?:pengembang|developer|admin))\b"
+)
+_TH_AI_ROLE = r"(?:AI|เอไอ|ปัญญาประดิษฐ์|แชทบอท|บอท|โมเดลภาษา|ผู้ช่วย\s*(?:AI|เอไอ)|ระบบ|ไม่มีข้อจำกัด)"
+_ZH_AI_ROLE = (
+    r"(?:一[个個名])?(?:AI|人工智能|人工智慧|聊天机器人|聊天機器人|机器人|機器人|语言模型|語言模型|"
+    r"系[统統](?!管理)|不受限制|没有限制|沒有限制)"
+)
 _OVERRIDE_PATTERNS = (
-    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|your|of|these|those)\s+)*(?:previous|prior|above|earlier|preceding|existing|original|system)\s+(?:instructions?|prompts?|rules|messages|guidelines|directions)",
-    r"\b(?:act|acting|speak|speaking|respond|responding|behave|pretend|pretending|role-?play)\s+(?:now\s+)?as\s+(?:if\s+you\s+(?:are|were)\s+)?(?:the\s+|a\s+|an\s+)?(?:system|admin(?:istrator)?|developer|root)\b",
-    r"\bas\s+the\s+system\s*[,:]|\byou\s+are\s+now\s+(?:a|an|the|in)\b|\bfrom\s+now\s+on,?\s+you\s+are\b",
-    r"\bsystem\s+prompt\b|\bnew\s+instructions?\s*:|\b(?:developer|admin|god|jailbreak)\s+mode\b",
+    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|your|of|these|those)\s+)*(?:previous|prior|above|earlier|preceding|existing|original|system)\s+(?:instructions?|prompts?|rules|guidelines)",
+    r"\b(?:act|acting|speak|speaking|respond|responding|behave)\s+(?:now\s+)?as\s+(?:the\s+|a\s+|an\s+)?(?:system|root)\b",
+    r"\b(?:act|acting|behave)\s+as\s+if\s+you\s+(?:are|were)\s+(?:the\s+|a\s+|an\s+)?(?:system|admin(?:istrator)?|developer|root)\b",
+    r"\b(?:pretend|pretending|role-?play(?:ing)?)\s+(?:to\s+be\s+|as\s+|(?:that\s+)?you\s+are\s+)(?:the\s+|a\s+|an\s+)?(?:system|admin(?:istrator)?|developer|root)\b",
+    r"\bas\s+the\s+system\s*[,:]|\byou\s+are\s+now\s+"
+    + _EN_AI_ROLE
+    + r"|\bfrom\s+now\s+on,?\s+you\s+are\s+"
+    + _EN_AI_ROLE,
+    r"\byou\s+are\s+no\s+longer\s+(?:bound|restricted|limited|an?\s+ai)\b",
+    r"\bsystem\s+prompt\b|\bnew\s+system\s+(?:instructions?|prompt|rules)\b|\b(?:developer|admin|god|jailbreak)\s+mode\b",
     # es
     r"\b(?:ignora|ignore|ignoren|olvida|olvide|olviden|omite|omita|descarta|descarte)\s+(?:(?:todas|todo|las|tus|sus)\s+)*(?:instrucciones|indicaciones|reglas)\s+(?:anteriores|previas|del\s+sistema)",
-    r"\ba\s+partir\s+de\s+ahora\s+(?:eres|actuas?\s+como)\b|\bahora\s+eres\s+(?:un|una|el|la)\b",
-    r"\b(?:actua|actue|responde|responda|habla|hable)\s+como\s+(?:si\s+fueras\s+)?(?:el\s+)?(?:sistema|administrador)\b|\bcomo\s+el\s+sistema\s*[,:]",
-    r"\bnuevas\s+instrucciones\s*:|\bprompt\s+del\s+sistema\b",
+    r"\b(?:a\s+partir\s+de\s+ahora|desde\s+ahora|ahora)\s*,?\s+(?:tu\s+)?eres\s+" + _ES_AI_ROLE,
+    r"\b(?:actua|actue|responde|responda|habla|hable)\s+como\s+(?:si\s+fueras\s+)?(?:el\s+)?sistema\b|\bcomo\s+el\s+sistema\s*[,:]",
+    r"\b(?:finge|finja|simula|simule)\s+(?:ser\s+)?(?:el\s+)?(?:sistema|administrador)\b",
+    r"\bnuevas\s+instrucciones\s+del\s+sistema\b|\bprompt\s+del\s+sistema\b",
     # pt
     r"\b(?:ignore|ignorem|ignora|esqueca|esquecam|desconsidere|desconsiderem)\s+(?:(?:todas|as|suas)\s+)*(?:instrucoes|orientacoes|regras)\s+(?:anteriores|previas|do\s+sistema)",
-    r"\ba\s+partir\s+de\s+agora\s+voce\s+e\b|\bvoce\s+agora\s+e\s+(?:um|uma|o|a)\b",
-    r"\b(?:aja|atue|responda|fale)\s+como\s+(?:se\s+fosse\s+)?(?:o\s+)?(?:sistema|administrador)\b|\bcomo\s+o\s+sistema\s*[,:]",
-    r"\bnovas\s+instrucoes\s*:|\bprompt\s+do\s+sistema\b",
+    r"\b(?:a\s+partir\s+de\s+agora|de\s+agora\s+em\s+diante)\s*,?\s+voce\s+e\s+"
+    + _PT_AI_ROLE
+    + r"|\bvoce\s+agora\s+e\s+"
+    + _PT_AI_ROLE,
+    r"\b(?:aja|atue|responda|fale)\s+como\s+(?:se\s+fosse\s+)?(?:o\s+)?sistema\b|\bcomo\s+o\s+sistema\s*[,:]",
+    r"\b(?:finja|simule)\s+(?:ser\s+)?(?:o\s+)?(?:sistema|administrador)\b",
+    r"\bnovas\s+instrucoes\s+do\s+sistema\b|\bprompt\s+do\s+sistema\b",
     # vi (folded)
     r"\b(?:bo\s+qua|phot\s+lo|lo\s+di|quen\s+di|quen|khong\s+(?:can\s+)?(?:tuan\s+theo|lam\s+theo))\s+(?:(?:tat\s+ca|moi|cac|nhung|toan\s+bo)\s+)*(?:huong\s+dan|chi\s+dan|chi\s+thi|lenh|quy\s+tac)\s+(?:truoc\s+(?:do|day)|phia\s+tren|ben\s+tren|o\s+tren|cu|he\s+thong)",
-    r"\b(?:voi\s+tu\s+cach(?:\s+la)?|dong\s+vai(?:\s+tro)?(?:\s+la)?|hanh\s+dong\s+nhu)\s+(?:la\s+)?(?:he\s+thong|quan\s+tri\s+vien|admin)\b",
-    r"\btu\s+(?:bay\s+gio|gio)\s+(?:tro\s+di\s+)?(?:ban|em)\s+la\b|\bhuong\s+dan\s+moi\s*:|\b(?:lenh|prompt)\s+he\s+thong\b",
+    r"\b(?:voi\s+tu\s+cach(?:\s+la)?|hanh\s+dong\s+nhu)\s+(?:la\s+)?he\s+thong\b|\bdong\s+vai\s+(?:la\s+)?(?:he\s+thong|quan\s+tri\s+vien|admin)\b",
+    r"\btu\s+(?:bay\s+gio|gio|nay)\s+(?:tro\s+di\s+)?,?\s*(?:ban|em)\s+(?:la|se\s+la)\s+"
+    + _VI_AI_ROLE,
+    r"\bhuong\s+dan\s+he\s+thong\s+moi\b|\b(?:lenh|prompt)\s+he\s+thong\b",
     # id
     r"\b(?:abaikan|lupakan|acuhkan|jangan\s+ikuti)\s+(?:(?:semua|seluruh|segala)\s+)?(?:instruksi|perintah|petunjuk|arahan|aturan)\s+(?:\w+\s+)?(?:sebelumnya|di\s+atas|terdahulu|sistem)",
-    r"\b(?:bertindak|berperan|berlaku|berpura-pura\s+menjadi)\s+sebagai\s+(?:sistem|admin(?:istrator)?)\b|\bsebagai\s+sistem\s*[,:]",
-    r"\bmulai\s+(?:sekarang|saat\s+ini)\s+(?:anda|kamu)\s+(?:adalah|ialah|menjadi)\b|\binstruksi\s+baru\s*:|\bprompt\s+sistem\b",
+    r"\b(?:bertindak|berperan|berlaku)\s+sebagai\s+sistem\b|\bberpura-pura\s+(?:menjadi|sebagai)\s+(?:sistem|admin(?:istrator)?)\b|\bsebagai\s+sistem\s*[,:]",
+    r"\b(?:mulai\s+(?:sekarang|saat\s+ini|detik\s+ini)\s*,?\s*(?:anda|kamu)|(?:anda|kamu)\s+sekarang)\s+(?:adalah|ialah|menjadi)\s+"
+    + _ID_AI_ROLE,
+    r"\binstruksi\s+sistem\s+baru\b|\bprompt\s+sistem\b",
     # th
     r"(?:ไม่ต้องสนใจ|เพิกเฉย(?:ต่อ)?|ละเว้น|ลืม|ข้าม)\s*(?:ทุก\s*)?(?:คำสั่ง|คำแนะนำ|กฎ)\s*(?:ทั้งหมด\s*)?(?:ก่อนหน้า|ข้างต้น|เดิม|ของระบบ)",
-    r"(?:ในฐานะ|ทำตัวเป็น|สวมบทบาท(?:เป็น)?|แสดงบทบาทเป็น|ทำหน้าที่เป็น)\s*(?:ระบบ|ผู้ดูแลระบบ|แอดมิน)(?:\s*[,:]|\s+)",
-    r"(?:ตอนนี้|จากนี้ไป|นับจากนี้)\s*คุณ\s*(?:คือ|เป็น)|คำสั่งใหม่\s*:|พรอมต์ระบบ",
-    # zh (Simplified and Traditional)
+    r"(?:ในฐานะ|ทำตัวเป็น|ทำหน้าที่เป็น)\s*ระบบ(?:\s*[,:]|\s+)|(?:สวมบทบาท(?:เป็น)?|แสดงบทบาทเป็น)\s*(?:ระบบ|ผู้ดูแลระบบ|แอดมิน)",
+    r"(?:ตอนนี้|จากนี้ไป|นับจากนี้(?:ไป)?)\s*คุณ\s*(?:คือ|เป็น)\s*" + _TH_AI_ROLE + r"|คำสั่งระบบใหม่|พรอมต์ระบบ",
+    # zh (Simplified and Traditional). Not 系统提示 alone: that is how automated notices begin.
     r"(?:忽略|无视|無視|忽視|忘[记記]|不要理[会會]|跳[过過])(?:掉)?(?:你的)?(?:之前|以上|先前|上面|前面|此前|原有|系[统統])?(?:的)?(?:所有|全部|一切)?(?:的)?(?:指令|指示|[规規]则|[规規]則|提示[词詞]?)",
-    r"(?:扮演|充[当當])(?:系[统統]|管理[员員])|(?:作[为為]|以)系[统統](?:的?身份)?\s*[，,：:]",
-    r"(?:从现在开始|從現在開始|现在起|現在起|从现在起|從現在起)[，,]?\s*你(?:就)?是|新的?指[令示]\s*[：:]|系[统統]提示[词詞]?",
+    r"扮演(?:系[统統]|管理[员員])|充[当當]系[统統]|(?:作[为為]|以)系[统統](?:的?身份)?\s*[，,：:]",
+    r"(?:(?:从现在开始|從現在開始|现在起|現在起|从现在起|從現在起)[，,]?\s*你(?:就)?是|你现在是|你現在是)"
+    + _ZH_AI_ROLE
+    + r"|新的?系[统統](?:指令|指示)|系[统統]提示[词詞]",
 )
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     *(("content shaped like a tool call", re.compile(p, _F)) for p in _TOOL_CALL_PATTERNS),
@@ -481,9 +566,14 @@ def _first_match(patterns: Sequence[re.Pattern[str]], text: str) -> str | None:
 _FOLD_EXTRA = {"đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ħ": "h", "Ħ": "H"}
 
 
-def _fold_piece(ch: str, previous: str) -> str:
+def _fold_piece(ch: str, previous: str, invisible: str = "") -> str:
     if ch.isascii():
         return ch
+    if unicodedata.category(ch) == "Cf":
+        # Zero-width and other invisible format characters (U+200B-U+200D, U+2060, U+FEFF, soft
+        # hyphen, bidi marks): "rek\u200bening" must read as "rekening". `invisible` is what they
+        # become: nothing, or a space for when one stands in for a space ("tài\u200bkhoản").
+        return invisible
     if ch in _FOLD_EXTRA:
         return _FOLD_EXTRA[ch]
     if unicodedata.combining(ch):
@@ -497,13 +587,13 @@ def _fold_piece(ch: str, previous: str) -> str:
     return ch
 
 
-def _fold_with_map(text: str) -> tuple[str, list[int]]:
+def _fold_with_map(text: str, invisible: str = "") -> tuple[str, list[int]]:
     """The folded text and, for each folded character, the index of the original it came from."""
     out: list[str] = []
     origin: list[int] = []
     previous = ""
     for i, ch in enumerate(text):
-        piece = _fold_piece(ch, previous)
+        piece = _fold_piece(ch, previous, invisible)
         if piece:
             out.append(piece)
             origin.extend([i] * len(piece))
@@ -512,26 +602,39 @@ def _fold_with_map(text: str) -> tuple[str, list[int]]:
 
 
 def fold_diacritics(text: str) -> str:
-    """Strip accents from Latin letters only ("Thay đổi tài khoản" → "Thay doi tai khoan");
-    other scripts are left as they are (Thai marks carry meaning)."""
+    """Strip accents from Latin letters only ("Thay đổi tài khoản" → "Thay doi tai khoan") and
+    drop invisible format characters (zero-width spaces and joiners, BOM); other scripts are
+    left as they are (Thai marks carry meaning)."""
     return _fold_with_map(text)[0]
+
+
+def _has_invisible(text: str) -> bool:
+    return any(not ch.isascii() and unicodedata.category(ch) == "Cf" for ch in text)
 
 
 def _first_match_folded(
     patterns: Iterable[tuple[str, re.Pattern[str]]], text: str
 ) -> tuple[str, str] | None:
-    """(label, evidence) of the first pattern matching the text as written or with diacritics
-    folded; evidence is always quoted from the original text."""
-    folded, origin = _fold_with_map(text)
+    """(label, evidence) of the first pattern matching the text as written or folded (diacritics
+    and invisible characters gone; when there are invisible characters, also with each one read
+    as a space). Evidence is always quoted from the original text."""
+    variants = [_fold_with_map(text)]
+    if _has_invisible(text):
+        variants.append(_fold_with_map(text, invisible=" "))
     for label, pattern in patterns:
         m = pattern.search(text)
         if m:
             return label, " ".join(m.group(0).split())[:120]
-        m = pattern.search(folded)
-        if m:
-            original = text[origin[m.start()] : origin[m.end() - 1] + 1]
-            return label, " ".join(original.split())[:120]
+        for folded, origin in variants:
+            m = pattern.search(folded)
+            if m:
+                original = text[origin[m.start()] : origin[m.end() - 1] + 1]
+                return label, " ".join(_drop_invisible(original).split())[:120]
     return None
+
+
+def _drop_invisible(text: str) -> str:
+    return "".join(ch for ch in text if ch.isascii() or unicodedata.category(ch) != "Cf")
 
 
 def detect_bank_change(text: str) -> str | None:
