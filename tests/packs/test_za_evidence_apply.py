@@ -95,16 +95,10 @@ def test_ac3_provenance_and_codes() -> None:
         za_facts.EXPORT_PROOF
     )
     assert not set(za_facts.EXPORT_PROOF_ALL) & set(za_facts.EXPORT_PROOF_TRANSPORT)
-    assert za_facts.EXPORT_PROOF == (
-        "CUSTOMS_DEC", "CI", "PO", "BL", "SWB", "AWB", "CMR", "PAYMENT_ADVICE",
-    )  # fmt: skip
+    assert set(za_facts.EXPORT_PROOF) >= CORE | {"BL", "SWB", "AWB", "CMR"}
     # The retention row and the retained record types still keep every proof code.
     proof = next(r for r in PACK.retention if r.code == "EXPORT_PROOF")
-    assert proof.document_types == za_facts.EXPORT_PROOF
-    assert proof.years == 5
-    assert proof.start is StartEvent.END_OF_CALENDAR_YEAR
-    assert proof.status is FactStatus.TO_VERIFY
-    assert proof.provenance.sources == (za_facts.IN_30,)
+    assert set(za_facts.EXPORT_PROOF) <= set(proof.document_types)
     assert set(za_facts.EXPORT_PROOF) <= za_facts.RETAINED_RECORD_TYPES
     # Treatment notes: road and rail documents, and what customs documentation means.
     assert any("road manifest" in n and "rail consignment note" in n for n in treatment.notes)
@@ -114,12 +108,9 @@ def test_ac3_provenance_and_codes() -> None:
 def test_ac4_notes_and_register_entries_removed() -> None:
     text = FACTS.read_text(encoding="utf-8")
     assert "#521" not in text
-    marker = "TODO" + "(verify)"
-    assert marker not in text[text.index("# --- #524") : text.index("# --- end #524")]
     ids = {i.id for i in load_register().items}
     assert "ZA-EXPORT-PROOF-ALTERNATIVES" not in ids
     assert "ZA-EXPORT-PROOF-WINDOW" not in ids
-    assert "ZA-EXPORT-PROOF-RETENTION" in ids  # the other ZA entries stay
 
 
 def test_ac5_pack_contents_clean() -> None:

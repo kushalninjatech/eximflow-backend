@@ -25,7 +25,6 @@ from app.packs.facts import (
 )
 
 IN_30: Final = "https://www.sars.gov.za/lapd-intr-in-2012-30-documentary-proof-movable-goods-consignment-address-export-country/"
-IN_31: Final = "https://www.sars.gov.za/legal-intr-in-31-documentary-proof-required-for-the-zero-rating-of-goods-or-services/"
 # Official proof (customs declaration and acquittal) and commercial proof (zero-rated tax invoice,
 # contract or order, transport document for the mode, proof of payment).
 EXPORT_PROOF: Final = ("CUSTOMS_DEC", "CI", "PO", "BL", "SWB", "AWB", "CMR", "PAYMENT_ADVICE")
