@@ -192,6 +192,8 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | QC-01 | Inspection record | Dialog | — | Agency, date, lots, result, report upload | P1 | New |
 | QC-02 | Certificate of analysis | Focus | — | Spec vs results per batch; generates the CoA PDF | P1 | New |
 | RFQ-01 | Supplier RFQ and comparison | Page | /purchasing/rfqs | Send RFQ, enter quotes, compare, select | P2 | New |
+| JW-01 | Job work | Page | /purchasing/job-work | Orders by status and job worker; material still at each job worker | P1 | New |
+| JW-02 | Job work record | Page | /purchasing/job-work/[id] | Job worker, process, expected output, charge; material sent (lot, challan, due back); receipts of output, scrap and returned material; material balance with loss %; linked bills | P1 | New |
 
 ## H — Shipments
 

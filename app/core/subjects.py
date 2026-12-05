@@ -82,6 +82,9 @@ class SubjectType(StrEnum):
     # --- #284 guarantees: a bank guarantee or standby LC, issued or received (finance only).
     BANK_GUARANTEE = "bank_guarantee"
 
+    # --- #301 job work: material sent to a job worker and what came back (ADR 0414).
+    JOB_WORK_ORDER = "job_work_order"
+
 
 @dataclass(frozen=True, slots=True)
 class SubjectSpec:
@@ -176,6 +179,12 @@ SUBJECTS[SubjectType.CASE] = SubjectSpec(
 SUBJECTS[SubjectType.BANK_GUARANTEE] = SubjectSpec(
     SubjectType.BANK_GUARANTEE, Permission.FINANCE_READ, Permission.FINANCE_WRITE
 )
+
+# --- #301 job work: trade records.
+SUBJECTS[SubjectType.JOB_WORK_ORDER] = SubjectSpec(
+    SubjectType.JOB_WORK_ORDER, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+# --- end #301
 
 # Records a task can be about (a task on a task is not a thing).
 TASK_SUBJECTS = frozenset(SubjectType) - {SubjectType.TASK}
