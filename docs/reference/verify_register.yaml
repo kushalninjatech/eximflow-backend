@@ -517,7 +517,6 @@ items:
     expert: tax adviser
     anchors:
       - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
-      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
   - id: MX-CFDI
     country: MX
     topic: CFDI 4.0 and its folio fiscal
@@ -1329,10 +1328,10 @@ items:
   - id: EU-IT-SDI
     country: EU
     topic: Italy's SDI e-invoicing and cross-border data
-    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters."
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
     why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
-    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Specifiche tecniche (Allegato A) v1.6 (https://www.agenziaentrate.gov.it/portale/documents/20143/2370834/Allegato+A+-+Specifiche+tecniche+vers+1.6.pdf/a9917ec2-29a3-4f4a-a7d0-93af96fcaad5); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203). All read 2026-12-04."
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:SDI:IT"}
@@ -3137,27 +3136,27 @@ items:
     assumed: The ITN is X, the date AES accepted the filing (YYYYMMDD) and a 6-digit number, 15 characters; an ITN whose date part isn't a real date is refused; the proof of filing citation is "AES" followed by the ITN.
     used_in: US EEI declarations (number), the proof of filing fact for the bill of lading or air waybill.
     why: A wrong shape refuses real ITNs or lets a typo onto the loading document, and the carrier can't load without a valid proof of filing.
-    source: Census Bureau, ITN Trade Term of the Month (https://www.census.gov/newsroom/blogs/global-reach/2012/05/itn-trade-term-of-the-month.html, 30 May 2012); 15 CFR 30.1, 30.7 and Appendix B to part 30 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    source: Census Bureau, ITN Trade Term of the Month (https://www.census.gov/newsroom/blogs/global-reach/2012/05/itn-trade-term-of-the-month.html, 30 May 2012), read 2026-12-04; 15 CFR 30.1, 30.7 and Appendix B to part 30, CFR 2026 edition (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-1.xml, https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-7.xml, https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-part30-appB.xml), read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/us/customs.py, text: "the ITN is X + the acceptance date"}
   - id: US-EEI-LOW-VALUE
     country: US
     topic: $2,500 low-value EEI exemption (export compliance check, US)
-    assumed: EEI is not required when each Schedule B number on the declaration totals $2,500 or less (one USPPI, one consignee, one conveyance); items of one Schedule B number are summed, domestic and foreign origin together (the stricter reading of 30.37(a)); values are compared as given, before rounding to whole dollars.
+    assumed: EEI is not required when each Schedule B number on the declaration totals $2,500 or less (one USPPI, one consignee, one conveyance); items of one Schedule B number and one origin are summed, and domestic and foreign origin are tested separately ("Items of domestic and foreign origin under the same commodity classification number must be reported separately and EEI filing is required when either is over $2,500", 30.37(a); owner decision on #497, option C, ADR 0454); when each origin is $2,500 or less but together they are over, an information note (eei_optional_combined_over_threshold) says no filing is required; values are compared as given, before rounding to whole dollars.
     used_in: US EEI declarations (low-value rule, eei_required fact); an EEI over the limit without an ITN or another exemption is refused.
     why: Summing too little lets an export leave without required EEI (FTR penalties); summing too much asks for filings that aren't needed.
-    source: 15 CFR 30.37(a), 30.6(a)(11) and (17) (https://www.ecfr.gov/current/title-15/part-30/section-30.37, https://www.ecfr.gov/current/title-15/part-30/section-30.6), read 2026-12-04.
+    source: 15 CFR 30.37(a), 30.6(a)(11) and (17), CFR 2026 edition (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-37.xml, https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-6.xml), read 2026-12-05; Census Bureau FTR FAQ (https://www.census.gov/foreign-trade/regulations/ftrfaqs.pdf, updated 2026-04-07) and 78 FR 16366 (https://www.federalregister.gov/documents/2013/03/14/2013-05435), read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/us/customs.py, text: "the $2,500 low-value exemption per Schedule B number"}
   - id: US-EEI-EXEMPTION-LEGENDS
     country: US
     topic: NOEEI exemption and exclusion legends (export compliance check, US)
-    assumed: A shipment without an ITN cites one of NOEEI § 30.36, 30.37(a) to (y) (not the reserved (e) and (u)), 30.39, 30.40(a) to (c) or 30.2(d)(1) to (5); any of them except 30.37(a) is accepted for a Schedule B number over $2,500.
+    assumed: A shipment without an ITN cites one of NOEEI § 30.36, 30.37(a) to (y) (not the reserved (e) and (u)), 30.39, 30.40(a) to (c) or 30.2(d)(1) to (5); any of them except 30.37(a) is accepted for a Schedule B number over $2,500; for the 15 CFR 758.1(b) cases only 30.37(y) waives an E:1/E:2 destination and only 30.39 or 30.40(a) to (c) waive a CCL item to China, Russia or Venezuela (758.1(c)(4)).
     used_in: US EEI declarations (exemption legend field, exemption_legend fact for the loading document).
     why: A legend that doesn't exist, or one that doesn't fit the shipment, leaves an export without required EEI.
-    source: Appendix B to 15 CFR part 30, 15 CFR 30.2(d), 30.36, 30.37, 30.39, 30.40 (https://www.ecfr.gov/current/title-15/part-30), read 2026-12-04.
+    source: Appendix B to 15 CFR part 30, 15 CFR 30.2(d), 30.36, 30.37, 30.39, 30.40, CFR 2026 edition (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-part30-appB.xml, https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-37.xml), and 15 CFR 758.1(c)(4) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-1.xml), read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/us/customs.py, text: "the NOEEI exemption and exclusion legends"}
@@ -3167,17 +3166,17 @@ items:
     assumed: A line with any licence code other than C33 (No License Required) needs an ITN whatever its value, and no exemption legend covers it; this is stricter than the EAR for licence exceptions an EEI exemption may cover (15 CFR 758.1(c)), and it overrides the NOEEI § 30.2(d)(5) legend for licensed goods (that legend stands only on lines declared C33).
     used_in: US EEI declarations (licence rule).
     why: Exporting licensed goods without EEI is an export control violation; being too strict only asks for a filing that may not be needed.
-    source: 15 CFR 30.2(a)(1)(iv) (https://www.ecfr.gov/current/title-15/part-30/section-30.2), 15 CFR 758.1(b)-(c) (https://www.ecfr.gov/current/title-15/part-758/section-758.1), AESTIR Appendix F (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf), read 2026-12-04.
+    source: 15 CFR 30.2(a)(1)(iv) and 758.1(b)-(c), CFR 2026 edition (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-2.xml, https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-1.xml), AESTIR Appendix F of 23 November 2026 (https://www.cbp.gov/sites/default/files/2026-11/aestir_appendix_f_20261123_508.pdf), read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/us/customs.py, text: "a line with a licence code other than C33 always needs an ITN"}
   - id: US-EEI-LICENCE-CODES
     country: US
     topic: AES licence codes and ECCNs (export compliance check, US)
-    assumed: The licence and licence exemption type codes are those of AESTIR Appendix F (December 2024); the codes whose ECCN column says Mandatory, Required or Must be need an ECCN, E01 allows none; an ECCN is a digit, a letter A to E and three digits, or EAR99.
+    assumed: The licence and licence exemption type codes are those of AESTIR Appendix F of 23 November 2026 (C73 to C80 and the voluntary disclosure codes VDC, VDS and VDO included); the codes whose ECCN column says Mandatory, Required or Must be need an ECCN (C73 to C80 included), E01 allows none; an ECCN is a digit, a letter A to E and three digits, or EAR99.
     used_in: US EEI declaration lines (licence code choices, ECCN required or refused).
     why: A missing or outdated code refuses a valid line or accepts one AES would reject; a missing ECCN on a licensed line is an EEI error.
-    source: AESTIR Appendix F, License and License Exemption Type Codes, December 2024 (https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf); 15 CFR 30.6(b)(6), read 2026-12-04.
+    source: AESTIR Appendix F, License and License Exemption Type Codes and Reporting Guidelines, 23 November 2026 (https://www.cbp.gov/sites/default/files/2026-11/aestir_appendix_f_20261123_508.pdf; index https://www.cbp.gov/document/guidance/aestir-appendix-f-license-and-license-exemption-type-codes); 15 CFR 30.6(b)(6), CFR 2026 edition (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-6.xml), read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/us/customs.py, text: "the AESTIR Appendix F licence type codes are current"}
@@ -3245,6 +3244,51 @@ items:
     anchors:
       - {path: app/packs/us/customs.py, text: "the ISF data elements of 19 CFR 149.3(a)"}
   # --- end #176
+  # --- #497 US EAR regime, EEI licence authority and the 758.1(b) cases
+  - id: US-EAR-REGIME
+    country: US
+    topic: The EAR as the US export-control regime (export compliance check, US)
+    assumed: The US pack's export-control regime is the Export Administration Regulations (BIS); products are classified against the Commerce Control List (Supplement No. 1 to part 774, an ECCN such as 5A002 or 3A090.a) or as EAR99 when subject to the EAR but not on the list; controlled shipments print the Destination Control Statement; the licence exception and authorisation symbols of AESTIR Appendix F (LVS, GBS, ... SPP) can be named as general licences; the DCS names the ECCN on the invoice only for the items 758.6(a)(2) lists. Declaring it switches the #116 checks on for every US seller.
+    used_in: The US pack's export_control_regimes (product classification, order line decisions, the DCS legend on documents).
+    why: A wrong regime, pattern or not-listed code refuses valid classifications or lets an unclassified product ship; a wrong legend rule prints the DCS where it isn't needed or leaves it off where it is.
+    source: 15 CFR 734.3(c) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol2/xml/CFR-2026-title15-vol2-sec734-3.xml), part 740 Supplement No. 1 (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol2/xml/CFR-2026-title15-vol2-part740.xml), 758.1 (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-1.xml) and 758.6 (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-6.xml), CFR 2026 edition; Federal Register rules since (https://www.federalregister.gov/api/v1/documents.json, latest 91 FR 74970 of 19 Nov 2026), read 2026-12-05.
+    expert: lawyer
+    anchors:
+      - {data: "pack:US:export_control_regime:EAR"}
+      - {path: app/packs/us/export_controls.py, text: "the EAR as the US export-control regime"}
+  - id: US-EAR-REPORTING
+    country: US
+    topic: EEI whatever the value under the EAR, 15 CFR 758.1(b) (export compliance check, US)
+    assumed: Without an ITN an EEI is refused (itn_required_ear) for a destination in Country Group E:1 or E:2 (CU, IR, KP, SY) unless NOEEI § 30.37(y) is cited; for a line with an ECCN other than EAR99 to China, Hong Kong (Note 1 to (b)(10)), Russia or Venezuela unless 30.39 or 30.40(a) to (c) is cited; for 9x515 and 600-series items unless declared C60 (DY6), whatever is cited, the Canada exemption included; for 0A506 and 0A507 unless declared C45 (BAG); and when a party is on the Unverified List. 0A501, 0A502, 0A505 and 0A508 only warn (ear_reporting_check), since they depend on the paragraph. On NLR (C33) lines the ECCN is required to CN, HK, RU and VE (EAR99 satisfies it) and only suggested elsewhere (758.1(g)(3)).
+    used_in: US EEI declarations (ear_reporting_rule, licence_rule, eei_required and ear_reporting facts).
+    why: Missing a 758.1(b) case lets a controlled export leave without the EEI the EAR require (an export control violation); a wrong case asks for filings that aren't needed.
+    source: 15 CFR 758.1(b), (c)(4) and (g)(3) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-1.xml), part 740 Supplement No. 1 (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol2/xml/CFR-2026-title15-vol2-part740.xml), 30.37(y) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-37.xml), CFR 2026 edition, read 2026-12-05; no Federal Register rule since changes them.
+    expert: lawyer
+    anchors:
+      - {path: app/packs/us/export_controls.py, text: "Country Groups E:1 and E:2 are Iran, North Korea, Syria and Cuba"}
+      - {path: app/packs/us/export_controls.py, text: "758.1(b)(10) covers China with Hong Kong"}
+      - {path: app/packs/us/customs.py, text: "the 758.1(b) cases that need EEI whatever the value"}
+  - id: US-EEI-LICENCE-AUTHORITY
+    country: US
+    topic: EEI licence number, authorisation symbol and licence value (export compliance check, US)
+    assumed: Each EEI line reports the licence number or the fixed symbol of AESTIR Appendix F (NLR for C33, LVS for C35, ... AEA for E01; a blank is accepted and the symbol implied, any other value is refused); C30, C51, C67, C79, C80, N01, N02, S05, S61, S73, S85, S94, T10, T11 and T12 need a licence, permit, case number or citation; C30, C67, C80, S05, S61, S73, S85, S94 and T12 need the licence value (the value designated on the export licence).
+    used_in: US EEI declaration lines (licence_number, licence_value_usd, licence_rule), and authorisation() for licence drawdown.
+    why: AES rejects a line with a missing or wrong licence number or value, and licence drawdown needs the licence value.
+    source: AESTIR Appendix F of 23 November 2026, Tables A to G (https://www.cbp.gov/sites/default/files/2026-11/aestir_appendix_f_20261123_508.pdf); 15 CFR 30.6(b)(5) and (b)(15) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1-sec30-6.xml), read 2026-12-05.
+    expert: customs broker
+    anchors:
+      - {path: app/packs/us/customs.py, text: "the licence number symbols, the codes that need a licence number"}
+  - id: US-EAR-REPORTING-GAPS
+    country: US
+    topic: 758.1(b) cases not checked yet (export compliance check, US)
+    assumed: Still open, nothing checks them; 758.1(b)(6) (items transshipped through Australia, Canada or the United Kingdom) and (b)(11) (3A069 to Country Group D) are not checked; the Unverified List is a person's answer (unverified_list_party), not a screened list; the firearms and ammunition cases that depend on the paragraph (0A501.a/.b, shotgun barrels under 18 inches, 0A505 other than .c) only warn.
+    used_in: US EEI declarations (what ear_reporting_rule leaves to the user and the broker).
+    why: A shipment in one of these cases can pass the EEI checks without the EEI the EAR require.
+    source: 15 CFR 758.1(b)(6), (8), (9) and (11) (https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol3/xml/CFR-2026-title15-vol3-sec758-1.xml), CFR 2026 edition, read 2026-12-05.
+    expert: lawyer
+    anchors:
+      - {data: "pack:US:export_control_regime:EAR"}
+  # --- end #497
   # --- #167 ZA money
   # ------------------------------------------------------------------------- South Africa
   - id: ZA-EXPORT-PROCEEDS-PERIOD
@@ -3567,6 +3611,43 @@ items:
     anchors:
       - {path: app/packs/za/customs.py, text: "an export has exited when the outbound manifest acquits it"}
   # --- end #166
+  # --- #521 [PACK-ZA] Proof of export: register the alternatives and the 90+90-day proof window
+  - id: ZA-EXPORT-PROOF-ALTERNATIVES
+    country: ZA
+    topic: Proof of a direct export needs one transport document for the mode
+    assumed: The verified EXPORT_ZERO_RATED evidence rule lists CUSTOMS_DEC, CI, PO, BL, SWB, AWB, CMR and PAYMENT_ADVICE as all required. IN 30 para 6.3 asks, per mode, for the zero-rated tax invoice, the order or contract, proof the vendor paid the transport costs, the customs documentation, proof of payment and the one transport document for the mode used (sea freight document including a bill of lading or waybill, airfreight document including an air waybill, road manifest or cartage contractor's document plus proof of delivery, rail consignment note). Proposed grouping under any_of - documents CUSTOMS_DEC, CI, PO, PAYMENT_ADVICE plus any_of BL, SWB, AWB, CMR - is not applied; proof of payment can come later under a written contract (para 7(d)). The row stays unchanged until the owner decides (#499).
+    used_in: The proof-of-export task of South African zero-rated exports (EXPORT_ZERO_RATED evidence rule, EXPORT_PROOF).
+    why: The task never closes, because no shipment holds a BL, an SWB, an AWB and a CMR at once, so every zero-rated export shows missing proof.
+    source: SARS Interpretation Note 30 (Issue 3, 5 May 2014) Preamble, paras 6.1, 6.3 and 7(d), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf, read 2026-12-05; SARS Interpretation Note 31 (Issue 5, 17 July 2026) glossary (sea and airfreight transport documents), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf, read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/za/facts.py, text: "the ZA export proof needs one transport document for the mode"}
+  - id: ZA-EXPORT-PROOF-WINDOW
+    country: ZA
+    topic: Time to obtain the proof of a direct export
+    assumed: The verified evidence rule counts 90 days from the earlier of the invoice or payment, which is the export window of IN 30 para 5.1. Para 7(a) gives a further 90 days, counted from the date the goods are required to be exported, to obtain the documents, so the proof is due 180 days from EARLIER_OF_INVOICE_OR_PAYMENT under the general rule. Not applied; the row stays unchanged until the owner decides (#499).
+    used_in: The due date of the proof-of-export task of South African zero-rated exports (EXPORT_ZERO_RATED evidence rule deadline).
+    why: The due date is 90 days early, so exporters are told their proof is late, and to account for output tax, while they still have 90 days to obtain it.
+    source: SARS Interpretation Note 30 (Issue 3, 5 May 2014) paras 5.1 and 7(a)-(c), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/LAPD-IntR-IN-2012-30-Documentary-Proof-Movable-Goods-Consignment-Address-Export-Country.pdf, read 2026-12-05; SARS Interpretation Note 31 (Issue 5, 17 July 2026) item A (refers to IN 30 Issue 3 paras 6 and 8), https://www.sars.gov.za/wp-content/uploads/Legal/Notes/Legal-IntR-IN-31-Documentary-proof-required-for-the-zero-rating-of-goods-or-services.pdf, read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/za/facts.py, text: "the ZA export proof window is 90 days after the 90-day export deadline"}
+  # --- end #521
+  # --- #518 MX proof of export: consequence and no-deadline sources
+  - id: MX-EXPORT-EVIDENCE
+    country: MX
+    topic: Proof of a zero-rated export (pedimento) and what happens without it
+    assumed: The export pedimento (CUSTOMS_DEC) is the proof of the definitive export that LIVA art. 29 fr. I taxes at 0%; no deadline to obtain it was found in LIVA arts. 29-31 or RLIVA ch. VI (arts. 57-70), and the RMF 2026 was not searched for one; without it the 0% rate does not apply, since the export must be definitive, the IVA refund for exported goods is due only once the export is completed (LIVA art. 30 last paragraph; RLIVA art. 57, once all the acts and formalities of the definitive export are concluded), and goods that return must repay the export's tax benefits before release (Ley Aduanera art. 103 third paragraph). The pedimento clave A1 comes from Anexo 22 RGCE, which was not read.
+    used_in: The "Collect proof of export" task for Mexican export invoices (invoice-tax, #69), its detail line "If missing".
+    why: A deadline in the RMF would leave the task without a due date, and wrong consequence wording misleads the user on the IVA at stake.
+    source: Ley del IVA arts. 29 fr. I and 30, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, copy https://web.archive.org/web/20261126163402/https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf); Reglamento de la Ley del IVA art. 57 and ch. VI, last reform DOF 25-09-2014 (https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf, copy https://web.archive.org/web/20261126163404/https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf); Ley Aduanera arts. 36, 36-A fr. II a) and 103, last reform DOF 19-11-2025 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, copy https://web.archive.org/web/20261030081859/http://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, same text as the copy of 2026-11-15 cited for MX customs); RGCE 2026 rule 3.1.38 (read 2026-12-04, see MX-EXPORT-ZERO-RATE). diputados.gob.mx timed out; the archive copies were read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
+      - {path: app/packs/mx/facts.py, text: "the RMF 2026 was not searched for a deadline to obtain the export proof"}
+  # --- end #518
+  # --- #498 e-invoice references
+  # --- end #498
 
   # --- #514 [PACK-EU] Proof of export: exit certification, art. 45a intra-EU evidence
   - id: EU-INTRA-EVIDENCE

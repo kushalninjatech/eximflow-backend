@@ -1052,6 +1052,27 @@ async def test_step_04_sales_order_with_buyer_po_proforma_and_30pct_advance(
     await email(api, j, subject_type="sales_order", subject_id=so["id"], party="buyer",
                 subject=f"Proforma invoice {so['pi_number']}", documents=[pi_doc["document_id"]],
                 as_="sales")  # fmt: skip
+    # --- #497 export control: classify each line's product and decide the line under the
+    # seller pack's regime (the US EAR), or confirming waits (409 export_control_unresolved)
+    control = j.case.export_control
+    if control is not None:
+        for line in so["lines"]:
+            await api.post(
+                f"/products/{line['product_id']}/export-controls",
+                {"regime": control.regime, "code": control.code,
+                 "not_listed": control.not_listed, "method": "self"},
+                code=201,
+            )  # fmt: skip
+            decision: dict[str, Any] = {"licence_required": False}
+            if control.not_listed:
+                decision["catch_all"] = dict(control.catch_all)
+            else:
+                decision["reason"] = f"No licence required for {control.code}"
+            await api.put(
+                f"{SO}/{so['id']}/lines/{line['id']}/export-control/{control.regime}",
+                decision, as_="sales",
+            )  # fmt: skip
+    # --- end #497
     so = await api.post(f"{SO}/{so['id']}/transitions", {"to": "confirmed"}, as_="sales")
     assert so["status"] == "confirmed"
 

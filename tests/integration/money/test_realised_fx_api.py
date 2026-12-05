@@ -200,7 +200,7 @@ async def test_same_currency_as_the_base_has_no_fx(
 ) -> None:
     us = await make_workspace(country="US", currency="USD", fiscal_year_start_month=1)
     cust = await customer(client, us)
-    so = await sales_order(client, us, cust)
+    so = await sales_order(client, us, cust, export_control_cleared=True)  # #497: US seller, EAR
     inv = await invoice(client, us, so["id"], amount="100.00")
     p = await payment(client, us, "100.00")
     await allocate(client, us, p["id"], inv["id"], "100.00")
