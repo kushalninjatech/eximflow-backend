@@ -26,6 +26,14 @@ from app.packs.facts import (
 VAT_LAW: Final = "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/01/luat48.pdf"
 CUSTOMS_LAW: Final = "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/54-vbhn-vpqh.pdf"
 ACCOUNTING: Final = "https://portal.mof.gov.vn/hoidapcstc/home/cthoidap/162984"
+# Decree 254/2026/ND-CP on invoices and documents (in force 1 Jul 2026), the government's signed
+# PDF (a scan), listed on the government portal at
+# https://vanban.chinhphu.vn/?pageid=27160&docid=218689 .
+# Arts. 6(3)(c), 8(3), 9(1), 12 and 43(2) re-read page by page on 2026-12-05 (#525).
+DECREE_254: Final = (
+    "https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/"
+    "254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf"
+)
 _START_ASSUMED = (
     "The period is verified (search excerpt); its start is not stated, so the end of the "
     "calendar year is assumed."
@@ -41,7 +49,6 @@ TAX_TREATMENTS: Final = (
         legal_basis="Law on VAT 48/2024/QH15 art. 9(1)(a), art. 13",
         destinations=(Destination.ABROAD,),
         effect=TaxEffect.ZERO_RATED,
-        e_invoice="E_COMMERCIAL_INVOICE",
         evidence=EvidenceRule(
             documents=("CI", "PAYMENT_ADVICE", "CUSTOMS_DEC"),
             effective_from=date(2025, 7, 1),
@@ -76,12 +83,22 @@ E_INVOICE: Final = (
             start=StartEvent.CUSTOMS_CLEARANCE,
             days=1,
             day_count=DayCount.WORKING,
-            rule="No later than the next working day after customs clearance",
+            rule="No later than the next working day after customs clearance (Decree 254/2026 "
+            "art. 9(1))",
         ),
-        notes=("Decree 123/2020/ND-CP as amended by Decree 70/2025/ND-CP.",),
+        notes=(
+            "Decree 254/2026/ND-CP (from 1 Jul 2026; repeals Decree 123/2020 and Decree 70/2025, "
+            "art. 43(2)): art. 8(3) e-commercial invoice for exporters who can send "
+            "commercial-invoice data electronically to the tax authority; otherwise an e-VAT or "
+            "e-sales invoice (art. 6(3)(c)).",
+            "The tax authority returns no per-invoice code for an e-commercial invoice (codes are "
+            "for invoices with a tax-authority code, art. 12), so EximFlow asks for no e-invoice "
+            "reference.",
+        ),
         provenance=verified(
             "https://xaydungchinhsach.chinhphu.vn/mot-so-noi-dung-moi-cua-nghi-dinh-so-70-2025-nd-cp-ve-hoa-don-chung-tu-119250403074719995.htm",
             CUSTOMS_LAW,
+            DECREE_254,
         ),
     ),
 )
@@ -137,18 +154,3 @@ RESIDENCY: Final = Residency(
         ),
     ),
 )
-
-# --- #498 e-invoice reference (proposal for the expert; the verified E_INVOICE row is not edited)
-# TODO(verify): Decree 254/2026 repealed Decrees 123/2020 and 70/2025 from 1 Jul 2026 (art. 43(2)(a)
-# and (c)), so the E_COMMERCIAL_INVOICE row is stale. Under Decree 254/2026, art. 8(3) defines the
-# e-commercial invoice for exporters who meet the condition of sending commercial-invoice data
-# electronically to the tax authority; otherwise they choose an e-VAT or e-sales invoice. Art.
-# 6(3)(c) lets exporters use an e-commercial, e-VAT or e-sales invoice, issued at the time in art.
-# 9(1). Art. 12 has the tax authority give a code only to invoices "có mã của cơ quan thuế". No
-# per-invoice government identifier was found for the e-commercial invoice, so no label is
-# proposed; proposed: unlink EXPORT_ZERO_RATED.e_invoice (or have #192 restate the scheme). Still
-# to verify: whether an e-commercial invoice ever carries a tax-authority code, and the issue
-# deadline under art. 9(1) (the row says next working day after customs clearance).
-# Sources (read 2026-12-05): https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf ;
-# https://vanban.chinhphu.vn/?pageid=27160&docid=218689
-# --- end #498
