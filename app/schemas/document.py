@@ -181,6 +181,8 @@ class DocumentRead(BaseModel):
     locked_at: datetime | None = None
     locked_by: uuid.UUID | None = None
     revision_reason: str | None = None
+    # --- #331 signing (ADR 0362): this version's file carries a digital signature.
+    signed: bool = False
 
 
 class DocumentUpdate(StrictModel):

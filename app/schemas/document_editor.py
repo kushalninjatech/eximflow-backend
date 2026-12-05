@@ -125,3 +125,16 @@ class DocumentDiffRead(BaseModel):
     # `data` for generated documents (their data), `fields` for received ones (key fields).
     basis: str
     changes: list[DiffChange]
+
+
+# --- #331 signing (ADR 0362)
+from app.schemas.signing import SignRequest  # noqa: E402
+
+
+class FinalizeRequest(StrictModel):
+    """Optional body of `POST /documents/{id}/finalize`: sign the finalised PDF as well."""
+
+    sign: SignRequest | None = None
+
+
+# --- end #331

@@ -150,13 +150,17 @@ def _registrations(pack: CountryPack) -> CapabilityDepth:
 
 
 def _retention(pack: CountryPack) -> CapabilityDepth:
+    """What a workspace deletion keeps (#73, ADR 0282): each record type for the longest of the
+    pack's `retention` rows covering it, else the default. `record_retention` is only the
+    summary text now."""
     cap = Capability.RECORD_RETENTION
-    rule = pack.record_retention
-    if rule is not None and pack.code != "_global":
-        return CapabilityDepth(cap, Depth.STANDARD, f"{rule.years} years: {rule.basis}")
-    if rule is not None:
-        return CapabilityDepth(cap, Depth.BASIC, f"Default: {rule.years} years.")
-    return CapabilityDepth(cap, Depth.BASIC, "The default rule applies.")
+    rows = [r for r in pack.retention if r.document_types]
+    if rows:
+        codes = _names(list(dict.fromkeys(r.code for r in rows)))
+        return CapabilityDepth(cap, Depth.STANDARD, f"Per record type: {codes}.")
+    return CapabilityDepth(
+        cap, Depth.BASIC, "The default rule applies: 10 years from the end of the calendar year."
+    )
 
 
 def coverage(pack: CountryPack, tariff: TariffData | None) -> tuple[CapabilityDepth, ...]:
