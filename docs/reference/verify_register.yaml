@@ -741,14 +741,14 @@ items:
   - id: AE-EXPORT-EVIDENCE
     country: AE
     topic: Export evidence and its 90 days
-    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps the customs declaration with commercial evidence (air, sea or land waybill or manifest; a bill of lading counted as the sea carrier's document) a shipping certificate with official evidence (customs' exit certificate), or, for goods put into customs suspension, the customs declaration proving the suspension of customs duties (art. 30(1)(b)(3)); otherwise VAT is charged at 5% (art. 30(9))."
-    used_in: Export evidence deadline and documents on AE export invoices and shipments.
+    assumed: "The goods leave (or enter customs suspension) within 90 days of the date of supply, and the exporter keeps any one of these (art. 30(1)(b) as amended from 15 Nov 2024): the customs declaration with a sea, air or land waybill (CUSTOMS_DEC with SWB, AWB or CMR; or with a bill of lading, BL, which art. 30(4)(b) no longer lists), or customs' exit certificate (EXIT_CONFIRMATION) standing for a shipping certificate with official evidence; goods put into customs suspension are proven by the customs declaration proving the suspension (in the deadline rule only, not as data). Otherwise VAT is charged at 5% (art. 30(9)). Exports before 15 Nov 2024 needed both official and commercial evidence (not retroactive); EximFlow has no invoices from before then, so there is no dated rule."
+    used_in: Export evidence deadline and documents on AE export invoices and shipments (the proof-of-export task closes when one combination is held).
     why: A wrong deadline or document list lets the zero rate lapse unnoticed, or chases documents the FTA doesn't need.
-    source: VAT Executive Regulation art. 30(1), (4), (7) and (9) as amended by Cabinet Decision 100/2024 (tax.gov.ae consolidation 09-2026), read 2026-12-04.
+    source: "VAT Executive Regulation (Cabinet Decision 52/2017, MoF consolidation up to Cabinet Decision 149/2026, not an official translation), art. 30(1), (4), (7) and (9): https://mof.gov.ae/wp-content/uploads/2026/10/Cabinet-Decision-No.-52-of-2017-of-the-Executive-Regulation-of-Federal-Decree-Law-No-8-of-2017-and-its-amendments_En.pdf; FTA VAT Administrative Exceptions Guide (05 Dec 2025): https://tax.gov.ae/Datafolder/Files/Pdf/2025/VAT%20Administrative%20Exceptions%20Guide%20-%20EN%20-%2005%2012%202025.pdf; pre-2024 text: https://tax.gov.ae/Datafolder/Files/Legislation/Executive%20Regulation%20of%20Federal%20Decree%20Law%20No%208%20of%202017%20-%20Publish%2017112022.pdf; all read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:AE:tax_treatment:EXPORT_ZERO_RATED:evidence"}
-      - {path: app/packs/ae/facts.py, text: "is inferred: art. 30(4)(b) lists air, sea and land waybills"}
+      - {path: app/packs/ae/facts.py, text: "\"BL\" is not in art. 30(4)(b) since 15 Nov 2024"}
   - id: AE-DESIGNATED-ZONE-VAT
     country: AE
     topic: Supplies into Designated Zones
@@ -913,10 +913,10 @@ items:
   - id: EU-EXPORT-EVIDENCE
     country: EU
     topic: Proof of export for the VAT exemption
-    assumed: The AES exit confirmation proves the export for VAT; what each member state accepts is national.
+    assumed: "the export declaration and customs' certification of exit (Reg. 2015/2447 art. 334(1)); no union deadline (art. 131); what each member state accepts is national"
     used_in: Invoice tax treatments, legends and evidence tasks (invoice-tax, ADR 0231).
     why: Without evidence the member state accepts, the supply is taxed.
-    source: Each member state's VAT rules on proof of export.
+    source: "Directive 2006/112/EC art. 131 and art. 146(1)(a), consolidated text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02006L0112-20250101); Implementing Regulation (EU) 2015/2447 art. 334(1) and art. 335, consolidated 01.07.2026 (https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX:02015R2447-20260701). Both read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:evidence"}
@@ -3599,6 +3599,33 @@ items:
     anchors:
       - {path: app/packs/ca/facts.py, text: "the CA consequence of missing proof of export is that the zero rate fails"}
   # --- end #517
+
+  # --- #516 [PACK-AE] Proof of export: any one of art. 30(1)(b)'s combinations, customs exit certificate
+  - id: AE-EXPORT-SHIPPING-CERTIFICATE
+    country: AE
+    topic: Shipping certificate on the exit-certificate route
+    assumed: "Art. 30(1)(b)(2)'s route (a shipping certificate with official evidence) closes the proof-of-export task on customs' exit certificate (EXIT_CONFIRMATION) alone; the carrier's shipping certificate (art. 30(4)(c), the equivalent of commercial evidence where it is not available) has no document type and is not tracked."
+    used_in: The proof-of-export task on AE zero-rated export invoices.
+    why: The task may close while the shipping certificate the FTA also expects on that route is missing.
+    source: "VAT Executive Regulation (MoF consolidation up to Cabinet Decision 149/2026), art. 30(1)(b) and (4)(a), (c): https://mof.gov.ae/wp-content/uploads/2026/10/Cabinet-Decision-No.-52-of-2017-of-the-Executive-Regulation-of-Federal-Decree-Law-No-8-of-2017-and-its-amendments_En.pdf, read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "route 2 closes on customs' exit certificate alone"}
+  # --- end #516
+  # --- #514 [PACK-EU] Proof of export: exit certification, art. 45a intra-EU evidence
+  - id: EU-INTRA-EVIDENCE
+    country: EU
+    topic: Proof of dispatch for the intra-Community supply exemption
+    assumed: "Art. 45a of Regulation 282/2011 presumes dispatch when the vendor holds two non-contradictory transport documents (a signed CMR, a bill of lading, an airfreight invoice or the carrier's invoice; sea waybill and air waybill read as 'such as' examples), or one of them with an insurance policy for the transport or bank documents proving its payment. Not in the data: a public authority's (e.g. a notary's) arrival confirmation or a warehouse keeper's receipt also count ((b)(ii), (b)(iii)); the items come from two different parties independent of each other, of the vendor and of the acquirer; when the acquirer transports, the vendor also needs the acquirer's written statement by the tenth day of the month following the supply (art. 45a(1)(b)(i)); the tax authority may rebut the presumption (art. 45a(2)). No union deadline (Directive art. 131); member states may accept other proof. Italy and Poland take the union rule as it is."
+    used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0231).
+    why: Without proof of dispatch the member state accepts, the intra-Community supply is taxed as domestic.
+    source: "Implementing Regulation (EU) 2018/1912 art. 1 (inserting art. 45a into Regulation 282/2011) and art. 2 (applies from 1 January 2020), OJ text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32018R1912); Directive 2006/112/EC art. 131 and art. 138, consolidated text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02006L0112-20250101). Both read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:evidence"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:IT:evidence"}
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL:evidence"}
+  # --- end #514
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

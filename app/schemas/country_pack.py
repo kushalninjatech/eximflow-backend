@@ -237,6 +237,8 @@ class DeadlineRead(BaseModel):
     months: int | None
     day_count: DayCount
     end_of_month: bool
+    # The deadline is this day of the month the period ends in (None: no fixed day).
+    day_of_month: int | None
     rule: str
 
 
