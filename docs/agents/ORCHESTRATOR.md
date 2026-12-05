@@ -81,6 +81,14 @@ Details, commands and the rest are in `docs/agents/LESSONS.md`.
 - **Two orchestrators, one dev:** look for an open hotfix PR and message the other sessions before fixing dev (#435/#436 removed both copies of a duplicated block; #442 restored one).
 - **A pack that can't state the law** with the core types gets a small core ticket, never a workaround (#166 → #444).
 
+## 3f. Policies learned (session de, core E08/E10/E11/E06/E12 tickets, 2026-12-04/05)
+
+- **Premise stops moved from packs to registries.** Exact-set tests on the report catalogue, timer kinds, `ViewPage`, import kinds per role and the compose snapshot stopped 5 of 18 tickets. Relax them on dev in a test-only PR when you can (#456, #464, #478). Otherwise use an orchestrator commit on the branch, passed as `approved`. Only the tail's CI finds the ones outside the ticket's packages: budget one premise round per train.
+- **Real ticket gaps get options, not guesses.** #299 (who the "salesperson" is; the engine can't see request filters) and #301 (goods receipts are PO-bound) are blocked with options and a recommendation on the issue. A report needs a migration id for its CHECKs: ask the owner up front (0537/0538).
+- **Build agents read shared docs from their own worktree.** Pointing them at another worktree's path made two of them commit there.
+- **Merging core trains:** `scripts/agents/train_go.sh` per step. After the train, diff dev against the CI-tested tail on the shared files (this caught an unreachable `return` that keep-both had left). A stack on another train's unmerged tail is built by merging that tail, not rebasing onto it.
+- **Waves of 4–6 mixed tickets ≈ 1.8–2.2M subagent tokens and 40–80 min each.** Three trains (6 + 4 + 2 tickets) plus 4 singles merged in ~6.5 h.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -174,3 +182,36 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
   - **#211:** Italy's 2022 SDI phase holds two rules in one phase (`EInvoiceScheme` allows one phase per date).
   - **#218:** IE tax records count from issue, not completion of the transaction; AT/FI/SE start events should count from the end of the financial year.
 - **Worktrees** `eximflow-wt/t-<n>` for all 18 tickets, plus `packs-premise-us-params`, `packs-premise-eu`, `agents-lessons` and `s5-clean-stop`, are kept (branches are never deleted).
+
+## 7c. Core-ticket stream (session de = eximflow-de, 2026-12-04 22:37 → 12-05 ~05:15 IST)
+
+Ran in parallel with s4/f4 (trains 5–7) and s5/b5 (country packs). Queue: E08 shipments/documents, E10 reports, E11, E06, E12.
+
+- **Backend `dev`** after this session: Alembic head **0532** (chain 0520 → 0431 → 0432 → 0441 → 0437 → 0358 → 0531 → 0537 → 0440 → 0442 → 0528 → 0529 → 0532). `dev-contract` refreshed.
+- **Merged (16 tickets), issues closed:**
+  - **train S3-1:** #199 (#466), #220 (#467), #324 (#468), #285 (#469), #146 (#470), #308 (#471).
+  - **train S3-2:** #295 (#474), #317 (#475), #325 (#476), #284 (#477).
+  - **train S3-3:** #294 (#482), #316 (#483).
+  - **singles:** #74 (#455), #110 (#473), #89 (#479), #122 (#480).
+  - **test-only premise fixes:** #456 (report catalogue / P0 isolation), #464 (timer kinds ≥), #478 (ViewPage ≥).
+- **Blocked on the owner** (options and a recommendation are on each issue):
+  - **#299** sales report: who the "salesperson" is (new `sales_orders.owner_id` vs the commission rep vs `created_by`). The engine change (`ReportSqlContext.params`, `Report.group_as_parameter`) is approved in principle. Migration 0538 stays reserved. Rebuild from dev (the old worktree is based on a pre-train #295).
+  - **#301** job work: goods receipts are PO-bound. Recommended option B: a subcontracting PO backs each job-work order.
+- **Owner-reserved ids:** migrations 0537 (#295, used) and 0538 (#299).
+- **Orchestrator decisions (in the issue comments):**
+  - #110: re-point router tests to intake_classify.
+  - #308: `GET /settings/cases` needs trade:read.
+  - #295: opt-in `Report.default_filters`; single-valued buyer/currency filters.
+  - #284: a part-paid guarantee keeps its timers and lapses.
+  - #316: import-kind registration edits accepted; import duplicates don't count on the enquiry.
+- **Follow-ups to ticket:**
+  - #199 split/merge doesn't move #220 DG declarations or #285 document sets, and quality inspections keep the source `shipment_id`.
+  - #220: a final declaration isn't marked stale when the product's DG data changes.
+  - #285: `lc_id` isn't checked against the set's shipment; a merged file made before an item became cost-bearing stays viewable.
+  - #295: the report engine's GROUPING SETS may double count in the existing currency groups (receivables ageing, realisation pending).
+  - #146: hide input costs from roles without cost visibility; check the product is made in a party country.
+  - #316: an HMAC timestamp/nonce against replay; expression indexes for the dedupe lookups.
+  - #325: DOC-15 isn't in SCREEN_INVENTORY.
+  - #122: confirm ECR's OCI referrers support at the first real release.
+  - #308: the `return` link type now has a target (#294) and can be enabled.
+  - Duplicated markers already on dev before this session: `# --- #410` in copy.py and `# --- #233` in compose/context.py (CI green; check whether both are intended).
