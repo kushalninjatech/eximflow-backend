@@ -27,9 +27,8 @@ from app.core.logging import get_logger
 DEPLOYED_ENVS: Final = frozenset({AppEnv.STAGING, AppEnv.PRODUCTION})
 
 AUTH_PROVIDERS: Final = ("clerk", "oidc")
-# `none` sends no notification email (members get in-app notifications only). The E12 tickets add
-# the real adapters (SES) here.
-MAILER_PROVIDERS: Final = ("none",)
+# `none` sends no notification email (members get in-app notifications only); `ses` is Amazon SES.
+MAILER_PROVIDERS: Final = ("none", "ses")
 # Values that select an in-process fake or a single-process stand-in.
 DEV_ONLY_VALUES: Final = frozenset({"fake", "memory"})
 # docker-compose.yml's RustFS credentials and Postgres role passwords.

@@ -1,0 +1,125 @@
+"""Amazon SES v2 system mailer (`MAILER_PROVIDER=ses`), ADR 0076 / 0069.
+
+Calls SES v2 `SendEmail` with `Simple` content (text body). Credentials come from boto3's default
+chain (the ECS task role in a cell), never static keys. boto3 is synchronous, so each call runs in
+`asyncio.to_thread`.
+
+SES has no idempotency key, so the port's "same key returns the first message id" is kept in Redis:
+`mailer:sent:<key>` -> message id, 7-day TTL; checked before sending, written after success.
+
+Error mapping, checked 2026-12-06 against the botocore 1.44.15 `sesv2` service model for
+`SendEmail` and the SES v2 API reference
+(https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html):
+- retryable: `TooManyRequestsException`, generic throttling codes, `LimitExceededException`
+  (sending quota, clears with time), HTTP 5xx, connection/read timeouts;
+- not retryable: `MessageRejected`, `MailFromDomainNotVerifiedException`,
+  `AccountSuspendedException`, `SendingPausedException`, `BadRequestException`,
+  `NotFoundException`, and any other 4xx.
+
+Logs carry the message id and a hash of the recipient only, never the body or the address.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from typing import TYPE_CHECKING, Any, Final
+
+import boto3
+import structlog
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+
+from app.clients.mailer.base import MailerError, SystemEmail
+from app.core.config import Settings
+from app.core.exceptions import ConfigError
+
+if TYPE_CHECKING:
+    from mypy_boto3_sesv2.client import SESV2Client
+    from redis.asyncio import Redis
+
+log = structlog.get_logger(__name__)
+
+SENT_KEY_PREFIX: Final = "mailer:sent:"
+SENT_TTL_SECONDS: Final = 7 * 24 * 3600
+_RETRYABLE_CODES: Final = frozenset(
+    {
+        "TooManyRequestsException",
+        "LimitExceededException",
+        "Throttling",
+        "ThrottlingException",
+        "RequestLimitExceeded",
+        "ServiceUnavailable",
+        "InternalFailure",
+        "RequestTimeout",
+    }
+)
+
+
+def _recipient_hash(address: str) -> str:
+    return hashlib.sha256(address.strip().lower().encode()).hexdigest()[:12]
+
+
+class SesSystemMailer:
+    def __init__(
+        self, settings: Settings, *, redis: Redis, client: SESV2Client | None = None
+    ) -> None:
+        region = settings.mailer_ses_region
+        if client is None and not region:
+            raise ConfigError("MAILER_SES_REGION is required when MAILER_PROVIDER=ses")
+        self._from = settings.mailer_from_address
+        self._config_set = settings.mailer_ses_configuration_set
+        self._redis = redis
+        self._client: SESV2Client = client or boto3.client(
+            "sesv2",
+            region_name=region,
+            config=Config(connect_timeout=2, read_timeout=10, retries={"max_attempts": 1}),
+        )
+
+    async def send(self, email: SystemEmail, *, idempotency_key: str) -> str:
+        key = SENT_KEY_PREFIX + idempotency_key
+        seen = await self._redis.get(key)
+        if seen:
+            return seen.decode() if isinstance(seen, bytes) else str(seen)
+        params: dict[str, Any] = {
+            "FromEmailAddress": self._from,
+            "Destination": {"ToAddresses": [email.to]},
+            "Content": {
+                "Simple": {
+                    "Subject": {"Data": email.subject, "Charset": "UTF-8"},
+                    "Body": {"Text": {"Data": email.body_text, "Charset": "UTF-8"}},
+                }
+            },
+        }
+        if self._config_set:
+            params["ConfigurationSetName"] = self._config_set
+        try:
+            resp = await asyncio.to_thread(self._client.send_email, **params)
+        except ClientError as exc:
+            raise self._map(exc, email) from None
+        except BotoCoreError as exc:  # connect/read timeouts, endpoint errors
+            log.warning(
+                "ses_send_failed", recipient=_recipient_hash(email.to), error=type(exc).__name__
+            )
+            raise MailerError(
+                f"SES transport error: {type(exc).__name__}", retryable=True
+            ) from None
+        message_id = str(resp["MessageId"])
+        await self._redis.set(key, message_id, ex=SENT_TTL_SECONDS)
+        log.info("ses_sent", message_id=message_id, recipient=_recipient_hash(email.to))
+        return message_id
+
+    @staticmethod
+    def _map(exc: ClientError, email: SystemEmail) -> MailerError:
+        err = exc.response.get("Error", {})
+        code = str(err.get("Code", "Unknown"))
+        status = int(exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0))
+        retryable = code in _RETRYABLE_CODES or status >= 500
+        log.warning(
+            "ses_send_failed",
+            recipient=_recipient_hash(email.to),
+            code=code,
+            status=status,
+            retryable=retryable,
+        )
+        return MailerError(f"SES {code}", retryable=retryable)

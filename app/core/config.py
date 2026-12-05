@@ -279,9 +279,12 @@ class Settings(BaseSettings):
     rate_limiter: str = "redis"
 
     # Record framework (ADRs 0074-0076). Notification emails to members go through the outbox to
-    # the system mailer: fake (development/test only) or none (no notification email).
+    # the system mailer: fake (development/test only), ses or none (no notification email).
     mailer_provider: str = "fake"
     mailer_from_address: str = "notifications@eximflow.online"
+    # Amazon SES v2 (MAILER_PROVIDER=ses): region is required then; configuration set is optional.
+    mailer_ses_region: str | None = None
+    mailer_ses_configuration_set: str | None = None
     # --- #55 support requests
     # Where "Contact support" mail goes (outbox kind `support.email`), and how many requests one
     # member may send per hour.
