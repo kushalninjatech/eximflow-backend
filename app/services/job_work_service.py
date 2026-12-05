@@ -1378,11 +1378,12 @@ async def handle_return_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) 
     kind = NotificationKind.EXPIRY_REMINDER
     text = copy.NOTIFICATION_TEXT[kind.value]
     days = (issue.due_back_on - clock.now().date()).days
-    when = (
-        copy.EXPIRY_WHEN["expired"].format(date=expected)
-        if days < 0
-        else copy.EXPIRY_WHEN["expiring"].format(days=days, date=expected)
-    )
+    if days < 0:
+        when = copy.JOB_WORK["return_overdue_when"].format(date=expected)
+    elif days == 0:
+        when = copy.JOB_WORK["return_due_today"].format(date=expected)
+    else:
+        when = copy.JOB_WORK["return_due_when"].format(days=days, date=expected)
     what = copy.JOB_WORK["return_due_what"].format(
         issued_on=issue.issued_on.isoformat(), open=fmt(open_), unit=issue.unit
     )

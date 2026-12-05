@@ -8163,6 +8163,9 @@ JOB_WORK: Final[dict[str, str]] = {
     "loss_warn": "Loss {pct}% is above the allowed {allowed}%",
     "loss_warn_units": "Loss is above the allowed {allowed}% for {materials}",
     "return_due_what": "material sent on {issued_on} ({open} {unit} still out)",
+    "return_due_when": "is due back in {days} days ({date})",
+    "return_due_today": "is due back today ({date})",
+    "return_overdue_when": "was due back on {date}",
     "return_due_detail": (
         "Job work order {ref}: {open} {unit} of {product} sent to {worker} is due back by {date}."
         " Receive it, or record what was used."
