@@ -4101,3 +4101,63 @@ def get_bank_guarantee_service(
 
 # --- #89 ClamAV scanner (ADR 0431)
 from app.clients.scanning.factory import virus_scanner_checks  # noqa: E402
+
+# --- #115 export-control API (ADR 0284)
+from app.repositories.document import DocumentRepository  # noqa: E402
+from app.repositories.export_controls import (  # noqa: E402
+    EndUserStatementRepository,
+    ExportControlClassificationRepository,
+    ExportLicenceDrawdownRepository,
+    ExportLicenceRepository,
+)
+from app.repositories.quality import QualityLookups  # noqa: E402
+from app.services.export_controls.classification_service import (  # noqa: E402
+    ExportControlClassificationService,
+)
+from app.services.export_controls.licence_service import (  # noqa: E402
+    ExportLicenceRepositories,
+    ExportLicenceService,
+)
+
+
+def get_export_control_classification_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExportControlClassificationService:
+    """A product's export-control classifications (master data)."""
+    return ExportControlClassificationService(
+        _product_records(db, ctx),
+        ExportControlClassificationRepository(db),
+        WorkspaceCountryPackRepository(db),
+        TenantRepository(db),
+        DocumentRepository(db),
+        permissions=current.permissions,
+    )
+
+
+def get_export_licence_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ExportLicenceService:
+    """The export licence register and end-user statements (trade data)."""
+    return ExportLicenceService(
+        ctx,
+        ExportLicenceRepositories(
+            licences=ExportLicenceRepository(db),
+            drawdowns=ExportLicenceDrawdownRepository(db),
+            statements=EndUserStatementRepository(db),
+            packs=WorkspaceCountryPackRepository(db),
+            tenants=TenantRepository(db),
+            entities=LegalEntityRepository(db),
+            documents=DocumentRepository(db),
+            lookups=QualityLookups(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        permissions=current.permissions,
+    )
+
+
+# --- end #115

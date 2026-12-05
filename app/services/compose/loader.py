@@ -332,7 +332,8 @@ class SnapshotLoader:
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
-        return await self.origin_certificate(doc_type, loaded)  # --- #317
+        loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
+        return await self.invoice_tax(doc_type, loaded)  # --- #66
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -1389,6 +1390,66 @@ class SnapshotLoader:
 
     # --- end #317
 
+    # --- #66 invoice legends (ADR 0230 "Findings", 0281)
+    async def invoice_tax(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A CI or PI prints its invoice's tax treatment legend and e-invoice reference. An
+        invoice with a treatment drops the declarations its legend supersedes, so the document
+        carries one endorsement. Other documents, and a CI or PI whose invoice can't be told
+        (none, or several), print as before."""
+        if doc_type not in INVOICE_TAX_DOC_TYPES:
+            return loaded
+        from app.packs.document_wording import without_superseded
+        from app.packs.registry import get_pack
+        from app.repositories.payments import InvoiceFilters, InvoiceRepository
+        from app.services.compose.context import invoice_tax_snap
+
+        if doc_type is ComposeDocType.CI:
+            if loaded.shipment is None:
+                return loaded
+            where = InvoiceFilters(statuses=_LIVE_INVOICE, shipment_id=loaded.shipment.id)
+        else:
+            if loaded.sales_order is None:
+                return loaded
+            where = InvoiceFilters(statuses=_LIVE_INVOICE, sales_order_id=loaded.sales_order.id)
+        db = self._r.templates.db
+        rows, _ = await InvoiceRepository(db).search(where, cursor=None, limit=50)
+        pi_number = loaded.sales_order.pi_number if loaded.sales_order is not None else None
+        invoice = printed_invoice(doc_type, rows, pi_number=pi_number)
+        if invoice is None:
+            return loaded
+        master = loaded.master
+        # The invoice's seller pack: its legal entity's country (ADR 0130), as invoice-tax reads it.
+        entity = (
+            await self._r.entities.get(invoice.entity_id)
+            if self._r.entities is not None and invoice.entity_id is not None
+            else None
+        )
+        tax = invoice_tax_snap(
+            get_pack(entity.country if entity is not None else master.seller.country),
+            snapshot=invoice.tax_treatment,
+            treatment_code=invoice.tax_treatment_code,
+            on=invoice.issue_date,
+            e_invoice_scheme=invoice.e_invoice_scheme,
+            e_invoice_reference=invoice.e_invoice_reference,
+            e_invoice_qr=invoice.e_invoice_qr,
+        )
+        if tax is None:
+            return loaded
+        update: dict[str, object] = {"invoice_tax": tax}
+        if tax.replaces_declarations and master.declarations is not None:
+            # Two packs on purpose: the legend is the invoice entity's pack's (the one invoice-tax
+            # chose and snapshotted the treatment from), while the skip set must come from the
+            # pack that built `master.declarations` (`declarations()` uses `seller.country`), as
+            # it filters exactly those codes (a code from another pack would never match). The
+            # two differ only when the document's seller isn't the invoice's entity (a drop-ship
+            # shipper, or a default entity in another country than the workspace's).
+            update["declarations"] = list(
+                without_superseded(master.seller.country, master.declarations)
+            )
+        return replace(loaded, master=master.model_copy(update=update))
+
+    # --- end #66
+
 
 def _plain(value: Decimal) -> str:
     return format(value.normalize(), "f")
@@ -1519,3 +1580,31 @@ def enclosure_list(
         return order, e.type_code, e.number or ""
 
     return sorted(out, key=rank)
+
+
+# --- #66 invoice legends
+from app.core.payment_constants import InvoiceKind, InvoiceStatus  # noqa: E402
+from app.models.payments import Invoice  # noqa: E402
+
+INVOICE_TAX_DOC_TYPES = frozenset({ComposeDocType.CI, ComposeDocType.PI})
+_LIVE_INVOICE = tuple(s.value for s in InvoiceStatus if s is not InvoiceStatus.CANCELLED)
+
+
+def printed_invoice(
+    doc_type: ComposeDocType, rows: Sequence[Invoice], *, pi_number: str | None = None
+) -> Invoice | None:
+    """The invoice record a CI (the shipment's commercial invoice) or PI (the order's proforma)
+    prints, from the record's invoices not cancelled: a PI's own number first; else the one
+    issued invoice; else, with none issued, the one draft. None when it can't be told."""
+    kind = InvoiceKind.COMMERCIAL if doc_type is ComposeDocType.CI else InvoiceKind.PROFORMA
+    live = [r for r in rows if r.kind == kind and r.status != InvoiceStatus.CANCELLED]
+    if pi_number and doc_type is ComposeDocType.PI:
+        named = [r for r in live if r.ref == pi_number]
+        if len(named) == 1:
+            return named[0]
+    issued = [r for r in live if r.status != InvoiceStatus.DRAFT]
+    pool = issued or live
+    return pool[0] if len(pool) == 1 else None
+
+
+# --- end #66

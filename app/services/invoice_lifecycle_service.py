@@ -235,6 +235,12 @@ class InvoiceLifecycleService:
         self._touch(invoice)
         await self._r.invoices.flush()
         await schedule_collection(self._ctx, self._l, invoice, tenant)
+        # --- #69 proof-of-export evidence task from the invoice's tax treatment (idempotent; the
+        # `invoice.issued` hook covers invoices created issued).
+        from app.services.invoice_tax.evidence import EvidenceTaskService
+
+        await EvidenceTaskService.on(self._ctx, self._r.invoices.db).ensure(invoice)
+        # --- end #69
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,

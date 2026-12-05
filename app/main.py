@@ -142,6 +142,11 @@ def create_app() -> FastAPI:
 
     install_accounting_sync()
     # --- end #323
+    # --- #69 proof-of-export evidence tasks from issued invoices, exits and documents.
+    from app.services.invoice_tax.evidence import install as install_evidence_tasks
+
+    install_evidence_tasks()
+    # --- end #69
 
     app = FastAPI(
         title="EximFlow API",
