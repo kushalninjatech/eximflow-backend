@@ -3710,6 +3710,21 @@ items:
       - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL:evidence"}
   # --- end #514
 
+  # --- #519 [PACK-EG] Proof of export: Customs export certificate (Form No. 13), no deadline found
+  - id: EG-EXPORT-EVIDENCE
+    country: EG
+    topic: Proof of export for zero-rated goods
+    assumed: "The proof of export of goods abroad is the Customs export certificate (Form No. 13 Customs) or a similar official certificate of the Customs Authority, mapped to EXIT_CONFIRMATION, kept with the transaction documents for five years (Regulations art. 5, First; the form name is in art. 9). No deadline for the proof and no consequence of missing it were found in ETA's English translations of the Law and the Regulations; the binding Arabic text was not read. Services exports (art. 5, Second) are not modelled."
+    used_in: Collect proof of export task on EG zero-rated export invoices (#69), evidence of EXPORT_ZERO_RATED.
+    why: A wrong document chases paper Customs doesn't issue; a deadline or consequence missed in the Arabic text lets the zero rate lapse unnoticed.
+    source: VAT Law 67/2016 art. 3 (https://eta.gov.eg/sites/default/files/2024-02/Law-english-no.67-2016.pdf.pdf); VAT Executive Regulations, ETA English translation updated 15 January 2023, arts. 5 First and 9 (https://eta.gov.eg/sites/default/files/2024-02/VAT-Executive-Regulations-English.pdf); both read 2026-12-05. The Arabic text is binding.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EG:tax_treatment:EXPORT_ZERO_RATED:evidence"}
+      - {path: app/packs/eg/facts.py, text: "no deadline for the export certificate was found"}
+      - {path: app/packs/eg/facts.py, text: "no consequence of missing proof was found"}
+  # --- end #519
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
