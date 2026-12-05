@@ -5,7 +5,10 @@ chain (the ECS task role in a cell), never static keys. boto3 is synchronous, so
 `asyncio.to_thread`.
 
 SES has no idempotency key, so the port's "same key returns the first message id" is kept in Redis:
-`mailer:sent:<key>` -> message id, 7-day TTL; checked before sending, written after success.
+`mailer:sent:<key>` -> message id, 7-day TTL; checked before sending, written after success. The check-then-send is not atomic: two concurrent
+sends with one key could both reach SES; the outbox lease keeps one dispatcher per row, which is
+what prevents it. A failed Redis write after SES accepted the message is logged and ignored, so a
+retry never double-sends because of the cache.
 
 Error mapping, checked 2026-12-06 against the botocore 1.44.15 `sesv2` service model for
 `SendEmail` and the SES v2 API reference
@@ -29,6 +32,7 @@ import boto3
 import structlog
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from redis.exceptions import RedisError
 
 from app.clients.mailer.base import MailerError, SystemEmail
 from app.core.config import Settings
@@ -78,7 +82,13 @@ class SesSystemMailer:
 
     async def send(self, email: SystemEmail, *, idempotency_key: str) -> str:
         key = SENT_KEY_PREFIX + idempotency_key
-        seen = await self._redis.get(key)
+        try:
+            seen = await self._redis.get(key)
+        except RedisError as exc:
+            log.warning("ses_dedupe_read_failed", error=type(exc).__name__)
+            raise MailerError(
+                f"SES dedupe store unavailable: {type(exc).__name__}", retryable=True
+            ) from None
         if seen:
             return seen.decode() if isinstance(seen, bytes) else str(seen)
         params: dict[str, Any] = {
@@ -105,7 +115,10 @@ class SesSystemMailer:
                 f"SES transport error: {type(exc).__name__}", retryable=True
             ) from None
         message_id = str(resp["MessageId"])
-        await self._redis.set(key, message_id, ex=SENT_TTL_SECONDS)
+        try:
+            await self._redis.set(key, message_id, ex=SENT_TTL_SECONDS)
+        except RedisError as exc:  # SES already accepted it: never fail (a retry would resend)
+            log.warning("ses_dedupe_write_failed", message_id=message_id, error=type(exc).__name__)
         log.info("ses_sent", message_id=message_id, recipient=_recipient_hash(email.to))
         return message_id
 

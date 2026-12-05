@@ -8,6 +8,7 @@ import boto3
 import pytest
 from botocore.exceptions import ConnectTimeoutError
 from botocore.stub import Stubber
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from structlog.testing import capture_logs
 
 from app.clients.mailer.base import MailerError, SystemEmail
@@ -143,3 +144,31 @@ async def test_ac4_logs_have_no_body_or_plain_recipient() -> None:
 def test_ac5_fake_and_none_unchanged() -> None:
     assert build_mailer(Settings(_env_file=None, mailer_provider="none")) is None  # type: ignore[call-arg]
     assert build_mailer(Settings(_env_file=None, mailer_provider="fake")) is not None  # type: ignore[call-arg]
+
+
+class _BrokenSetRedis(FakeRedis):
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        raise RedisTimeoutError("down")
+
+
+class _BrokenGetRedis(FakeRedis):
+    async def get(self, key: str) -> str | None:
+        raise RedisTimeoutError("down")
+
+
+async def test_redis_write_failure_after_send_still_returns_message_id() -> None:
+    mailer, stub, _ = _build()
+    mailer._redis = _BrokenSetRedis()  # type: ignore[assignment]
+    stub.add_response("send_email", {"MessageId": "ses-7"}, _expected())
+    with stub, capture_logs() as logs:
+        assert await mailer.send(EMAIL, idempotency_key="k7") == "ses-7"
+    assert any(entry["event"] == "ses_dedupe_write_failed" for entry in logs)
+
+
+async def test_redis_read_failure_is_retryable_and_sends_nothing() -> None:
+    mailer, stub, _ = _build()
+    mailer._redis = _BrokenGetRedis()  # type: ignore[assignment]
+    with stub, pytest.raises(MailerError) as caught:
+        await mailer.send(EMAIL, idempotency_key="k8")
+    assert caught.value.retryable is True
+    stub.assert_no_pending_responses()

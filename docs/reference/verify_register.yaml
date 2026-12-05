@@ -1917,7 +1917,7 @@ items:
     topic: Production mailer
     assumed: The SES v2 adapter is built (MAILER_PROVIDER=ses); it needs a verified sending domain and production access per cell, else MAILER_PROVIDER=none.
     used_in: Member notifications and export links (ADR 0076).
-    why: Notification emails aren't sent in production until wired.
+    why: Notification emails aren't sent from a cell until its SES domain and region are set up.
     source: Amazon SES v2 SendEmail API.
     expert: engineer
     anchors:

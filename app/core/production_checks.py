@@ -89,6 +89,8 @@ def _senders(s: Settings) -> Iterable[ConfigProblem]:
             else f"{s.mailer_provider!r} is not supported (use {' or '.join(MAILER_PROVIDERS)})"
         )
         yield ConfigProblem("MAILER_PROVIDER", what)
+    if s.mailer_provider == "ses" and _blank(s.mailer_ses_region):
+        yield ConfigProblem("MAILER_SES_REGION", "required with MAILER_PROVIDER=ses")
 
 
 def _field_encryption(s: Settings) -> Iterable[ConfigProblem]:
