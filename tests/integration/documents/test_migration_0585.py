@@ -1,13 +1,13 @@
 """Migration 0585: the `EXIT_CONFIRMATION` document type (customs' proof the goods left).
 
 The row is seeded with the agreed values, the documents API accepts and lists uploads of the type,
-and the migration downgrades to its parent (the row gone) and upgrades again.
+and the migration downgrades to its parent (a tenant's stored exit confirmation retyped to `OTHER`,
+the row gone) and upgrades again.
 """
 
 from __future__ import annotations
 
 import asyncio
-import uuid
 from typing import Any
 
 import httpx
@@ -15,7 +15,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from tests.integration.conftest import Workspace
@@ -93,7 +93,6 @@ async def _run(dsn: str, sql: str, **params: Any) -> list[Any]:
     engine = create_async_engine(dsn)
     try:
         async with engine.begin() as conn:
-            await conn.execute(text(f"SET LOCAL app.tenant_id = '{uuid.uuid4()}'"))
             result = await conn.execute(text(sql), params)
             return list(result.all()) if result.returns_rows else []
     finally:
@@ -102,6 +101,22 @@ async def _run(dsn: str, sql: str, **params: Any) -> list[Any]:
 
 def _codes(url: str) -> list[Any]:
     return asyncio.run(_run(url, "SELECT code FROM document_types WHERE code = :c", c=CODE))
+
+
+TENANT = "000000000000000000000000000005a5"
+DOCUMENT = "000000000000000000000000000005d5"
+SEED_TENANT = (
+    "INSERT INTO tenants (id, name, slug, status, home_cell, country, base_currency, timezone,"
+    " locale, fiscal_year_start_month, trade_roles, signatories) VALUES"
+    " (:t, 'syn', 'syn-0585', 'active', 'it-1', 'DE', 'EUR', 'UTC', 'en', 1,"
+    " ARRAY['exporter'], '[]'::jsonb)"
+)
+SEED_DOCUMENT = (
+    "INSERT INTO documents (id, tenant_id, lineage_id, version, is_current, document_type_code,"
+    " source, status, storage_key, sha256, mime_type, size_bytes, original_filename,"
+    " render_status) VALUES (:d, :t, :d, 1, true, :c, 'received', 'issued', 'syn/0585.pdf',"
+    " repeat('a', 64), 'application/pdf', 1, 'exit-notification.pdf', 'ready')"
+)
 
 
 def test_ac3_reversible(empty_db: Config) -> None:
@@ -115,8 +130,22 @@ def test_ac3_reversible(empty_db: Config) -> None:
     command.upgrade(empty_db, "0585")
     assert _codes(url) == [(CODE,)]
 
+    # A tenant's stored exit confirmation, written past RLS as the cluster superuser.
+    superuser = make_url(url).set(username="postgres", password="postgres")
+    admin = superuser.render_as_string(hide_password=False)
+    asyncio.run(_run(admin, SEED_TENANT, t=TENANT))
+    asyncio.run(_run(admin, SEED_DOCUMENT, d=DOCUMENT, t=TENANT, c=CODE))
+
     command.downgrade(empty_db, PARENT)
     assert _codes(url) == []
+    retyped = asyncio.run(
+        _run(admin, "SELECT document_type_code FROM documents WHERE id = :d", d=DOCUMENT)
+    )
+    assert retyped == [("OTHER",)]
+    forced = asyncio.run(
+        _run(url, "SELECT relforcerowsecurity FROM pg_class WHERE relname = 'documents'")
+    )
+    assert forced == [(True,)]
 
     command.upgrade(empty_db, "0585")
     assert _codes(url) == [(CODE,)]
