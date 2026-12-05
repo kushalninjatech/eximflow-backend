@@ -3567,6 +3567,38 @@ items:
     anchors:
       - {path: app/packs/za/customs.py, text: "an export has exited when the outbound manifest acquits it"}
   # --- end #166
+  # --- #517 [PACK-CA] Proof of export for zero-rated exports
+  - id: CA-EXPORT-EVIDENCE
+    country: CA
+    topic: Proof of export for a zero-rated export
+    assumed: "The proof of a zero-rated export shipped by the supplier (s.12) is the sales invoice or contract identifying the property and the recipient (CI) plus one transport document (BL, SWB, AWB or CMR), as Memorandum 4.5.2 para 16 lists; a courier or postal receipt also serves (para 21) but has no document code. No fixed deadline (para 9: depends on the facts of each situation), so the task has no due date. The CERS export report (CUSTOMS_DEC) is required only for some exports (#134) and is not in the rule."
+    used_in: The "Collect proof of export" task for Canadian zero-rated export invoices (invoice-tax, #69).
+    why: A wrong list keeps the task open on a shipment CRA would accept, or closes it on proof CRA would refuse, and the zero rate is lost.
+    source: "Excise Tax Act Sch. VI Part V ss.1(b), 1(e) and 12, current to 2026-11-12, https://laws-lois.justice.gc.ca/eng/acts/E-15/page-140.html; CRA GST/HST Memorandum 4.5.2 Exports - Tangible Personal Property (August 2014) paras 4, 9, 16 and 21, https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/4-5-2/exports-tangible-personal-property.html. Both read 2026-12-05; canada.ca refuses curl, so the memorandum was read through a fetch tool."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:CA:tax_treatment:EXPORT_ZERO_RATED:evidence"}
+  - id: CA-EXPORT-EVIDENCE-S12
+    country: CA
+    topic: Whether s.12 exports need the s.1 evidence
+    assumed: "Memorandum 4.5.2's evidence paragraphs (15 to 17) explain s.1, where the recipient exports; para 21, under the supplier-ships section (s.12), says the supplier's evidence parallels them. No s.12 statutory text asking for evidence was found, so the rule applies the s.1 list to s.12."
+    used_in: The documents of the CA EXPORT_ZERO_RATED evidence rule.
+    why: If CRA expects different proof for a supplier-shipped export, the task asks for the wrong documents.
+    source: "Excise Tax Act Sch. VI Part V ss.1(b), 1(e) and 12, current to 2026-11-12, https://laws-lois.justice.gc.ca/eng/acts/E-15/page-140.html; CRA GST/HST Memorandum 4.5.2 Exports - Tangible Personal Property (August 2014) paras 4, 9, 16 and 21, https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/4-5-2/exports-tangible-personal-property.html. Both read 2026-12-05; canada.ca refuses curl, so the memorandum was read through a fetch tool."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/facts.py, text: "the CA proof of export for s.12 is the evidence of s.1"}
+  - id: CA-EXPORT-EVIDENCE-CONSEQUENCE
+    country: CA
+    topic: What happens without proof of export
+    assumed: "Nothing is stated: no text read says what happens without the evidence. Para 4 says all the conditions must be met for the zero rate, so the inference is that the zero rate fails and GST/HST is due; the rule's consequence stays empty until confirmed."
+    used_in: The "If missing" line of the CA proof-of-export task.
+    why: Without a confirmed consequence the task cannot tell the exporter what is at stake.
+    source: "Excise Tax Act Sch. VI Part V ss.1(b), 1(e) and 12, current to 2026-11-12, https://laws-lois.justice.gc.ca/eng/acts/E-15/page-140.html; CRA GST/HST Memorandum 4.5.2 Exports - Tangible Personal Property (August 2014) paras 4, 9, 16 and 21, https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/4-5-2/exports-tangible-personal-property.html. Both read 2026-12-05; canada.ca refuses curl, so the memorandum was read through a fetch tool."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ca/facts.py, text: "the CA consequence of missing proof of export is that the zero rate fails"}
+  # --- end #517
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
