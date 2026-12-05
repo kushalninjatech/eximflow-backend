@@ -9,6 +9,17 @@ own validators. The RFC `SYN250101AA0` is synthetic (name letters SYN, 1 January
 AA, check character from `rfc_check_char`). The tariff line `2914110100` is fracción 2914.11.01
 (LIGIE, Acetona) + NICO 00; the NICO is to_verify (SNICE's April 2024 informative list, later
 amendments not checked).
+
+Registrations: the RFC, the Padrón de importadores and the Padrón sectorial, the values the s6
+test data gives. The ticket's contract also names the e.firma (`EFIRMA`, the pack's one expiring
+registration); it is left out because the s6 data gives no value for it ("use these values; don't
+invent others") and the pack states no format for its serial, so step 1 doesn't exercise an
+expiring registration here.
+
+The CFDI: ticket AC3's "needs the CFDI UUID to finalise" is superseded by ADR 0281's amendment
+§2 (orchestrator decision on #60): a missing e-invoice reference never refuses finalise or an
+issued create. The case puts the entity in no e-invoice scope and `CiChecks` has no e-invoice
+field, so nothing here asserts the CFDI requirement.
 """
 
 from __future__ import annotations
@@ -36,13 +47,18 @@ RFC = "SYN250101AA0"
 # (app/packs/mx/customs.py, Anexo 22 field 1 and appendix 1).
 ADUANA_SECCION = "160"
 PATENTE = "3001"
+# The validation year, taken once at import as the acceptance steps take their TODAY (the
+# declaration_date), so a run crossing midnight UTC on 31 December can't split them.
+YEAR = clock.now().year
 
 
 def pedimento_number() -> str:
     """A pedimento number as Anexo 22 field 1 lays it out (15 digits, no spaces): the validation
-    year (2), the office (2), the patente (4), the year's last digit and a sequence from 000001,
-    so the pack's checks on its parts find nothing to warn about."""
-    year = clock.now().year
+    year (2), the office (2), the patente (4), the year's last digit and a sequence from 000001.
+    The parts are built to agree with the pack's checks on them (`pedimento_number_parts`:
+    sequence, year, year digit, office, patente); step 8 asserts only that the pedimento is
+    filed, not that it raised no warnings."""
+    year = YEAR
     sequence = uuid.uuid4().int % 999_999 + 1
     return f"{year % 100:02d}{ADUANA_SECCION[:2]}{PATENTE}{year % 10}{sequence:06d}"
 
@@ -59,7 +75,9 @@ MX_CASE = PackCase(
     address={"line1": "Calle Sintética 12, Parque Industrial", "city": "Manzanillo",
              "postal_code": "28219", "country": "MX"},
     # The RFC and the padrones listed by it: the general padrón records the RFC, the sector
-    # padrón the RFC with its sector (1: Productos químicos, RGCE Anexo 10 part I).
+    # padrón the RFC with its sector (1: Productos químicos, RGCE Anexo 10 part I). The sector
+    # padrón is an illustrative import-padrón registration taken from the s6 test data, not a
+    # requirement for this export of acetone. No EFIRMA: see the module docstring.
     registrations=(
         Registration("RFC", RFC),
         Registration("PADRON_IMPORTADORES", RFC),
@@ -93,9 +111,11 @@ MX_CASE = PackCase(
               "patente": PATENTE, "rfc": RFC, "tipo_cambio": "17.20"},
         line_data={"fraccion_arancelaria": "29141101", "nico": "00", "metodo_valoracion": "0"},
     ),
-    # Desaduanamiento (semáforo) clears it, the exit completes it (Ley Aduanera art. 43).
+    # Desaduanamiento by the automated selection mechanism (the semáforo, Ley Aduanera art. 43)
+    # clears it; the goods leaving through the aduana de salida (Anexo 22, field 8) complete it.
     customs_events=(CustomsEvent("modulado", "cleared"), CustomsEvent("exited", "completed")),
     # The invoice is issued at IVA 0% (LIVA art. 29 fr. I); the pedimento proves the export.
+    # No CFDI check: a missing reference never refuses finalise (ADR 0281 amendment §2).
     ci_checks=CiChecks(tax_treatment="EXPORT_ZERO_RATE", evidence_task=True),
     pack_facts=PackFacts(tax_treatment="EXPORT_ZERO_RATE", treatment_evidence=True,
                          ci_languages=()),
