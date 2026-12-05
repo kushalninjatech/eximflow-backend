@@ -234,6 +234,12 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     # --- end #73
 
 
+    # --- #331 signing (ADR 0362): this version's file carries a digital signature made when it
+    # was finalised; the unsigned finalised file stays as the version before it.
+    signed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # --- end #331
+
+
 class DocumentPage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     """A rendered page: the PNG in storage and, when the PDF has a text layer, its word boxes
     (normalised 0..1, top-left origin) for evidence matching."""

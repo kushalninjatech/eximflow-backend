@@ -719,3 +719,9 @@ from app.models.push_subscription import PushSubscription  # noqa: E402
 
 __all__ += ["PushSubscription"]
 # --- end #98
+
+# --- #331 signing certificates (ADR 0362)
+from app.models.signing_certificate import SigningCertificate  # noqa: E402
+
+__all__ += ["SigningCertificate"]
+# --- end #331

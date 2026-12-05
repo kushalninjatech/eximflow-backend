@@ -4283,6 +4283,45 @@ async def get_job_work_service(
 # --- end #301
 
 
+# --- #56 read an LC from a PDF or scan
+from app.ai.readers.lc_swift import LcSwiftReader  # noqa: E402
+from app.clients.ocr.base import OcrEngine  # noqa: E402
+from app.clients.ocr.factory import get_ocr  # noqa: E402
+from app.services.ai_usage_service import UsageMeter  # noqa: E402
+from app.services.lc_read_service import LcReadService  # noqa: E402
+
+
+def get_lc_swift_reader(router: ModelRouter = Depends(get_model_router)) -> LcSwiftReader:
+    return LcSwiftReader(router)
+
+
+def get_lc_read_ocr() -> OcrEngine | None:
+    """The OCR port for scans (None when switched off); overridden in tests."""
+    return get_ocr()
+
+
+def get_lc_read_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    reader: LcSwiftReader = Depends(get_lc_swift_reader),
+    renderer: DocumentRenderer = Depends(get_document_renderer),
+    ocr: OcrEngine | None = Depends(get_lc_read_ocr),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+) -> LcReadService:
+    return LcReadService(
+        ctx,
+        reader,
+        renderer,
+        ocr,
+        scanner,
+        UsageMeter.on(ctx, db),
+        ocr_languages=get_settings().ocr_languages,
+    )
+
+
+# --- end #56
+
+
 # --- #98 web push (ADR 0432)
 from app.repositories.push_subscription import PushSubscriptionRepository  # noqa: E402
 from app.services.push_service import PushService  # noqa: E402
@@ -4303,3 +4342,62 @@ def get_push_service(
 
 
 # --- end #98
+
+
+# --- #331 signing (ADR 0362)
+from app.clients.signing.base import PdfSigner  # noqa: E402
+from app.clients.signing.factory import get_pdf_signer  # noqa: E402
+from app.repositories.signing_certificate import (  # noqa: E402
+    SignedVersionRepository,
+    SigningCertificateRepository,
+)
+from app.services.signing_service import SigningRepositories, SigningService  # noqa: E402
+
+
+def get_pdf_signer_factory() -> Callable[[], PdfSigner]:
+    """How the signer is built (lazily, on first use). Overridden in tests."""
+    return get_pdf_signer
+
+
+def get_signing_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    storage: ObjectStorage = Depends(get_object_storage),
+    queue: TaskQueue = Depends(get_queue),
+    signer: Callable[[], PdfSigner] = Depends(get_pdf_signer_factory),
+    current: CurrentUser = Depends(get_current_user),
+) -> SigningService:
+    """Signing certificates, signing on finalise and signature reports (ADR 0362)."""
+    return SigningService(
+        ctx,
+        SigningRepositories(
+            certificates=SigningCertificateRepository(db),
+            documents=DocumentRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+            costs=CostDocumentRepository(db),
+            signed_versions=SignedVersionRepository(db),
+        ),
+        storage=storage,
+        queue=queue,
+        signer=signer,
+        costs_visible=cost_documents_visible(current.policy),
+    )
+
+
+# --- end #331
+
+
+# --- #61 invitation preview (ACC-03)
+from app.services.invitation_preview_service import InvitationPreviewService  # noqa: E402
+
+
+def get_invitation_preview_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> InvitationPreviewService:
+    """The public preview: it opens its own system and tenant sessions (webhook pattern)."""
+    return InvitationPreviewService(sessions)
+
+
+# --- end #61
