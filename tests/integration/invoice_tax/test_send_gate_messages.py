@@ -5,19 +5,21 @@ sends; tenants stay isolated and the gate reads across a member's entity scope. 
 
 from __future__ import annotations
 
-import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import select, text
 
+from app.api.deps import get_document_renderer, get_pdf
+from app.clients.pdf.base import RenderedFile
+from app.clients.rendering.pdfium import PdfiumRenderer
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
-from app.models.document import Document
 from app.models.payments import Invoice
 from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from tests.integration.conftest import Workspace
@@ -40,6 +42,7 @@ from tests.integration.invoice_tax.send_gate_support import (
 from tests.integration.masters.support import dubai_entity
 from tests.integration.messages import support as msg
 from tests.integration.payments.money_support import ctx
+from tests.synthetic_documents import pdf
 
 SETS = f"{API}/document-sets"
 __all__ = ["app"]  # the fakes fixture (send_gate_support)
@@ -183,9 +186,19 @@ async def test_ac3_not_gated(client: httpx.AsyncClient, ws: Workspace, case: Cas
 # ---------------------------------------------------------------- AC4
 
 
+class _CoverPdf:
+    """A one-page PDF for the set's cover page (WeasyPrint isn't assumed on test machines, and the
+    HTML-only renderer is refused by the merge), as in the document-set tests."""
+
+    async def render(self, html: str) -> RenderedFile:
+        return RenderedFile(
+            data=pdf([["Document set cover"]]), mime_type="application/pdf", extension=".pdf"
+        )
+
+
 async def _merged_set(ws: Workspace, w: World, client: httpx.AsyncClient) -> dict[str, Any]:
-    """A document set with the CI, merged: the merged file is stored as the merge would (a
-    DOCUMENT_SET document on the shipment); the PDF rendering itself is the documents tests'."""
+    """A document set with the CI, merged by the real `POST /document-sets/{id}/merge` (PDFium
+    merge, stored as the set's DOCUMENT_SET document), as in `test_document_sets_api.py`."""
     created = ok(
         await client.post(
             SETS,
@@ -199,35 +212,26 @@ async def _merged_set(ws: Workspace, w: World, client: httpx.AsyncClient) -> dic
         ),
         201,
     )
-    content = uuid.uuid4().bytes
-    async with tenant_session(ctx(ws), ws.sessions) as s:
-        doc = Document(
-            tenant_id=ws.tenant_id,
-            lineage_id=uuid.uuid4(),
-            document_type_code="DOCUMENT_SET",
-            source="generated",
-            status="approved",
-            shipment_id=uuid.UUID(w.shipment["id"]),
-            storage_key=f"synthetic/{uuid.uuid4().hex}.pdf",
-            sha256=hashlib.sha256(content).hexdigest(),
-            mime_type="application/pdf",
-            size_bytes=len(content),
-            original_filename="buyer-set.pdf",
+    merged = ok(
+        await client.post(
+            f"{SETS}/{created['id']}/merge",
+            headers={**ws.headers(), "If-Match": f'W/"{created["version"]}"'},
         )
-        s.add(doc)
-        await s.flush()
-        await s.execute(
-            text(
-                "UPDATE document_sets SET status = 'merged', merged_document_id = :doc,"
-                " merged_at = now() WHERE id = :id"
-            ),
-            {"doc": doc.id, "id": uuid.UUID(created["id"])},
-        )
-        merged_id = str(doc.id)
-    return {**created, "merged_document_id": merged_id}
+    )
+    assert merged["status"] == "merged"
+    assert merged["merged_document_id"]
+    doc = ok(
+        await client.get(f"{API}/documents/{merged['merged_document_id']}", headers=ws.headers())
+    )
+    assert doc["document_type_code"] == "DOCUMENT_SET"
+    return merged
 
 
-async def test_ac4_document_set_with_the_ci(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_ac4_document_set_with_the_ci(
+    app: FastAPI, client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    app.dependency_overrides[get_pdf] = lambda: _CoverPdf()
+    app.dependency_overrides[get_document_renderer] = lambda: PdfiumRenderer()
     w = await gated_world(client, ws)
     s = await _merged_set(ws, w, client)
     url = f"{SETS}/{s['id']}/send"

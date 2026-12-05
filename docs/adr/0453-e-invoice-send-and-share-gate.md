@@ -27,12 +27,19 @@ when its document leaves the company.
 2. **A gated invoice** is a commercial invoice, issued (not draft, not cancelled), whose snapshot
    requires a reference, with no reference of that scheme recorded (blank, or recorded under
    another scheme; compared trimmed and case-insensitively).
-3. **An invoice document** is a current, not archived `CI` document whose shipment has at least
-   one gated invoice. Documents reach invoices only through the shipment (the CI prints the
-   invoice's number by the same link); with several invoices on one shipment, any gated one gates
-   the CI, because the CI can't say which one it prints. A merged document set (`DOCUMENT_SET`)
-   counts when any of its items is a CI of such a shipment; an item counts whatever its current
-   state, because the merged file already shows it.
+3. **An invoice document** is a `CI` document, in any state (current or an earlier, superseded
+   version, archived or not), whose shipment has at least one gated invoice. Documents reach
+   invoices only through the shipment (the CI prints the invoice's number by the same link); with
+   several invoices on one shipment, any gated one gates the CI, because the CI can't say which
+   one it prints. A merged document set (`DOCUMENT_SET`) counts when any of its items is a CI of
+   such a shipment, also whatever the item's state, because the merged file already shows it.
+   The ticket said "current, not archived CI only"; that was widened after review because an
+   earlier version prints the same invoice number and not every path refuses one: a person's
+   send refuses superseded and archived attachments before the gate, but an approval's
+   attachments (an automation's proposal, an approver's edit, or a proposal whose CI was
+   replaced after it was made) and a share link naming a superseded document are not checked for
+   state. A whole-shipment share link names the shipment's current, not archived CIs, because
+   those are what its page shows.
 4. **Gated paths (409 `e_invoice_reference_missing`):**
    - P1 a person's send (`POST /messages`, inbox replies, shipping instructions:
      `MessageService.send`), after the attachment checks and before `record_person_send`, so no

@@ -51,17 +51,17 @@ class EInvoiceSendGateRepository:
     ) -> dict[uuid.UUID, builtins.set[uuid.UUID]]:
         """Input id → the shipments of the commercial invoice documents it is or carries.
 
-        A direct id counts when it is a current, not archived CI document on a shipment. A
-        merged document set's id (`document_sets.merged_document_id`) counts through its items'
-        CI documents, whatever their state: the merged file already shows them. One query."""
+        A direct id counts when it is a CI document on a shipment, whatever its state: an earlier
+        (superseded) or archived version prints the same invoice number, and an approval's
+        attachments aren't refused for their state (#496 review, ADR 0453). A merged document
+        set's id (`document_sets.merged_document_id`) counts through its items' CI documents, also
+        whatever their state: the merged file already shows them. One query."""
         if not ids:
             return {}
         wanted = set(ids)
         direct = select(Document.id.label("input_id"), Document.shipment_id).where(
             Document.id.in_(wanted),
             Document.document_type_code == CI,
-            Document.is_current.is_(True),
-            Document.archived_at.is_(None),
             Document.shipment_id.is_not(None),
         )
         item = aliased(Document)

@@ -115,3 +115,16 @@ async def test_ac6_e_permission_answers_before_the_gate(
     assert await footprint(ws) == before
     # Without the download, the same member reaches the gate.
     assert_refusal(await _create(client, ws, _link(w), headers=no_approver), w, [w.ci["id"]])
+
+
+async def test_ac6_a_a_superseded_ci_is_still_refused(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A document-set link naming an earlier version of the CI (it prints the same invoice
+    number) is refused like the current one (#496 review)."""
+    w = await gated_world(client, ws)
+    current = await upload(client, ws, w.shipment["id"], "CI")
+    assert current["id"] != w.ci["id"]
+    before = await footprint(ws)
+    assert_refusal(await _create(client, ws, _link(w, [w.ci["id"]])), w, [w.ci["id"]])
+    assert await footprint(ws) == before
