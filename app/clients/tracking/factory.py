@@ -1,7 +1,7 @@
 """Tracking providers available in this process (ADR 0004, 0055). One registry per process.
 
-Terminal49 is enabled when `TERMINAL49_API_KEY` is set, ShipsGo when `SHIPSGO_API_KEY` is set, a DCSA endpoint when `DCSA_TNT_BASE_URL`
-is set, and the fake only in development and test. `TRACKING_PROVIDER` names the default for new
+Terminal49 is enabled when `TERMINAL49_API_KEY` is set, a DCSA endpoint when `DCSA_TNT_BASE_URL`
+is set, ShipsGo when `SHIPSGO_API_KEY` is set (#321), and the fake only in development and test. `TRACKING_PROVIDER` names the default for new
 subscriptions; in development/test it falls back to the fake when the named one isn't configured.
 """
 

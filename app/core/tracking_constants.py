@@ -16,6 +16,7 @@ class TrackingProviderName(StrEnum):
     FAKE = "fake"
     # --- #321 shipsgo
     SHIPSGO = "shipsgo"
+    # --- end #321 shipsgo
 
 
 class TrackingRefType(StrEnum):

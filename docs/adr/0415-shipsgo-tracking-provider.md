@@ -45,14 +45,18 @@ The `TrackingProvider` interface does not change: ShipsGo is a third adapter, se
    port, vessel, voyage and classifier, plus the time for an estimate: replays map to the same
    event, a corrected actual time does not duplicate it, a moved estimate is a new row (the
    schedule's history is kept, as for Terminal49).
-4. **Webhooks are signed, so they are accepted.** `X-Shipsgo-Webhook-Signature` is the hex
-   HMAC-SHA256 of the raw body under the webhook's Secret Key (`SHIPSGO_WEBHOOK_SECRET`). ShipsGo
-   calls validation optional; here a delivery with no configured secret, no header or a wrong
-   signature is refused (`WebhookRejectedError`, 401). The route `POST /webhooks/tracking/shipsgo`
-   already takes any registered provider, so `app/api/webhooks/tracking.py` is unchanged.
-   Only `OCEAN.SHIPMENTS.SHIPMENT_*` events are ingested; `…_DELETED` stops the subscription.
-   There is no timestamp in the signed data: replays are stopped by `event.id` (the delivery id)
-   in the webhook log. Polling remains the fallback (ShipsGo allows 100 requests a minute).
+4. **Polling only for now; the adapter can verify signed webhooks.** `X-Shipsgo-Webhook-Signature`
+   is the hex HMAC-SHA256 of the raw body under the webhook's Secret Key (`SHIPSGO_WEBHOOK_SECRET`).
+   The adapter verifies it (no secret, no header or a wrong signature is refused with
+   `WebhookRejectedError`) and maps `OCEAN.SHIPMENTS.SHIPMENT_*` events (`…_DELETED` stops the
+   subscription), and replays are stopped by `event.id`. **But the route is not open yet:**
+   `TrackingSyncService.webhook` looks the provider up in `WEBHOOK_SOURCES`
+   (`app/services/tracking_sync_service.py`), which lists only terminal49, dcsa and fake, and
+   `WebhookSource` has no ShipsGo value, so `POST /webhooks/tracking/shipsgo` answers 404
+   `provider_unknown`. Opening it needs a follow-up ticket: a `SHIPSGO` `WebhookSource`, the
+   `WEBHOOK_SOURCES` entry, any `webhook_events.source` CHECK widening, and a route-level test
+   (signed delivery 200, bad signature 401). This ticket does not touch services. Until then
+   polling carries every ShipsGo subscription (ShipsGo allows 100 requests a minute).
 5. **Not offered by ShipsGo:** last free day and vessel positions. Both stay empty for this
    provider (free-day alerts need Terminal49 or a manual date).
 6. **Database.** The provider name is a CHECK-constrained enum (ADR 0006): `shipsgo` is added to
@@ -69,6 +73,7 @@ The `TrackingProvider` interface does not change: ShipsGo is a third adapter, se
 
 ## Consequences
 
-Activation is an owner step: an API token, a webhook with its Secret Key on the dashboard pointing
-at `/api/v1/webhooks/tracking/shipsgo`, and confirmation of the per-shipment price. No default
+Activation is an owner step: an API token (`SHIPSGO_API_KEY`) and confirmation of the per-shipment
+price. Do not configure a ShipsGo dashboard webhook yet: it would only get 404s until the follow-up
+ticket above lands; `SHIPSGO_WEBHOOK_SECRET` is then set together with that webhook. No default
 changes: `TRACKING_PROVIDER` still defaults to `terminal49`.

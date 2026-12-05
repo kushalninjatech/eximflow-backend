@@ -372,6 +372,8 @@ class ShipsGoProvider:
 
     async def subscribe(self, request: TrackingRequest) -> SubscriptionAck:
         body: dict[str, Any] = {}
+        # ShipsGo requires 5-128 characters; our subscription ids are UUIDs (36), so a shorter
+        # ref only occurs in tests and is dropped rather than refused.
         if len(request.client_ref) >= 5:
             body["reference"] = request.client_ref[:128]
         if request.carrier_scac and _CARRIER.match(request.carrier_scac.upper()):
@@ -396,6 +398,8 @@ class ShipsGoProvider:
         doc = _obj(_safe_json(response)) if response.status_code == 409 else self._check(response)
         sid = _str(_obj(doc.get("shipment")).get("id"))
         if sid is None:
+            # Retryable on purpose: a 409 or 200 without a shipment is an odd answer, not a
+            # verdict on the reference, so the next attempt may succeed.
             raise TrackingError("shipsgo returned no shipment id")
         # A new shipment is INPROGRESS until ShipsGo has found it at the carrier.
         return SubscriptionAck(external_id=sid, status=SubscriptionStatus.AWAITING)
