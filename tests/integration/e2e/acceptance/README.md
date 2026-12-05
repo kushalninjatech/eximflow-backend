@@ -39,8 +39,8 @@ uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py -k "[HK]"
 error, so a typo never gives you an empty green run. Cases run in code order, each in its own
 freshly signed-up workspace, so the order doesn't change any result.
 
-Today a full run gives `32 passed, 2 xfailed`. Each case passes the 16 steps, and step 10c (what
-the invoice carries) is a strict xfail on the invoice-tax gap; see `ci_checks` below.
+Today a full run gives `34 passed`. Each case passes all 17 steps, including step 10c (what
+the invoice carries); see `ci_checks` below.
 
 ## Add a home country
 
@@ -152,7 +152,7 @@ Step 11 has four forms, and `test_cases.py` covers the two that IN and DE don't 
 
 | Field | Type | Meaning | Example |
 |---|---|---|---|
-| `ci_checks` | `CiChecks(tax_treatment, evidence_task, gap=INVOICE_TAX_GAP)` | **Required.** What the step-10 commercial invoice must carry in this country. `tax_treatment` is the treatment code it is issued under (`None`: the pack states none), and must also appear in the finalise snapshot. `evidence_task` says whether a "Collect proof of export" task opens for it. Step 10c checks both. The product doesn't do this yet (E06 #53, #60, #69), so `gap` defaults to the strict `xfail("E06-#53/#60/#69: …")`, and the gap shows in every case's run. When that work lands, the default comes off in `case.py`, in one place for every case. Nothing after 10c needs it, so the xfail hides no other step. | `CiChecks("EXPORT_LUT", evidence_task=True)`; DE: `CiChecks("EXPORT_EXEMPT", evidence_task=True)` |
+| `ci_checks` | `CiChecks(tax_treatment, evidence_task, gap=None)` | **Required.** What the step-10 commercial invoice must carry in this country. `tax_treatment` is the treatment code it is issued under (`None`: the pack states none), and must also appear in the finalise snapshot. `evidence_task` says whether a "Collect proof of export" task opens for it. Step 10c checks both. The invoice-tax work (E06 #53, #60, #69) has landed, so `gap` defaults to `None`. A case whose country still lacks something here sets `gap=xfail("<gap id>: …")` (strict). Nothing after 10c needs the step, so such an xfail hides no other step. | `CiChecks("EXPORT_LUT", evidence_task=True)`; DE: `CiChecks("EXPORT_EXEMPT", evidence_task=True)` |
 | `pack_facts` | `PackFacts(tax_treatment, treatment_evidence, ci_languages)` | **Pack facts the case expects.** Step 7 checks them against `GET /country-packs/{country}`, not against the invoice. `tax_treatment` is an export treatment code the pack must state (`None`: the pack states no export treatment). `treatment_evidence` says whether that treatment carries an evidence rule; the check runs both ways. `ci_languages` are the languages the pack's `CI` document-language rule requires (`()`: none). Every field defaults to "not checked" (`UNCHECKED`), which is what IN and DE use. | `PackFacts(tax_treatment="EXPORT_LUT", treatment_evidence=True)` |
 
 ### Step marks

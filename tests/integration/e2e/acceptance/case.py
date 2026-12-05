@@ -223,8 +223,9 @@ class PackFacts:
         return self.tax_treatment is not UNCHECKED or self.ci_languages is not UNCHECKED
 
 
-# The product doesn't put a tax treatment on the invoice or open a proof-of-export task yet:
-# invoice tax treatment (#53), the finalise checks (#60), the evidence tasks (#69).
+# The gap step 10c carried until the invoice-tax work landed: invoice tax treatment (#53), the
+# finalise checks and snapshot (#60), the evidence tasks (#69). Closed; kept for a case that
+# needs it again.
 INVOICE_TAX_GAP = xfail("E06-#53/#60/#69: invoice tax treatment and proof-of-export task")
 
 
@@ -232,12 +233,12 @@ INVOICE_TAX_GAP = xfail("E06-#53/#60/#69: invoice tax treatment and proof-of-exp
 class CiChecks:
     """What the commercial invoice (the step-10 invoice record) must carry in this country
     (step 10c): the tax treatment it is issued under and, when that treatment needs proof of
-    export, the evidence task. `gap` keeps the step a strict xfail until the invoice-tax work
-    lands; then the default comes off here, in one place, for every case."""
+    export, the evidence task. `gap` makes the step a strict xfail for one case; the invoice-tax
+    work (#53, #60, #69) has landed, so no case carries it by default."""
 
     tax_treatment: str | None  # the treatment code on the invoice; None: the pack states none
     evidence_task: bool  # a "Collect proof of export" task opens for the invoice
-    gap: XFail | None = INVOICE_TAX_GAP
+    gap: XFail | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
