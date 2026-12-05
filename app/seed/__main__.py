@@ -66,7 +66,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="demo only: comma-separated seed modules to run (the core workspaces still seed first)",
     )
     args = parser.parse_args(argv)
-    only = {k.strip() for k in args.only.split(",") if k.strip()} if args.only else None
+    only = {k.strip() for k in args.only.split(",") if k.strip()} if args.only is not None else None
+    if only is not None and not only:
+        parser.error("--only needs at least one module key")
     if only is not None and args.dataset != "demo":
         parser.error("--only applies to the demo dataset")
     if only:

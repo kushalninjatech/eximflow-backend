@@ -7,9 +7,9 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
+from app.seed import modules
 from app.seed.__main__ import main
 from app.seed.demo import DemoWorld
-from app.seed.modules import MODULES
 from app.seed.modules.base import DemoWorkspace, SeedContext, SeedModule
 from app.seed.modules.runner import SKIPPED, UnknownModuleError, module_rng, run_modules
 
@@ -112,7 +112,9 @@ async def test_ac4_resume_after_failure() -> None:
     assert created == {"meridian-1", "meridian-2"}
 
 
-async def test_ac5_only_and_unknown_key(capsys: pytest.CaptureFixture[str]) -> None:
+async def test_ac5_only_and_unknown_key(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     log: list[Any] = []
     a, _ = _module("a_mod", ("meridian",), log)
     b, _ = _module("b_mod", ("meridian",), log)
@@ -121,12 +123,9 @@ async def test_ac5_only_and_unknown_key(capsys: pytest.CaptureFixture[str]) -> N
         await _run([a, b], _Markers(), only={"nope"})
     assert "unknown seed module 'nope'; known: a_mod, b_mod" in str(exc.value)
     # The CLI exits with code 2 before touching the database.
-    MODULES.append(a)
-    try:
-        with pytest.raises(SystemExit) as stop:
-            main(["demo", "--only", "nope"])
-    finally:
-        MODULES.remove(a)
+    monkeypatch.setattr(modules, "MODULES", [a])
+    with pytest.raises(SystemExit) as stop:
+        main(["demo", "--only", "nope"])
     assert stop.value.code == 2
     assert "known: a_mod" in capsys.readouterr().err
 
@@ -158,3 +157,28 @@ async def test_ac7_refuses_outside_development(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("app.seed.modules.runner.get_settings", lambda: _Prod())
     with pytest.raises(ConfigError):
         await _run([], _Markers())
+
+
+def test_ac6_modules_do_not_import_repositories() -> None:
+    """AC6: seed modules look records up through the API; only the runner (event markers) and
+    the workspace resolver (tenant lookup) may touch repositories."""
+    import ast
+    from pathlib import Path
+
+    allowed = {"runner.py", "workspaces.py"}
+    root = Path(modules.__file__).parent
+    offenders = []
+    for path in sorted(root.glob("*.py")):
+        if path.name in allowed:
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            names = (
+                [node.module or ""]
+                if isinstance(node, ast.ImportFrom)
+                else [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else []
+            )
+            if any(n == "app.repositories" or n.startswith("app.repositories.") for n in names):
+                offenders.append(path.name)
+    assert not offenders

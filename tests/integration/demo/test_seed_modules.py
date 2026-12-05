@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, ClassVar
 
 import pytest
@@ -13,59 +14,75 @@ from app.seed.modules.runner import SKIPPED, run_modules
 from app.seed.modules.workspaces import DEMO_WORKSPACES, resolve_workspaces
 
 
-class TaggedModule:
-    """Reads the core data through the API (the shared test database must stay unchanged)."""
+def _tagged(key: str) -> type:
+    class TaggedModule:
+        """Reads the core data through the API; only its marker event is written."""
 
-    key: ClassVar[str] = "test_tagged"
-    workspaces: ClassVar[tuple[str, ...]] = ("meridian", "nordhafen")
+        workspaces: ClassVar[tuple[str, ...]] = ("meridian", "nordhafen")
 
-    async def run(self, ctx: SeedContext) -> int:
-        assert await ctx.refs.parties()
-        assert (await ctx.refs.users())["owner"]["role"] == "owner"
-        return 1
+        async def run(self, ctx: SeedContext) -> int:
+            assert await ctx.refs.parties()
+            assert (await ctx.refs.users())["owner"]["role"] == "owner"
+            return 1
+
+    TaggedModule.key = key  # type: ignore[attr-defined]
+    return TaggedModule
 
 
-class LateModule(TaggedModule):
-    key: ClassVar[str] = "test_late"
-    workspaces: ClassVar[tuple[str, ...]] = ("meridian",)
+def _late(key: str) -> type:
+    class LateModule:
+        workspaces: ClassVar[tuple[str, ...]] = ("meridian",)
 
-    async def run(self, ctx: SeedContext) -> int:
-        assert "EXP-0409" in await ctx.refs.shipments()
-        assert await ctx.refs.products()
-        assert await ctx.refs.sales_orders()
-        return 0
+        async def run(self, ctx: SeedContext) -> int:
+            assert "EXP-0409" in await ctx.refs.shipments()
+            assert await ctx.refs.products()
+            assert await ctx.refs.sales_orders()
+            return 0
+
+    LateModule.key = key  # type: ignore[attr-defined]
+    return LateModule
 
 
 @pytest.fixture
 def registered(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Registry with one fresh module: a unique key per test, so no test depends on run order
+    or on markers another test left in the shared database."""
     from app.seed import modules
 
-    monkeypatch.setattr(modules, "MODULES", [TaggedModule])
+    tagged = _tagged(f"test_tagged_{uuid.uuid4().hex[:8]}")
+    monkeypatch.setattr(modules, "MODULES", [tagged])
     return modules.MODULES
 
 
 async def test_ac1_modules_run_after_core(
     demo: list[DemoReport], demo_world: DemoWorld, registered: Any
 ) -> None:
+    # The container database is shared and already holds the core demo (the `demo` fixture), so
+    # a truly empty database cannot be had here; this proves a module runs after the core in
+    # the same seed_demo call (the core is a no-op, the module still runs).
+    key = registered[0].key
     reports = await seed_demo(demo_world.sessions, world=demo_world)
     assert [r.already_seeded for r in reports] == [True, True]  # the core was a no-op
-    assert [r.modules for r in reports] == [{"test_tagged": 1}, {"test_tagged": 1}]
+    assert [r.modules for r in reports] == [{key: 1}, {key: 1}]
     # A second run creates nothing: every module reports -1 and the core test still holds.
     again = await seed_demo(demo_world.sessions, world=demo_world)
-    assert [r.modules for r in again] == [{"test_tagged": SKIPPED}, {"test_tagged": SKIPPED}]
+    assert [r.modules for r in again] == [{key: SKIPPED}, {key: SKIPPED}]
 
 
 async def test_ac3_new_module_runs_on_seeded_db(
     demo: list[DemoReport], demo_world: DemoWorld, registered: Any
 ) -> None:
+    first_key = registered[0].key
     workspaces = await resolve_workspaces(demo_world.sessions)
-    await run_modules(demo_world, workspaces, now=None)  # the first module is now marked
-    registered.append(LateModule)
+    first = await run_modules(demo_world, workspaces, now=None)  # marks the first module
+    assert first == {first_key: {"meridian": 1, "nordhafen": 1}}
+    late = _late(f"test_late_{uuid.uuid4().hex[:8]}")
+    registered.append(late)
     result = await run_modules(demo_world, workspaces, now=None)
-    assert result["test_tagged"] == {"meridian": SKIPPED, "nordhafen": SKIPPED}
-    assert result["test_late"] == {"meridian": 0}
-    only = await run_modules(demo_world, workspaces, only={"test_late"}, now=None)
-    assert only == {"test_late": {"meridian": SKIPPED}}
+    assert result[first_key] == {"meridian": SKIPPED, "nordhafen": SKIPPED}
+    assert result[late.key] == {"meridian": 0}
+    only = await run_modules(demo_world, workspaces, only={late.key}, now=None)
+    assert only == {late.key: {"meridian": SKIPPED}}
 
 
 async def test_ac7_refuses_outside_dev(
