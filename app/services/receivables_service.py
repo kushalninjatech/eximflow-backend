@@ -176,6 +176,14 @@ class ReceivablesService:
         await InvoiceTaxService.on(self._ctx, self._r.invoices.db).stamp_on_create(
             invoice, data.tax_treatment_code, given="tax_treatment_code" in data.model_fields_set
         )
+        # --- #60 invoice tax: issued on create, so the finalise checks run here too.
+        if not draft:
+            from app.services.invoice_tax.checks import InvoiceTaxGate
+
+            await InvoiceTaxGate(self._ctx, self._r.invoices.db).issue(
+                invoice, taken_on=tenant_today(tenant)
+            )
+            await self._r.invoices.flush()
         event = "invoice.drafted" if draft else "invoice.issued"
         if not draft:
             await schedule_collection(self._ctx, self._l, invoice, tenant)

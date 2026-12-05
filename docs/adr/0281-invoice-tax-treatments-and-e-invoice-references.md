@@ -103,3 +103,54 @@ stay out of scope until a ticket adds tax lines.
   person sees why instead of silently getting another treatment.
 - A treatment chosen on a draft is not re-checked when the issue date or buyer later changes; the
   finalise checks (wave 1) validate it against the snapshot they take.
+
+## Amendment: finalise checks (#60, 2026-12-05)
+
+1. **Where.** `POST /invoices/{id}/finalize` runs the checks after its existing checks (status,
+   order, shipment, screening holds) and after applying the `issue_date` it was given, before the
+   invoice is numbered. `POST /invoices` with `draft=false` runs the same checks after storing the
+   treatment. The pure part is `app/services/invoice_tax/checks.py` (`problems`,
+   `treatment_required`, `e_invoice_requirement`, `e_invoice_reference_problem`, `snapshot`); its
+   `InvoiceTaxGate` loads the inputs, with the seller pack from `InvoiceTaxService.seller` (the
+   same pack the treatment was stamped from). A refusal rolls the whole write back: no number is
+   used and no issued invoice is created.
+2. **What refuses, in order.** Treatment present (when required, §4) → every
+   `required_registrations` code held by the invoice's legal entity, not archived, with
+   `valid_from <= issue_date <= valid_to` (open-ended where null; any location of the entity) →
+   every `buyer_ids` type on the buyer party, accepted by the **buyer's** country pack
+   (`assess_tax_id`, not `invalid`). **A missing e-invoice reference never refuses finalise or
+   issued create** (orchestrator decision on #60, 2026-12-05): finalise is what numbers the
+   invoice, and every scheme builds its id from that number or issues it with it, so the reference
+   can't exist before. A person records it on the open invoice (§8). The pure
+   `e_invoice_reference_problem` (`e_invoice_reference_missing` + `scheme`) is kept for the gate
+   that refuses to send or share an invoice without its reference (a follow-up ticket).
+3. **One 422.** Every unmet condition is returned together: `invoice_tax_requirements_unmet`,
+   `details.problems[]` with `kind` `treatment_missing`, `registration_missing`,
+   `registration_expired` (+ `valid_to`, the latest end date of that type before the issue date),
+   `buyer_id_missing` or `buyer_id_invalid` (+ `value` as stored). A registration that hasn't
+   started yet on the issue date is `registration_missing`. Every problem that comes from a
+   treatment also carries `fact_status` and `verify`: a `to_verify` rule still refuses and says
+   it is a rule to verify (ADR 0230 §6).
+4. **Treatment missing.** Only when the seller pack states tax treatments in force on the (final)
+   issue date for the invoice's direction, and either a code is stored that is no longer one of
+   them (a pack change since the draft: the person picks again) or one of them applies to this
+   buyer and destination. A supply none of them covers (a domestic sale, a sale to a buyer in
+   another member state without a VAT id) is one the pack states nothing for: it finalises as
+   before, with no snapshot, like a pack with no treatments.
+5. **Proformas.** A proforma (`kind=proforma`) isn't the supply's tax invoice: the registrations,
+   the buyer-id rules and the e-invoice reference attach to the commercial invoice. Issuing a
+   proforma runs **no** refusal checks, but still writes the snapshot of its treatment when it
+   has one (#66 prints its legend), with `e_invoice: null`.
+6. **Destination is not re-checked.** A supply to a special zone is never inferred (§3, §6), so a
+   person may issue an `abroad`/`special_zone` treatment to a `domestic` buyer; the finalise
+   checks enforce the treatment's stated conditions (registrations, buyer ids), which is where
+   buyer registration is re-checked.
+7. **Snapshot.** On success `invoices.tax_treatment` =
+   `{code, name, effect, legal_basis, legend, legend_verbatim, status, sources, taken_on,
+   e_invoice}`; `taken_on` is the tenant's date at issue. `e_invoice` is
+   `{"scheme": "IRN", "label": "IRN", "required": true}` when the treatment names a scheme and the
+   entity is in scope of it on the issue date (`EInvoicingService.in_scope`, the stated answer),
+   else `null`; the label is the seller pack's `reference_label` for the scheme, falling back to
+   the scheme code. It is a fact as of issue; whether the reference is recorded yet is read from
+   `e_invoice_reference`. The API's `TaxTreatmentSnapshot` keeps the keys of §1 (`taken_on` and
+   `e_invoice` are stored, not yet returned).

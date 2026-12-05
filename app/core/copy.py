@@ -7945,6 +7945,17 @@ EVENT_LINES.update(BANK_GUARANTEE_EVENTS)
 TIMER_KIND_LABELS.update({"guarantee_deadline": "a bank guarantee reaching a deadline"})
 
 
+# --- #60 invoice finalise tax checks (ADR 0281 amendment)
+PAYMENTS.update(
+    {
+        "invoice_tax_requirements_unmet": (
+            "This invoice can't be issued under its tax treatment yet. Fix each problem listed "
+            "(the treatment, a registration or the buyer's tax id) and issue it again."
+        ),
+    }
+)
+
+
 # --- #69 proof-of-export evidence tasks from the invoice's tax treatment
 EVIDENCE_TASKS: Final[dict[str, str]] = {
     "title": "Collect proof of export for {ref}",

@@ -294,6 +294,7 @@ class MeridianSeeder:
             await self._numbering_defaults()
             await self._orders()
             await self._shipments()
+            await self._lut()
             await self._invoices_and_payments()
 
             from app.seed.demo_flows import DemoFlows
@@ -757,6 +758,19 @@ class MeridianSeeder:
             return
         await self.milestone(sid, "DELIVERED", eta + timedelta(days=3))
         # Closing waits for the money and the e-BRC (DemoFlows.closing).
+
+    # ---------------------------------------------------------------- #60 LUT for the invoices
+    async def _lut(self) -> None:
+        """The demo exports under LUT (the IN pack's default export treatment), so the company holds
+        a live LUT for this financial year (1 Apr - 31 Mar) before it issues invoices (#60's
+        finalise checks). Synthetic ARN; filed once."""
+        if (await self.api.get("registrations", type_code="LUT"))["items"]:
+            return
+        fy_end = date(self.today.year + (1 if self.today.month >= 4 else 0), 3, 31)
+        await self.api.post(
+            "registrations",
+            {"type_code": "LUT", "number": "AD2703260000301", "valid_to": fy_end.isoformat()},
+        )
 
     # ---------------------------------------------------------------- invoices and payments
 

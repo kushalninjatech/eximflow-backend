@@ -365,18 +365,24 @@ def test_step_of_names_a_step_by_its_test_prefix() -> None:
 # ---------------------------------------------------------------- step 10c: what the invoice carries
 
 
-def test_every_case_states_its_invoice_checks_and_they_wait_on_the_invoice_tax_gap() -> None:
+def test_every_case_states_its_invoice_checks_and_step_10c_runs_unmarked() -> None:
     assert IN_CASE.ci_checks == CiChecks("EXPORT_LUT", evidence_task=True)
     assert DE_CASE.ci_checks == CiChecks("EXPORT_EXEMPT", evidence_task=True)
     assert INVOICE_TAX_GAP.gap_id.startswith("E06-#53/#60/#69")
     for case in (IN_CASE, DE_CASE):
-        [mark] = pytest_marks(case, "step_10c", case.ci_checks.gap)
-        assert mark.kwargs == {"reason": INVOICE_TAX_GAP.gap_id, "strict": True}
-    # Every case gets the strict xfail on step 10c, from its ci_checks.
+        assert case.ci_checks.gap is None
+        assert pytest_marks(case, "step_10c", case.ci_checks.gap) == ()
+    # The invoice-tax work landed (#53, #60, #69): no case's step 10c is marked by default.
     [parametrize] = [m for m in getattr(acceptance, STEP_10C).pytestmark if m.name == "parametrize"]
     for param in parametrize.args[1]:
-        [mark] = param.marks
-        assert mark.kwargs == {"reason": INVOICE_TAX_GAP.gap_id, "strict": True}, param.id
+        assert not param.marks, param.id
+
+
+def test_a_case_can_still_mark_step_10c_with_the_invoice_tax_gap() -> None:
+    gapped = replace(IN_CASE, ci_checks=CiChecks("EXPORT_LUT", evidence_task=True,
+                                                 gap=INVOICE_TAX_GAP))  # fmt: skip
+    [mark] = pytest_marks(gapped, "step_10c", gapped.ci_checks.gap)
+    assert mark.kwargs == {"reason": INVOICE_TAX_GAP.gap_id, "strict": True}
 
 
 def test_a_case_with_the_invoice_tax_gap_closed_runs_step_10c_unmarked() -> None:
