@@ -46,3 +46,14 @@ E_INVOICE: Final = (
 )
 
 RESIDENCY: Final = Residency(suggested_cells=("me-1",))
+
+# --- #498 e-invoice reference (proposal for the expert; the verified E_INVOICE row is not edited)
+# TODO(verify): ETA UUID is the e-invoice reference: propose reference_label="ETA UUID" and
+# reference_pattern [A-Za-z0-9]{26} for ETA_E_INVOICE. It is the document uuid the ETA returns in
+# acceptedDocuments when a submission is accepted ("Unique document ID assigned by eInvoicing. 26
+# Latin alphanumeric symbols", e.g. TZRKK8MFZCPSTW9XCYWBMKME11). The 64-character hash "uuid" in
+# the SDK belongs to e-receipts, not invoices. Still to verify: whether the uuid can exist before
+# the invoice is issued, and the submission deadline.
+# Sources (read 2026-12-05): https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/ ;
+# https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/
+# --- end #498

@@ -391,6 +391,34 @@ E_INVOICE: Final = (
     ),
 )
 
+# --- #518 MX proof of export: consequence and no-deadline sources. diputados.gob.mx timed out; read
+# 2026-12-05 on the Internet Archive's copies: Ley del IVA arts. 29 fr. I and 30 last paragraph
+# (last reform DOF 12-11-2021); Reglamento de la Ley del IVA art. 57 and ch. VI (last reform DOF
+# 25-09-2014); Ley Aduanera arts. 36, 36-A fr. II a) and 103 third paragraph (last reform DOF
+# 19-11-2025; the copies of 2026-10-30, named in the ticket, and of 2026-11-15, already cited
+# above, have the same text). The provenance carries the pack's read marker (READ_ON) only: the MX
+# pack tests take every other source to be a URL, so the 2026-12-05 read date is recorded here and
+# in the register entry MX-EXPORT-EVIDENCE.
+_RLIVA: Final = "https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf"
+_RLIVA_COPY: Final = (
+    "https://web.archive.org/web/20261126163404/https://www.diputados.gob.mx/LeyesBiblio/regley/"
+    "Reg_LIVA_250914.pdf"
+)
+_LADUA_COPY_EVIDENCE: Final = (
+    "https://web.archive.org/web/20261030081859/http://www.diputados.gob.mx/LeyesBiblio/pdf/"
+    "LAdua.pdf"
+)
+_EVIDENCE_SOURCES: Final = (
+    LIVA,
+    LIVA_COPY,
+    _RLIVA,
+    _RLIVA_COPY,
+    LADUA,
+    LADUA_COPY,
+    _LADUA_COPY_EVIDENCE,
+)
+# --- end #518
+
 TAX_TREATMENTS: Final = (
     TaxTreatment(
         code="EXPORT_ZERO_RATE",
@@ -411,17 +439,28 @@ TAX_TREATMENTS: Final = (
             "fiscal is stated on it (RGCE 2026 rule 3.1.38).",
         ),
         # The pedimento proves the definitive export LIVA art. 29 fr. I zero-rates, and carries the
-        # CFDI's folio fiscal (RGCE 2026 rule 3.1.38). No source read gives a deadline for it.
+        # CFDI's folio fiscal (RGCE 2026 rule 3.1.38). #518: no deadline for it in LIVA arts. 29-31
+        # or RLIVA ch. VI (arts. 57-70); the consequence cites LIVA art. 30, RLIVA art. 57 and
+        # Ley Aduanera art. 103 (read 2026-12-05, see _EVIDENCE_SOURCES).
+        # TODO(verify): the RMF 2026 was not searched for a deadline to obtain the export proof.
         evidence=EvidenceRule(
             documents=("CUSTOMS_DEC",),
             deadline=None,
+            consequence=(
+                "The 0% rate applies only once the export is definitive; the IVA refund for "
+                "exported goods is due only when the export is completed (LIVA art. 30; RLIVA "
+                "art. 57); goods that return must repay the export's tax benefits before release "
+                "(Ley Aduanera art. 103)."
+            ),
             provenance=to_verify(
-                *sources(LIVA, LIVA_COPY, _RGCE_2026, _RGCE_2026_COPY),
+                *sources(_RGCE_2026, _RGCE_2026_COPY, *_EVIDENCE_SOURCES),
                 what=(
-                    "Tax adviser, Mexico: confirm that the export pedimento (clave A1), stating "
-                    "the CFDI's folio fiscal, is the proof of the definitive export that LIVA "
-                    "art. 29 fr. I taxes at 0% (RGCE 2026 rule 3.1.38), and whether any deadline "
-                    "applies to obtaining it."
+                    "Tax adviser, Mexico: the export pedimento, stating the CFDI's folio fiscal "
+                    "(RGCE 2026 rule 3.1.38), is taken as the proof of the definitive export LIVA "
+                    "art. 29 fr. I taxes at 0%; no deadline to obtain it was found in LIVA arts. "
+                    "29-31 or RLIVA ch. VI. Confirm that the RMF sets none, and confirm the "
+                    "consequence wording (LIVA art. 30, RLIVA art. 57, Ley Aduanera art. 103). "
+                    "The pedimento clave A1 comes from Anexo 22 RGCE, which was not read."
                 ),
             ),
         ),

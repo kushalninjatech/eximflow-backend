@@ -517,7 +517,6 @@ items:
     expert: tax adviser
     anchors:
       - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE"}
-      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
   - id: MX-CFDI
     country: MX
     topic: CFDI 4.0 and its folio fiscal
@@ -1329,10 +1328,10 @@ items:
   - id: EU-IT-SDI
     country: EU
     topic: Italy's SDI e-invoicing and cross-border data
-    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters."
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
     why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
-    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Specifiche tecniche (Allegato A) v1.6 (https://www.agenziaentrate.gov.it/portale/documents/20143/2370834/Allegato+A+-+Specifiche+tecniche+vers+1.6.pdf/a9917ec2-29a3-4f4a-a7d0-93af96fcaad5); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203). All read 2026-12-04."
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:SDI:IT"}
@@ -3589,6 +3588,71 @@ items:
     anchors:
       - {path: app/packs/za/facts.py, text: "the ZA export proof window is 90 days after the 90-day export deadline"}
   # --- end #521
+  # --- #518 MX proof of export: consequence and no-deadline sources
+  - id: MX-EXPORT-EVIDENCE
+    country: MX
+    topic: Proof of a zero-rated export (pedimento) and what happens without it
+    assumed: The export pedimento (CUSTOMS_DEC) is the proof of the definitive export that LIVA art. 29 fr. I taxes at 0%; no deadline to obtain it was found in LIVA arts. 29-31 or RLIVA ch. VI (arts. 57-70), and the RMF 2026 was not searched for one; without it the 0% rate does not apply, since the export must be definitive, the IVA refund for exported goods is due only once the export is completed (LIVA art. 30 last paragraph; RLIVA art. 57, once all the acts and formalities of the definitive export are concluded), and goods that return must repay the export's tax benefits before release (Ley Aduanera art. 103 third paragraph). The pedimento clave A1 comes from Anexo 22 RGCE, which was not read.
+    used_in: The "Collect proof of export" task for Mexican export invoices (invoice-tax, #69), its detail line "If missing".
+    why: A deadline in the RMF would leave the task without a due date, and wrong consequence wording misleads the user on the IVA at stake.
+    source: Ley del IVA arts. 29 fr. I and 30, last reform DOF 12-11-2021 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf, copy https://web.archive.org/web/20261126163402/https://www.diputados.gob.mx/LeyesBiblio/pdf/LIVA.pdf); Reglamento de la Ley del IVA art. 57 and ch. VI, last reform DOF 25-09-2014 (https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf, copy https://web.archive.org/web/20261126163404/https://www.diputados.gob.mx/LeyesBiblio/regley/Reg_LIVA_250914.pdf); Ley Aduanera arts. 36, 36-A fr. II a) and 103, last reform DOF 19-11-2025 (https://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, copy https://web.archive.org/web/20261030081859/http://www.diputados.gob.mx/LeyesBiblio/pdf/LAdua.pdf, same text as the copy of 2026-11-15 cited for MX customs); RGCE 2026 rule 3.1.38 (read 2026-12-04, see MX-EXPORT-ZERO-RATE). diputados.gob.mx timed out; the archive copies were read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MX:tax_treatment:EXPORT_ZERO_RATE:evidence"}
+      - {path: app/packs/mx/facts.py, text: "the RMF 2026 was not searched for a deadline to obtain the export proof"}
+  # --- end #518
+  # --- #498 e-invoice references
+  - id: AE-E-INVOICE-REFERENCE
+    country: AE
+    topic: The UAE e-invoice reference and its label
+    assumed: "Proposed for UAE_E_INVOICE: reference_label=\"UUID (BTAE-07)\", no pattern. The FTA issues no identifier; the PINT AE UUID (BTAE-07, cbc:UUID, 1..1, \"Globally unique identifier for the invoice\") is generated by the ASP for every e-invoice. Not IBT-001 (our own invoice number) and not an ASP message id. Also proposed: a note that exports to a buyer without a Peppol id use endpoint 0235:9900000099."
+    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
+    why: Without a label the invoice asks for the scheme's name, and users may record their own invoice number or an ASP message id instead of the UUID.
+    source: "UAE Electronic Invoicing Guidelines V 2.1 (https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf): §3 glossary (UUID, a unique 128-bit number), §5.1 steps 8-10 (Corner 5 only sends electronic confirmation), §5.2 row 7 (Generating a UUID for every Electronic Invoice: ASP), §10 scenario 8 (exports, 0235:9900000099); PINT AE Billing 1.0.4 BTAE-07 (https://docs.peppol.eu/poac/ae/pint-ae/trn-invoice/semantic-model/btae-07/), no format rule stated. Both read 2026-12-05. The verified row is changed only on an owner decision (PR #486 pattern)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ae/facts.py, text: "UUID (BTAE-07) is the e-invoice reference"}
+  - id: EG-E-INVOICE-REFERENCE
+    country: EG
+    topic: The Egyptian e-invoice reference, its label and shape
+    assumed: "Proposed for ETA_E_INVOICE: reference_label=\"ETA UUID\", pattern [A-Za-z0-9]{26}. It is the document uuid that the ETA returns in acceptedDocuments when a submission is accepted (\"Unique document ID assigned by eInvoicing. 26 Latin alphanumeric symbols\", e.g. TZRKK8MFZCPSTW9XCYWBMKME11; longId is 42 characters). The 64-character hash uuid in the SDK belongs to e-receipts, not invoices. Still to verify: whether the uuid can exist before the invoice is issued, and the submission deadline."
+    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
+    why: Without a label and shape the invoice accepts any text, including the internal id or the 42-character longId.
+    source: "ETA SDK, Submit Documents (https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/): acceptedDocuments uuid, 26 Latin alphanumeric symbols; Receipt issuance FAQ (https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/): the receipt uuid is a 64-character hash. Both read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/eg/facts.py, text: "ETA UUID is the e-invoice reference"}
+  - id: VN-E-INVOICE-DECREE-254
+    country: VN
+    topic: The e-commercial invoice under Decree 254/2026 and its reference
+    assumed: "No label: no per-invoice government identifier was found for the e-commercial invoice. Proposed: unlink EXPORT_ZERO_RATED.e_invoice (or have #192 restate the scheme). The row is stale: it cites Decree 123/2020 as amended by Decree 70/2025, and Decree 254/2026 art. 43(2)(a) and (c) repealed both from 1 Jul 2026. Under Decree 254/2026, art. 8(3) defines the e-commercial invoice for exporters who meet the condition of sending commercial-invoice data electronically to the tax authority; otherwise they choose an e-VAT or e-sales invoice. Art. 6(3)(c) lets exporters use an e-commercial, e-VAT or e-sales invoice, issued at the time in art. 9(1). Art. 12 has the tax authority give a code only to invoices with a tax-authority code. Still to verify: whether an e-commercial invoice ever carries a tax-authority code, and the issue deadline under art. 9(1) (the row says next working day after customs clearance)."
+    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
+    why: The row cites repealed decrees and links exports to a scheme with no reference to record, so an export invoice may ask for a reference that doesn't exist.
+    source: "Decree 254/2026/ND-CP of 30 Jun 2026, the government portal's signed PDF (https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf), a scan read page by page: art. 6(3)(c) p. 11, art. 8(3) p. 15, art. 12 p. 23, art. 43 p. 46; listing (https://vanban.chinhphu.vn/?pageid=27160&docid=218689). PDF read 2026-12-05; listing read 2026-12-05 by the ticket's spec pass (it answered 504 on this ticket's re-read)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/vn/facts.py, text: "Decree 254/2026 repealed Decrees 123/2020 and 70/2025"}
+  - id: IN-IRN-PATTERN
+    country: IN
+    topic: The shape of the IRN
+    assumed: "Proposed for IRN: reference_pattern=[0-9a-fA-F]{64}. FORM GST INV-01 field 1.1 IRN is \"String (Length: 64)\", generated by the IRP (\"e-invoice is valid only when it has the IRN\"), and the IRN is the hash the IRP computes. The official sample is 64 lower-case hex characters. Still to verify: that INV-01 v1.1 is still the current schema."
+    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
+    why: Without a pattern the invoice accepts the acknowledgement number or a typo as the IRN.
+    source: "Notification 60/2020-Central Tax of 30 Jul 2020, FORM GST INV-01 field 1.1 (https://www.gstcouncil.gov.in/sites/default/files/2024-05/notfctn-60-central-tax-english-2020.pdf); GST e-Invoice System Detailed Overview v1.2 (https://einvoice1.gst.gov.in/Documents/GST_eInvoiceSystemDetailedOverview.pdf): \"The hash computed by IRP will become the IRN\"; sample JSON (https://einvoice1.gst.gov.in/Documents/SampleJson.json): Irn afdcc32a0eaa3a054cffcd251884d3e3f4f726b75c8943e7d35fbabc82f05d8a. All read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/facts.py, text: "IRN is 64 hexadecimal characters"}
+  - id: IN-IRN-SEZ-SUPPLIES
+    country: IN
+    topic: Supplies to SEZ units under the IRN scheme
+    assumed: "Proposed: add SPECIAL_ZONE to the IRN scheme's destinations (or fold it into #346). INV-01 field 1.2 Supply_Type_Code lists SEZWP/SEZWOP (\"To SEZ with/without Payment\"); EXPORT_LUT and EXPORT_IGST_PAID include Destination.SPECIAL_ZONE, but the scheme's destinations are only DOMESTIC and ABROAD."
+    used_in: The e-invoice reference an in-scope export invoice records (INV-01/02) and the #496 send/share gate
+    why: An in-scope supplier's invoice to an SEZ unit isn't asked for an IRN, though the IRN schema covers it.
+    source: "Notification 60/2020-Central Tax of 30 Jul 2020, FORM GST INV-01 field 1.2 (https://www.gstcouncil.gov.in/sites/default/files/2024-05/notfctn-60-central-tax-english-2020.pdf), read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/facts.py, text: "SEZ supplies (SEZWP/SEZWOP) are in the IRN schema"}
+  # --- end #498
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
