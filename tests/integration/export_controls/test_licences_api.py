@@ -14,6 +14,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 
 from app.core import clock
 from app.core.constants import Role
@@ -628,3 +629,128 @@ async def test_ac7_a_member_limited_to_one_entity_cant_reach_other_entities_stat
         ),
         201,
     )
+
+
+# ---------------------------------------------------------------- #500 (ADR 0455)
+
+
+async def test_a_drawdown_s_source_defaults_to_manual_and_is_checked(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    made = await licence(client, ws)
+    await draw(client, ws, made["id"], value="1000", quantity=None)
+    [drawdown] = ok(await client.get(f"{LICENCES}/{made['id']}", headers=ws.headers()))["drawdowns"]
+    assert drawdown["source"] == "manual"
+    ship = await shipment(client, ws)
+
+    async def write(source: str) -> None:
+        async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+            s.add(
+                ExportLicenceDrawdown(
+                    tenant_id=ws.tenant_id,
+                    licence_id=uuid.UUID(made["id"]),
+                    shipment_id=uuid.UUID(ship["id"]),
+                    value=Decimal("10"),
+                    currency="USD",
+                    source=source,
+                )
+            )
+            await s.flush()
+
+    with pytest.raises(IntegrityError, match="ck_export_licence_drawdowns_source_known"):
+        await write("imported")
+    await write("clearance")  # the two known writers are accepted
+    sources = [
+        d["source"]
+        for d in ok(await client.get(f"{LICENCES}/{made['id']}", headers=ws.headers()))["drawdowns"]
+    ]
+    assert sorted(sources) == ["clearance", "manual"]
+
+
+async def test_search_matches_end_users_and_item_codes_in_sql(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    nordic = await licence(
+        client,
+        ws,
+        number="D710001",
+        end_users=[
+            {"name": "Synthetic Networks GmbH", "country": "DE"},
+            {"name": "Nordic Radio Synthetic AB", "country": "SE"},
+        ],
+        items=[{"code": "5A002"}, {"code": "5D002"}],
+    )
+    bafa = await licence(client, ws, number="D710002", authority="Synthetic BAFA Office")
+    ogel = await licence(
+        client,
+        ws,
+        number="G710003",
+        kind="general",
+        general_name="Synthetic OGEL Dual-Use",
+        regime="REV_A",
+        items=[],
+    )
+    for q, expected in (
+        ("NORDIC radio", [nordic]),  # an end user's name (the second one), any case
+        ("5d002", [nordic]),  # an item code
+        ("bafa", [bafa]),  # the authority
+        ("ogel dual", [ogel]),  # the general licence's name
+        ("d710002", [bafa]),  # the number
+        ("5A002", [bafa, nordic]),  # in both (newest first)
+        ("Zebra", []),
+    ):
+        found = ok(await client.get(LICENCES, params={"q": q}, headers=ws.headers()))
+        assert [i["id"] for i in found["items"]] == [e["id"] for e in expected], q
+        assert found["next_cursor"] is None
+
+
+async def test_search_treats_like_wildcards_literally(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    await licence(client, ws, number="D2100001", authority="BIS 1000 review")
+    percent = await licence(client, ws, number="D2200002", authority="BIS 100% review")
+    under = await licence(
+        client,
+        ws,
+        number="D2300003",
+        end_users=[{"name": "Synthetic_Ltd", "country": "DE"}],
+    )
+    for q, expected in (("D_1", []), ("100%", [percent]), ("c_L", [under]), ("%", [percent])):
+        found = ok(await client.get(LICENCES, params={"q": q}, headers=ws.headers()))
+        assert [i["id"] for i in found["items"]] == [e["id"] for e in expected], q
+
+
+async def test_a_limited_member_pages_only_its_entities_licences(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await enable(client, ws, "US")
+    dxb = await dubai_entity(client, ws)
+    # Interleaved: the member's licences are not next to each other in the register.
+    await licence(client, ws, number="D800001")
+    older = await licence(client, ws, number="D800002", entity_id=dxb["id"])
+    await licence(client, ws, number="D800003")
+    newer = await licence(client, ws, number="D800004", entity_id=dxb["id"])
+    await licence(client, ws, number="D800005")
+    ops, member_id = await member_headers(client, ws, Role.OPERATIONS)
+    ok(
+        await client.put(
+            f"{API}/workspace/members/{member_id}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    for params in ({}, {"q": "D8000"}):
+        first = ok(await client.get(LICENCES, params={**params, "limit": 1}, headers=ops))
+        assert [i["id"] for i in first["items"]] == [newer["id"]], params
+        assert first["next_cursor"] is not None
+        rest = ok(
+            await client.get(
+                LICENCES,
+                params={**params, "limit": 1, "cursor": first["next_cursor"]},
+                headers=ops,
+            )
+        )
+        assert ([i["id"] for i in rest["items"]], rest["next_cursor"]) == ([older["id"]], None)

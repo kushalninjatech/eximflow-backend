@@ -640,3 +640,30 @@ def test_ac7_view_has_the_legend_and_each_controlled_code() -> None:
     }
     assert export_control_view(None) is None
     assert export_control_view(ExportControlSnap()) is None
+
+
+# ---------------------------------------------------------------- #500 a fully shipped line
+
+
+def _used_up() -> LicenceFact:
+    """The licence the line's own shipment exhausted: no longer valid, nothing left."""
+    return licence(valid=False, value_balance=Decimal(0))
+
+
+def test_a_line_with_nothing_left_to_deliver_is_ok_on_a_used_up_licence() -> None:
+    shipped = line(qty="0", value="0")
+    [r] = evaluate(facts([shipped], decide=lambda _: decision(), licences=[_used_up()]))
+    assert r.status is CheckStatus.OK
+    assert r.licence_id == LICENCE
+    assert problems([r]) == []
+
+
+def test_a_line_with_something_left_on_a_used_up_licence_is_insufficient() -> None:
+    rest = line(qty="5", value="5000")
+    [r] = evaluate(facts([rest], decide=lambda _: decision(), licences=[_used_up()]))
+    assert r.status is CheckStatus.LICENCE_INSUFFICIENT
+    assert r.licence_id == LICENCE
+    # A fully shipped line beside it doesn't change that, nor take any of the balance.
+    done = line(2, qty="0", value="0")
+    results = evaluate(facts([done, rest], decide=lambda _: decision(), licences=[_used_up()]))
+    assert [x.status for x in results] == [CheckStatus.LICENCE_INSUFFICIENT, CheckStatus.OK]

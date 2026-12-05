@@ -269,6 +269,8 @@ class DrawdownRead(BaseModel):
     created_by: uuid.UUID | None
     # Set when the drawdown was reversed; it no longer counts against the licence.
     reversed_at: datetime | None
+    # Who wrote it: "clearance" (the customs clearance hook) or "manual" (ADR 0455).
+    source: str
 
 
 class LicenceRead(BaseModel):

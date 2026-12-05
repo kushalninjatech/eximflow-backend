@@ -7,10 +7,13 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
+from typing import Any
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import ColumnElement, Select, column, exists, false, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import QueryableAttribute
 
 from app.models.export_controls import (
     EndUserStatement,
@@ -94,6 +97,23 @@ class ExportControlClassificationRepository(BaseRepository[ExportControlClassifi
         )
 
 
+def _like(q: str) -> str:
+    escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _in_array(
+    array: QueryableAttribute[list[dict[str, Any]]], key: str, pattern: str
+) -> ColumnElement[bool]:
+    """Any element of the JSONB array has `key` matching `pattern` (ILIKE, `\\` escapes)."""
+    element = func.jsonb_array_elements(array).table_valued(column("value", JSONB)).alias("e")
+    return exists(
+        select(literal(1))
+        .select_from(element)
+        .where(element.c.value[key].astext.ilike(pattern, escape="\\"))
+    )
+
+
 class ExportLicenceRepository(BaseRepository[ExportLicence]):
     model = ExportLicence
 
@@ -118,12 +138,32 @@ class ExportLicenceRepository(BaseRepository[ExportLicence]):
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
+        entity_ids: Collection[uuid.UUID] | None = None,
+        q: str | None = None,
     ) -> tuple[builtins.list[ExportLicence], str | None]:
+        """A page of licences, newest first. `entity_ids`: only these entities' (a member's
+        scope; empty finds nothing). `q`: case-insensitive, `%` and `_` literal, in the number,
+        authority, general licence name, an end user's name or an item's code (what
+        `licence_service.matches` checks in Python)."""
         stmt: Select[ExportLicence] = select(ExportLicence)
         if not include_archived:
             stmt = stmt.where(ExportLicence.archived_at.is_(None))
         if entity_id is not None:
             stmt = stmt.where(ExportLicence.entity_id == entity_id)
+        if entity_ids is not None:
+            ids = sorted(set(entity_ids))
+            stmt = stmt.where(ExportLicence.entity_id.in_(ids) if ids else false())
+        if q is not None and q.strip():
+            pattern = _like(q)
+            stmt = stmt.where(
+                or_(
+                    ExportLicence.number.ilike(pattern, escape="\\"),
+                    ExportLicence.authority.ilike(pattern, escape="\\"),
+                    ExportLicence.general_name.ilike(pattern, escape="\\"),
+                    _in_array(ExportLicence.end_users, "name", pattern),
+                    _in_array(ExportLicence.items, "code", pattern),
+                )
+            )
         if regime is not None:
             stmt = stmt.where(ExportLicence.regime == regime)
         if valid_on is not None:
