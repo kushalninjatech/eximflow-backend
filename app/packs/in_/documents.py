@@ -35,6 +35,7 @@ DOCUMENT_DECLARATIONS = (
         directions=(TradeDirection.EXPORT,),
         sources=(_RULE_46,),
         verify=_VERIFY,
+        superseded_by_treatment=True,  # --- #66: the treatment's verified rule 46 legend
     ),
     DocumentDeclaration(
         code="in.ci.export_on_payment_of_igst",
@@ -44,5 +45,6 @@ DOCUMENT_DECLARATIONS = (
         when=_no_lut,
         sources=(_RULE_46,),
         verify=_VERIFY,
+        superseded_by_treatment=True,  # --- #66: the treatment's verified rule 46 legend
     ),
 )

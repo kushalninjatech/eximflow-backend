@@ -774,6 +774,10 @@ class DocumentDeclaration:
     replaces: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
     verify: str | None = None
+    # --- #66 invoice legends: the invoice's tax treatment legend says this already, so a document
+    # of an invoice that has a treatment doesn't print it (one endorsement only, ADR 0230).
+    superseded_by_treatment: bool = False
+    # --- end #66
 
     def placeholders(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(re.findall(r"\{([A-Z][A-Z0-9_]*)\}", self.text)))

@@ -18,10 +18,14 @@ class ResolvedDeclaration:
 
 
 def declarations_for(
-    country: str | None, facts: DeclarationFacts
+    country: str | None, facts: DeclarationFacts, *, treatment: bool = False
 ) -> tuple[ResolvedDeclaration, ...]:
     """The declarations a document of `facts.document_type` issued from `country` prints, in
-    order: global ones first, then the country's."""
+    order: global ones first, then the country's. `treatment`: the document's invoice has a tax
+    treatment, whose legend replaces the declarations flagged `superseded_by_treatment` (#66)."""
+    if treatment:  # --- #66 invoice legends
+        skip = superseded_by_treatment(country)
+        return tuple(d for d in declarations_for(country, facts) if d.code not in skip)
     base = PACKS[GLOBAL_CODE]
     pack = get_pack(country)
     own: tuple[DocumentDeclaration, ...] = (
@@ -36,3 +40,20 @@ def declarations_for(
     ]
     out += [ResolvedDeclaration(d.code, d.render(facts), d.label) for d in applying]
     return tuple(out)
+
+
+# --- #66 invoice legends
+def superseded_by_treatment(country: str | None) -> frozenset[str]:
+    """Codes of the declarations (`_global`'s and `country`'s) that an invoice's tax treatment
+    legend replaces: a document of an invoice with a treatment prints the legend instead, so it
+    never carries two endorsements. Documents of invoices without one keep them."""
+    pack = get_pack(country)
+    own = pack.document_declarations if pack.code != GLOBAL_CODE else ()
+    return frozenset(
+        d.code
+        for d in (*PACKS[GLOBAL_CODE].document_declarations, *own)
+        if d.superseded_by_treatment
+    )
+
+
+# --- end #66

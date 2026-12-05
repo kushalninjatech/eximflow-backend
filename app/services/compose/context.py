@@ -576,6 +576,37 @@ class OriginCertificateSnap(_Frozen):
 # --- end #317
 
 
+# --- #66 invoice legends
+class EInvoiceSnap(_Frozen):
+    """The e-invoice reference the invoice carries (obtained elsewhere; EximFlow never issues
+    one), with what the scheme calls it ("IRN") and the QR payload when the scheme gave one."""
+
+    scheme: str
+    label: str
+    reference: str
+    qr: str | None = None
+
+
+class InvoiceTaxSnap(_Frozen):
+    """What a CI or PI prints about its invoice's tax treatment (ADR 0230, 0281). `source` says
+    where the legend came from: the treatment snapshot taken when the invoice was finalised, or
+    the seller pack's current treatment (a draft); None when the invoice has no treatment."""
+
+    source: Literal["snapshot", "pack"] | None = None
+    treatment_code: str | None = None
+    legend: str | None = None
+    legal_basis: str | None = None
+    legend_verbatim: bool = False
+    e_invoice: EInvoiceSnap | None = None
+
+    @property
+    def has_treatment(self) -> bool:
+        return self.source is not None
+
+
+# --- end #66
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -665,6 +696,9 @@ class MasterSnapshot(_Frozen):
     labels: LabelsSnap | None = None
     # --- #317 the shipment's latest certificate of origin not cancelled; None on other documents
     origin_certificate: OriginCertificateSnap | None = None
+    # --- #66 invoice legends: the CI's or PI's invoice's tax legend and e-invoice reference; None
+    # on other documents, without an invoice, and in data saved before it (old declarations).
+    invoice_tax: InvoiceTaxSnap | None = None
 
 
 class ComposeContext(_Frozen):
@@ -875,6 +909,7 @@ def build_view(
             "dir": text_direction(doc_lang),
             "font_faces": [dict(face) for face in _font_faces()] if doc_lang == "ar" else [],
             "statements": requirement_statements(ctx),  # --- #128
+            "tax": tax_view(m.invoice_tax),  # --- #66
         },
         "letterhead": {
             "lines": list(m.letterhead_lines),
@@ -1516,3 +1551,85 @@ def _origin_certificate_view(
 
 
 # --- end #317
+
+
+# --- #66 invoice legends (ADR 0230 "Findings", 0281)
+from collections.abc import Mapping  # noqa: E402
+
+from app.packs.base import CountryPack  # noqa: E402
+
+
+def tax_view(tax: InvoiceTaxSnap | None) -> dict[str, Any] | None:
+    """`doc.tax`: the legend (printed as it is, `to_verify` ones too: it is legal text the tenant
+    chose), the legal basis (the template prints it when the legend isn't the statute's own
+    words) and the e-invoice reference. None when there is nothing to print."""
+    if tax is None or (tax.legend is None and tax.e_invoice is None):
+        return None
+    e = tax.e_invoice
+    return {
+        "legend": tax.legend,
+        "legal_basis": tax.legal_basis,
+        "legend_verbatim": tax.legend_verbatim,
+        "e_invoice": (
+            {"label": e.label, "reference": e.reference, "qr": e.qr} if e is not None else None
+        ),
+    }
+
+
+def _text_or_none(value: object) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def invoice_tax_snap(
+    pack: CountryPack,
+    *,
+    snapshot: Mapping[str, Any] | None,
+    treatment_code: str | None,
+    on: date,
+    e_invoice_scheme: str | None = None,
+    e_invoice_reference: str | None = None,
+    e_invoice_qr: str | None = None,
+) -> InvoiceTaxSnap | None:
+    """The source of truth for the legend: the invoice's treatment snapshot (taken when it was
+    finalised), else the seller pack's current treatment of its code (a draft preview: in force
+    on the issue date, else the code's latest wording), else nothing. Pure."""
+    source: Literal["snapshot", "pack"] | None = None
+    code = legend = basis = None
+    verbatim = False
+    if snapshot and _text_or_none(snapshot.get("code")):
+        source, code = "snapshot", _text_or_none(snapshot.get("code"))
+        legend = _text_or_none(snapshot.get("legend"))
+        basis = _text_or_none(snapshot.get("legal_basis"))
+        verbatim = snapshot.get("legend_verbatim") is True
+    elif treatment_code:
+        treatment = pack.tax_treatment(treatment_code, on) or pack.tax_treatment(treatment_code)
+        if treatment is not None:
+            source, code = "pack", treatment.code
+            legend, basis, verbatim = (
+                treatment.legend,
+                treatment.legal_basis,
+                treatment.legend_verbatim,
+            )
+    e_invoice = None
+    if e_invoice_scheme and e_invoice_reference:
+        scheme = pack.e_invoice_scheme(e_invoice_scheme)
+        label = (scheme.reference_label or scheme.name) if scheme is not None else None
+        e_invoice = EInvoiceSnap(
+            scheme=e_invoice_scheme,
+            label=label or e_invoice_scheme,
+            reference=e_invoice_reference,
+            qr=e_invoice_qr or None,
+        )
+    if source is None and e_invoice is None:
+        return None
+    return InvoiceTaxSnap(
+        source=source,
+        treatment_code=code,
+        legend=legend,
+        legal_basis=basis,
+        legend_verbatim=verbatim,
+        e_invoice=e_invoice,
+    )
+
+
+# --- end #66

@@ -47,6 +47,10 @@
 {# --- #128 destination requirements: statements the rules ask this document to print #}
 {% for s in doc.statements %}<p class="statement">{{ s }}</p>
 {% endfor %}
+{% if doc.tax %}
+{# --- #66 invoice legends: the tax treatment's legend and the e-invoice reference #}
+{{ m.tax_blocks(doc.tax) }}
+{% endif %}
 {{ m.bank_block(bank) }}
 {{ m.signature(seller, signatory) }}
 {% endblock %}
