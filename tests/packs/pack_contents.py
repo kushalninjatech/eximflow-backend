@@ -54,7 +54,7 @@ def document_types(pack: CountryPack) -> Iterator[str]:
     """Every document type code the pack's facts name."""
     for t in pack.tax_treatments:
         if t.evidence is not None:
-            yield from t.evidence.documents
+            yield from t.evidence.codes
     for r in pack.retention:
         yield from r.document_types
     for d in pack.document_languages:
