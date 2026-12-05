@@ -1,8 +1,9 @@
 """E-invoice reference labels and patterns per scheme (#498).
 
-Italy's SDI row (to verify) is edited in place; the verified AE, EG and IN rows are not: their
-proposed labels and patterns are verify notes plus register entries for the expert. VN's row was
-restated on Decree 254/2026 and unlinked from its export treatment by #525
+Italy's SDI row (to verify) is edited in place; the verified AE and EG rows are not: their
+proposed labels and patterns are verify notes plus register entries for the expert. India's IRN
+proposals were applied to its verified row on an owner decision (#526, test_in_irn_reference.py).
+VN's row was restated on Decree 254/2026 and unlinked from its export treatment by #525
 (tests/packs/test_vn_einvoice.py).
 """
 
@@ -46,24 +47,6 @@ ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
         (
             "https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/",
             "https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/",
-        ),
-    ),
-    "IN-IRN-PATTERN": (
-        "app/packs/in_/facts.py",
-        "IRN is 64 hexadecimal characters",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
-            "https://einvoice1.gst.gov.in/Documents/GST_eInvoiceSystemDetailedOverview.pdf",
-            "https://einvoice1.gst.gov.in/Documents/SampleJson.json",
-        ),
-    ),
-    "IN-IRN-SEZ-SUPPLIES": (
-        "app/packs/in_/facts.py",
-        "SEZ supplies (SEZWP/SEZWOP) are in the IRN schema",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
         ),
     ),
 }
@@ -125,9 +108,9 @@ def test_ac2_verified_rows_stay_verified() -> None:
         assert scheme is not None, (country, code)
         assert scheme.status is FactStatus.VERIFIED, (country, code)
         # Proposals live in the register, not in the rows.
-        if country != "IN":
+        if country != "IN":  # IN's label and pattern are verified (#526)
             assert scheme.reference_label is None, country
-        assert scheme.reference_pattern is None, country
+            assert scheme.reference_pattern is None, country
         assert any(t.e_invoice == code for t in pack.tax_treatments), (country, code)
     # The linked treatments keep their status (AE's export treatment was already to verify, #126).
     for country, treatment in (
@@ -169,7 +152,5 @@ def test_ac4_proposed_patterns_match_official_samples() -> None:
     # The e-receipt hash uuid and the 42-character longId are not the invoice reference.
     assert re.fullmatch(ETA_PATTERN, "TZRKK8MFZCPSTW9XCYWBMKME10ABC1231602681697") is None
     assert re.fullmatch(ETA_PATTERN, IRN_SAMPLE) is None
-    assert IRN_PATTERN in _entry("IN-IRN-PATTERN").assumed
     assert ETA_PATTERN in _entry("EG-E-INVOICE-REFERENCE").assumed
-    assert IRN_SAMPLE in _entry("IN-IRN-PATTERN").source
     assert ETA_SAMPLE in _entry("EG-E-INVOICE-REFERENCE").assumed
