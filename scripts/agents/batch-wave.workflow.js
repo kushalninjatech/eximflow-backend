@@ -12,7 +12,7 @@ export const meta = {
 const BUILD_SCHEMA = {
   type: 'object',
   properties: {
-    status: { type: 'string', enum: ['done', 'stopped'] },
+    status: { type: 'string', enum: ['done', 'stopped', 'skipped'] },
     sha: { type: 'string' },
     summary: { type: 'string', description: '<= 6 lines: what changed, tests added, decisions made' },
     stop_comment: { type: 'string', description: 'if stopped: the issue comment text explaining why' },
@@ -50,7 +50,9 @@ const FIX_SCHEMA = {
   required: ['sha', 'fixed', 'not_fixed'],
 }
 
-const T = args.tickets
+// Epics are never built (TICKET_STANDARD §2): drop any ticket the orchestrator marked as one.
+// The build agent also checks the live labels and returns 'skipped' for a type:epic issue.
+const T = args.tickets.filter(t => !t.epic && !(t.labels || []).includes('type:epic'))
 // Per-ticket options besides n/repo/wt/branch/model/review/risks/extra:
 //   prebuilt: "<sha>"  skip the build (code already committed) and run check -> review -> fix
 //   base: "<ref>"      the branch starts from an unmerged train tail; checker and reviewer diff against it
@@ -66,6 +68,7 @@ function cmds(t) {
 function buildPrompt(t) {
   const role = t.repo === 'eximflow-frontend' ? 'frontend' : 'backend'
   return `You are a senior ${role} engineer on EximFlow. Implement GitHub issue kushalninjatech/${t.repo}#${t.n} exactly as written.
+0. Check the labels first: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --json labels -q '.labels[].name'\`. If they include \`type:epic\`, change nothing and return status "skipped", sha "" and summary "epic: never built".
 1. Read the ticket and its comments: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`.
 2. Read docs/AGENT_BRIEF.md (incl. "Lessons from review"), CLAUDE.md and docs/agents/TICKET_STANDARD.md in your worktree. The ticket wins where they differ.
 3. Worktree: ${t.wt}, already on branch ${t.branch} from ${t.base || 'origin/dev'}. Work ONLY there (cd into it for every command). Never touch the main checkouts or other worktrees.
@@ -114,19 +117,20 @@ const results = await pipeline(
   T,
   t => t.prebuilt ? Promise.resolve({ status: 'done', sha: t.prebuilt, summary: 'prebuilt (resumed at review)' }) : agent(buildPrompt(t), { label: `build:#${t.n}`, phase: 'Build', model: t.model, schema: BUILD_SCHEMA }),
   async (build, t) => {
+    if (build && build.status === 'skipped') return { t, build, outcome: 'skipped' }
     if (!build || build.status !== 'done') return { t, build, outcome: 'stopped' }
     const verify = await agent(verifyPrompt(t, 'after build'), { label: `verify:#${t.n}`, phase: 'Verify', model: 'sonnet', effort: 'low', schema: VERIFY_SCHEMA })
     return { t, build, verify }
   },
   async (r, t) => {
-    if (r.outcome === 'stopped') return r
+    if (r.outcome === 'stopped' || r.outcome === 'skipped') return r
     const review = t.review
       ? await agent(reviewPrompt(t), { label: `review:#${t.n}`, phase: 'Review', model: 'opus', schema: REVIEW_SCHEMA })
       : { scores: {}, defects: [], verdict: 'merge' }
     return { ...r, review }
   },
   async (r, t) => {
-    if (r.outcome === 'stopped') return r
+    if (r.outcome === 'stopped' || r.outcome === 'skipped') return r
     const review = r.review || { defects: [], verdict: 'merge' }
     const needFix = (r.verify && !r.verify.pass) || review.defects.some(d => d.severity !== 'nit')
     if (!needFix) return { ...r, outcome: 'ready' }
