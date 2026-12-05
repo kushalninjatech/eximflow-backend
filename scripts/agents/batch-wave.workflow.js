@@ -12,7 +12,7 @@ export const meta = {
 const BUILD_SCHEMA = {
   type: 'object',
   properties: {
-    status: { type: 'string', enum: ['done', 'stopped'] },
+    status: { type: 'string', enum: ['done', 'stopped', 'skipped'] },
     sha: { type: 'string' },
     summary: { type: 'string', description: '<= 6 lines: what changed, tests added, decisions made' },
     stop_comment: { type: 'string', description: 'if stopped: the issue comment text explaining why' },
@@ -50,7 +50,25 @@ const FIX_SCHEMA = {
   required: ['sha', 'fixed', 'not_fixed'],
 }
 
-const T = args.tickets
+// Epics are never built (TICKET_STANDARD §2): drop any ticket the orchestrator marked as one.
+// The build agent also checks the live labels and returns 'skipped' for a type:epic issue.
+const MAX_WAVE = 6 // ADR 0250 §10: small waves; more tickets per wave burns the weekly limit
+// Every agent() call names its model explicitly. An omitted model falls back to the session model
+// (usually Opus), which silently ran most "Sonnet" tickets on Opus. Resolve from the ticket's labels:
+// risk:high or model:opus -> opus; model:sonnet -> sonnet; model:haiku -> haiku. No label -> skip.
+function resolveModel(t) {
+  const labels = t.labels || []
+  if (labels.includes('risk:high') || labels.includes('model:opus')) return 'opus'
+  for (const m of ['opus', 'sonnet', 'haiku']) if (t.model === m || labels.includes('model:' + m)) return m
+  return null
+}
+const candidates = args.tickets.filter(t => !t.epic && !(t.labels || []).includes('type:epic'))
+const unlabelled = candidates.filter(t => !resolveModel(t))
+if (unlabelled.length) log(`Skipped (no model: label and no t.model): ${unlabelled.map(t => '#' + t.n).join(', ')}`)
+const labelled = candidates.filter(t => resolveModel(t)).map(t => ({ ...t, model: resolveModel(t) }))
+if (labelled.length > MAX_WAVE) log(`Wave capped at ${MAX_WAVE}; dropped for next wave: ${labelled.slice(MAX_WAVE).map(t => '#' + t.n).join(', ')}`)
+const T = labelled.slice(0, MAX_WAVE)
+const EFFORT = { opus: 'high', sonnet: 'medium', haiku: 'low' }
 // Per-ticket options besides n/repo/wt/branch/model/review/risks/extra:
 //   prebuilt: "<sha>"  skip the build (code already committed) and run check -> review -> fix
 //   base: "<ref>"      the branch starts from an unmerged train tail; checker and reviewer diff against it
@@ -66,6 +84,7 @@ function cmds(t) {
 function buildPrompt(t) {
   const role = t.repo === 'eximflow-frontend' ? 'frontend' : 'backend'
   return `You are a senior ${role} engineer on EximFlow. Implement GitHub issue kushalninjatech/${t.repo}#${t.n} exactly as written.
+0. Check the labels first: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --json labels -q '.labels[].name'\`. If they include \`type:epic\`, change nothing and return status "skipped", sha "" and summary "epic: never built".
 1. Read the ticket and its comments: \`gh issue view ${t.n} -R kushalninjatech/${t.repo} --comments\`.
 2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: ${t.wt}, already on branch ${t.branch} from ${t.base || 'origin/dev'}. Work ONLY there (cd into it for every command). Never touch the main checkouts or other worktrees.
@@ -112,25 +131,26 @@ Commit (message ends with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.co
 phase('Build')
 const results = await pipeline(
   T,
-  t => t.prebuilt ? Promise.resolve({ status: 'done', sha: t.prebuilt, summary: 'prebuilt (resumed at review)' }) : agent(buildPrompt(t), { label: `build:#${t.n}`, phase: 'Build', model: t.model, schema: BUILD_SCHEMA }),
+  t => t.prebuilt ? Promise.resolve({ status: 'done', sha: t.prebuilt, summary: 'prebuilt (resumed at review)' }) : agent(buildPrompt(t), { label: `build:#${t.n}`, phase: 'Build', model: t.model, effort: EFFORT[t.model], schema: BUILD_SCHEMA }),
   async (build, t) => {
+    if (build && build.status === 'skipped') return { t, build, outcome: 'skipped' }
     if (!build || build.status !== 'done') return { t, build, outcome: 'stopped' }
     const verify = await agent(verifyPrompt(t, 'after build'), { label: `verify:#${t.n}`, phase: 'Verify', model: 'sonnet', effort: 'low', schema: VERIFY_SCHEMA })
     return { t, build, verify }
   },
   async (r, t) => {
-    if (r.outcome === 'stopped') return r
+    if (r.outcome === 'stopped' || r.outcome === 'skipped') return r
     const review = t.review
-      ? await agent(reviewPrompt(t), { label: `review:#${t.n}`, phase: 'Review', model: 'opus', schema: REVIEW_SCHEMA })
+      ? await agent(reviewPrompt(t), { label: `review:#${t.n}`, phase: 'Review', model: 'opus', effort: 'medium', schema: REVIEW_SCHEMA })
       : { scores: {}, defects: [], verdict: 'merge' }
     return { ...r, review }
   },
   async (r, t) => {
-    if (r.outcome === 'stopped') return r
+    if (r.outcome === 'stopped' || r.outcome === 'skipped') return r
     const review = r.review || { defects: [], verdict: 'merge' }
     const needFix = (r.verify && !r.verify.pass) || review.defects.some(d => d.severity !== 'nit')
     if (!needFix) return { ...r, outcome: 'ready' }
-    const fix = await agent(fixPrompt(t, review, r.verify), { label: `fix:#${t.n}`, phase: 'Fix', model: t.model, schema: FIX_SCHEMA })
+    const fix = await agent(fixPrompt(t, review, r.verify), { label: `fix:#${t.n}`, phase: 'Fix', model: t.model, effort: EFFORT[t.model], schema: FIX_SCHEMA })
     const verify2 = await agent(verifyPrompt(t, 'after fix round'), { label: `reverify:#${t.n}`, phase: 'Fix', model: 'sonnet', effort: 'low', schema: VERIFY_SCHEMA })
     return { ...r, fix, verify2, outcome: verify2 && verify2.pass ? 'ready' : 'needs-attention' }
   },

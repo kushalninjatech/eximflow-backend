@@ -16,9 +16,9 @@ GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over 
 
 ## 2. The loop (per ticket)
 
-1. **Pick** from `label:status:agent-ready -label:status:blocked`, highest priority first (see §6). Check *Owns* doesn't overlap a ticket in progress.
+1. **Pick** from `label:status:agent-ready -label:status:blocked -label:type:epic`, highest priority first (see §6). Check *Owns* doesn't overlap a ticket in progress.
 2. **Prepare:** `git -C <repo> worktree add -q -b t/<n>-<slug> <wt path> origin/dev`; `gh issue edit <n> --add-label status:in-progress --remove-label status:agent-ready`.
-3. **Dispatch** a fresh agent (not a fork) with the template in §4. Model: Sonnet unless the ticket has `model:opus` or `risk:high`.
+3. **Dispatch** a fresh agent (not a fork) with the template in §4. Model: the ticket's `model:` label (`model:haiku`, `model:sonnet`, `model:opus`); `risk:high` always means Opus. Never dispatch a `type:epic` issue: epics are never built, so their `model:` label is always `model:haiku`. **Always pass the model explicitly** (Agent tool `model`, workflow `agent({model})`): an omitted model falls back to the session model (Opus), which is how most Sonnet tickets ran on Opus before 2026-12-05. `batch-wave.workflow.js` resolves the model from the labels, skips tickets with no `model:` label, and caps a wave at 6 tickets.
 4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through the gate. Frontend: `pnpm typecheck && pnpm lint && pnpm check:wording && pnpm vitest run <paths>`.
 5. **Review:** blind Opus review (template §5) for every `M`, every `risk:high`, and every Sonnet-built ticket except small mechanical ones; docs-only: orchestrator mechanical checks (paths exist, fields covered, `tests/scripts`).
 6. **Fix round:** `SendMessage` to the *same* agent with the numbered defects (it keeps its context). Repeat 4–5 only for what changed.
