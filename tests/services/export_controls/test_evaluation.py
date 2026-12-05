@@ -30,6 +30,7 @@ from app.services.export_controls.decision_service import (
     order_line_fact,
     shipment_line_fact,
 )
+from app.services.export_controls.drawdowns import unmeasured_reasons
 from app.services.export_controls.evaluation import (
     CheckFacts,
     CheckStatus,
@@ -374,6 +375,23 @@ def test_ac3_a_line_without_a_product_needs_classification() -> None:
     assert statuses(facts([line(product=None)])) == [CheckStatus.NEEDS_CLASSIFICATION]
 
 
+def _orphan(**kw: Any) -> LineFact:
+    """A shipment line that came from no sales-order line."""
+    return dataclasses.replace(line(**kw), decision_line_id=None)
+
+
+def test_a_shipment_line_from_no_order_line_needs_one() -> None:
+    """Decisions live on sales-order lines: a classified line with none can't be decided until it
+    is linked to the order line it delivers (not a `needs_decision` nobody can settle)."""
+    [r] = evaluate(facts([_orphan()]))
+    assert (r.status, r.code, r.decision_line_id) == (CheckStatus.NEEDS_ORDER_LINE, "5A002", None)
+    assert problems([r])[0]["status"] == "needs_order_line"
+    assert statuses(facts([_orphan()], cls=NOT_LISTED)) == [CheckStatus.NEEDS_ORDER_LINE]
+    # Classification still comes first.
+    assert statuses(facts([_orphan()], unclassified=True)) == [CheckStatus.NEEDS_CLASSIFICATION]
+    assert statuses(facts([_orphan(product=None)])) == [CheckStatus.NEEDS_CLASSIFICATION]
+
+
 def test_every_line_is_checked_under_every_regime() -> None:
     results = evaluate(facts([line(2), line(1)], regimes=("EAR", "REV_A")))
     assert [(r.line_no, r.regime) for r in results] == [
@@ -502,6 +520,30 @@ def test_order_line_fact_counts_what_is_left_to_deliver() -> None:
     assert (fact.value, fact.currency) == (None, None)
 
 
+def test_order_line_fact_leaves_out_what_already_drew_a_licence() -> None:
+    """A partly shipped line's drawn part is in the licence's `value_used` already: counting it
+    again would show `licence_insufficient` on a confirmed order."""
+    row = SalesOrderLine(
+        id=uuid.uuid4(),
+        line_no=1,
+        product_id=PRODUCT,
+        quantity=Decimal("20"),
+        unit="C62",
+        cancelled_qty=Decimal("0"),
+        line_total=Decimal("20000"),
+    )
+    fact = order_line_fact(row, "USD", Decimal("15"))
+    assert fact is not None
+    assert (fact.quantity, fact.value) == (Decimal(5), Decimal(5000))
+    shipped = order_line_fact(row, "USD", Decimal("20"))
+    assert shipped is not None
+    assert (shipped.quantity, shipped.value) == (Decimal(0), Decimal(0))
+    # The line stays on the tab with nothing left to draw, under a tight balance too.
+    lic = licence(value_balance=Decimal("0"))
+    f = facts([shipped], decide=lambda _: decision(), licences=[lic])
+    assert statuses(f) == [CheckStatus.OK]
+
+
 def test_shipment_line_fact_takes_its_own_value_else_the_order_price() -> None:
     source = SalesOrderLine(
         id=uuid.uuid4(),
@@ -533,6 +575,22 @@ def test_shipment_line_fact_takes_its_own_value_else_the_order_price() -> None:
     own.sales_order_line_id = None
     orphan = shipment_line_fact(own, None, None)
     assert (orphan.decision_line_id, orphan.product_id) == (None, None)
+
+
+def test_unmeasured_reasons_name_each_amount_the_licence_keeps() -> None:
+    lic = ExportLicence(currency="EUR", quantity_unit="KGM", number="D1")
+    priced = line(currency="USD")
+    assert unmeasured_reasons(priced, lic, Decimal(1), Decimal(1)) == []
+    [rate, unit] = unmeasured_reasons(priced, lic, None, None)
+    assert "USD to EUR" in rate
+    assert "30 days" in rate
+    assert "C62" in unit
+    assert "KGM" in unit
+    [price] = unmeasured_reasons(line(value=None, currency=None), lic, None, Decimal(1))
+    assert "price" in price
+    # A licence without a value (or quantity) term has nothing to miss there.
+    bare = ExportLicence(currency=None, quantity_unit=None, number="D2")
+    assert unmeasured_reasons(priced, bare, None, None) == []
 
 
 def test_licence_fact_reads_coverage_and_balance() -> None:

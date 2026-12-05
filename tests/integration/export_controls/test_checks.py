@@ -20,28 +20,23 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text
 
-from app.api.deps import _export_control_checks
 from app.core import clock
 from app.core.constants import ActorType, Role
-from app.core.exceptions import PermissionDeniedError
-from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.export_controls import ExportControlDecision
+from app.models.task import Task
 from app.packs.base import CountryPack
 from app.packs.registry import get_pack, list_packs
 from app.repositories.event_hooks import HookScope
 from app.services.export_controls import drawdowns
-from app.services.export_controls.decision_service import (
-    CatchAllAnswers,
-    ExportControlDecisionPut,
-)
 from tests.integration.compose.support import GENERATED, generate, world
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import sb_body, sb_date
 from tests.integration.export_controls.test_classifications_api import with_fake_uploads
 from tests.integration.orders_support import party
+from tests.integration.platform_access.support import create_role, member_with_role
 from tests.services.export_controls.regimes import ear
 
 pytestmark = pytest.mark.asyncio
@@ -414,21 +409,32 @@ async def test_ac4_catch_all_for_a_product_not_on_the_list(
     assert any(reason in (a.summary or "") for a in trail)
 
 
-async def test_ac4_override_needs_approvals_decide(ws: Workspace, regimes: None) -> None:
-    """A member with trade:write but without approvals:decide (a custom role) can't override."""
-    body = ExportControlDecisionPut(
-        licence_required=False,
-        catch_all=CatchAllAnswers(
-            military_end_use=True, wmd_concern=False, sanctioned_end_user=False
-        ),
-        override=True,
-        reason="x",
+async def test_ac4_override_needs_approvals_decide(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """A member whose custom role writes trade data but doesn't decide approvals records the
+    catch-all answers, and can't let a "yes" through (403 over the route)."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid, code=None)
+    so = await order(client, ws, customer, pid)
+    trader_role = await create_role(
+        client,
+        ws,
+        {
+            "name": "Trade desk without approvals",
+            "permissions": ["tenant:read", "master:read", "trade:read", "trade:write"],
+        },
     )
-    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
-        service = _export_control_checks(s, sys_ctx(ws), frozenset({Permission.TRADE_WRITE}))
-        with pytest.raises(PermissionDeniedError) as err:
-            await service._check(body, so=None, regime="EAR", listed=False, flagged=True)  # type: ignore[arg-type]
-    assert err.value.details == {"code": "export_control_override_forbidden"}
+    assert "approvals:decide" not in trader_role["permissions"]
+    trader = await member_with_role(client, ws, trader_role)
+    flagged = {"licence_required": False, "catch_all": {**NO, "military_end_use": True}}
+    ok(await decide(client, ws, so, flagged, headers=trader))
+    denied = await decide(
+        client, ws, so, {**flagged, "override": True, "reason": "x"}, headers=trader, version=1
+    )
+    assert (denied.status_code, code(denied)) == (403, "export_control_override_forbidden")
+    assert [p["status"] for p in problems(await confirm(client, ws, so))] == ["catch_all_flagged"]
 
 
 # ---------------------------------------------------------------- AC5 filing
@@ -517,7 +523,7 @@ async def test_ac5_filing_the_export_declaration_reruns_the_evaluation(
 # ---------------------------------------------------------------- AC6 drawdown
 
 
-async def test_ac6_clearing_draws_the_licence_once_and_cancelling_gives_it_back(
+async def test_ac6_clearing_draws_the_licence_once(
     client: httpx.AsyncClient, ws: Workspace, regimes: None
 ) -> None:
     customer = await buyer(client, ws)
@@ -581,8 +587,44 @@ async def test_ac6_clearing_draws_the_licence_once_and_cancelling_gives_it_back(
     )
     assert (await read_licence(client, ws, lic["id"]))["value_used"] == "140000.0000"
 
-    # Customs refuses cancelling a cleared declaration (ADR 0098); were it cancelled, its
-    # drawdowns are reversed. Simulate the core allowing it: put it back to filed, then cancel.
+    # AC6 "cancelling reverses" can't happen through the app: customs refuses cancelling a
+    # cleared declaration (ADR 0098), so the licence stays drawn. Raised in the PR.
+    current = ok(await client.get(f"{DECLARATIONS}/{decl['id']}", headers=ws.headers()))
+    refused = await client.post(
+        f"{DECLARATIONS}/{decl['id']}/transitions",
+        json={"to": "cancelled", "reason": "Wrong exporter"},
+        headers={**ws.headers(), "If-Match": f'W/"{current["version"]}"'},
+    )
+    assert (refused.status_code, code(refused)) == (409, "declaration_cleared")
+    assert (await read_licence(client, ws, lic["id"]))["value_used"] == "140000.0000"
+
+
+async def test_reversal_code_if_adr_0098_lets_a_cleared_declaration_be_cancelled(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """Not AC6 as met: the reversal hook is dormant while customs refuses cancelling a cleared
+    declaration (ADR 0098, raised for the orchestrator). This pins what it does if that changes,
+    by putting the cleared declaration back to `filed` in SQL first."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    so = await order(client, ws, customer, pid)
+    lic = await licence(client, ws, customer)
+    ok(await decide(client, ws, so, {"licence_required": True, "licence_id": lic["id"]}))
+    shipment = await shipped(client, ws, so, customer)
+    decl = ok(
+        await client.post(DECLARATIONS, json=sb_body(shipment["id"]), headers=ws.headers()), 201
+    )
+    day = (sb_date() + timedelta(days=1)).isoformat()
+    ok(
+        await client.post(
+            f"{DECLARATIONS}/{decl['id']}/events",
+            json={"kind": "leo", "date": day},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert (await read_licence(client, ws, lic["id"]))["value_used"] == "140000.0000"
     current = ok(await client.get(f"{DECLARATIONS}/{decl['id']}", headers=ws.headers()))
     await sql(ws, "UPDATE customs_declarations SET status = 'filed' WHERE id = :id", id=decl["id"])
     ok(
@@ -632,6 +674,243 @@ async def test_ac6_quantity_is_drawn_in_the_licence_unit(
     after = await read_licence(client, ws, lic["id"])
     assert (after["quantity_used"], after["quantity_balance"]) == ("20.0000", "80.0000")
     assert after["drawdowns"][0]["value"] is None
+
+
+async def clear_declaration(client: httpx.AsyncClient, ws: Workspace, shipment_id: str) -> str:
+    """File the shipment's export declaration and record customs' clearance (LEO)."""
+    decl = ok(await client.post(DECLARATIONS, json=sb_body(shipment_id), headers=ws.headers()), 201)
+    ok(
+        await client.post(
+            f"{DECLARATIONS}/{decl['id']}/events",
+            json={"kind": "leo", "date": (sb_date() + timedelta(days=1)).isoformat()},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    return str(decl["id"])
+
+
+async def drawdown_tasks(ws: Workspace, shipment_id: str) -> list[Task]:
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        rows = await s.execute(
+            select(Task).where(
+                Task.shipment_id == uuid.UUID(shipment_id),
+                Task.subject_type == drawdowns.UNMEASURED_SUBJECT,
+            )
+        )
+        return list(rows.scalars())
+
+
+@pytest.mark.parametrize("partly", [False, True])
+async def test_a_drawdown_that_can_t_be_measured_fails_visibly(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None, partly: bool
+) -> None:
+    """A EUR licence and a USD line: the rate on file when the declaration was filed is gone by
+    clearance. Nothing (or only the quantity) can be drawn: the licence gets an event and the
+    shipment a task for its owner to record the rest by hand, once even if the event replays."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    so = await order(client, ws, customer, pid)
+    terms: dict[str, Any] = {"currency": "EUR", "value_cap": "500000"}
+    if partly:
+        terms |= {"quantity_cap": "100", "quantity_unit": "C62"}
+    lic = await licence(client, ws, customer, used="0", **terms)
+    ok(await decide(client, ws, so, {"licence_required": True, "licence_id": lic["id"]}))
+    shipment = await shipped(client, ws, so, customer)
+    rate = ok(
+        await client.post(
+            f"{API}/fx-rates",
+            json={
+                "base": "USD",
+                "quote": "EUR",
+                "rate": "0.9000",
+                "rate_date": clock.now().date().isoformat(),
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    decl = ok(
+        await client.post(DECLARATIONS, json=sb_body(shipment["id"]), headers=ws.headers()), 201
+    )
+    ok(
+        await client.delete(
+            f"{API}/fx-rates/{rate['id']}",
+            headers={**ws.headers(), "If-Match": f'W/"{rate["version"]}"'},
+        )
+    )
+    ok(
+        await client.post(
+            f"{DECLARATIONS}/{decl['id']}/events",
+            json={"kind": "leo", "date": (sb_date() + timedelta(days=1)).isoformat()},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+
+    after = await read_licence(client, ws, lic["id"])
+    assert after["value_used"] == "0.0000"
+    if partly:
+        assert after["quantity_used"] == "20.0000"
+        [row] = after["drawdowns"]
+        assert (row["quantity"], row["value"]) == ("20.0000", None)
+    else:
+        assert after["drawdowns"] == []
+    [flag] = [e for e in await events(ws, lic["id"]) if e.type.endswith("_unmeasured")]
+    assert flag.payload["shipment_line_id"] is not None
+    assert flag.payload["partly_drawn"] is partly
+    assert "USD to EUR" in flag.payload["reasons"][0]
+    [task] = await drawdown_tasks(ws, shipment["id"])
+    assert (task.status, task.priority, task.record_type) == ("open", "high", "shipment")
+    assert lic["number"] in task.title
+    assert task.detail is not None
+    assert ("part that could be measured was drawn" in task.detail) is partly
+
+    # The clearance event replayed (and the goods leaving): still one flag, one task.
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        recorded = list(
+            (
+                await s.execute(
+                    select(DomainEvent).where(
+                        DomainEvent.subject_id == uuid.UUID(decl["id"]),
+                        DomainEvent.type == "customs_declaration.event_recorded",
+                    )
+                )
+            ).scalars()
+        )
+        for e in recorded:
+            await drawdowns.build(HookScope(s), sys_ctx(ws)).on_event(e)
+    assert len(await drawdown_tasks(ws, shipment["id"])) == 1
+    flags = [e for e in await events(ws, lic["id"]) if e.type.endswith("_unmeasured")]
+    assert len(flags) == 1
+    assert (await read_licence(client, ws, lic["id"]))["value_used"] == "0.0000"
+
+
+async def test_a_shipment_line_from_no_order_line_is_linked_then_decided(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """An ad-hoc shipment's line has no sales-order line to hold a decision: filing says
+    `needs_order_line` (not a `needs_decision` nobody can settle); linking the line to the order
+    line it delivers and deciding there lets the declaration be filed."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    shipment = ok(
+        await client.post(
+            f"{API}/shipments",
+            json={
+                "customer_id": customer,
+                "destination_country": "AE",
+                "origin_country": "IN",
+                "pol": "INNSA",
+                "pod": "AEJEA",
+                "incoterm": "FOB",
+                "incoterm_place": "Nhava Sheva",
+                "payment_method": "advance",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    line = ok(
+        await client.post(
+            f"{API}/shipments/{shipment['id']}/lines",
+            json={
+                "product_id": pid,
+                "description": "Synthetic encryption module",
+                "hs_code": "8543.70",
+                "quantity": "20",
+                "quantity_unit": "C62",
+                "value_amount": "20000.00",
+                "value_currency": "USD",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    refused = await client.post(DECLARATIONS, json=sb_body(shipment["id"]), headers=ws.headers())
+    [problem] = problems(refused)
+    assert (problem["line_id"], problem["status"]) == (line["id"], "needs_order_line")
+    assert "linked to the order line" in refused.json()["detail"]
+
+    so = await order(client, ws, customer, pid)
+    ok(await decide(client, ws, so, NLR))
+    ok(
+        await client.patch(
+            f"{API}/shipments/{shipment['id']}/lines/{line['id']}",
+            json={"sales_order_line_id": so["lines"][0]["id"]},
+            headers=ws.headers(),
+        )
+    )
+    ok(await client.post(DECLARATIONS, json=sb_body(shipment["id"]), headers=ws.headers()), 201)
+
+
+async def test_a_shipped_line_s_drawdown_isn_t_counted_twice_on_the_tab(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """The licence has USD 30,000 left for the order's USD 20,000; once the shipment draws it,
+    the order's tab must not count the shipped quantity again against the USD 10,000 left."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    so = await order(client, ws, customer, pid)
+    lic = await licence(client, ws, customer, used="470000")
+    ok(await decide(client, ws, so, {"licence_required": True, "licence_id": lic["id"]}))
+    assert ok(await confirm(client, ws, so))["status"] == "confirmed"
+    shipment = await shipped(client, ws, so, customer)
+    await clear_declaration(client, ws, shipment["id"])
+    assert (await read_licence(client, ws, lic["id"]))["value_balance"] == "10000.0000"
+    tab = await status(client, ws, so)
+    assert [ln["status"] for ln in tab["lines"]] == ["ok"]
+    assert tab["ok"] is True
+
+
+async def test_unresolved_export_controls_open_no_credit_hold(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """The guard runs before the credit check: a buyer over its credit limit with an undecided
+    controlled line gets the export-control 409 and no credit hold; once decided, the credit
+    check runs and holds the order (202)."""
+    buyer_party = ok(
+        await client.post(
+            f"{API}/parties",
+            json={
+                "legal_name": f"Synthetic Gulf Telecom {uuid.uuid4().hex[:6]}",
+                "roles": ["customer"],
+                "country": "AE",
+                "credit_limit_amount": "10",
+                "credit_limit_currency": "USD",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    ok(
+        await client.post(
+            f"{API}/fx-rates",
+            json={
+                "base": "USD",
+                "quote": "INR",
+                "rate": "80.0000",
+                "rate_date": clock.now().date().isoformat(),
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    so = await order(client, ws, buyer_party["id"], pid)
+    problems(await confirm(client, ws, so))
+    unchanged = ok(await client.get(f"{SO}/{so['id']}", headers=ws.headers()))
+    assert unchanged["credit_hold"] is None
+    assert unchanged["status"] != "confirmed"
+
+    ok(await decide(client, ws, so, NLR))
+    held = await confirm(client, ws, so)
+    assert held.status_code == 202, held.text
+    assert held.json()["credit_hold"]["status"] == "pending"
 
 
 # ---------------------------------------------------------------- AC7 legend

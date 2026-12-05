@@ -9,6 +9,12 @@ drawdown and draws nothing. When an export declaration is cancelled and the ship
 cleared export declaration, its drawdowns are reversed (`reversed_at`) and the used amounts given
 back. Audited on the licence with an `export_licence.*` event. Nothing is reported to an
 authority: this is the register of what was used.
+
+A line whose use can't be measured in the licence's terms (no price, no exchange rate within 30
+days, a unit of another dimension) draws what can be measured and never fails quietly: the
+licence gets an `export_licence.drawdown_unmeasured` event and the shipment a high-priority task
+for its owner to record the rest by hand (once per licence and shipment line). Hooks run in a
+savepoint and nothing retries them, so a log line alone would leave the register short.
 """
 
 from __future__ import annotations
@@ -21,14 +27,19 @@ from decimal import Decimal
 from typing import Any, Final
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, TradeDirection
+from app.core.constants import ActorType, AuditAction, TradeDirection
 from app.core.customs_constants import CustomsEffect
+from app.core.diff import changes_between
 from app.core.logging import get_logger
+from app.core.record_constants import TaskPriority
 from app.core.sales_constants import FX_MAX_AGE_DAYS
+from app.core.shipment_constants import TaskAssigneeType, TaskSource, TaskStatus
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
 from app.models.export_controls import ExportLicence, ExportLicenceDrawdown
-from app.models.shipment import Shipment
+from app.models.shipment import Shipment, ShipmentLine
+from app.models.task import Task
 from app.repositories import event_hooks
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.event_hooks import HookScope
@@ -38,8 +49,9 @@ from app.repositories.export_control_decisions import (
 )
 from app.repositories.identity import TenantRepository
 from app.repositories.payments import FxRateRepository
+from app.repositories.shipment import TaskRepository
 from app.services.export_controls.decision_service import licence_fact, shipment_line_fact
-from app.services.export_controls.evaluation import licence_draw
+from app.services.export_controls.evaluation import LineFact, licence_draw
 from app.services.payments.matching import FxRate
 from app.services.payments_support import tenant_today
 from app.services.record_support import jsonable
@@ -53,6 +65,35 @@ EVENT_TYPES: Final = frozenset(
 # Customs events after which the goods are free to go: the licence is used.
 DRAWING_EFFECTS: Final = frozenset({CustomsEffect.CLEARED.value, CustomsEffect.EXITED.value})
 SUBJECT: Final = "export_licence"
+# What the hand-recording task is about inside its shipment (`tasks.subject_type`).
+UNMEASURED_SUBJECT: Final = "export_licence_drawdown"
+_TASK_FIELDS: Final = ("title", "detail", "assignee_user_id", "status", "priority")
+
+
+def unmeasured_key(licence_id: uuid.UUID, shipment_line_id: uuid.UUID) -> str:
+    """The hand-recording task's dedupe key: one per licence and shipment line."""
+    return f"{UNMEASURED_SUBJECT}:{licence_id}:{shipment_line_id}"
+
+
+def unmeasured_reasons(
+    line: LineFact, licence: ExportLicence, value: Decimal | None, quantity: Decimal | None
+) -> list[str]:
+    """Why each amount the licence keeps (value in its currency, quantity in its unit) couldn't be
+    measured for the line; empty when nothing is missing."""
+    c = copy.EXPORT_CONTROL_CHECKS
+    reasons: list[str] = []
+    if licence.currency is not None and value is None:
+        if line.value is None or line.currency is None:
+            reasons.append(c["unmeasured_no_value"])
+        else:
+            reasons.append(
+                c["unmeasured_no_rate"].format(
+                    source=line.currency, target=licence.currency, days=FX_MAX_AGE_DAYS
+                )
+            )
+    if licence.quantity_unit is not None and quantity is None:
+        reasons.append(c["unmeasured_unit"].format(unit=line.unit, target=licence.quantity_unit))
+    return reasons
 
 
 @dataclass(frozen=True)
@@ -63,11 +104,15 @@ class DrawdownRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    tasks: TaskRepository
 
 
 class ExportLicenceDrawdownService:
     def __init__(self, ctx: TenantContext, repos: DrawdownRepositories) -> None:
         self._ctx = ctx
+        # The hand-recording task is the system's (the person who recorded the clearance didn't
+        # write it).
+        self._system = ctx.model_copy(update={"actor_type": ActorType.SYSTEM, "actor_id": None})
         self._r = repos
 
     async def on_event(self, event: DomainEvent) -> int:
@@ -139,12 +184,13 @@ class ExportLicenceDrawdownService:
             draw = licence_draw(fact, licence_fact(licence, today), rates, today)
             value = draw.value if draw.value is not None and draw.value > 0 else None
             quantity = draw.quantity if draw.quantity is not None and draw.quantity > 0 else None
-            if value is None and quantity is None:
-                log.warning(
-                    "export_licence_drawdown_unmeasured",
-                    licence_id=str(licence.id),
-                    shipment_line_id=str(line.id),
+            reasons = unmeasured_reasons(fact, licence, value, quantity)
+            if reasons:
+                # Draw what can be measured; the rest is a person's job, said out loud.
+                await self._unmeasured(
+                    licence, shipment, line, reasons, drew=bool(value or quantity)
                 )
+            if value is None and quantity is None:
                 continue
             row = await self._r.lookups.add_drawdown(
                 ExportLicenceDrawdown(
@@ -169,12 +215,13 @@ class ExportLicenceDrawdownService:
         shipment = await self._r.lookups.shipment(shipment_id)
         if shipment is None:
             return 0
-        live = await self._r.lookups.live_drawdowns(shipment.id)
+        # Only what this hook draws: one row per shipment line (never a whole-shipment row).
+        live = await self._r.lookups.live_drawdowns(shipment.id, lines_only=True)
         if not live:
             return 0
         licences = await self._r.lookups.licences([d.licence_id for d in live], lock=True)
         # Read again under the locks: a concurrent reversal may have taken some already.
-        live = await self._r.lookups.live_drawdowns(shipment.id)
+        live = await self._r.lookups.live_drawdowns(shipment.id, lines_only=True)
         at = clock.now()
         by_licence: dict[uuid.UUID, list[ExportLicenceDrawdown]] = defaultdict(list)
         for d in live:
@@ -186,6 +233,93 @@ class ExportLicenceDrawdownService:
         return len(live)
 
     # ---------------------------------------------------------------- helpers
+
+    async def _unmeasured(
+        self,
+        licence: ExportLicence,
+        shipment: Shipment,
+        line: ShipmentLine,
+        reasons: list[str],
+        *,
+        drew: bool,
+    ) -> None:
+        """A licence event and a task on the shipment for its owner: record by hand what the
+        line used of the licence. Once per licence and line (a replayed event adds nothing)."""
+        key = unmeasured_key(licence.id, line.id)
+        if await self._r.tasks.get_by_dedupe_key(key) is not None:
+            return
+        c = copy.EXPORT_CONTROL_CHECKS
+        why = "; ".join(reasons)
+        log.warning(
+            "export_licence_drawdown_unmeasured",
+            licence_id=str(licence.id),
+            shipment_line_id=str(line.id),
+            reasons=reasons,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="export_licence.drawdown_unmeasured",
+            subject_type=SUBJECT,
+            subject_id=licence.id,
+            payload={
+                "licence_id": str(licence.id),
+                "number": licence.number,
+                "regime": licence.regime,
+                "shipment_id": str(shipment.id),
+                "shipment_line_id": str(line.id),
+                "line_no": line.line_no,
+                "partly_drawn": drew,
+                "reasons": reasons,
+            },
+        )
+        task = await self._r.tasks.add(
+            Task(
+                tenant_id=self._ctx.tenant_id,
+                record_type=SubjectType.SHIPMENT.value,
+                record_id=shipment.id,
+                shipment_id=shipment.id,
+                subject_type=UNMEASURED_SUBJECT,
+                subject_id=licence.id,
+                title=c["unmeasured_title"].format(number=licence.number, ref=shipment.ref)[:300],
+                detail=c["unmeasured_detail"].format(
+                    line_no=line.line_no,
+                    number=licence.number,
+                    why=why,
+                    drawn=c["unmeasured_partly" if drew else "unmeasured_nothing"],
+                ),
+                assignee_type=TaskAssigneeType.HUMAN.value,
+                assignee_user_id=shipment.owner_user_id,
+                status=TaskStatus.OPEN.value,
+                priority=TaskPriority.HIGH.value,
+                source=TaskSource.TIMER.value,
+                dedupe_key=key,
+            )
+        )
+        snapshot = {f: jsonable(getattr(task, f)) for f in _TASK_FIELDS}
+        await self._r.audit.record(
+            self._system,
+            action=AuditAction.CREATE,
+            subject_type=SubjectType.TASK.value,
+            subject_id=task.id,
+            summary=task.title[:500],
+            changes=changes_between({}, snapshot),
+        )
+        await self._r.events.append(
+            self._system,
+            type="task.created",
+            subject_type=SubjectType.TASK.value,
+            subject_id=task.id,
+            payload={
+                "task_id": str(task.id),
+                "title": task.title,
+                "status": task.status,
+                "assignee_user_id": str(task.assignee_user_id) if task.assignee_user_id else None,
+                "record_type": task.record_type,
+                "record_id": str(task.record_id),
+                "fields": sorted(_TASK_FIELDS),
+                "actor": ActorType.SYSTEM.value,
+            },
+        )
 
     async def _apply(
         self,
@@ -258,6 +392,7 @@ def build(scope: HookScope, ctx: TenantContext) -> ExportLicenceDrawdownService:
             tenants=scope.repo(TenantRepository),
             audit=scope.repo(AuditRepository),
             events=scope.repo(EventRepository),
+            tasks=scope.repo(TaskRepository),
         ),
     )
 

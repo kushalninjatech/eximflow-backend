@@ -1463,12 +1463,14 @@ class SnapshotLoader:
         from app.repositories.export_controls import ExportControlClassificationRepository
         from app.services.compose.context import ExportControlLineSnap, ExportControlSnap
         from app.services.export_controls import evaluation
+        from app.services.payments_support import tenant_today
 
         db = self._r.templates.db
         lookups = ExportControlLookups(db)
         master = loaded.master
         country = await lookups.entity_country(loaded_entity(loaded)) or master.seller.country
-        on = clock.now().date()
+        # The workspace's day, as the checks count it (a regime in force from midnight local).
+        on = tenant_today(await self._r.tenants.get(self._tenant_id))
         regimes = [r for r in evaluation.seller_regimes(country, on) if r.legend_treatment]
         if not regimes:
             return loaded

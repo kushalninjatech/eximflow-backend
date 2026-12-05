@@ -9,6 +9,7 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections.abc import Sequence
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -138,8 +139,11 @@ class ExportControlLookups:
             stmt = stmt.with_for_update()
         return {r.id: r for r in (await self.db.execute(stmt)).scalars()}
 
-    async def live_drawdowns(self, shipment_id: uuid.UUID) -> builtins.list[ExportLicenceDrawdown]:
-        """The shipment's drawdowns not reversed, oldest first."""
+    async def live_drawdowns(
+        self, shipment_id: uuid.UUID, *, lines_only: bool = False
+    ) -> builtins.list[ExportLicenceDrawdown]:
+        """The shipment's drawdowns not reversed, oldest first (`lines_only`: those of a shipment
+        line, which is what the clearance hook writes)."""
         stmt = (
             select(ExportLicenceDrawdown)
             .where(
@@ -148,7 +152,40 @@ class ExportControlLookups:
             )
             .order_by(ExportLicenceDrawdown.created_at, ExportLicenceDrawdown.id)
         )
+        if lines_only:
+            stmt = stmt.where(ExportLicenceDrawdown.shipment_line_id.is_not(None))
         return list((await self.db.execute(stmt)).scalars())
+
+    async def drawn_quantities(
+        self, order_lines: Sequence[SalesOrderLine]
+    ) -> dict[uuid.UUID, Decimal]:
+        """Per sales-order line, the quantity (in the order line's unit) of its shipment lines that
+        already drew a licence down: that use is in the licences' `*_used` already."""
+        if not order_lines:
+            return {}
+        drawn = (
+            select(ExportLicenceDrawdown.id)
+            .where(
+                ExportLicenceDrawdown.shipment_line_id == ShipmentLine.id,
+                ExportLicenceDrawdown.reversed_at.is_(None),
+            )
+            .exists()
+        )
+        stmt = (
+            select(ShipmentLine.sales_order_line_id, func.sum(ShipmentLine.quantity))
+            .join(SalesOrderLine, SalesOrderLine.id == ShipmentLine.sales_order_line_id)
+            .where(
+                ShipmentLine.sales_order_line_id.in_([ln.id for ln in order_lines]),
+                ShipmentLine.quantity_unit == SalesOrderLine.unit,
+                drawn,
+            )
+            .group_by(ShipmentLine.sales_order_line_id)
+        )
+        return {
+            line_id: Decimal(total)
+            for line_id, total in (await self.db.execute(stmt)).all()
+            if line_id is not None and total is not None
+        }
 
     async def add_drawdown(self, row: ExportLicenceDrawdown) -> ExportLicenceDrawdown:
         self.db.add(row)

@@ -437,7 +437,12 @@ class ExportControlDecisionService:
         """An export order's lines still to deliver, to the buyer in the buyer's country."""
         if so.trade_direction != TradeDirection.EXPORT.value:
             return _Checked((), None, None, [])
-        facts = [fact for ln in lines if (fact := order_line_fact(ln, so.currency)) is not None]
+        drawn = await self._r.lookups.drawn_quantities(lines)
+        facts = [
+            fact
+            for ln in lines
+            if (fact := order_line_fact(ln, so.currency, drawn.get(ln.id, Decimal(0)))) is not None
+        ]
         destination = await self._r.lookups.party_country(so.customer_id)
         return await self._evaluate(so.entity_id, destination, so.customer_id, facts)
 
@@ -562,12 +567,16 @@ class ExportControlDecisionService:
 # ---------------------------------------------------------------- rows to facts
 
 
-def order_line_fact(line: SalesOrderLine, currency: str) -> LineFact | None:
-    """What is left to deliver of an order line (None when it was cancelled in full); its value
-    is the line total for that quantity."""
-    remaining = line.quantity - (line.cancelled_qty or Decimal(0))
-    if remaining <= 0:
+def order_line_fact(
+    line: SalesOrderLine, currency: str, drawn: Decimal = Decimal(0)
+) -> LineFact | None:
+    """What is left to deliver of an order line (None when it was cancelled in full), less what
+    shipped lines already drew from a licence (`drawn`, in the line's unit: the licence's `*_used`
+    counts it already); its value is the line total for that quantity."""
+    open_qty = line.quantity - (line.cancelled_qty or Decimal(0))
+    if open_qty <= 0:
         return None
+    remaining = max(open_qty - drawn, Decimal(0))
     value = (
         line.line_total * remaining / line.quantity
         if line.line_total is not None and line.quantity > 0

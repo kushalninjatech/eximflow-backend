@@ -15,7 +15,9 @@ For every line and every regime the seller entity's pack declares in force:
   an owner-level override; a licence the person says it needs anyway is checked as above.
 
 A decision holds for the product and code it was made for: once the line's product or the
-product's classification changes, the line needs a new one. Nothing is ever decided here.
+product's classification changes, the line needs a new one. A classified shipment line that came
+from no sales-order line has nowhere to hold a decision: `needs_order_line` (link it to the order
+line it delivers, then decide on the order). Nothing is ever decided here.
 """
 
 from __future__ import annotations
@@ -43,6 +45,10 @@ class CheckStatus(StrEnum):
     NEEDS_DECISION = "needs_decision"
     LICENCE_INSUFFICIENT = "licence_insufficient"
     CATCH_ALL_FLAGGED = "catch_all_flagged"
+    # A shipment line that came from no sales-order line: decisions are made per sales-order line,
+    # so the line has to be linked to one (PATCH the shipment line's `sales_order_line_id`) and
+    # decided there. Never on an order's own lines.
+    NEEDS_ORDER_LINE = "needs_order_line"
 
 
 # The catch-all questions for a product not on the list, in the order a screen asks them.
@@ -298,11 +304,9 @@ def _line(facts: CheckFacts, line: LineFact, regime: str) -> tuple[LineResult, u
     cls = facts.classifications.get((line.product_id, regime))
     if cls is None:
         return result(CheckStatus.NEEDS_CLASSIFICATION), None
-    decision = (
-        facts.decisions.get((line.decision_line_id, regime))
-        if line.decision_line_id is not None
-        else None
-    )
+    if line.decision_line_id is None:
+        return result(CheckStatus.NEEDS_ORDER_LINE, cls), None
+    decision = facts.decisions.get((line.decision_line_id, regime))
     if decision is not None and (
         decision.product_id != line.product_id or decision.code != cls.code
     ):

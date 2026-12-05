@@ -37,7 +37,9 @@ Decisions = Annotated[ExportControlDecisionService, Depends(get_export_control_d
     description=(
         "One row per line and regime the seller entity's pack declares: `ok`, "
         "`needs_classification`, `needs_decision`, `licence_insufficient` or "
-        "`catch_all_flagged`, with the decision on file. No regime declared: no rows, `ok`."
+        "`catch_all_flagged`, with the decision on file. No regime declared: no rows, `ok`. "
+        "(`needs_order_line` is only in an export declaration's 409: a shipment line from no "
+        "sales-order line.)"
     ),
     openapi_extra=screens("SO-02i"),
 )

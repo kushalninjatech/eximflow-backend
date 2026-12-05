@@ -8039,7 +8039,8 @@ EXPORT_CONTROL_CHECKS: Final[dict[str, str]] = {
     ),
     "unresolved_declaration": (
         "Export controls aren't settled for every line of this shipment: settle them on the "
-        "sales order before filing the export declaration."
+        "sales order before filing the export declaration. A line shipped without a sales-order "
+        "line is first linked to the order line it delivers."
     ),
     "line_not_found": "That line isn't on this sales order.",
     "line_has_no_product": "Choose the line's product before deciding on its export controls.",
@@ -8068,12 +8069,24 @@ EXPORT_CONTROL_CHECKS: Final[dict[str, str]] = {
     "outcome_override": 'a "yes" catch-all answer let through: {reason}',
     "drawn": "Licence {number} drawn down for shipment {ref}",
     "drawdown_reversed": "Drawdowns of licence {number} for shipment {ref} reversed",
+    "unmeasured_title": "Record what shipment {ref} used of licence {number}",
+    "unmeasured_detail": (
+        "Customs cleared line {line_no}, but what it used of licence {number} couldn't be "
+        "measured: {why}. {drawn} Record the rest on the licence by hand so its balance stays "
+        "right."
+    ),
+    "unmeasured_partly": "The part that could be measured was drawn.",
+    "unmeasured_nothing": "Nothing was drawn.",
+    "unmeasured_no_value": "the line has no value or price",
+    "unmeasured_no_rate": "no {source} to {target} exchange rate in the last {days} days",
+    "unmeasured_unit": "its unit {unit} can't be converted to the licence's unit {target}",
 }
 EVENT_LINES.update(
     {
         "sales_order.export_control_decided": "Export-control decision recorded",
         "export_licence.drawn": "Export licence drawn down",
         "export_licence.drawdown_reversed": "Export licence drawdown reversed",
+        "export_licence.drawdown_unmeasured": "Export licence use couldn't be measured",
     }
 )
 # --- end #116
