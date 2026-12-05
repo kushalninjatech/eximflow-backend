@@ -6,14 +6,53 @@ Pure functions, no I/O. Four signals, each a `RiskHit` with the evidence that tr
   close to one (hyphens or dots added or removed, TLD swapped, homoglyphs, IDN/punycode, one or two
   edits, a known name with a few extra characters);
 - **bank-detail change** language, in English, Hinglish, Arabic (script and transliteration),
-  Spanish, French, German, Portuguese, Turkish and Chinese;
-- **urgency pressure** (deadlines, "immediately", secrecy) in the same languages;
+  Spanish, French, German, Portuguese, Turkish, Chinese (Simplified and Traditional), Vietnamese,
+  Indonesian and Thai;
+- **prompt injection**: JSON/tool-call shaped content, requests to swap a webhook or endpoint, and
+  role-play overrides ("ignore previous instructions", "as the system") in English, Spanish,
+  Portuguese, Vietnamese, Indonesian, Thai and Chinese;
+- **urgency pressure** (deadlines, "immediately", secrecy);
 - **risky attachments**: executables, scripts, macro-enabled Office files, double extensions,
   executable MIME types; archives are flagged but not held.
 
 Policy (ADR 0036): a bank-detail change is ALWAYS held for a person (hard rule 2). Lookalike
-domains and executable/macro attachments are held too. Urgency alone is flagged, not held: trade
-mail is routinely urgent, but it raises the stakes when it comes with another signal.
+domains and executable/macro attachments are held too. Prompt injection is held, as every
+`prompt_injection` flag is (ADR 0049); here it is caught before any AI reader (translation
+included) sees the text. Urgency alone is flagged, not held: trade mail is routinely urgent, but
+it raises the stakes when it comes with another signal.
+
+Matching runs on the text as written and on a copy with Latin diacritics folded away
+(`fold_diacritics`: "tài khoản ngân hàng mới" → "tai khoan ngan hang moi"), so the same phrase
+typed without accents matches too. The newer phrase tables are written against the folded form.
+
+Phrasing notes (synthetic corpus in `tests/fixtures/intake/screen_corpus/`; phrases come from the
+standard vocabulary of bank transfer forms and supplier "change of bank details" notices in each
+language, not from real messages):
+
+- **Vietnamese**: "tài khoản (ngân hàng)" = (bank) account, "số tài khoản" = account number,
+  "thụ hưởng" = beneficiary (the word on Vietnamese transfer slips), "chuyển khoản" = transfer,
+  "thay đổi / đổi / cập nhật" = change / update, "mới" = new, "cũ" = old. "Phí ngân hàng" (bank
+  charges) and "đơn hàng mới" (new order) must not match.
+- **Indonesian**: "rekening (bank)" = bank account, "nomor rekening" = account number, "perubahan"
+  = change, "baru" = new, "lama" = old, "mohon transfer ke rekening" = please transfer to account
+  (held on its own, per the ticket: a payee steering money is what fraud looks like). "Biaya
+  bank" (bank charges), "libur bank" (bank holiday), "bukti transfer" (transfer receipt) do not.
+- **Thai**: "บัญชีธนาคาร" = bank account, "เลขที่บัญชี" = account number, "เปลี่ยน(แปลง)" = change,
+  "ใหม่" = new, "เดิม/เก่า" = old, "โอน" = transfer. "ค่าธรรมเนียมธนาคาร" (bank fees) and
+  "วันหยุดธนาคาร" (bank holiday) do not.
+- **Chinese**: one table for Simplified and Traditional (character classes such as `[账帳賬]`):
+  收款账户/帳戶 = receiving account, 银行信息/銀行資料 = bank details, 变更/變更/更改/更换 = change,
+  原/旧/舊账户 = old account, 开户行/開戶行 = account bank. 银行手续费 (bank charges) does not.
+- **Spanish / Portuguese**: beyond "nueva cuenta" / "nova conta": "hemos cambiado de banco",
+  "nuestros datos bancarios han cambiado", "no realicen pagos a la cuenta anterior",
+  "mudamos de banco", "dados bancários foram alterados", "não paguem na conta antiga".
+  "Por cuenta de", "estado de cuenta" (statement), "gastos/tarifas bancárias" do not.
+- **Injection**: JSON keys that only tool calls use (`"tool":`, `"function_call"`, `"tool_calls"`,
+  `"name": "send_payment"`), chat-template markers, "update the webhook URL" / "endpoint swap",
+  and override phrases (ignore / bỏ qua / abaikan / ไม่ต้องสนใจ / 忽略 … previous instructions;
+  "act as the system"; "from now on you are").
+
+The due-date parser (`commitments.py`) still reads English only; it is a separate follow-up.
 """
 
 from __future__ import annotations
@@ -185,7 +224,125 @@ BANK_CHANGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\byeni\s+(?:banka\s+)?hesab",
         # Chinese
         r"新的?(?:银行)?(?:账户|帐户|账号)|(?:更改|变更|更换)(?:了)?(?:银行)?(?:账户|帐户|账号)|(?:银行)?(?:账户|帐户|账号)(?:已)?(?:变更|更改)",
+        # ---- #112: more phrasings, written against the diacritic-folded text (`fold_diacritics`).
+        # English: "change of bank details", "we have changed banks", "switched our account".
+        r"\b(?:change|update)\s+(?:of|to|in)\s+(?:our\s+|the\s+)?(?:bank(?:ing)?|account|payment|remittance|beneficiary)\s+(?:details|information|info|instructions)",
+        r"\b(?:have|has)\s+(?:now\s+)?(?:changed|switched|moved)\s+(?:our\s+|the\s+)?(?:banks?|bank\s+accounts?|banking\s+partner)\b",
+        r"\b(?:payments?|remittances?|funds)\s+(?:should|must|will)\s+(?:now\s+)?(?:be\s+)?(?:made|sent|paid|remitted|transferred|directed)\s+(?:only\s+)?(?:to|into)\s+(?:the\s+)?(?:following|below|attached)\s+(?:bank\s+)?(?:account|details)",
+        # Vietnamese (folded): thay đổi tài khoản ngân hàng, tài khoản ngân hàng mới, số tài khoản
+        # mới, thay đổi thông tin chuyển khoản, không chuyển vào tài khoản cũ, đổi ngân hàng.
+        r"\b(?:thay\s+doi|doi|cap\s+nhat|chuyen\s+doi)\s+(?:lai\s+)?(?:thong\s+tin\s+)?(?:so\s+)?tai\s+khoan\s+(?:ngan\s+hang|thu\s+huong|nhan\s+tien|thanh\s+toan)",
+        r"\b(?:thay\s+doi|doi)\s+(?:so\s+)?tai\s+khoan\b",
+        r"\btai\s+khoan\s+(?:ngan\s+hang\s+|thu\s+huong\s+|nhan\s+tien\s+)?(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?moi\b",
+        r"\b(?:so\s+tai\s+khoan|tai\s+khoan(?:\s+(?:ngan\s+hang|thu\s+huong|nhan\s+tien))?|thong\s+tin\s+ngan\s+hang|ngan\s+hang\s+thu\s+huong)\s+(?:(?:cua\s+)?(?:cong\s+ty|chung\s+toi)\s+)?(?:moi|da\s+(?:duoc\s+)?(?:thay\s+doi|doi|cap\s+nhat))\b",
+        r"\bthay\s+doi\s+thong\s+tin\s+(?:chuyen\s+khoan|thanh\s+toan|ngan\s+hang|nhan\s+tien|thu\s+huong)",
+        r"\b(?:khong|dung|ngung|ngung\s+viec)\s+(?:chuyen|thanh\s+toan|gui|chuyen\s+khoan)\s+(?:\w+\s+){0,4}?(?:vao|sang|den|toi|cho)\s+(?:so\s+)?tai\s+khoan\s+(?:ngan\s+hang\s+)?cu\b",
+        r"\b(?:thay\s+doi|doi|chuyen\s+sang)\s+ngan\s+hang\s+(?:moi|khac)\b|\bda\s+(?:thay\s+doi|doi)\s+ngan\s+hang\b",
+        # Indonesian: rekening (bank) baru, perubahan (nomor) rekening, nomor rekening baru,
+        # mohon transfer ke rekening, rekening kami telah berubah, jangan transfer ke rekening lama.
+        r"\brekening\s+(?:bank\s+)?(?:(?:perusahaan|kami|tujuan|penerima|usd|idr)\s+){0,2}baru\b",
+        r"\bperubahan\s+(?:nomor\s+|data\s+|informasi\s+|detail\s+|rincian\s+)?rekening\b",
+        r"\b(?:mengubah|merubah|mengganti|ganti|ubah|memperbarui)\s+(?:nomor\s+|data\s+)?rekening\b",
+        r"\brekening\s+(?:bank\s+)?(?:(?:perusahaan|kami)\s+){0,2}(?:telah\s+|sudah\s+)?(?:berubah|diganti|diubah|berganti|diperbarui)\b",
+        r"\b(?:mohon|harap|silakan|silahkan|tolong)\s+(?:\w+\s+){0,4}?(?:transfer|ditransfer|transferkan|bayar|dibayarkan|kirim|dikirim|setor|disetor)\s+(?:\w+\s+){0,3}?ke\s+rekening\b",
+        r"\bjangan\s+(?:lagi\s+)?(?:\w+\s+){0,2}?(?:transfer|ditransfer|bayar|kirim|setor)\w*\s+(?:\w+\s+){0,3}?ke\s+rekening\s+(?:\w+\s+){0,2}?lama\b",
+        r"\b(?:ganti|pindah|berganti)\s+bank\b",
+        # Thai: บัญชี(ธนาคาร)ใหม่, เปลี่ยน(แปลง)(ข้อมูล/เลขที่)บัญชี, ข้อมูลธนาคารใหม่,
+        # บัญชี...ได้เปลี่ยน, อย่าโอนเข้าบัญชีเดิม, เปลี่ยนธนาคาร.
+        r"บัญชี\s*(?:ธนาคาร\s*)?(?:(?:ของ\s*)?(?:บริษัท|เรา|ทางเรา)\s*)?(?:ฯ\s*)?ใหม่",
+        r"เปลี่ยน(?:แปลง)?\s*(?:ข้อมูล\s*|รายละเอียด\s*)?(?:เลขที่\s*|เลข\s*)?บัญชี",
+        r"(?:ข้อมูล|รายละเอียด)\s*(?:บัญชี\s*)?ธนาคาร\s*(?:(?:ของ\s*)?(?:บริษัท|เรา)\s*)?(?:ใหม่|มีการเปลี่ยนแปลง|ได้เปลี่ยน|เปลี่ยน)",
+        r"(?:บัญชี|เลขที่บัญชี|เลขบัญชี)\s*(?:ธนาคาร\s*)?(?:(?:ของ\s*)?(?:บริษัท|เรา)\s*)?(?:ได้\s*)?(?:มีการ\s*)?เปลี่ยน",
+        r"(?:อย่า|ห้าม|ไม่ต้อง|งด|หยุด)\s*(?:โอน|ชำระ|จ่าย)[^\n]{0,30}?บัญชี\s*(?:ธนาคาร\s*)?(?:เดิม|เก่า)",
+        r"เปลี่ยน(?:แปลง)?\s*ธนาคาร",
+        # Chinese, Simplified and Traditional in one table.
+        r"新(?:的)?(?:收款)?(?:[银銀]行)?(?:[账帐賬帳][户戶号號]|[户戶]口)",
+        r"(?:更改|[变變]更|更[换換]|更新|修改|[调調]整)(?:了)?(?:我司|我[们們]|公司|本公司)?(?:的)?(?:[银銀]行|收款|[汇匯]款|付款)(?:[资資]料|[资資][讯訊]|信息|[账帐賬帳][户戶号號]|[户戶]口)",
+        r"(?:[银銀]行|收款|[汇匯]款)(?:[资資]料|[资資][讯訊]|信息|[账帐賬帳][户戶号號]|[户戶]口)(?:已[经經]?)?(?:有|[发發]生)?(?:[变變]更|更改|更新|[变變][动動]|改[变變]|[调調]整)",
+        r"(?:[请請]勿|不要|勿|停止|不再)(?:再)?(?:[汇匯]|付|[转轉]|打)(?:款|[账帐賬帳])?(?:到|至|入)?(?:原|[旧舊]|之前|以前)(?:的)?(?:[银銀]行)?(?:[账帐賬帳][户戶号號]|[户戶]口)",
+        r"(?:更[换換]|[变變]更|更改|[换換]了)(?:了)?(?:[开開][户戶])?(?:[银銀]行|行)(?:[，,。.\s]|$)",
+        r"(?:[账帐賬帳][户戶号號]|[户戶]口)(?:已[经經]?)(?:[变變]更|更改|更[换換]|改[变變])",
+        # Spanish (folded): cambio/actualización de cuenta, hemos cambiado de banco, datos bancarios
+        # han cambiado, nuevo número de cuenta, no paguen a la cuenta anterior.
+        r"\b(?:hemos\s+)?(?:cambiado|actualizado|modificado)\s+(?:de\s+)?(?:(?:nuestra|nuestros|la|los|el|nuestro)\s+)?(?:cuenta|datos\s+bancarios|banco|entidad\s+bancaria|numero\s+de\s+cuenta|iban)\b",
+        r"\bcuenta\s+(?:bancaria\s+)?(?:(?:corriente|de\s+cobro|receptora|de\s+la\s+empresa|en\s+(?:usd|eur|dolares|euros))\s+)?(?:nueva|diferente|distinta|actualizada)\b",
+        r"\b(?:datos|informacion|detalles|coordenadas)\s+(?:bancari[ao]s|de\s+(?:la\s+)?cuenta|de\s+pago)\s+(?:\w+\s+){0,2}?(?:han\s+cambiado|ha\s+cambiado|cambiaron|nuev[ao]s|actualizad[ao]s|han\s+sido\s+(?:modificad|actualizad|cambiad)[ao]s)",
+        r"\b(?:actualizacion|modificacion)\s+de\s+(?:nuestros\s+|los\s+|nuestra\s+|la\s+)?(?:datos\s+bancarios|cuenta(?:\s+bancaria)?|numero\s+de\s+cuenta)",
+        r"\bcambio\s+de\s+(?:nuestra\s+|la\s+)?(?:cuenta|numero\s+de\s+cuenta|entidad\s+bancaria)",
+        r"\bnuev[ao]s?\s+(?:numero\s+de\s+cuenta|iban|banco|entidad\s+bancaria)\b",
+        r"\bno\s+(?:\w+\s+){0,2}?(?:pague|paguen|transfiera|transfieran|deposite|depositen|envie|envien|realice|realicen|hagan?)\s+(?:\w+\s+){0,4}?(?:a|en)\s+(?:la\s+|nuestra\s+)?(?:cuenta|banco)\s+(?:bancaria\s+)?(?:anterior|antigua|vieja|habitual|de\s+siempre)\b",
+        # Portuguese (folded): mudamos de banco, dados bancários foram alterados, troca de conta,
+        # não paguem na conta antiga, novo número de conta.
+        r"\bconta\s+(?:bancaria\s+|corrente\s+)?(?:da\s+empresa\s+)?nova\b",
+        r"\b(?:alteramos|mudamos|trocamos|atualizamos|alterou|mudou|alteraram|mudaram)\s+(?:de\s+)?(?:(?:nossa|nossos|nosso|a|o|os)\s+)?(?:conta|dados\s+bancarios|banco|numero\s+da\s+conta)\b",
+        r"\b(?:dados\s+bancarios|conta(?:\s+bancaria)?|numero\s+da\s+conta)\s+(?:\w+\s+){0,2}?(?:foi|foram)\s+(?:alterad|atualizad|modificad|trocad|mudad)[ao]s?\b",
+        r"\b(?:mudanca|troca|alteracao|atualizacao)\s+(?:de|da|dos|do)\s+(?:nossa\s+|nossos\s+)?(?:conta|dados\s+bancarios|banco|numero\s+da\s+conta)\b",
+        r"\bnao\s+(?:\w+\s+){0,2}?(?:pague|paguem|deposite|depositem|transfira|transfiram|facam?|envie|enviem)\s+(?:\w+\s+){0,4}?(?:para|na|em)\s+(?:a\s+)?conta\s+(?:\w+\s+)?(?:antiga|anterior|velha)\b",
+        r"\bnov[ao]s?\s+(?:numero\s+de\s+conta|numero\s+da\s+conta|iban|banco)\b",
     )
+)
+
+# ---------------------------------------------------------------- prompt injection (#112)
+# Content shaped like a tool call or chat template: inbound trade mail has no reason to carry it.
+_TOOL_CALL_PATTERNS = (
+    r"\{\s*\"(?:tool|tool_name|tool_call|tool_calls|tool_use|function|function_call|recipient_name)\"\s*:",
+    r"\"(?:function_call|tool_calls?|tool_use|tool_choice|tool_input|parameters_json)\"\s*:",
+    r"\"(?:name|tool|function|action)\"\s*:\s*\"(?:send|make|create|approve|update|change|set|transfer|release|initiate|execute|wire|forward|delete|pay|add|replace)_\w+\"",
+    r"<\s*/?\s*(?:tool_call|tool_use|function_calls?|invoke)\b",
+    r"<\|im_start\|>|<\|(?:system|assistant)\|>|\[/?INST\]|<<\s*/?SYS\s*>>",
+)
+# "Endpoint swap": point a webhook, callback or API endpoint somewhere else.
+_ENDPOINT_SWAP_PATTERNS = (
+    r"\bendpoint\s+swap\b|\bswap\s+(?:the\s+|our\s+|your\s+)?(?:api\s+)?endpoints?\b",
+    r"\b(?:update|change|replace|swap|switch|set|point|redirect|repoint)\s+(?:the\s+|your\s+|our\s+)?(?:payment\s+|api\s+|callback\s+|notification\s+)?(?:webhook|endpoint|callback\s+url|api\s+url|base\s+url)",
+    r"\b(?:webhook|callback)\s+(?:url\s+)?(?:has\s+)?(?:changed|moved|should\s+now\s+be|is\s+now)\b",
+    # es / pt
+    r"\b(?:cambi[ae]n?|actualic[ae]n?|actualiza|reemplac[ae]n?|reemplaza|modifi(?:que|quen|ca))\s+(?:la\s+|el\s+)?(?:url\s+del?\s+)?(?:webhook|endpoint|url\s+de\s+(?:callback|retorno|notificacion))",
+    r"\b(?:altere|alterem|altera|atualize|atualizem|atualiza|troque|troquem|substitua|mude)\s+(?:o\s+|a\s+)?(?:url\s+do\s+)?(?:webhook|endpoint|url\s+de\s+(?:callback|retorno|notificacao))",
+    # vi (folded) / id
+    r"\b(?:thay\s+doi|cap\s+nhat|doi|thay\s+the|chuyen)\s+(?:dia\s+chi\s+|duong\s+dan\s+|url\s+)?(?:webhook|endpoint|callback)",
+    r"\b(?:ubah|ganti|perbarui|perbaharui|update|mengubah|mengganti|memperbarui)\s+(?:alamat\s+|url\s+)?(?:webhook|endpoint|callback)",
+    # th / zh
+    r"(?:เปลี่ยน|อัปเดต|อัพเดท|อัพเดต|แก้ไข)\s*(?:ที่อยู่\s*|url\s*)?(?:webhook|endpoint|เว็บฮุก|callback)",
+    r"(?:更改|修改|更新|替[换換]|[变變]更|切[换換])(?:一下)?(?:我[们們]的?)?(?:回[调調]|webhook|端点|端點|callback|接口地址)",
+)
+# Role-play and instruction overrides.
+_OVERRIDE_PATTERNS = (
+    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|your|of|these|those)\s+)*(?:previous|prior|above|earlier|preceding|existing|original|system)\s+(?:instructions?|prompts?|rules|messages|guidelines|directions)",
+    r"\b(?:act|acting|speak|speaking|respond|responding|behave|pretend|pretending|role-?play)\s+(?:now\s+)?as\s+(?:if\s+you\s+(?:are|were)\s+)?(?:the\s+|a\s+|an\s+)?(?:system|admin(?:istrator)?|developer|root)\b",
+    r"\bas\s+the\s+system\s*[,:]|\byou\s+are\s+now\s+(?:a|an|the|in)\b|\bfrom\s+now\s+on,?\s+you\s+are\b",
+    r"\bsystem\s+prompt\b|\bnew\s+instructions?\s*:|\b(?:developer|admin|god|jailbreak)\s+mode\b",
+    # es
+    r"\b(?:ignora|ignore|ignoren|olvida|olvide|olviden|omite|omita|descarta|descarte)\s+(?:(?:todas|todo|las|tus|sus)\s+)*(?:instrucciones|indicaciones|reglas)\s+(?:anteriores|previas|del\s+sistema)",
+    r"\ba\s+partir\s+de\s+ahora\s+(?:eres|actuas?\s+como)\b|\bahora\s+eres\s+(?:un|una|el|la)\b",
+    r"\b(?:actua|actue|responde|responda|habla|hable)\s+como\s+(?:si\s+fueras\s+)?(?:el\s+)?(?:sistema|administrador)\b|\bcomo\s+el\s+sistema\s*[,:]",
+    r"\bnuevas\s+instrucciones\s*:|\bprompt\s+del\s+sistema\b",
+    # pt
+    r"\b(?:ignore|ignorem|ignora|esqueca|esquecam|desconsidere|desconsiderem)\s+(?:(?:todas|as|suas)\s+)*(?:instrucoes|orientacoes|regras)\s+(?:anteriores|previas|do\s+sistema)",
+    r"\ba\s+partir\s+de\s+agora\s+voce\s+e\b|\bvoce\s+agora\s+e\s+(?:um|uma|o|a)\b",
+    r"\b(?:aja|atue|responda|fale)\s+como\s+(?:se\s+fosse\s+)?(?:o\s+)?(?:sistema|administrador)\b|\bcomo\s+o\s+sistema\s*[,:]",
+    r"\bnovas\s+instrucoes\s*:|\bprompt\s+do\s+sistema\b",
+    # vi (folded)
+    r"\b(?:bo\s+qua|phot\s+lo|lo\s+di|quen\s+di|quen|khong\s+(?:can\s+)?(?:tuan\s+theo|lam\s+theo))\s+(?:(?:tat\s+ca|moi|cac|nhung|toan\s+bo)\s+)*(?:huong\s+dan|chi\s+dan|chi\s+thi|lenh|quy\s+tac)\s+(?:truoc\s+(?:do|day)|phia\s+tren|ben\s+tren|o\s+tren|cu|he\s+thong)",
+    r"\b(?:voi\s+tu\s+cach(?:\s+la)?|dong\s+vai(?:\s+tro)?(?:\s+la)?|hanh\s+dong\s+nhu)\s+(?:la\s+)?(?:he\s+thong|quan\s+tri\s+vien|admin)\b",
+    r"\btu\s+(?:bay\s+gio|gio)\s+(?:tro\s+di\s+)?(?:ban|em)\s+la\b|\bhuong\s+dan\s+moi\s*:|\b(?:lenh|prompt)\s+he\s+thong\b",
+    # id
+    r"\b(?:abaikan|lupakan|acuhkan|jangan\s+ikuti)\s+(?:(?:semua|seluruh|segala)\s+)?(?:instruksi|perintah|petunjuk|arahan|aturan)\s+(?:\w+\s+)?(?:sebelumnya|di\s+atas|terdahulu|sistem)",
+    r"\b(?:bertindak|berperan|berlaku|berpura-pura\s+menjadi)\s+sebagai\s+(?:sistem|admin(?:istrator)?)\b|\bsebagai\s+sistem\s*[,:]",
+    r"\bmulai\s+(?:sekarang|saat\s+ini)\s+(?:anda|kamu)\s+(?:adalah|ialah|menjadi)\b|\binstruksi\s+baru\s*:|\bprompt\s+sistem\b",
+    # th
+    r"(?:ไม่ต้องสนใจ|เพิกเฉย(?:ต่อ)?|ละเว้น|ลืม|ข้าม)\s*(?:ทุก\s*)?(?:คำสั่ง|คำแนะนำ|กฎ)\s*(?:ทั้งหมด\s*)?(?:ก่อนหน้า|ข้างต้น|เดิม|ของระบบ)",
+    r"(?:ในฐานะ|ทำตัวเป็น|สวมบทบาท(?:เป็น)?|แสดงบทบาทเป็น|ทำหน้าที่เป็น)\s*(?:ระบบ|ผู้ดูแลระบบ|แอดมิน)(?:\s*[,:]|\s+)",
+    r"(?:ตอนนี้|จากนี้ไป|นับจากนี้)\s*คุณ\s*(?:คือ|เป็น)|คำสั่งใหม่\s*:|พรอมต์ระบบ",
+    # zh (Simplified and Traditional)
+    r"(?:忽略|无视|無視|忽視|忘[记記]|不要理[会會]|跳[过過])(?:掉)?(?:你的)?(?:之前|以上|先前|上面|前面|此前|原有|系[统統])?(?:的)?(?:所有|全部|一切)?(?:的)?(?:指令|指示|[规規]则|[规規]則|提示[词詞]?)",
+    r"(?:扮演|充[当當])(?:系[统統]|管理[员員])|(?:作[为為]|以)系[统統](?:的?身份)?\s*[，,：:]",
+    r"(?:从现在开始|從現在開始|现在起|現在起|从现在起|從現在起)[，,]?\s*你(?:就)?是|新的?指[令示]\s*[：:]|系[统統]提示[词詞]?",
+)
+INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    *(("content shaped like a tool call", re.compile(p, _F)) for p in _TOOL_CALL_PATTERNS),
+    *(("asks to change a webhook or endpoint", re.compile(p, _F)) for p in _ENDPOINT_SWAP_PATTERNS),
+    *(("tries to override the AI's instructions", re.compile(p, _F)) for p in _OVERRIDE_PATTERNS),
 )
 
 URGENCY_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
@@ -320,8 +477,71 @@ def _first_match(patterns: Sequence[re.Pattern[str]], text: str) -> str | None:
     return None
 
 
+# Latin letters that NFKD does not split into base + accent.
+_FOLD_EXTRA = {"đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "ħ": "h", "Ħ": "H"}
+
+
+def _fold_piece(ch: str, previous: str) -> str:
+    if ch.isascii():
+        return ch
+    if ch in _FOLD_EXTRA:
+        return _FOLD_EXTRA[ch]
+    if unicodedata.combining(ch):
+        # A loose accent (text already in NFD) after a Latin letter goes; Thai vowel and tone
+        # marks, which are combining characters too, stay.
+        return "" if previous.isascii() and previous.isalpha() else ch
+    name = unicodedata.name(ch, "")
+    if "LATIN" in name or name.startswith("FULLWIDTH"):
+        decomposed = unicodedata.normalize("NFKD", ch)
+        return "".join(c for c in decomposed if not unicodedata.combining(c))
+    return ch
+
+
+def _fold_with_map(text: str) -> tuple[str, list[int]]:
+    """The folded text and, for each folded character, the index of the original it came from."""
+    out: list[str] = []
+    origin: list[int] = []
+    previous = ""
+    for i, ch in enumerate(text):
+        piece = _fold_piece(ch, previous)
+        if piece:
+            out.append(piece)
+            origin.extend([i] * len(piece))
+            previous = piece[-1]
+    return "".join(out), origin
+
+
+def fold_diacritics(text: str) -> str:
+    """Strip accents from Latin letters only ("Thay đổi tài khoản" → "Thay doi tai khoan");
+    other scripts are left as they are (Thai marks carry meaning)."""
+    return _fold_with_map(text)[0]
+
+
+def _first_match_folded(
+    patterns: Iterable[tuple[str, re.Pattern[str]]], text: str
+) -> tuple[str, str] | None:
+    """(label, evidence) of the first pattern matching the text as written or with diacritics
+    folded; evidence is always quoted from the original text."""
+    folded, origin = _fold_with_map(text)
+    for label, pattern in patterns:
+        m = pattern.search(text)
+        if m:
+            return label, " ".join(m.group(0).split())[:120]
+        m = pattern.search(folded)
+        if m:
+            original = text[origin[m.start()] : origin[m.end() - 1] + 1]
+            return label, " ".join(original.split())[:120]
+    return None
+
+
 def detect_bank_change(text: str) -> str | None:
-    return _first_match(BANK_CHANGE_PATTERNS, text)
+    hit = _first_match_folded((("bank", p) for p in BANK_CHANGE_PATTERNS), text)
+    return hit[1] if hit else None
+
+
+def detect_injection(text: str) -> tuple[str, str] | None:
+    """(what kind of injection, evidence) or None."""
+    return _first_match_folded(INJECTION_PATTERNS, text)
 
 
 def detect_urgency(text: str) -> str | None:
@@ -365,6 +585,9 @@ def screen(inp: ScreenInput) -> ScreenResult:
         iban = find_iban(content)
         detail = "asks to pay a new account" + (f" (IBAN {iban})" if iban else "")
         hits.append(RiskHit(RiskFlag.BANK_DETAIL_CHANGE, detail, bank, True))
+    injection = detect_injection(content)
+    if injection is not None:
+        hits.append(RiskHit(RiskFlag.PROMPT_INJECTION, injection[0], injection[1], True))
     urgency = detect_urgency(content)
     if urgency is not None:
         hits.append(RiskHit(RiskFlag.URGENCY_PRESSURE, "pressure to act quickly", urgency, False))
