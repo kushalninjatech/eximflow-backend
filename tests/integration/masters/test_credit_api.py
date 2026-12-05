@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import text
 
 from app.core import clock
@@ -26,7 +27,14 @@ from tests.integration.masters.support import (
     transition,
     with_etag,
 )
+from tests.integration.payments.support import live_lut
 from tests.integration.sales.support import set_limits
+
+
+@pytest.fixture
+async def lut(ws: Workspace) -> None:
+    """A live LUT for a test that issues an invoice without the payments helpers (#60)."""
+    await live_lut(ws)
 
 
 def _limits(party_id: str) -> str:
@@ -135,6 +143,7 @@ async def test_credit_limits_crud_with_overlap_if_match_and_roles(
     assert (await client.get(f"{_limits(str(uuid.uuid4()))}", headers=finance)).status_code == 404
 
 
+@pytest.mark.usefixtures("lut")
 async def test_exposure_counts_each_amount_once_in_base_currency(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:

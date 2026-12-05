@@ -12,6 +12,7 @@ import httpx
 
 from tests.integration.compose.support import GEN, World, post, world
 from tests.integration.conftest import Workspace
+from tests.integration.payments.support import live_lut
 
 API = "/api/v1"
 
@@ -27,6 +28,7 @@ async def confirmed(client: httpx.AsyncClient, ws: Workspace, w: World) -> None:
 
 async def invoice(client: httpx.AsyncClient, ws: Workspace, w: World, **kw: Any) -> dict[str, Any]:
     body = {"sales_order_id": w.sales_order["id"], "shipment_id": w.shipment["id"], **kw}
+    await live_lut(ws)  # an Indian seller issues under a live LUT (#60)
     return await post(client, ws, f"{API}/invoices", body)
 
 
