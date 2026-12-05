@@ -463,3 +463,10 @@ from app.api.v1.endpoints import push  # noqa: E402
 
 api_router.include_router(push.router)
 # --- end #98
+
+
+# --- #61 invitation preview (ACC-03)
+from app.api.v1.endpoints import invitation_preview  # noqa: E402
+
+api_router.include_router(invitation_preview.router)
+# --- end #61

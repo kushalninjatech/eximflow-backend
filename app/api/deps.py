@@ -4303,3 +4303,17 @@ def get_push_service(
 
 
 # --- end #98
+
+
+# --- #61 invitation preview (ACC-03)
+from app.services.invitation_preview_service import InvitationPreviewService  # noqa: E402
+
+
+def get_invitation_preview_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> InvitationPreviewService:
+    """The public preview: it opens its own system and tenant sessions (webhook pattern)."""
+    return InvitationPreviewService(sessions)
+
+
+# --- end #61
