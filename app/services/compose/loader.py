@@ -333,7 +333,8 @@ class SnapshotLoader:
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
-        return await self.invoice_tax(doc_type, loaded)  # --- #66
+        loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
+        return await self.export_control(doc_type, loaded)  # --- #116
 
     async def bill_extras(
         self, doc_type: ComposeDocType, loaded: Loaded, language: str = catalog.DEFAULT_LANGUAGE
@@ -1449,6 +1450,64 @@ class SnapshotLoader:
         return replace(loaded, master=master.model_copy(update=update))
 
     # --- end #66
+
+    # --- #116 export-control legend (ADR 0284)
+    async def export_control(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A CI (the shipment's lines) or PI (the order's lines) prints, for each line whose
+        product is listed under a regime of the seller's pack that names a legend treatment, the
+        code as classified, and that treatment's legend once (the US DCS). Other documents, and
+        records with no such line, print as before."""
+        if doc_type not in INVOICE_TAX_DOC_TYPES:
+            return loaded
+        from app.repositories.export_control_decisions import ExportControlLookups
+        from app.repositories.export_controls import ExportControlClassificationRepository
+        from app.services.compose.context import ExportControlLineSnap, ExportControlSnap
+        from app.services.export_controls import evaluation
+
+        db = self._r.templates.db
+        lookups = ExportControlLookups(db)
+        master = loaded.master
+        country = await lookups.entity_country(loaded_entity(loaded)) or master.seller.country
+        on = clock.now().date()
+        regimes = [r for r in evaluation.seller_regimes(country, on) if r.legend_treatment]
+        if not regimes:
+            return loaded
+        if doc_type is ComposeDocType.CI and loaded.shipment is not None:
+            rows = await lookups.shipment_lines(loaded.shipment.id)
+            products = {r.line_no: r.product_id for r in rows}
+        elif loaded.sales_order is not None:
+            order_rows = await lookups.order_lines(loaded.sales_order.id)
+            products = {r.line_no: r.product_id for r in order_rows}
+        else:
+            return loaded
+        wanted = sorted({p for p in products.values() if p is not None})
+        by_product = await ExportControlClassificationRepository(db).for_products(wanted)
+        listed = {
+            (c.product_id, c.regime): c.code
+            for cs in by_product.values()
+            for c in cs
+            if not c.not_listed and c.code
+        }
+        lines: list[ExportControlLineSnap] = []
+        legends: list[str] = []
+        for line in sorted(master.lines, key=lambda ln: ln.line_no):
+            product_id = products.get(line.line_no)
+            for regime in regimes:
+                code = listed.get((product_id, regime.code)) if product_id else None
+                if code is None:
+                    continue
+                lines.append(
+                    ExportControlLineSnap(line_no=line.line_no, regime=regime.code, code=code)
+                )
+                treatment = evaluation.legend_treatment(country, regime, on)
+                if treatment is not None and treatment.legend and treatment.legend not in legends:
+                    legends.append(treatment.legend)
+        if not lines:
+            return loaded
+        snap = ExportControlSnap(legend=" ".join(legends) or None, lines=lines)
+        return replace(loaded, master=master.model_copy(update={"export_control": snap}))
+
+    # --- end #116
 
 
 def _plain(value: Decimal) -> str:

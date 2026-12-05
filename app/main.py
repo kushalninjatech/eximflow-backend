@@ -147,6 +147,11 @@ def create_app() -> FastAPI:
 
     install_evidence_tasks()
     # --- end #69
+    # --- #116 export licences are drawn down when customs clears an export declaration.
+    from app.services.export_controls.drawdowns import install as install_licence_drawdowns
+
+    install_licence_drawdowns()
+    # --- end #116
 
     app = FastAPI(
         title="EximFlow API",

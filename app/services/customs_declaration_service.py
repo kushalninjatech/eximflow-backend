@@ -92,6 +92,16 @@ class ShipmentFactsHook(Protocol):
     async def facts_changed(self, shipment_id: uuid.UUID | None) -> None: ...
 
 
+# --- #116 export-control checks at filing (ADR 0284)
+class ExportControlFilingCheck(Protocol):
+    """Raises 409 `export_control_unresolved` while a line of the shipment may not be exported."""
+
+    async def ensure_shipment_clear(self, shipment_id: uuid.UUID) -> None: ...
+
+
+# --- end #116
+
+
 class CustomsDeclarationService:
     def __init__(
         self,
@@ -103,6 +113,7 @@ class CustomsDeclarationService:
         audit: AuditRepository,
         domain_events: EventRepository,
         shipment_facts: ShipmentFactsHook | None = None,
+        export_control: ExportControlFilingCheck | None = None,  # --- #116
     ) -> None:
         self._ctx = ctx
         self._declarations = declarations
@@ -112,6 +123,7 @@ class CustomsDeclarationService:
         self._audit = audit
         self._domain = domain_events
         self._shipment_facts = shipment_facts
+        self._export_control = export_control  # --- #116
 
     # ---------------------------------------------------------------- pack schema
 
@@ -204,6 +216,7 @@ class CustomsDeclarationService:
         )
         await self._check_number(country, dtype.code, values, exclude=None)
         status = _status_for(values)
+        await self._export_control_at_filing(shipment.id, direction, None, status)  # --- #116
         now = clock.now()
         declaration = await self._declarations.add(
             CustomsDeclaration(
@@ -278,6 +291,10 @@ class CustomsDeclarationService:
         await self._check_number(
             declaration.country, declaration.type_code, values, exclude=declaration.id
         )
+        if not cleared:  # --- #116 filing re-runs the export-control checks
+            await self._export_control_at_filing(
+                shipment.id, dtype.direction, declaration.status, _status_for(values)
+            )
         before = (await self._reads([declaration]))[0].model_dump(mode="json")
         previous_status = declaration.status
         for field, value in values.items():
@@ -709,6 +726,25 @@ class CustomsDeclarationService:
                 **(payload or {}),
             },
         )
+
+    # --- #116 export-control checks at filing (ADR 0284)
+    async def _export_control_at_filing(
+        self,
+        shipment_id: uuid.UUID,
+        direction: TradeDirection,
+        before: str | None,
+        after: DeclarationStatus,
+    ) -> None:
+        """The one filing transition (new or draft → filed) of an export declaration runs the
+        export-control evaluation first; imports and edits of a filed one are not re-checked."""
+        filing = after is DeclarationStatus.FILED and before in (
+            None,
+            DeclarationStatus.DRAFT.value,
+        )
+        if filing and direction is TradeDirection.EXPORT and self._export_control is not None:
+            await self._export_control.ensure_shipment_clear(shipment_id)
+
+    # --- end #116
 
 
 def _status_for(values: dict[str, Any]) -> DeclarationStatus:

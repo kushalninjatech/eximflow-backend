@@ -8029,3 +8029,51 @@ EVENT_LINES.update(
     }
 )
 # --- end #115
+
+
+# --- #116 export-control checks (ADR 0284)
+EXPORT_CONTROL_CHECKS: Final[dict[str, str]] = {
+    "unresolved_order": (
+        "Export controls aren't settled for every line of this order: classify each product, "
+        "then decide whether each line needs a licence."
+    ),
+    "unresolved_declaration": (
+        "Export controls aren't settled for every line of this shipment: settle them on the "
+        "sales order before filing the export declaration."
+    ),
+    "line_not_found": "That line isn't on this sales order.",
+    "line_has_no_product": "Choose the line's product before deciding on its export controls.",
+    "product_not_classified": (
+        "Classify the product under {regime} before deciding on this line's export controls."
+    ),
+    "order_not_open": "A {status} sales order's export-control decisions can't change.",
+    "reason_required": "Give the reason no licence is needed.",
+    "override_reason_required": "Give the reason for letting a \"yes\" answer go ahead.",
+    "licence_missing": "Choose the licence that covers this line.",
+    "licence_unexpected": "A licence is linked only when one is needed.",
+    "licence_not_found": "Choose a licence the selling company holds.",
+    "licence_regime_mismatch": "That licence was issued under {licence_regime}, not {regime}.",
+    "catch_all_required": (
+        "Answer the catch-all questions for a product that isn't on the list: military end use, "
+        "a concern about weapons of mass destruction, a sanctioned end user."
+    ),
+    "override_unneeded": "Nothing to override: no answer is \"yes\".",
+    "override_forbidden": "Only people who decide approvals can let a \"yes\" answer go ahead.",
+    "decision_forbidden": "Only people who write trade data can record this decision.",
+    "decided": "Export controls for line {line_no} of {ref} ({regime}): {outcome}",
+    "outcome_no_licence": "no licence needed",
+    "outcome_licence": "licence {number}",
+    "outcome_licence_needed": "a licence is needed",
+    "outcome_flagged": "a catch-all answer is \"yes\"",
+    "outcome_override": "a \"yes\" catch-all answer let through: {reason}",
+    "drawn": "Licence {number} drawn down for shipment {ref}",
+    "drawdown_reversed": "Drawdowns of licence {number} for shipment {ref} reversed",
+}
+EVENT_LINES.update(
+    {
+        "sales_order.export_control_decided": "Export-control decision recorded",
+        "export_licence.drawn": "Export licence drawn down",
+        "export_licence.drawdown_reversed": "Export licence drawdown reversed",
+    }
+)
+# --- end #116
