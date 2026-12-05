@@ -121,7 +121,8 @@ def build_action_senders(
             senders[kind] = push_sender
     # --- end #98
     # --- #332 drives: approved saves to the workspace's drive (ADR 0418), wired only with a real
-    # Composio account; without one an approved save fails visibly (`no_handler`).
+    # Composio account; without one an approved save fails visibly (`no_handler`): the in-memory
+    # drive lives in each process, so a worker's upload would never show in the API's drive.
     if settings.composio_provider == "composio" and settings.composio_api_key is not None:
         from app.clients.drives.factory import build_drive_clients
 

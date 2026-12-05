@@ -12,7 +12,10 @@ Verified against the toolkit page on docs.composio.dev (version `20261125_00`, r
 - `GOOGLEDRIVE_DOWNLOAD_FILE(fileId, mime_type)`: the file comes back in `downloaded_file_content`
   (a file object, fetched through the port's size-capped download).
 
-Every call goes through `ComposioClient.execute`, which pins the toolkit version (ADR 0108).
+Every call goes through `ComposioClient.execute`, which pins the toolkit version (ADR 0108). The
+drive steps run on their own SDK client (`DriveComposioClient`), which resolves a slug's toolkit
+against the drive toolkits only; the shared messaging client's `toolkit_of` is left as it is, so a
+`GOOGLEDRIVE_*` slug is never one of its toolkits.
 TODO(verify): where each tool puts its result inside `data` (file id, `files[]`,
 `nextPageToken`); we read the first match within three levels, as for Gmail attachments.
 """
@@ -32,6 +35,7 @@ from app.clients.composio.base import (
     file_mimetype,
     find_remote_file,
 )
+from app.clients.composio.composio import ComposioSDKClient
 from app.clients.drives.base import (
     DriveFile,
     DriveFileTooLargeError,
@@ -45,6 +49,8 @@ from app.clients.drives.base import (
 TOOLKIT = "googledrive"
 # The toolkit version these tools were read at; `COMPOSIO_TOOLKIT_VERSIONS` may override it.
 TOOLKIT_VERSION = "20261125_00"
+# Toolkits the drive port runs (ADR 0418); OneDrive and Dropbox join once verified.
+DRIVE_TOOLKITS: frozenset[str] = frozenset({TOOLKIT})
 FOLDER_MIME = "application/vnd.google-apps.folder"
 PAGE_SIZE = 100
 LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
@@ -127,6 +133,25 @@ def parse_listing(data: Mapping[str, JsonValue]) -> DriveListing:
         files=files,
         next_page_token=token if isinstance(token, str) and token else None,
     )
+
+
+def drive_toolkit_of(slug: str) -> str | None:
+    """The drive toolkit a tool slug belongs to (`GOOGLEDRIVE_FIND_FILE` -> `googledrive`), if any."""
+    prefix = slug.split("_", 1)[0].lower()
+    return prefix if prefix in DRIVE_TOOLKITS else None
+
+
+class DriveComposioClient(ComposioSDKClient):
+    """The Composio SDK client for the drive steps: a slug is pinned only when it belongs to a
+    drive toolkit and that toolkit has a pinned version (ADR 0108: never "latest"). Anything else,
+    messaging slugs included, is refused before any request."""
+
+    def _pin(self, slug: str) -> tuple[str, str]:
+        toolkit = drive_toolkit_of(slug)
+        version = self._versions.get(toolkit) if toolkit else None
+        if toolkit is None or version is None:
+            raise ComposioRejectedError(f"no pinned toolkit version for {slug}")
+        return toolkit, version
 
 
 class ComposioGoogleDrive:

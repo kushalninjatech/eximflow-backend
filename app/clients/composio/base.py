@@ -83,7 +83,7 @@ class Tools:
 def toolkit_of(slug: str) -> str | None:
     """The toolkit a tool slug belongs to (`GMAIL_SEND_EMAIL` -> `gmail`), if it is one of ours."""
     prefix = slug.split("_", 1)[0].lower()
-    return prefix if prefix in TOOLKITS.values() or prefix in DRIVE_TOOLKITS else None
+    return prefix if prefix in TOOLKITS.values() else None
 
 
 class ComposioError(Exception):
@@ -220,8 +220,3 @@ class ComposioClient(Protocol):
         """Fetch a file a tool returned, with timeouts and at most `max_bytes` (larger, a blocked
         address or a 4xx is `ComposioRejectedError`; network trouble is unavailable)."""
         ...
-
-
-# --- #332 drives: toolkits the drive port runs through this client (ADR 0418). Their versions
-# are pinned by the drive factory (`app.clients.drives.factory`); without a pin a call is refused.
-DRIVE_TOOLKITS: frozenset[str] = frozenset({"googledrive"})

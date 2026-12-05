@@ -25,10 +25,9 @@ def drive_toolkit_versions(settings: Settings) -> dict[str, str]:
 def build_drive_clients(settings: Settings) -> DriveClients:
     match settings.composio_provider:
         case "composio" if settings.composio_api_key is not None:
-            from app.clients.composio.composio import ComposioSDKClient
-            from app.clients.drives.composio import ComposioGoogleDrive
+            from app.clients.drives.composio import ComposioGoogleDrive, DriveComposioClient
 
-            composio = ComposioSDKClient(
+            composio = DriveComposioClient(
                 settings.composio_api_key.get_secret_value(),
                 toolkit_versions=drive_toolkit_versions(settings),
             )

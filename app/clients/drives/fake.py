@@ -7,10 +7,13 @@ scripted failures can be queued per step.
 
 from __future__ import annotations
 
+import hashlib
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from app.clients.composio.base import ComposioRejectedError, StagedFile
+from app.clients.composio.fake import FakeComposioClient, FakeStaged
 from app.clients.drives.base import (
     DriveFile,
     DriveFileTooLargeError,
@@ -19,6 +22,7 @@ from app.clients.drives.base import (
     DriveProvider,
     DriveRejectedError,
 )
+from app.clients.drives.composio import drive_toolkit_of
 
 ROOT = "root"
 
@@ -171,3 +175,28 @@ class FakeDrive:
         if len(node.content) > max_bytes:
             raise DriveFileTooLargeError("download: file too large")
         return node.content
+
+
+@dataclass
+class FakeDriveComposioClient(FakeComposioClient):
+    """The in-memory Composio as the drive steps see it: like `DriveComposioClient`, a file is
+    staged only for a drive toolkit's tool (the shared fake knows the messaging toolkits only)."""
+
+    async def stage_file(
+        self, *, tool_slug: str, filename: str, mimetype: str, content: bytes
+    ) -> StagedFile:
+        toolkit = drive_toolkit_of(tool_slug)
+        if toolkit is None:
+            raise ComposioRejectedError(f"no pinned toolkit version for {tool_slug}")
+        if "/" not in mimetype:
+            raise ComposioRejectedError("mimetype must contain '/'")
+        if self.stage_failures:
+            raise self.stage_failures.popleft()
+        digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
+        staged = StagedFile(
+            name=filename,
+            mimetype=mimetype,
+            s3key=f"projects/fake/requests/{toolkit}/{tool_slug}/{digest}-{len(self.staged)}",
+        )
+        self.staged.append(FakeStaged(tool_slug, toolkit, staged, content))
+        return staged

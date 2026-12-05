@@ -56,6 +56,15 @@ def test_file_names_are_type_number_version() -> None:
     assert drive_file_name(image) == "BL-MAEU-123-v3.png"
 
 
+def test_every_file_name_has_an_extension() -> None:
+    def named(mime: str) -> str:
+        return drive_file_name(FinalDocument(uuid.uuid4(), 1, "CI", "1", mime, 10))
+
+    assert named("image/tiff") == "CI-1-v1.tif"
+    assert named("text/plain") == "CI-1-v1.txt"  # the standard table
+    assert named("application/x-eximflow-unknown") == "CI-1-v1.bin"
+
+
 def test_names_carry_no_separators_or_quotes() -> None:
     assert safe_part("PI/26-27/088") == "PI-26-27-088"
     assert safe_part("A'B\"C\\D") == "A-B-C-D"

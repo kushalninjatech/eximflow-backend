@@ -34,9 +34,11 @@ drive is the workspace's own.
    (absent from `GET /integrations/drives`, 422 `provider_unsupported` on connect) until their
    toolkits are verified (register `ENG-COMPOSIO-DRIVES`, follow-up ticket).
 3. **Pinned toolkit.** `ComposioClient.execute` refuses a slug whose toolkit has no pin. The drive
-   factory builds its own SDK client with `googledrive: 20261125_00` under the workspace's
-   `COMPOSIO_TOOLKIT_VERSIONS` overrides; `toolkit_of` knows the drive toolkits
-   (`DRIVE_TOOLKITS`). The built-in messaging pins are unchanged.
+   factory builds its own SDK client (`DriveComposioClient`, in `app/clients/drives/`) with
+   `googledrive: 20261125_00` under the workspace's `COMPOSIO_TOOLKIT_VERSIONS` overrides; it
+   resolves a slug against the drive toolkits only (`DRIVE_TOOLKITS`) and refuses anything else.
+   The shared messaging client is unchanged: its `toolkit_of` and built-in pins know nothing of
+   the drive toolkits, so a `GOOGLEDRIVE_*` slug is never one of its tools.
 4. **A new action and recipient class.** `save_to_drive` (not a message; outbox kind
    `approval.save_to_drive`) to the recipient class `own_storage`. The documents job
    (`document_drafting`) proposes it; Purser may too. Migration 0535 widens the approvals and
@@ -46,11 +48,21 @@ drive is the workspace's own.
    bound ≥ 0.92, no critical error and at most 50 a day. No model writes anything here, so the
    golden-set bar is `0` (any nightly result of the job passes). The default stays
    `always_ask`.
+
+   | Row | Action × recipient class | Highest level | Samples | Wilson lower bound | Golden pass^5 | Cap a day |
+   |---|---|---|---|---|---|---|
+   | 7 | `save_to_drive` × `own_storage` | `act_then_tell` | 50 | 0.92 | **0 (no bar)** | 50 |
+
+   This is the weakest gate in the table: it rests on the approve-as-is rate and the critical-error
+   rule alone, because the content is the workspace's own final documents (chosen by rule, not
+   written by a model) going to the workspace's own drive. A row that adds model-written content
+   must not copy its `0`.
 5. **What is uploaded.** `POST /shipments/{id}/drive-sync` proposes the latest final version
    (`locked_at` set, ADR 0095) of each of the shipment's documents not yet uploaded and not
    already waiting in another save. Drafts are never uploaded (the sender checks again). Files go
    to `<root>/<year>/<shipment ref>/` as `<type>-<number>-v<version>.<ext>`
-   (`CI-CI-26-0311-v2.pdf`); the year is the shipment's creation year (UTC), so a retry across
+   (`CI-CI-26-0311-v2.pdf`; the extension comes from the stored file's type: PDF and images
+   today, the standard table for any type added later, else `.bin`); the year is the shipment's creation year (UTC), so a retry across
    New Year lands in the same folder. A connection needs a root folder first (409
    `root_not_set`). Names carry document types, numbers and shipment references only.
 6. **Keep in sync.** With `keep_in_sync`, an in-transaction event hook on `document.finalized` /
@@ -71,8 +83,11 @@ drive is the workspace's own.
 - Three tenant tables with forced RLS: `drive_connections`, `shipment_drive_syncs` (its
   `folder_id` is NULL until the first upload: nothing leaves before an approval) and
   `drive_uploads`.
-- The drive sender is wired only with a real Composio key; elsewhere an approved save fails
-  visibly with `no_handler`.
+- The drive sender is wired only with a real Composio key; elsewhere (`COMPOSIO_PROVIDER=fake`
+  in development) an approved save fails visibly with `no_handler`. Connecting and browsing do
+  work there through the in-memory drive, but that drive lives in each process: a worker's
+  upload would land in a drive the API never shows, so wiring it would only look like it worked.
+  Like `integration.disconnect`, the outbox kind needs a real account.
 - Approvals proposed by the keep-in-sync hook are written inside another event's hooks, so other
   in-transaction hooks (notifications) don't see their `approval.created` event (ADR 0076: hooks
   don't feed hooks). They show in Approvals as usual.

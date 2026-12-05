@@ -16,7 +16,6 @@ from app.clients.composio.base import (
     ToolResult,
     toolkit_of,
 )
-from app.clients.composio.composio import ComposioSDKClient
 from app.clients.composio.fake import FakeComposioClient
 from app.clients.drives.base import (
     MAX_UPLOAD_BYTES,
@@ -32,12 +31,14 @@ from app.clients.drives.composio import (
     TOOLKIT,
     TOOLKIT_VERSION,
     ComposioGoogleDrive,
+    DriveComposioClient,
     Tools,
+    drive_toolkit_of,
     parse_listing,
     quote,
 )
 from app.clients.drives.factory import build_drive_clients, drive_toolkit_versions
-from app.clients.drives.fake import FakeDrive
+from app.clients.drives.fake import FakeDrive, FakeDriveComposioClient
 from app.core.config import AppEnv, Settings
 from app.core.exceptions import ConfigError
 from tests.clients.test_composio_sdk import Recorded, Transfer, real_sdk
@@ -118,7 +119,7 @@ def _ok(data: dict[str, JsonValue]) -> ToolResult:
 
 
 def _gdrive() -> tuple[ComposioGoogleDrive, FakeComposioClient]:
-    composio = FakeComposioClient()
+    composio = FakeDriveComposioClient()
     return ComposioGoogleDrive(composio), composio
 
 
@@ -284,10 +285,16 @@ def test_parse_listing_tolerates_odd_shapes() -> None:
 # ---------------------------------------------------------------- toolkit pin (ADR 0108)
 
 
-def test_googledrive_slugs_belong_to_a_known_toolkit() -> None:
-    for slug in (Tools.FIND_FILE, Tools.CREATE_FOLDER, Tools.UPLOAD_FILE, Tools.DOWNLOAD_FILE):
-        assert toolkit_of(slug) == TOOLKIT
-    assert toolkit_of("SLACK_SEND_MESSAGE") is None
+DRIVE_SLUGS = (Tools.FIND_FILE, Tools.CREATE_FOLDER, Tools.UPLOAD_FILE, Tools.DOWNLOAD_FILE)
+
+
+def test_googledrive_slugs_belong_to_the_drive_toolkit_only() -> None:
+    for slug in DRIVE_SLUGS:
+        assert drive_toolkit_of(slug) == TOOLKIT
+        # The shared messaging client's toolkits are unchanged (ADR 0108).
+        assert toolkit_of(slug) is None
+    assert drive_toolkit_of("SLACK_SEND_MESSAGE") is None
+    assert drive_toolkit_of("GMAIL_SEND_EMAIL") is None
 
 
 @pytest.mark.parametrize(
@@ -297,7 +304,7 @@ async def test_every_drive_tool_executes_at_the_pinned_version(slug: str) -> Non
     pins = drive_toolkit_versions(_settings(app_env=AppEnv.TEST))
     assert pins[TOOLKIT] == TOOLKIT_VERSION
     recorded = Recorded()
-    adapter = ComposioSDKClient(
+    adapter = DriveComposioClient(
         "ak_test", toolkit_versions=pins, sdk=real_sdk(recorded, pins), transfer=Transfer()
     )
     await adapter.execute(slug, account_id=ACCOUNT, arguments={"x": "y"})
@@ -308,12 +315,28 @@ async def test_every_drive_tool_executes_at_the_pinned_version(slug: str) -> Non
 async def test_without_a_pin_a_drive_tool_is_refused_before_any_request() -> None:
     recorded = Recorded()
     pins = {"gmail": "20261120_00"}
-    adapter = ComposioSDKClient(
+    adapter = DriveComposioClient(
         "ak_test", toolkit_versions=pins, sdk=real_sdk(recorded, pins), transfer=Transfer()
     )
     with pytest.raises(ComposioRejectedError, match="no pinned toolkit version"):
         await adapter.execute(Tools.FIND_FILE, account_id=ACCOUNT, arguments={})
+    # The drive client runs drive tools only, even when a messaging toolkit is pinned.
+    with pytest.raises(ComposioRejectedError, match="no pinned toolkit version"):
+        await adapter.execute("GMAIL_SEND_EMAIL", account_id=ACCOUNT, arguments={})
     assert recorded.calls == []
+
+
+async def test_the_drive_fake_stages_drive_tools_only() -> None:
+    composio = FakeDriveComposioClient()
+    with pytest.raises(ComposioRejectedError, match="no pinned toolkit version"):
+        await composio.stage_file(
+            tool_slug="GMAIL_SEND_EMAIL", filename="a.pdf", mimetype="application/pdf", content=b""
+        )
+    # The shared fake still knows the messaging toolkits only.
+    with pytest.raises(ComposioRejectedError, match="no pinned toolkit version"):
+        await FakeComposioClient().stage_file(
+            tool_slug=Tools.UPLOAD_FILE, filename="a.pdf", mimetype="application/pdf", content=b""
+        )
 
 
 def test_a_settings_pin_overrides_the_drive_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -336,7 +359,9 @@ def test_factory_builds_fakes_in_test_and_the_composio_adapter_with_a_key() -> N
     real = build_drive_clients(
         _settings(app_env=AppEnv.TEST, composio_provider="composio", composio_api_key="ak_x")
     )
-    assert isinstance(real[DriveProvider.GOOGLE_DRIVE], ComposioGoogleDrive)
+    drive = real[DriveProvider.GOOGLE_DRIVE]
+    assert isinstance(drive, ComposioGoogleDrive)
+    assert isinstance(drive._composio, DriveComposioClient)
     assert real[DriveProvider.GOOGLE_DRIVE].provider is DriveProvider.GOOGLE_DRIVE
 
 
@@ -347,3 +372,41 @@ def test_factory_refuses_fakes_in_production() -> None:
                 app_env=AppEnv.PRODUCTION, composio_provider="fake", composio_api_key=None
             )
         )
+
+
+# ---------------------------------------------------------------- the outbox sender's registration
+
+
+def test_approved_saves_have_a_sender_with_a_composio_key() -> None:
+    """The production wiring in `build_action_senders` (ADR 0418): with a Composio key the
+    `approval.save_to_drive` kind is carried by the drive sender over the drive clients."""
+    from app.clients.messaging.factory import build_action_senders
+    from app.services.drive_service import SAVE_KIND, DriveSaveSender
+
+    assert SAVE_KIND == "approval.save_to_drive"
+    settings = _settings(
+        app_env=AppEnv.TEST,
+        messaging_provider="fake",
+        mailer_provider="none",
+        composio_provider="composio",
+        composio_api_key="ak_x",
+    )
+    sender = build_action_senders(settings, sessions=object())  # type: ignore[arg-type]
+    assert isinstance(sender[SAVE_KIND], DriveSaveSender)
+    assert sender[SAVE_KIND].kinds == frozenset({SAVE_KIND})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"composio_provider": "fake"}, {"composio_provider": "composio", "composio_api_key": None}],
+)
+def test_without_a_composio_key_approved_saves_have_no_sender(overrides: dict[str, Any]) -> None:
+    """The in-memory drive lives in each process, so a worker's upload would land in a drive the
+    API never shows: without a real account an approved save fails visibly (`no_handler`)."""
+    from app.clients.messaging.factory import build_action_senders
+    from app.services.drive_service import SAVE_KIND
+
+    settings = _settings(
+        app_env=AppEnv.TEST, messaging_provider="fake", mailer_provider="none", **overrides
+    )
+    assert SAVE_KIND not in build_action_senders(settings)

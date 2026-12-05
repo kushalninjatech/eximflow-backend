@@ -613,3 +613,104 @@ async def test_ac5_tenant_isolation(
         )
     )
     assert other_sync == {"syncs": []}
+
+
+# ---------------------------------------------------------------- AC2 through the production wiring
+
+
+async def test_ac2_the_registered_sender_uploads_an_approved_save(
+    client: httpx.AsyncClient, ws: Workspace, rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sender `build_action_senders` registers with a Composio key (its kind, the sessions it
+    is given and the stored files it reads) carries an approved save; without a key the item
+    fails visibly instead of waiting forever."""
+    import app.clients.drives.factory as drive_factory
+    import app.clients.storage.factory as storage_factory
+    from app.clients.drives.base import DriveProvider
+    from app.clients.messaging.factory import build_action_senders
+    from app.clients.messaging.fake import FakeMessagingSender
+    from app.clients.ratelimit.fake import MemoryRateLimiter
+    from app.core.config import AppEnv, Settings
+    from app.services.outbox_dispatcher import DispatchSettings, OutboxDispatcher
+
+    # Only the vendor edges are swapped: the drive clients the factory builds and the store.
+    monkeypatch.setattr(
+        drive_factory, "build_drive_clients", lambda _: {DriveProvider.GOOGLE_DRIVE: rig.drive}
+    )
+    monkeypatch.setattr(storage_factory, "get_storage", lambda: rig.storage)
+
+    def wired(**overrides: Any) -> OutboxDispatcher:
+        settings = Settings(  # type: ignore[call-arg]
+            _env_file=None,
+            app_env=AppEnv.TEST,
+            messaging_provider="fake",
+            mailer_provider="none",
+            **overrides,
+        )
+        return OutboxDispatcher.on_sessions(
+            ws.sessions,
+            FakeMessagingSender(),
+            MemoryRateLimiter(),
+            settings=DispatchSettings(backoff_base_s=0, backoff_cap_s=0),
+            rand=lambda: 0.0,
+            actions=dict(build_action_senders(settings, sessions=ws.sessions)),
+        )
+
+    connection = await connect(client, ws, rig)
+    account = account_of(rig, connection["id"], ws)
+    shipment, docs = await shipment_with_documents(client, ws)
+    url = f"{API}/shipments/{shipment['id']}/drive-sync"
+
+    # With a real Composio account the registered sender uploads each final document.
+    started = await ok(
+        await client.post(url, json={"connection_id": connection["id"]}, headers=ws.headers()), 202
+    )
+    await approve(client, ws, started["approval_id"])
+    await wired(composio_provider="composio", composio_api_key="ak_x").dispatch_tenant(ws.tenant_id)
+    assert await saves(ws) == ["sent"]
+    base = folder(shipment)
+    assert set(rig.drive.files_under(account)) == {
+        f"{base}/CI-CI-26-0311-v1.pdf",
+        f"{base}/PL-PL-26-0311-v1.pdf",
+    }
+
+    # Without one (COMPOSIO_PROVIDER=fake) no sender carries the kind: the item fails visibly.
+    await finalize(client, ws, docs["BL"]["id"])
+    again = await ok(
+        await client.post(url, json={"connection_id": connection["id"]}, headers=ws.headers()), 202
+    )
+    await approve(client, ws, again["approval_id"])
+    await wired(composio_provider="fake").dispatch_tenant(ws.tenant_id)
+    assert await saves(ws) == ["sent", "failed"]
+    [failed] = [
+        i
+        for i in await outbox_items(ws)
+        if i.kind == "approval.save_to_drive" and i.status == "failed"
+    ]
+    assert failed.last_error == "no_handler"
+    assert len(rig.drive.uploads) == 2
+
+
+async def test_ac3_turning_keep_in_sync_on_audits_the_previous_setting(
+    client: httpx.AsyncClient, ws: Workspace, rig: Rig
+) -> None:
+    from app.models.audit import AuditLog
+
+    connection = await connect(client, ws, rig)
+    shipment = await make_shipment(client, ws)
+    url = f"{API}/shipments/{shipment['id']}/drive-sync"
+    for keep in (False, True, True):
+        body = {"connection_id": connection["id"], "keep_in_sync": keep}
+        await ok(await client.post(url, json=body, headers=ws.headers()), 202)
+    async with tenant_session(ctx_of(ws), ws.sessions) as s:
+        rows = await s.execute(
+            select(AuditLog.changes)
+            .where(AuditLog.subject_type == "shipment_drive_sync")
+            .order_by(AuditLog.created_at, AuditLog.id)
+        )
+        changes = [c["keep_in_sync"] for c in rows.scalars()]
+    assert changes == [
+        {"from": None, "to": False},  # a new sync
+        {"from": False, "to": True},
+        {"from": True, "to": True},
+    ]

@@ -105,18 +105,49 @@ def tables(dsn: str) -> dict[str, tuple[bool, bool]]:
     return {str(r[0]): (bool(r[1]), bool(r[2])) for r in rows}
 
 
-def insert_policy(dsn: str, action: str, recipient_class: str) -> None:
+def insert_policy(dsn: str, action: str, recipient_class: str) -> uuid.UUID:
+    pid = uuid.uuid4()
     run(
         dsn,
         "INSERT INTO autonomy_policies (id, tenant_id, automation, action_type, recipient_class,"
         " level, conditions, consecutive_approved_as_is, approved_as_is_total, edited_total,"
         " rejected_total, max_auto_per_day, version)"
         " VALUES (:id, :t, 'document_drafting', :a, :c, 'always_ask', '{}', 0, 0, 0, 0, 10, 1)",
-        id=uuid.uuid4(),
+        id=pid,
         t=uuid.uuid4(),
         a=action,
         c=recipient_class,
     )
+    return pid
+
+
+def insert_approval(
+    dsn: str, action: str, recipient_class: str, policy_id: uuid.UUID | None = None
+) -> None:
+    """An approval routed by the policy (`autonomy_policy_id` is RESTRICT, so the
+    downgrade must remove the approvals before the policies). A `save_to_drive` approval never
+    carries a message (`sends_message` is false), so the messages' RESTRICT key never points at
+    one."""
+    run(
+        dsn,
+        "INSERT INTO approvals (id, tenant_id, automation, action_type, summary,"
+        " recipient_contact_ids, recipient_class, first_contact, payload, reasoning, risk_flags,"
+        " scan_findings, inbound_excerpts, route, route_reason, status, autonomy_policy_id,"
+        " version) VALUES (:id, :t, 'document_drafting', :a, 'Synthetic save',"
+        " CAST('{}' AS uuid[]), :c, false, CAST('{}' AS jsonb), CAST('{}' AS jsonb),"
+        " CAST('{}' AS varchar[]), CAST('[]' AS jsonb), CAST('{}' AS text[]),"
+        " 'require_approval', 'no_policy', 'pending', :p, 1)",
+        id=uuid.uuid4(),
+        t=uuid.uuid4(),
+        a=action,
+        c=recipient_class,
+        p=policy_id,
+    )
+
+
+def approvals(dsn: str) -> set[tuple[str, str]]:
+    rows = run(dsn, "SELECT action_type, recipient_class FROM approvals")
+    return {(str(r[0]), str(r[1])) for r in rows}
 
 
 def policies(dsn: str) -> set[tuple[str, str]]:
@@ -142,13 +173,17 @@ def test_ac5_migration_round_trip_keeps_other_values(db: tuple[Config, str]) -> 
     assert "IS NULL" in definition(su, "approvals", "ck_approvals_recipient_class_valid")
     # Forced RLS on every new table.
     assert tables(su) == {t: (True, True) for t in TABLES}
-    insert_policy(su, "save_to_drive", "own_storage")
+    insert_approval(su, "send_reminder", "supplier")
+    drive_policy = insert_policy(su, "save_to_drive", "own_storage")
+    insert_approval(su, "save_to_drive", "own_storage", drive_policy)
     assert policies(su) == {("send_reminder", "supplier"), ("save_to_drive", "own_storage")}
+    assert approvals(su) == {("send_reminder", "supplier"), ("save_to_drive", "own_storage")}
 
     command.downgrade(cfg, PARENT)
     assert tables(su) == {}
     # Only the rows the new values allowed went; the CHECKs are back to what they were.
     assert policies(su) == {("send_reminder", "supplier")}
+    assert approvals(su) == {("send_reminder", "supplier")}
     for table, name, value in CHECKS:
         assert f"'{value}'" not in definition(su, table, name)
     assert "IS NULL" in definition(su, "approvals", "ck_approvals_recipient_class_valid")

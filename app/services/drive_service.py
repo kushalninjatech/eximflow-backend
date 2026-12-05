@@ -19,6 +19,7 @@ party's name or other personal data.
 
 from __future__ import annotations
 
+import mimetypes
 import re
 import uuid
 from collections.abc import Mapping, Sequence
@@ -123,9 +124,16 @@ def safe_part(value: str) -> str:
     return _UNSAFE.sub("-", value).strip("-.") or "-"
 
 
+def file_extension(mime_type: str) -> str:
+    """The extension for a stored file's type: ours first, then the standard table, else `.bin`
+    (documents are PDF or images today, so the fallbacks are for types added later)."""
+    known = _EXTENSIONS.get(mime_type) or mimetypes.guess_extension(mime_type, strict=True)
+    return known or ".bin"
+
+
 def drive_file_name(doc: FinalDocument) -> str:
     """`<type>-<number>-v<version>.<ext>`, e.g. `CI-CI-26-0311-v2.pdf`."""
-    ext = _EXTENSIONS.get(doc.mime_type, "")
+    ext = file_extension(doc.mime_type)
     parts = [safe_part(doc.document_type_code)]
     if doc.doc_number:
         parts.append(safe_part(doc.doc_number))
@@ -432,15 +440,18 @@ class DriveService:
         await self._active(connection)
         if not connection.root_folder_id:
             raise _problem(ConflictError, "root_not_set")
+        sync_id = new_id()
         sync = await self._r.syncs.add_once(
             ShipmentDriveSync(
-                id=new_id(),
+                id=sync_id,
                 tenant_id=self._ctx.tenant_id,
                 shipment_id=shipment_id,
                 connection_id=connection.id,
                 enabled=data.keep_in_sync,
             )
         )
+        # The setting before this request: none for a new sync, else the stored one.
+        previous = None if sync.id == sync_id else sync.enabled
         if sync.enabled != data.keep_in_sync:
             sync.enabled = data.keep_in_sync
             await self._r.syncs.flush()
@@ -450,7 +461,7 @@ class DriveService:
             subject_type=SYNC_SUBJECT,
             subject_id=sync.id,
             summary=copy.DRIVES["sync_requested"].format(ref=shipment.ref),
-            changes={"keep_in_sync": {"from": None, "to": data.keep_in_sync}},
+            changes={"keep_in_sync": {"from": previous, "to": data.keep_in_sync}},
         )
         pending = await self._pending_for(sync)
         covered = {d for a in pending for d in _document_ids(a)}
