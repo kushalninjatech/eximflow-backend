@@ -28,6 +28,7 @@ from tests.integration.payments.support import (
     API,
     NOW,
     customer,
+    lut_while_issuing,
     ok,
     receivable,
     shipment,
@@ -139,7 +140,9 @@ async def _realisation(
     deadline: date,
     status: str = "open",
 ) -> uuid.UUID:
-    rec = await receivable(client, ws)
+    # The LUT the invoice is issued under goes again: the tests file their own (one per entity).
+    async with lut_while_issuing(ws):
+        rec = await receivable(client, ws)
     rid = uuid.uuid4()
     async with tenant_session(ctx(ws), ws.sessions) as s:
         s.add(
