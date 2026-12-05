@@ -8,6 +8,8 @@ import pytest
 
 from app.packs.facts import StartEvent
 from app.services.retention.dates import (
+    LATER_EVENT_MARGIN_YEARS,
+    LATER_EVENTS,
     RecordDates,
     add_years,
     assumed_start,
@@ -66,6 +68,57 @@ def test_assumed_start_takes_the_latest_held_trade_date() -> None:
     )
     assert assumed_start(date(2026, 11, 1), facts) == date(2027, 2, 1)
     assert assumed_start(date(2026, 11, 1), RecordDates()) == date(2026, 12, 31)
+    assert assumed_start(date(2026, 11, 1), RecordDates(), later_event=True) == date(2027, 12, 31)
+    # A held date beyond the margin still wins.
+    late = RecordDates(cleared_on=date(2028, 1, 9))
+    assert assumed_start(date(2026, 11, 1), late, later_event=True) == date(2028, 1, 9)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        StartEvent.FILING_DEADLINE,
+        StartEvent.ANNUAL_RETURN_DUE,
+        StartEvent.END_OF_TAX_YEAR,
+        StartEvent.CLAIM_PAYMENT,
+        StartEvent.TRANSACTION_END,
+        StartEvent.EXPORT,
+        StartEvent.IMPORT_ENTRY,
+        StartEvent.CUSTOMS_CLEARANCE,
+        StartEvent.DECLARATION_ACCEPTANCE,
+    ],
+)
+@pytest.mark.parametrize("fy_start", [1, 4, 7])
+def test_an_assumed_later_start_is_after_the_fiscal_year_end(
+    event: StartEvent, fy_start: int
+) -> None:
+    """These events happen after the record's fiscal year closes (or, for customs events whose
+    date isn't held, may): the assumed start is a year after the close, never at it."""
+    record = date(2026, 6, 15)
+    facts = RecordDates(fiscal_year_start_month=fy_start)
+    fy_end = end_of_fiscal_year(record, fy_start)
+    start, assumed = start_of(event, record, facts)
+    assert assumed
+    assert start > fy_end
+    assert start == add_years(fy_end, LATER_EVENT_MARGIN_YEARS)
+
+
+def test_the_later_events_are_the_ones_after_the_period() -> None:
+    assert {
+        StartEvent.FILING_DEADLINE,
+        StartEvent.ANNUAL_RETURN_DUE,
+        StartEvent.END_OF_TAX_YEAR,
+        StartEvent.CLAIM_PAYMENT,
+        StartEvent.TRANSACTION_END,
+    } == LATER_EVENTS
+
+
+@pytest.mark.parametrize(
+    "event", [StartEvent.TIME_OF_SUPPLY, StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT]
+)
+def test_an_assumed_start_at_the_record_is_the_fiscal_year_end(event: StartEvent) -> None:
+    facts = RecordDates(fiscal_year_start_month=4)
+    assert start_of(event, date(2026, 6, 15), facts) == (date(2027, 3, 31), True)
 
 
 def test_every_start_event_gives_a_date() -> None:

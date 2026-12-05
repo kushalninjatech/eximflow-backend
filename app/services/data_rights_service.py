@@ -43,9 +43,8 @@ from app.core.tenancy import TenantContext
 from app.models.data_rights import TenantDataRequest
 from app.models.tenant import Tenant
 from app.packs.registry import get_pack, record_retention
-from app.repositories.data_rights import (
-    DataRightsRepositories,
-    DataRightsScope,
+from app.repositories.data_rights import DataRightsRepositories, DataRightsScope
+from app.repositories.retention import (
     DeclarationDates,
     RetentionRepository,
     RetentionSummaryRow,

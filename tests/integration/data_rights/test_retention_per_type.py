@@ -243,14 +243,14 @@ async def test_ac3_an_assumed_start_is_stored_and_shown(
     ie = await make_workspace(country="IE", currency="EUR", fiscal_year_start_month=1)
     invoice = await _upload(client, ie, "CI", await new_shipment(client, ie), date(2026, 6, 1))
     body = await _schedule(client, ie)
-    # TCA s.886: 6 years from the completion of the transaction, which the product doesn't hold:
-    # assumed at the end of the fiscal year.
-    assert (await _stored(ie))[invoice] == (date(2032, 12, 31), "EU:TAX_RECORDS:IE", True)
+    # TCA s.886: 6 years from the completion of the transaction, which the product doesn't hold
+    # and which comes after the record: assumed a year after the end of the fiscal year.
+    assert (await _stored(ie))[invoice] == (date(2033, 12, 31), "EU:TAX_RECORDS:IE", True)
     assert body["retention_summary"] == [
         {
             "document_type": "CI",
             "count": 1,
-            "retain_until_max": "2032-12-31",
+            "retain_until_max": "2033-12-31",
             "basis": "EU:TAX_RECORDS:IE",
             "start_assumed": True,
         }
@@ -304,7 +304,8 @@ async def test_the_export_date_comes_from_the_declaration(
     client: httpx.AsyncClient, make_workspace: WorkspaceFactory
 ) -> None:
     """US: export records 5 years from the date of export (15 CFR 30.10), read from the export
-    declaration's exit date; the export-control row's assumed start ties and loses to it."""
+    declaration's exit date; the export-control row's assumed start (a year after the fiscal
+    year's end, or the later exit date held) ties and loses to it."""
     us = await make_workspace(country="US", currency="USD", fiscal_year_start_month=1)
     shipment = await new_shipment(client, us)
     await _declaration(
@@ -315,18 +316,19 @@ async def test_the_export_date_comes_from_the_declaration(
         status="completed",
         number="US-1",
         declaration_date=date(2026, 6, 20),
-        exited_on=date(2027, 8, 1),
+        exited_on=date(2028, 2, 1),  # after the assumed start of the export-control row
     )
     invoice = await _upload(client, us, "CI", shipment, date(2026, 6, 15))
     await _schedule(client, us)
-    assert (await _stored(us))[invoice] == (date(2032, 8, 1), "US:EXPORT_RECORDS", False)
+    assert (await _stored(us))[invoice] == (date(2033, 2, 1), "US:EXPORT_RECORDS", False)
 
 
 async def test_a_document_on_an_import_order_follows_import_rules(
     client: httpx.AsyncClient, make_workspace: WorkspaceFactory
 ) -> None:
     """No shipment: the direction comes from the purchase order. US import entry records:
-    5 years from entry, which the product doesn't hold for this document (assumed)."""
+    5 years from entry, which the product doesn't hold for this document: assumed a year after
+    the end of the fiscal year, since the goods may enter in the next one."""
     us = await make_workspace(country="US", currency="USD", fiscal_year_start_month=1)
     order = await new_purchase_order(client, us)
     async with tenant_session(ctx_of(us), us.sessions) as s:
@@ -347,4 +349,4 @@ async def test_a_document_on_an_import_order_follows_import_rules(
             text("UPDATE documents SET issued_on = '2026-06-15' WHERE id = :id"), {"id": invoice}
         )
     await _schedule(client, us)
-    assert (await _stored(us))[invoice] == (date(2031, 12, 31), "US:CUSTOMS_ENTRY_RECORDS", True)
+    assert (await _stored(us))[invoice] == (date(2032, 12, 31), "US:CUSTOMS_ENTRY_RECORDS", True)

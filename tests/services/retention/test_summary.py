@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.repositories.data_rights import RetentionSummaryRow
+from app.repositories.retention import RetentionSummaryRow
 from app.services.data_rights_service import retention_summary
 
 

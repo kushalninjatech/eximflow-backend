@@ -8,7 +8,8 @@ from the end of the record's calendar year, basis "default" (GLOBAL_PLAN G1).
 
 Which documents are statutory records at all is `retained_types`: the trade records every
 jurisdiction keeps (`TRADE_RECORD_TYPES`), the types a pack's legacy `record_retention` names and
-the types any of its retention rows name. Other documents are never kept after a deletion.
+the types any of its retention rows name. Other documents are never kept after a deletion
+(ADR 0282 §1: a deliberate exception to "unknown means keep"; a pack keeps a type by naming it).
 
 Pure: reads pack data, never a database; never branches on a country (hard rule 9).
 """

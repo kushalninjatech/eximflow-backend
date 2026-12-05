@@ -20,6 +20,7 @@ from app.services.retention import (
     latest,
     retained_types,
 )
+from app.services.retention.dates import add_years
 from app.services.retention.rules import basis_of, candidates
 
 GLOBAL = get_pack(None)
@@ -119,7 +120,7 @@ def test_ac1_a_tie_prefers_an_exact_start_then_the_basis() -> None:
     # assumed end of the (calendar) fiscal year.
     p = pack(
         "XA",
-        rule("Z_ASSUMED", 8, StartEvent.FILING_DEADLINE),
+        rule("Z_ASSUMED", 8, StartEvent.TIME_OF_SUPPLY),
         rule("Y_EXACT", 8, StartEvent.END_OF_CALENDAR_YEAR),
     )
     got = decide("CI", None, JUNE, [p], CAL)
@@ -164,18 +165,19 @@ def test_ac2_a_shorter_rule_still_beats_the_default() -> None:
 
 # ----------------------------------------------------------------------------------- AC3
 
-ASSUMED_EVENTS = (
+# Events at or around the record's own date: assumed at the end of its fiscal year.
+AT_RECORD_EVENTS = (StartEvent.TIME_OF_SUPPLY, StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT)
+# Events that come after the record's period: assumed a year after the end of its fiscal year.
+LATER_EVENTS = (
     StartEvent.ANNUAL_RETURN_DUE,
     StartEvent.FILING_DEADLINE,
     StartEvent.END_OF_TAX_YEAR,
     StartEvent.TRANSACTION_END,
     StartEvent.CLAIM_PAYMENT,
-    StartEvent.TIME_OF_SUPPLY,
-    StartEvent.EARLIER_OF_INVOICE_OR_PAYMENT,
 )
 
 
-@pytest.mark.parametrize("event", ASSUMED_EVENTS)
+@pytest.mark.parametrize("event", AT_RECORD_EVENTS)
 @pytest.mark.parametrize(
     ("fy_start", "record", "fy_end", "until"),
     [
@@ -195,11 +197,59 @@ def test_ac3_a_start_the_product_cant_compute_is_assumed_at_the_fiscal_year_end(
     assert got.retain_until > fy_end  # still a date, never earlier than the fiscal year's end
 
 
+@pytest.mark.parametrize("event", LATER_EVENTS)
+@pytest.mark.parametrize(
+    ("fy_start", "record", "until"),
+    [
+        (1, date(2026, 6, 15), date(2033, 12, 31)),
+        (4, date(2026, 6, 15), date(2034, 3, 31)),
+        (4, date(2027, 2, 10), date(2034, 3, 31)),
+        (7, date(2026, 6, 30), date(2033, 6, 30)),
+        (3, date(2027, 7, 1), date(2035, 2, 28)),
+    ],
+)
+def test_ac3_an_event_after_the_period_is_assumed_a_year_after_the_fiscal_year_end(
+    event: StartEvent, fy_start: int, record: date, until: date
+) -> None:
+    # The annual return, a filing deadline, the end of the tax year, the end of the transaction
+    # and a claim's payment all come after the fiscal year closes: starting at the close would
+    # end the period before the law allows.
+    p = pack("XA", rule("TAX", 6, event))
+    got = decide("CI", None, record, [p], RecordDates(fiscal_year_start_month=fy_start))
+    assert got == RetentionDecision(until, "XA:TAX", True)
+
+
+@pytest.mark.parametrize(
+    ("record", "fy_start", "filing_deadline"),
+    [
+        # KR corporate tax: 5 years from the filing deadline, 3 months after an April-March FY.
+        (date(2026, 6, 1), 4, date(2027, 6, 30)),
+        # IN GST: 72 months from the annual return due on 31 December after the FY close.
+        (date(2026, 6, 1), 4, date(2027, 12, 31)),
+        # A calendar-year filer with a return due 4 months after the year end.
+        (date(2026, 6, 1), 1, date(2027, 4, 30)),
+    ],
+)
+def test_ac3_an_assumed_later_start_is_never_before_the_real_event(
+    record: date, fy_start: int, filing_deadline: date
+) -> None:
+    p = pack("XA", rule("TAX", 5, StartEvent.FILING_DEADLINE))
+    got = decide("CI", None, record, [p], RecordDates(fiscal_year_start_month=fy_start))
+    assert got.start_assumed
+    assert got.retain_until >= add_years(filing_deadline, 5)
+
+
 def test_ac3_an_assumed_start_is_never_before_a_trade_date_held_for_the_record() -> None:
     p = pack("XA", rule("TRANSACTION", 5, StartEvent.TRANSACTION_END))
-    facts = RecordDates(exported_on=date(2027, 2, 3))
+    # Exported more than a year after the record's fiscal year closed.
+    facts = RecordDates(exported_on=date(2028, 2, 3))
     got = decide("CI", None, date(2026, 11, 20), [p], facts)
-    assert got == RetentionDecision(date(2032, 2, 3), "XA:TRANSACTION", True)
+    assert got == RetentionDecision(date(2033, 2, 3), "XA:TRANSACTION", True)
+    at_record = pack("XA", rule("SUPPLY", 5, StartEvent.TIME_OF_SUPPLY))
+    got = decide(
+        "CI", None, date(2026, 11, 20), [at_record], RecordDates(exported_on=date(2027, 2, 3))
+    )
+    assert got == RetentionDecision(date(2032, 2, 3), "XA:SUPPLY", True)
 
 
 @pytest.mark.parametrize(
@@ -219,8 +269,9 @@ def test_ac3_customs_events_are_exact_when_the_date_is_held_and_assumed_otherwis
     assert decide("CI", None, JUNE, [p], held) == RetentionDecision(
         date(2031, 7, 2), "XA:CUSTOMS", False
     )
+    # Not held: the goods may leave or enter in the next fiscal year, so a year after its end.
     missing = decide("CI", None, JUNE, [p], CAL)
-    assert missing == RetentionDecision(date(2031, 12, 31), "XA:CUSTOMS", True)
+    assert missing == RetentionDecision(date(2032, 12, 31), "XA:CUSTOMS", True)
 
 
 @pytest.mark.parametrize(
