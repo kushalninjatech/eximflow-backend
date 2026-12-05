@@ -16,7 +16,7 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
-from app.packs.us import customs
+from app.packs.us import customs, export_controls
 from app.packs.us.drawback import DRAWBACK, PARAMETERS
 from app.packs.us.facts import (
     ADVANCE_FILINGS,
@@ -131,4 +131,5 @@ PACK = CountryPack(
     residency=RESIDENCY,
     registrations=REGISTRATIONS,
     document_languages=DOCUMENT_LANGUAGES,
+    export_control_regimes=export_controls.REGIMES,
 )

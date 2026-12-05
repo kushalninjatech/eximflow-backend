@@ -195,7 +195,8 @@ def test_lookup_by_code_and_date() -> None:
     assert pack.export_control_regime("EAR", date(2026, 6, 1)) is old
     assert pack.export_control_regime("EAR", date(2027, 6, 1)) is new
     assert pack.export_control_regime("SCOMET") is None
-    assert get_pack("US").export_control_regime("EAR", TODAY) is None
+    assert get_pack("_global").export_control_regime("EAR", TODAY) is None
+    assert get_pack("US").export_control_regime("EAR", TODAY) is not None
 
 
 def test_member_state_narrowing_keeps_union_and_own_regimes() -> None:
@@ -309,7 +310,8 @@ def test_check_finds_a_verified_regime_without_a_url() -> None:
 
 @pytest.mark.parametrize("pack", list_packs(), ids=lambda p: p.code)
 def test_no_real_pack_states_a_regime_and_all_pass(pack: CountryPack) -> None:
-    assert pack.export_control_regimes == ()
+    if pack.code != "US":  # #497: the US pack declares the EAR
+        assert pack.export_control_regimes == ()
     assert export_control_problems(pack) == []
     assert problems(pack) == []
 
@@ -347,7 +349,7 @@ def test_mapping_carries_the_standard_fact_fields() -> None:
     facts = pack_facts(synthetic(), TODAY)
     assert [r.code for r in facts.export_control_regimes] == ["EAR"]
     assert facts.export_control_regimes[0].current is True
-    assert pack_facts(get_pack("US"), TODAY).export_control_regimes == []
+    assert pack_facts(get_pack("_global"), TODAY).export_control_regimes == []
 
 
 class Enabled:
@@ -391,9 +393,12 @@ async def detail(client: httpx.AsyncClient, code: str) -> dict[str, Any]:
 
 
 @pytest.mark.usefixtures("api")
-async def test_us_detail_lists_no_regimes_yet(client: httpx.AsyncClient) -> None:
+async def test_us_detail_lists_the_ear_regime(client: httpx.AsyncClient) -> None:
     us = await detail(client, "US")
-    assert us["export_control_regimes"] == []
+    ear_regimes = [r for r in us["export_control_regimes"] if r["code"] == "EAR"]
+    assert len(ear_regimes) == 1
+    assert ear_regimes[0]["not_listed_code"] == "EAR99"
+    assert ear_regimes[0]["status"] == "to_verify"
     assert (await detail(client, "_global"))["export_control_regimes"] == []
 
 

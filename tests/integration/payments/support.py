@@ -103,9 +103,12 @@ async def sales_order(
     price: str = "12.4500",
     currency: str = "USD",
     status: str = "confirmed",
+    export_control_cleared: bool = False,
     **kw: Any,
 ) -> dict[str, Any]:
-    """A priced FOB sales order, with its PI issued and (by default) confirmed by the buyer."""
+    """A priced FOB sales order, with its PI issued and (by default) confirmed by the buyer.
+    `export_control_cleared` (#497) classifies the product EAR99 and decides the line (catch-all
+    all "no") before confirming, for a seller whose pack declares the EAR (a US workspace)."""
     product_id = await product(client, ws)
     body: dict[str, Any] = {
         "customer_id": customer_id,
@@ -130,6 +133,23 @@ async def sales_order(
     so = await post(client, f"{SO}/{so['id']}/issue-proforma", {}, ws.headers(), code=200)
     if status == "pi_issued":
         return so
+    # --- #497 a US seller's pack declares the EAR: classify and decide before confirming
+    if export_control_cleared:
+        await post(
+            client,
+            f"{API}/products/{product_id}/export-controls",
+            {"regime": "EAR", "code": None, "not_listed": True, "method": "self"},
+            ws.headers(),
+        )
+        catch_all = {"military_end_use": False, "wmd_concern": False, "sanctioned_end_user": False}
+        for line in so["lines"]:
+            r = await client.put(
+                f"{SO}/{so['id']}/lines/{line['id']}/export-control/EAR",
+                json={"licence_required": False, "catch_all": catch_all},
+                headers=ws.headers(),
+            )
+            assert r.status_code == 200, r.text
+    # --- end #497
     return await post(
         client, f"{SO}/{so['id']}/transitions", {"to": "confirmed"}, ws.headers(), code=200
     )
