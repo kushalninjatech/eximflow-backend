@@ -53,6 +53,7 @@ from tests.integration.extraction.conftest import (
     use_check_service,
 )
 from tests.integration.orders_support import QT, SO, sent_quotation
+from tests.integration.payments.support import live_lut
 from tests.integration.tracking.support import activate, event, ingest
 
 SHIP = f"{API}/shipments"
@@ -131,6 +132,7 @@ async def master_data(client: httpx.AsyncClient, ws: Workspace, s: SynthShipment
             "unit": "KGM",
         },
     )
+    await live_lut(ws)  # the Indian exporter issues its invoice under a live LUT (#60)
     return {
         "customer": customer["id"],
         "forwarder": forwarder["id"],
