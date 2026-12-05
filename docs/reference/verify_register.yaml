@@ -1352,10 +1352,10 @@ items:
   - id: EU-PL-EXPORT-EVIDENCE
     country: EU
     topic: Proof of export for Poland's export treatment
-    assumed: "Poland's export treatment takes the union row's evidence (the AES exit confirmation). Poland applies 0% to an export only if the document confirming the goods left the EU (in particular the electronic document from the export-declaration system, or a customs-confirmed printout) is in hand before the VAT return deadline for the period; otherwise the supply moves to the next period, then the domestic rate applies, with a correction once the document arrives (VAT Act art. 41 ust. 6, 6a, 7 and 9)."
+    assumed: "Poland's export treatment has its own evidence rule (#515): the customs document confirming the export procedure (CUSTOMS_DEC, art. 41 ust. 8) and the document confirming the goods left the EU (EXIT_CONFIRMATION: the electronic document from the export-declaration system or its customs-confirmed printout, art. 41 ust. 6a pkt 1; pkt 2 and 3 not modelled). Deadline: before the VAT return deadline for the supply's period (art. 41 ust. 6), encoded as the 25th of the month after the supply (tax point) for a monthly filer (art. 99 ust. 1). Consequence (EximFlow's wording): not reported at 0% for the supply's period; reported in the next period at 0% if the document arrives before that return's deadline; otherwise the domestic rate, corrected in the period the document arrives (art. 41 ust. 7 to 9)."
     used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0281).
     why: Without evidence Poland accepts, in time, the 0% export rate is lost.
-    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 41 ust. 6 to 9, consolidated text in Dz.U. 2026 poz. 1263 (https://eli.gov.pl/eli/DU/2026/1263/ogl/pol/pdf), read 2026-12-04; the union row's sources."
+    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 41 ust. 6 to 9 and art. 99 ust. 1, official consolidated text Dz.U. 2026 poz. 1263 (https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf), read 2026-12-05; cross-checked against ISAP's working text t.j. Dz.U. 2026 poz. 1263, 1270, 1446, 1509 (https://api.sejm.gov.pl/eli/acts/DU/2004/535/text/U/D20040535Lj.pdf), read 2026-12-05."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:tax_treatment:EXPORT_EXEMPT:PL:evidence"}
@@ -3616,7 +3616,7 @@ items:
   - id: EU-INTRA-EVIDENCE
     country: EU
     topic: Proof of dispatch for the intra-Community supply exemption
-    assumed: "Art. 45a of Regulation 282/2011 presumes dispatch when the vendor holds two non-contradictory transport documents (a signed CMR, a bill of lading, an airfreight invoice or the carrier's invoice; sea waybill and air waybill read as 'such as' examples), or one of them with an insurance policy for the transport or bank documents proving its payment. Not in the data: a public authority's (e.g. a notary's) arrival confirmation or a warehouse keeper's receipt also count ((b)(ii), (b)(iii)); the items come from two different parties independent of each other, of the vendor and of the acquirer; when the acquirer transports, the vendor also needs the acquirer's written statement by the tenth day of the month following the supply (art. 45a(1)(b)(i)); the tax authority may rebut the presumption (art. 45a(2)). No union deadline (Directive art. 131); member states may accept other proof. Italy and Poland take the union rule as it is."
+    assumed: "Art. 45a of Regulation 282/2011 presumes dispatch when the vendor holds two non-contradictory transport documents (a signed CMR, a bill of lading, an airfreight invoice or the carrier's invoice; sea waybill and air waybill read as 'such as' examples), or one of them with an insurance policy for the transport or bank documents proving its payment. Not in the data: a public authority's (e.g. a notary's) arrival confirmation or a warehouse keeper's receipt also count ((b)(ii), (b)(iii)); the items come from two different parties independent of each other, of the vendor and of the acquirer; when the acquirer transports, the vendor also needs the acquirer's written statement by the tenth day of the month following the supply (art. 45a(1)(b)(i)); the tax authority may rebut the presumption (art. 45a(2)). No union deadline (Directive art. 131); member states may accept other proof. Italy takes the union rule as it is; Poland has its own rule (#515, EU-PL-INTRA-EVIDENCE)."
     used_in: Invoice tax treatments and evidence tasks (invoice-tax, ADR 0231).
     why: Without proof of dispatch the member state accepts, the intra-Community supply is taxed as domestic.
     source: "Implementing Regulation (EU) 2018/1912 art. 1 (inserting art. 45a into Regulation 282/2011) and art. 2 (applies from 1 January 2020), OJ text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32018R1912); Directive 2006/112/EC art. 131 and art. 138, consolidated text (https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02006L0112-20250101). Both read 2026-12-05."
@@ -3624,7 +3624,6 @@ items:
     anchors:
       - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:evidence"}
       - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:IT:evidence"}
-      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL:evidence"}
   # --- end #514
 
   # --- #519 [PACK-EG] Proof of export: Customs export certificate (Form No. 13), no deadline found
@@ -3641,6 +3640,29 @@ items:
       - {path: app/packs/eg/facts.py, text: "no deadline for the export certificate was found"}
       - {path: app/packs/eg/facts.py, text: "no consequence of missing proof was found"}
   # --- end #519
+  # --- #515 [PACK-EU·PL] Proof of export in Poland: evidence by the VAT return deadline (25th), next-period and domestic-rate consequences
+  - id: EU-PL-INTRA-EVIDENCE
+    country: EU
+    topic: Proof of dispatch for Poland's intra-Community supply at 0%
+    assumed: "Poland's intra-Community supply has its own evidence rule: the carrier's (forwarder's) transport document with the cargo specification (art. 42 ust. 3 pkt 1 and 3), read as CMR, BL, SWB or AWB each with the packing list (PL); or, where those don't confirm delivery unambiguously, other documents (art. 42 ust. 11), read as one set: insurance (INS), proof of payment (PAYMENT_ADVICE) and the buyer's order (PO); the buyer's confirmation of receipt has no document type, and own-means transport (ust. 4) is not modelled. Deadline: before the VAT return deadline for the period (art. 42 ust. 1 pkt 2), encoded as the 25th of the month after the invoice date for a monthly filer (art. 99 ust. 1); the tax point is the invoice, at the latest the 15th of the month after the supply (art. 20 ust. 1), so an invoice issued later than that makes the real deadline earlier. Consequence (EximFlow's wording): left out of that period's return; still missing by the return deadline for the period after next (monthly filers), the domestic rate; when the evidence arrives, 0% and a corrected return (art. 42 ust. 12 pkt 2, ust. 12a)."
+    used_in: Collect proof of export task on PL intra-Community supply invoices (#69), evidence of the PL INTRA_EU_SUPPLY variant.
+    why: Without the evidence Poland accepts, by the return deadline, the 0% rate is lost and the supply is taxed at the domestic rate.
+    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 20 ust. 1, art. 42 ust. 1 pkt 2, 3, 11, 12 and 12a, art. 99 ust. 1, official consolidated text Dz.U. 2026 poz. 1263 (https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf), read 2026-12-05; cross-checked against ISAP's working text (https://api.sejm.gov.pl/eli/acts/DU/2004/535/text/U/D20040535Lj.pdf), read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:EU:tax_treatment:INTRA_EU_SUPPLY:PL:evidence"}
+      - {path: app/packs/eu/pl_evidence.py, text: "Poland's intra-Community supply deadline counts from the invoice date"}
+  - id: EU-PL-QUARTERLY-FILERS
+    country: EU
+    topic: Proof-of-export deadline for Polish quarterly VAT filers
+    assumed: "The PL export and intra-Community supply evidence deadlines are a monthly filer's (the 25th of the month after the period, art. 99 ust. 1). Quarterly filers (art. 99 ust. 2 and 3) file by the 25th of the month after the quarter, and art. 42 ust. 12 pkt 1 gives them a different next-period rule; the pack can't tell the two apart, so their task is due earlier than the law requires."
+    used_in: Due date of the Collect proof of export task on PL export and intra-Community supply invoices (#69).
+    why: A quarterly filer is chased early; a later rule that tells them apart must not let a monthly filer's date slip.
+    source: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług, art. 42 ust. 12 and art. 99 ust. 1 to 3, official consolidated text Dz.U. 2026 poz. 1263 (https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf), read 2026-12-05."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/eu/pl_evidence.py, text: "Polish quarterly filers (art. 99 ust. 2 and 3)"}
+  # --- end #515
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

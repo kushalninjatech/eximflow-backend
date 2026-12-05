@@ -27,10 +27,12 @@ from decimal import Decimal
 from typing import Final
 
 from app.packs.eu.facts import TAX_TREATMENTS
+from app.packs.eu.pl_evidence import PL_EXPORT_EVIDENCE, PL_INTRA_EU_EVIDENCE
 from app.packs.facts import (
     Destination,
     EInvoicePhase,
     EInvoiceScheme,
+    EvidenceRule,
     TaxTreatment,
     to_verify,
 )
@@ -376,14 +378,25 @@ MEMBER_STATE_E_INVOICE: Final = (SDI, KSEF, DE_E_RECHNUNG, BE_PEPPOL, ES_VERIFAC
 _UNION: Final = {t.code: t for t in TAX_TREATMENTS}
 
 
-def _variant(code: str, member_state: str, scheme: EInvoiceScheme, note: str) -> TaxTreatment:
+def _variant(
+    code: str,
+    member_state: str,
+    scheme: EInvoiceScheme,
+    note: str,
+    *,
+    evidence: EvidenceRule | None = None,
+) -> TaxTreatment:
+    """The union row with the scheme link; `evidence`, when given, is the member state's own
+    rule in place of the union rule's copy (#515)."""
     union = _UNION[code]
+    if evidence is None and union.evidence is not None:
+        # Its own copy: a fact appears once in a pack (nested facts are told apart by identity).
+        evidence = dataclasses.replace(union.evidence)
     return dataclasses.replace(
         union,
         member_state=member_state,
         e_invoice=scheme.code,
-        # Its own copy: a fact appears once in a pack (nested facts are told apart by identity).
-        evidence=dataclasses.replace(union.evidence) if union.evidence is not None else None,
+        evidence=evidence,
         notes=(*union.notes, note),
         provenance=dataclasses.replace(
             scheme.provenance,
@@ -409,11 +422,13 @@ MEMBER_STATE_TREATMENTS: Final = (
         "PL",
         KSEF,
         "Poland: the invoice is issued in KSeF; record its KSeF number.",
+        evidence=PL_EXPORT_EVIDENCE,
     ),
     _variant(
         "INTRA_EU_SUPPLY",
         "PL",
         KSEF,
         "Poland: the invoice is issued in KSeF; record its KSeF number.",
+        evidence=PL_INTRA_EU_EVIDENCE,
     ),
 )
