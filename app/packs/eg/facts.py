@@ -3,6 +3,7 @@ docs/product/research/global/middle-east-africa.md (Egypt rows)."""
 
 from __future__ import annotations
 
+import re
 from typing import Final
 
 from app.packs.facts import (
@@ -36,24 +37,26 @@ E_INVOICE: Final = (
         name='ETA e-invoice, export invoice (document type "ei")',
         issued_through="The Egyptian Tax Authority's e-invoicing system",
         destinations=(Destination.ABROAD,),
+        reference_label="ETA UUID",
+        reference_pattern=re.compile(r"[A-Za-z0-9]{26}"),
         notes=(
             'Receiver type "F" (foreigner); the receiver id is the foreign company\'s VAT id and '
             "the receiver country is not EG; the export port is optional. Zero-rated supplies are "
             "in scope.",
+            "The reference is the document uuid the ETA returns for an accepted document (26 "
+            "Latin alphanumeric characters); the 64-character SHA-256 uuid in the SDK belongs to "
+            "e-receipts.",
         ),
-        provenance=verified("https://sdk.invoicing.eta.gov.eg/documents/export-invoice-v1-0/"),
+        provenance=verified(
+            "https://sdk.invoicing.eta.gov.eg/documents/export-invoice-v1-0/",
+            # Reference label and pattern (#527): Submit Documents, acceptedDocuments uuid
+            # ("Unique document ID assigned by eInvoicing. 26 Latin alphanumeric symbols", e.g.
+            # TZRKK8MFZCPSTW9XCYWBMKME11); receipt FAQ: the receipt uuid is a 64-character
+            # SHA-256 hex string.
+            "https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/ (read 2026-12-05)",
+            "https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/ (read 2026-12-05)",
+        ),
     ),
 )
 
 RESIDENCY: Final = Residency(suggested_cells=("me-1",))
-
-# --- #498 e-invoice reference (proposal for the expert; the verified E_INVOICE row is not edited)
-# TODO(verify): ETA UUID is the e-invoice reference: propose reference_label="ETA UUID" and
-# reference_pattern [A-Za-z0-9]{26} for ETA_E_INVOICE. It is the document uuid the ETA returns in
-# acceptedDocuments when a submission is accepted ("Unique document ID assigned by eInvoicing. 26
-# Latin alphanumeric symbols", e.g. TZRKK8MFZCPSTW9XCYWBMKME11). The 64-character hash "uuid" in
-# the SDK belongs to e-receipts, not invoices. Still to verify: whether the uuid can exist before
-# the invoice is issued, and the submission deadline.
-# Sources (read 2026-12-05): https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/ ;
-# https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/
-# --- end #498

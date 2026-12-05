@@ -1,7 +1,9 @@
 """E-invoice reference labels and patterns per scheme (#498).
 
-Italy's SDI row (to verify) is edited in place; the verified AE, EG, VN and IN rows are not: their
-proposed labels and patterns are verify notes plus register entries for the expert.
+Italy's SDI row (to verify) is edited in place; the verified VN and IN rows are not: their
+proposed labels and patterns are verify notes plus register entries for the expert. The AE and EG
+labels were added to their verified rows on the owner decision of 2026-12-05
+(tests/packs/test_ae_eg_einvoice_reference.py, #527).
 """
 
 from __future__ import annotations
@@ -30,22 +32,6 @@ ETA_PATTERN = "[A-Za-z0-9]{26}"
 
 # Register id -> (pack facts.py, anchor phrase, every URL from the ticket's contract row).
 ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "AE-E-INVOICE-REFERENCE": (
-        "app/packs/ae/facts.py",
-        "UUID (BTAE-07) is the e-invoice reference",
-        (
-            "https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf",
-            "https://docs.peppol.eu/poac/ae/pint-ae/trn-invoice/semantic-model/btae-07/",
-        ),
-    ),
-    "EG-E-INVOICE-REFERENCE": (
-        "app/packs/eg/facts.py",
-        "ETA UUID is the e-invoice reference",
-        (
-            "https://sdk.invoicing.eta.gov.eg/einvoicingapi/01-submit-documents/",
-            "https://sdk.invoicing.eta.gov.eg/receiptissuancefaq/",
-        ),
-    ),
     "VN-E-INVOICE-DECREE-254": (
         "app/packs/vn/facts.py",
         "Decree 254/2026 repealed Decrees 123/2020 and 70/2025",
@@ -132,10 +118,11 @@ def test_ac2_verified_rows_stay_verified() -> None:
         scheme = pack.e_invoice_scheme(code)
         assert scheme is not None, (country, code)
         assert scheme.status is FactStatus.VERIFIED, (country, code)
-        # Proposals live in the register, not in the rows.
-        if country != "IN":
+        # Proposals live in the register, not in the rows (AE and EG: #527 put theirs in the rows).
+        if country == "VN":
             assert scheme.reference_label is None, country
-        assert scheme.reference_pattern is None, country
+        if country in ("VN", "IN"):
+            assert scheme.reference_pattern is None, country
         assert any(t.e_invoice == code for t in pack.tax_treatments), (country, code)
     # The linked treatments keep their status (AE's export treatment was already to verify, #126).
     for country, treatment in (
@@ -178,6 +165,9 @@ def test_ac4_proposed_patterns_match_official_samples() -> None:
     assert re.fullmatch(ETA_PATTERN, "TZRKK8MFZCPSTW9XCYWBMKME10ABC1231602681697") is None
     assert re.fullmatch(ETA_PATTERN, IRN_SAMPLE) is None
     assert IRN_PATTERN in _entry("IN-IRN-PATTERN").assumed
-    assert ETA_PATTERN in _entry("EG-E-INVOICE-REFERENCE").assumed
     assert IRN_SAMPLE in _entry("IN-IRN-PATTERN").source
-    assert ETA_SAMPLE in _entry("EG-E-INVOICE-REFERENCE").assumed
+    # The EG proposal is now the row's pattern (#527).
+    eta = get_pack("EG").e_invoice_scheme("ETA_E_INVOICE")
+    assert eta is not None
+    assert eta.reference_pattern is not None
+    assert eta.reference_pattern.pattern == ETA_PATTERN
