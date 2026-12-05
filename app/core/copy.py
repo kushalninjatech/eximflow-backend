@@ -8273,3 +8273,26 @@ SALESPERSON: Final[dict[str, str]] = {
     "not_member": "The salesperson must be an active member of this workspace.",
 }
 # --- end #299
+
+
+# --- #496 e-invoice send/share gate (ADR 0453)
+PAYMENTS.update(
+    {
+        "e_invoice_reference_missing": (
+            "Record the {label} for invoice {refs} before you send or share it: an invoice in "
+            "scope of e-invoicing isn't valid without it."
+        ),
+        "e_invoice_locked": (
+            "An e-invoice reference can be recorded on a draft or open invoice, or once on a "
+            "paid or part-paid invoice that has none yet."
+        ),
+    }
+)
+SCAN_FINDING_LABELS.update(
+    {
+        "e_invoice_reference_missing": (
+            "The invoice it carries has no e-invoice reference yet: record it before approving"
+        ),
+    }
+)
+# --- end #496

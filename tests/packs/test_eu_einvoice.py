@@ -5,6 +5,7 @@ the treatment variants that ask an invoice for the scheme's reference. Reference
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -309,7 +310,8 @@ def test_ac4_sources_and_existing_unchanged() -> None:
         assert p.sources
         for source in p.sources:
             assert source.startswith("https://")
-            assert source.endswith(einvoice.READ_ON)
+            # Each source carries its read date; later tickets re-read sources on later dates.
+            assert re.search(r"\(read \d{4}-\d{2}-\d{2}\)$", source), source
     assert einvoice.READ_ON == "(read 2026-12-04)"
     # National tax authorities are the primary sources.
     hosts = " ".join(s for f in MEMBER_STATE_E_INVOICE for s in f.provenance.sources)
