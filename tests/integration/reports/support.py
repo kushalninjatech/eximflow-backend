@@ -16,6 +16,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.conftest import Workspace
+from tests.integration.payments.support import live_lut
 
 API = "/api/v1"
 REPORTS = f"{API}/reports"
@@ -276,6 +277,8 @@ async def fx(
 async def invoice(
     client: httpx.AsyncClient, ws: Workspace, so_id: str, **kw: Any
 ) -> dict[str, Any]:
+    if not kw.get("draft"):
+        await live_lut(ws)  # issued on create: #60's finalise checks need a live LUT (IN)
     return await ok(
         await client.post(
             f"{API}/invoices", json={"sales_order_id": so_id, **kw}, headers=ws.headers()
