@@ -4303,3 +4303,44 @@ def get_push_service(
 
 
 # --- end #98
+
+
+# --- #331 signing (ADR 0362)
+from app.clients.signing.base import PdfSigner  # noqa: E402
+from app.clients.signing.factory import get_pdf_signer  # noqa: E402
+from app.repositories.signing_certificate import SigningCertificateRepository  # noqa: E402
+from app.services.signing_service import SigningRepositories, SigningService  # noqa: E402
+
+
+def get_pdf_signer_factory() -> Callable[[], PdfSigner]:
+    """How the signer is built (lazily, on first use). Overridden in tests."""
+    return get_pdf_signer
+
+
+def get_signing_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    storage: ObjectStorage = Depends(get_object_storage),
+    queue: TaskQueue = Depends(get_queue),
+    signer: Callable[[], PdfSigner] = Depends(get_pdf_signer_factory),
+    current: CurrentUser = Depends(get_current_user),
+) -> SigningService:
+    """Signing certificates, signing on finalise and signature reports (ADR 0362)."""
+    return SigningService(
+        ctx,
+        SigningRepositories(
+            certificates=SigningCertificateRepository(db),
+            documents=DocumentRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+            costs=CostDocumentRepository(db),
+        ),
+        storage=storage,
+        queue=queue,
+        signer=signer,
+        costs_visible=cost_documents_visible(current.policy),
+    )
+
+
+# --- end #331

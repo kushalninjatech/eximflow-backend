@@ -12,7 +12,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
-from app.api.deps import get_current_user, get_document_editor_service, require
+from app.api.deps import (
+    get_current_user,
+    get_document_editor_service,
+    get_signing_service,
+    require,
+)
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -22,11 +27,13 @@ from app.schemas.document_editor import (
     DocumentDataUpdate,
     DocumentDiffRead,
     DocumentVersionRead,
+    FinalizeRequest,
     FinalizeResult,
     ReviseRequest,
     RevisionRead,
 )
 from app.services.document_editor_service import DocumentEditorService
+from app.services.signing_service import SigningService
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -79,10 +86,17 @@ async def update_document_data(
 )
 async def finalize_document(
     document_id: uuid.UUID,
+    body: FinalizeRequest | None = None,
     current: CurrentUser = Depends(get_current_user),
     service: DocumentEditorService = Depends(get_document_editor_service),
+    signing: SigningService = Depends(get_signing_service),
 ) -> FinalizeResult:
-    """Lock the document. Refused while a blocking finding of the document check is open."""
+    """Lock the document. Refused while a blocking finding of the document check is open.
+
+    With `sign`, the finalised PDF is also signed with the signatory's certificate (ADR 0362) by
+    that signatory's member or an owner; the signed file is the next version (`signed: true`)."""
+    if body is not None and body.sign is not None:
+        return await service.finalize_and_sign(document_id, current, body.sign, signing)
     return await service.finalize(document_id, current)
 
 
