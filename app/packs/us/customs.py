@@ -9,14 +9,19 @@ Form 3461 (or its ACE cargo release equivalent), then summarised on CBP Form 750
 working days after the time of entry; vessel cargo also needs an Importer Security Filing (ISF)
 before loading abroad. We record what was filed and what CBP did; nothing here files anything.
 
-Read on 2026-12-04 (every datum stays `to_verify` until a customs broker or export compliance
-expert signs it off; the eCFR text read was the edition up to date as of 2026-12-02):
+Every datum stays `to_verify` until a customs broker or export compliance expert signs it off.
+Read on 2026-12-05, the CFR 2026 edition on govinfo.gov (no Federal Register rule since changes
+the parts used here; #497):
 - 15 CFR 30.1 (ITN, routed export), 30.2(a)(1)(iv) (EEI regardless of value), 30.6 (data
-  elements), 30.7 and Appendix B to part 30 (proof of filing citation, exemption legends), 30.36
-  (Canada) and 30.37 (miscellaneous exemptions, (a) the $2,500 low-value exemption).
-- 15 CFR 758.1(b) (when the EAR require EEI).
-- AESTIR Appendix F (CBP, December 2024): licence and licence exemption type codes, C33 = No
-  License Required, and when each code needs an ECCN.
+  elements, (b)(5) licence number and (b)(15) licence value), 30.7 and Appendix B to part 30
+  (proof of filing citation, exemption legends), 30.36 (Canada) and 30.37 (miscellaneous
+  exemptions: (a) the $2,500 low-value exemption, tested per origin; (y) Country Group E:1/E:2).
+- 15 CFR 758.1(b) (EEI whatever the value under the EAR), (c)(4) and (g)(3) (the ECCN on NLR
+  lines), and part 740 Supplement No. 1 (Country Groups E:1 and E:2).
+- AESTIR Appendix F (CBP, 23 November 2026): licence and licence exemption type codes, C33 = No
+  License Required, when each code needs an ECCN, the licence number or symbol to report and
+  whether a licence value is required.
+Read on 2026-12-04:
 - Census Bureau, "ITN: Trade Term of the Month" (30 May 2012): the ITN is X + the acceptance date
   (year, month, day) + a 6-digit number.
 - 19 CFR 24.5 (importer numbers), 101.1 and 101.6(a) (business days, national holidays), 141.68
@@ -31,7 +36,7 @@ expert signs it off; the eCFR text read was the edition up to date as of 2026-12
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Final
@@ -48,26 +53,34 @@ from app.packs.customs import (
     warn,
 )
 from app.packs.facts import DayCount, Deadline, Provenance, StartEvent, to_verify
+from app.packs.us import export_controls
+from app.packs.us.export_controls import CHINA_RUSSIA_VENEZUELA, E1_E2_COUNTRIES
 from app.packs.us.registrations import validate_importer_number
 from app.validators.iso import validate_country
 from app.validators.result import Result
 
 READ_ON: Final = "read 2026-12-04"
 _ECFR: Final = "https://www.ecfr.gov/current"
-FTR_30_1: Final = f"{_ECFR}/title-15/part-30/section-30.1 (15 CFR 30.1; {READ_ON})"
-FTR_30_2: Final = f"{_ECFR}/title-15/part-30/section-30.2 (15 CFR 30.2(a)(1)(iv); {READ_ON})"
-FTR_30_6: Final = f"{_ECFR}/title-15/part-30/section-30.6 (15 CFR 30.6; {READ_ON})"
-FTR_30_7: Final = f"{_ECFR}/title-15/part-30/section-30.7 (15 CFR 30.7; {READ_ON})"
-FTR_30_36: Final = f"{_ECFR}/title-15/part-30/section-30.36 (15 CFR 30.36; {READ_ON})"
-FTR_30_37: Final = f"{_ECFR}/title-15/part-30/section-30.37 (15 CFR 30.37; {READ_ON})"
+# 15 CFR (the FTR and the EAR): the CFR 2026 edition on govinfo.gov, re-read for #497.
+READ_ON_CFR_2026: Final = "CFR 2026 ed., read 2026-12-05"
+_FTR: Final = "https://www.govinfo.gov/content/pkg/CFR-2026-title15-vol1/xml/CFR-2026-title15-vol1"
+FTR_30_1: Final = f"{_FTR}-sec30-1.xml (15 CFR 30.1; {READ_ON_CFR_2026})"
+FTR_30_2: Final = f"{_FTR}-sec30-2.xml (15 CFR 30.2(a)(1)(iv); {READ_ON_CFR_2026})"
+FTR_30_6: Final = f"{_FTR}-sec30-6.xml (15 CFR 30.6; {READ_ON_CFR_2026})"
+FTR_30_7: Final = f"{_FTR}-sec30-7.xml (15 CFR 30.7; {READ_ON_CFR_2026})"
+FTR_30_36: Final = f"{_FTR}-sec30-36.xml (15 CFR 30.36; {READ_ON_CFR_2026})"
+FTR_30_37: Final = f"{_FTR}-sec30-37.xml (15 CFR 30.37; {READ_ON_CFR_2026})"
 FTR_APPENDIX_B: Final = (
-    f"{_ECFR}/title-15/part-30/appendix-Appendix%20B%20to%20Part%2030 "
-    f"(Appendix B to part 30, AES filing citation, exemption and exclusion legends; {READ_ON})"
+    f"{_FTR}-part30-appB.xml "
+    f"(Appendix B to part 30, AES filing citation, exemption and exclusion legends; "
+    f"{READ_ON_CFR_2026})"
 )
-EAR_758_1: Final = f"{_ECFR}/title-15/part-758/section-758.1 (15 CFR 758.1(b); {READ_ON})"
+EAR_758_1: Final = export_controls.EAR_758_1
+EAR_740_SUPP1: Final = export_controls.EAR_740_SUPP1
 AESTIR_F: Final = (
-    "https://www.cbp.gov/sites/default/files/2024-12/Appendix_F_AESTIR_12032024_508_0.pdf "
-    f"(AESTIR Appendix F, License and License Exemption Type Codes, December 2024; {READ_ON})"
+    "https://www.cbp.gov/sites/default/files/2026-11/aestir_appendix_f_20261123_508.pdf "
+    "(AESTIR Appendix F, License and License Exemption Type Codes and Reporting Guidelines, "
+    "23 November 2026; read 2026-12-05)"
 )
 CENSUS_ITN: Final = (
     "https://www.census.gov/newsroom/blogs/global-reach/2012/05/itn-trade-term-of-the-month.html "
@@ -148,12 +161,17 @@ EXEMPTION_LEGEND_PREFIX: Final = "NOEEI §"
 # 15 CFR 30.37(a): exports whose value, from one USPPI to one ultimate consignee on one exporting
 # conveyance, is $2,500 or less per Schedule B (or HTSUSA) number need no EEI; several items of one
 # Schedule B number are summed. The value is the value at the US port of export in US dollars
-# (30.6(a)(17)). Items of domestic and foreign origin are reported separately and EEI is required
-# when either is over $2,500; summing both origins under one Schedule B number is the stricter
-# reading, used here. Values are compared as given (30.6(a)(17) rounds to whole dollars).
+# (30.6(a)(17)). "Items of domestic and foreign origin under the same commodity classification
+# number must be reported separately and EEI filing is required when either is over $2,500": the
+# owner chose to follow that (ADR 0454, option C), so each origin is summed on its own and the two
+# are never added; when each is $2,500 or less but together they are over, an information note
+# says no filing is required. Values are compared as given (30.6(a)(17) rounds to whole dollars).
 # TODO(verify): the $2,500 low-value exemption per Schedule B number, domestic and foreign origin
-# summed together, compared before rounding to whole dollars.
+# tested separately, compared before rounding to whole dollars.
 LOW_VALUE_LIMIT_USD: Final = Decimal("2500")
+# True: the test runs per (Schedule B number, origin), as 30.37(a) says (option A/C of #497).
+# False: both origins of one number are summed together (option B, the stricter reading).
+LOW_VALUE_BY_ORIGIN: Final = True
 LOW_VALUE_CITATION: Final = "30.37(a)"
 CANADA_CITATION: Final = "30.36"
 
@@ -210,7 +228,8 @@ EXEMPTION_CITATIONS: Final[tuple[tuple[str, str], ...]] = (
 # some licence exceptions, which an EEI exemption may still cover (758.1(c)).
 # TODO(verify): a line with a licence code other than C33 always needs an ITN.
 NO_LICENCE_CODE: Final = "C33"
-# AESTIR Appendix F, Tables A to F (December 2024): every licence and licence exemption type code.
+# AESTIR Appendix F, Tables A to G (23 November 2026): every licence and licence exemption type
+# code (C73 to C80 and the voluntary disclosure codes VDC, VDS and VDO added in 2026).
 # TODO(verify): the AESTIR Appendix F licence type codes are current.
 LICENCE_CODES: Final[tuple[tuple[str, str], ...]] = (
     ("C30", "C30: licence issued by BIS"),
@@ -261,6 +280,17 @@ LICENCE_CODES: Final[tuple[tuple[str, str], ...]] = (
     ("T12", "T12: Kimberley Process certificate"),
     ("OPA", "OPA: other partnership government agency licence"),
     ("E01", "E01: DOE/NNSA authorization"),
+    ("C73", "C73: Artificial Intelligence Authorization (AIA)"),
+    ("C74", "C74: Advanced Compute Manufacturing (ACM)"),
+    ("C75", "C75: Low Processing Performance (LPP)"),
+    ("C76", "C76: Universal Validated End-User (UVEU)"),
+    ("C77", "C77: National Validated End-User (NVEU)"),
+    ("C78", "C78: Syria Peace and Prosperity (SPP)"),
+    ("C79", "C79: Fab License"),
+    ("C80", "C80: Encryption Licensing Arrangement"),
+    ("VDC", "VDC: Commerce voluntary self-disclosure"),
+    ("VDS", "VDS: State voluntary disclosure"),
+    ("VDO", "VDO: other partner government agency voluntary disclosure"),
 )
 # Appendix F's ECCN column: "Mandatory" (or "Required", or "Must be" one of a list) for these
 # codes; E01 does not allow an ECCN; the others allow one.
@@ -269,10 +299,34 @@ ECCN_REQUIRED: Final = frozenset(
     {
         "C30", "C35", "C36", "C38", "C41", "C42", "C43", "C44", "C45", "C46", "C50", "C51",
         "C53", "C54", "C57", "C58", "C59", "C62", "C64", "C65", "C66", "C67", "C68", "C69",
-        "C70", "C71", "C72",
+        "C70", "C71", "C72", "C73", "C74", "C75", "C76", "C77", "C78", "C79", "C80",
     }
 )  # fmt: skip
 ECCN_NOT_ALLOWED: Final = frozenset({"E01"})
+
+# AESTIR Appendix F (23 November 2026), the "License Number" column (15 CFR 30.6(b)(5)): the
+# fixed symbol to report for a licence exception or authorisation ("NLR" for C33), the codes that
+# need a licence, permit, case or citation number, and the codes whose licence value is required
+# (30.6(b)(15): the value designated on the export licence).
+# TODO(verify): the licence number symbols, the codes that need a licence number and the codes
+# that need a licence value, per AESTIR Appendix F of 23 November 2026.
+LICENCE_SYMBOLS: Final[dict[str, str]] = {
+    "C33": "NLR", "C35": "LVS", "C36": "GBS", "C38": "TSR", "C40": "TMP", "C41": "RPL",
+    "C42": "GOV", "C43": "GFT", "C44": "TSU", "C45": "BAG", "C46": "AVS", "C50": "ENC",
+    "C53": "APP", "C54": "SS-WRC", "C57": "VEU", "C58": "CCD", "C59": "STA", "C60": "DY6",
+    "C62": "SCP", "C63": "YFA", "C64": "ACE", "C65": "TGL", "C66": "SCAL", "C68": "ACA",
+    "C69": "MED", "C70": "IEC", "C71": "HBM", "C72": "RFF", "C73": "AIA", "C74": "ACM",
+    "C75": "LPP", "C76": "UVEU", "C77": "NVEU", "C78": "SPP", "OPA": "OPA", "E01": "AEA",
+}  # fmt: skip
+LICENCE_NUMBER_REQUIRED: Final[frozenset[str]] = frozenset(
+    {
+        "C30", "C51", "C67", "C79", "C80", "N01", "N02", "S05", "S61", "S73", "S85", "S94",
+        "T10", "T11", "T12",
+    }
+)  # fmt: skip
+LICENCE_VALUE_REQUIRED: Final[frozenset[str]] = frozenset(
+    {"C30", "C67", "C80", "S05", "S61", "S73", "S85", "S94", "T12"}
+)
 # AESTIR Appendix F: a valid 5-position ECCN from the Commerce Control List, or EAR99 (15 CFR
 # 30.6(b)(6): digits and a letter).
 # TODO(verify): an ECCN is a digit, a letter A to E and three digits (3A090), or EAR99.
@@ -313,6 +367,8 @@ EEI_FIELDS: Final = (
     # 15 CFR 30.36(b): the Canada exemption doesn't cover goods stored in Canada for third
     # countries, or moving through Canada to a third destination.
     FieldSpec("onward_from_canada", "Goods go on from Canada to another country", FieldKind.BOOL),
+    # 15 CFR 758.1(b)(8): a party to the export on the Unverified List (Supp. No. 6 to part 744).
+    FieldSpec("unverified_list_party", "A party is on the BIS Unverified List", FieldKind.BOOL),
 )
 
 EEI_LINE_FIELDS: Final = (
@@ -353,6 +409,16 @@ EEI_LINE_FIELDS: Final = (
     ),
     FieldSpec("quantity", "Quantity (Schedule B unit)", FieldKind.DECIMAL),
     FieldSpec("unit", "Schedule B unit of measure", FieldKind.TEXT, max_length=10),
+    # 15 CFR 30.6(b)(5) and (b)(15); AESTIR Appendix F's licence number and licence value columns.
+    FieldSpec(
+        "licence_number",
+        "Licence number or authorisation symbol",
+        FieldKind.TEXT,
+        max_length=50,
+        normalise=_upper,
+        hint="the licence number, the exception symbol (LVS, GBS, ...), or NLR for C33",
+    ),
+    FieldSpec("licence_value_usd", "Licence value (USD)", FieldKind.DECIMAL),
 )
 
 
@@ -377,17 +443,49 @@ def exemption_legend(citation: str) -> str:
     return f"{EXEMPTION_LEGEND_PREFIX} {citation}"
 
 
-def schedule_b_totals(d: DeclarationInput) -> dict[str, tuple[Decimal, int]]:
+type TotalKey = tuple[str, str | None]
+
+_ORIGIN_LABELS: Final = {"D": "domestic", "F": "foreign"}
+
+
+def schedule_b_totals(d: DeclarationInput) -> dict[TotalKey, tuple[Decimal, int]]:
     """The value in US dollars per Schedule B number, summed over the declaration's lines, with
-    the first line number that carries it (where an issue points)."""
-    totals: dict[str, tuple[Decimal, int]] = {}
+    the first line number that carries it (where an issue points). With `LOW_VALUE_BY_ORIGIN`
+    the key is (Schedule B number, origin "D" or "F"): items of domestic and foreign origin are
+    summed separately (15 CFR 30.37(a)); otherwise it is (Schedule B number, None)."""
+    totals: dict[TotalKey, tuple[Decimal, int]] = {}
     for line in d.lines:
         code, value = line.data.get("schedule_b"), _decimal(line.data.get("value_usd"))
         if not isinstance(code, str) or value is None:
             continue
-        total, first = totals.get(code, (Decimal(0), line.line_no))
-        totals[code] = (total + value, first)
+        origin = line.data.get("origin") if LOW_VALUE_BY_ORIGIN else None
+        key = (code, origin if isinstance(origin, str) else None)
+        total, first = totals.get(key, (Decimal(0), line.line_no))
+        totals[key] = (total + value, first)
     return totals
+
+
+def _over_limit(d: DeclarationInput) -> dict[TotalKey, tuple[Decimal, int]]:
+    return {key: t for key, t in schedule_b_totals(d).items() if t[0] > LOW_VALUE_LIMIT_USD}
+
+
+def _combined_over_limit(d: DeclarationInput) -> dict[str, tuple[Decimal, int]]:
+    """Schedule B numbers whose origins are each $2,500 or less but together over it (ADR 0454,
+    option C: an information note, never a filing requirement)."""
+    if not LOW_VALUE_BY_ORIGIN:
+        return {}
+    per_code: dict[str, tuple[Decimal, int]] = {}
+    any_over: set[str] = set()
+    for (code, _), (total, first) in schedule_b_totals(d).items():
+        if total > LOW_VALUE_LIMIT_USD:
+            any_over.add(code)
+        summed, line_no = per_code.get(code, (Decimal(0), first))
+        per_code[code] = (summed + total, min(line_no, first))
+    return {
+        code: t
+        for code, t in per_code.items()
+        if code not in any_over and t[0] > LOW_VALUE_LIMIT_USD
+    }
 
 
 def _licensed(d: DeclarationInput) -> list[int]:
@@ -399,14 +497,88 @@ def _licensed(d: DeclarationInput) -> list[int]:
     ]
 
 
+def _eccn(line_data: Mapping[str, object]) -> str | None:
+    value = line_data.get("eccn")
+    return value.strip().upper() if isinstance(value, str) and value.strip() else None
+
+
+def _destination(d: DeclarationInput) -> str | None:
+    value = d.data.get("destination_country")
+    return value.strip().upper() if isinstance(value, str) else None
+
+
+# 15 CFR 758.1(b): the EAR cases that need EEI whatever the value (the EEI rule of 30.2(a)(1)(iv)
+# overrides 30.37). (b)(1) Country Group E:1 or E:2, waived only by the listed shipments of
+# 30.37(y); (b)(10) any CCL item (an ECCN, never EAR99) to China with Hong Kong, Russia or
+# Venezuela, waived only by the government exemptions 758.1(c)(4) names (30.39, 30.40(a)-(c));
+# (b)(3) 9x515 and 600-series items, except the .y paragraphs (C60 DY6), whatever is cited, the
+# Canada exemption included; (b)(9) firearms 0A506 and 0A507 except under BAG (C45), while 0A501,
+# 0A502, 0A505 and 0A508 depend on the paragraph and only warn; (b)(8) a party on the Unverified
+# List, as a person states it. (b)(6) and (b)(11) are not checked (ADR 0454).
+# TODO(verify): the 758.1(b) cases that need EEI whatever the value, and their waivers.
+E1_E2_WAIVERS: Final = frozenset({"30.37(y)"})
+CN_RU_VE_WAIVERS: Final = frozenset({"30.39", "30.40(a)", "30.40(b)", "30.40(c)"})
+SERIES_600_OR_9X515: Final = re.compile(r"\d[A-E]6\d{2}|9[A-E]515")
+DY6_CODE: Final = "C60"
+BAG_CODE: Final = "C45"
+FIREARMS_ALWAYS: Final = frozenset({"0A506", "0A507"})
+FIREARMS_BY_PARAGRAPH: Final = frozenset({"0A501", "0A502", "0A505", "0A508"})
+
+
+def ear_reporting_reasons(d: DeclarationInput) -> list[tuple[int | None, str]]:
+    """The 15 CFR 758.1(b) cases this declaration falls in, as (line number, or None for the
+    whole declaration, reason code), before any waiver. Reason codes: `e1_e2_destination`,
+    `cn_ru_ve_ccl_item`, `600_series_or_9x515`, `firearms`, `unverified_list_party`."""
+    reasons: list[tuple[int | None, str]] = []
+    destination = _destination(d)
+    if destination in E1_E2_COUNTRIES:
+        reasons.append((None, "e1_e2_destination"))
+    if d.data.get("unverified_list_party") is True:
+        reasons.append((None, "unverified_list_party"))
+    for line in d.lines:
+        eccn, code = _eccn(line.data), line.data.get("licence_code")
+        if eccn is None:
+            continue
+        if destination in CHINA_RUSSIA_VENEZUELA and eccn != export_controls.EAR.not_listed_code:
+            reasons.append((line.line_no, "cn_ru_ve_ccl_item"))
+        if SERIES_600_OR_9X515.match(eccn) and code != DY6_CODE:
+            reasons.append((line.line_no, "600_series_or_9x515"))
+        if eccn[:5] in FIREARMS_ALWAYS and code != BAG_CODE:
+            reasons.append((line.line_no, "firearms"))
+    return reasons
+
+
+def _waived(d: DeclarationInput, reason: str) -> bool:
+    citation = d.data.get("exemption_citation")
+    if reason == "e1_e2_destination":
+        return citation in E1_E2_WAIVERS
+    if reason == "cn_ru_ve_ccl_item":
+        return citation in CN_RU_VE_WAIVERS
+    return False
+
+
+def _ear_reasons_unwaived(d: DeclarationInput) -> list[tuple[int | None, str]]:
+    return [(n, r) for n, r in ear_reporting_reasons(d) if not _waived(d, r)]
+
+
+def authorisation(line_data: Mapping[str, object]) -> str | None:
+    """What the EEI line reports as its licence number (15 CFR 30.6(b)(5)): the fixed symbol of
+    its licence code ("NLR" for C33), else the licence number given, else None."""
+    code = line_data.get("licence_code")
+    if isinstance(code, str) and code in LICENCE_SYMBOLS:
+        return LICENCE_SYMBOLS[code]
+    number = line_data.get("licence_number")
+    return number.strip() if isinstance(number, str) and number.strip() else None
+
+
 def eei_required(d: DeclarationInput) -> bool:
-    """True when the export needs EEI (an ITN): a line has a licence code other than NLR, or a
-    Schedule B number is over $2,500 and no exemption other than the low-value one is cited."""
-    if _licensed(d):
+    """True when the export needs EEI (an ITN): a line has a licence code other than NLR, a
+    15 CFR 758.1(b) case applies and isn't waived, or a Schedule B number (per origin) is over
+    $2,500 and no exemption other than the low-value one is cited."""
+    if _licensed(d) or _ear_reasons_unwaived(d):
         return True
     citation = d.data.get("exemption_citation")
-    over = any(total > LOW_VALUE_LIMIT_USD for total, _ in schedule_b_totals(d).values())
-    return over and citation in (None, LOW_VALUE_CITATION)
+    return bool(_over_limit(d)) and citation in (None, LOW_VALUE_CITATION)
 
 
 def itn_date_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
@@ -421,7 +593,10 @@ def itn_date_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
 
 def licence_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
     """15 CFR 30.2(a)(1)(iv): EEI is filed for licensed shipments whatever their value; with the
-    licence code, AESTIR Appendix F says when an ECCN is needed or not allowed."""
+    licence code, AESTIR Appendix F says when an ECCN is needed or not allowed, which licence
+    number or symbol is reported (30.6(b)(5)) and when the licence value is (30.6(b)(15)); on NLR
+    lines the ECCN is required for China, Russia and Venezuela (15 CFR 758.1(g)(3))."""
+    destination = _destination(d)
     for line in d.lines:
         prefix = f"lines.{line.line_no}.data"
         code = line.data.get("licence_code")
@@ -446,12 +621,59 @@ def licence_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
                 "eccn_not_allowed",
                 f"Licence code {code} takes no ECCN; remove it.",
             )
+        number = line.data.get("licence_number")
+        given = number.strip().upper() if isinstance(number, str) and number.strip() else None
+        if code in LICENCE_NUMBER_REQUIRED and given is None:
+            yield error(
+                f"{prefix}.licence_number",
+                "licence_number_required",
+                f"Licence code {code} needs the licence, permit or case number (or the citation) "
+                "it ships under (15 CFR 30.6(b)(5); AESTIR Appendix F).",
+            )
+        symbol = LICENCE_SYMBOLS.get(code)
+        if symbol is not None and given is not None and given != symbol:
+            yield error(
+                f"{prefix}.licence_number",
+                "licence_symbol_mismatch",
+                f"Licence code {code} is reported with the symbol {symbol}, not {given}: give "
+                f"{symbol} or leave the licence number blank (AESTIR Appendix F).",
+            )
+        if code in LICENCE_VALUE_REQUIRED and _decimal(line.data.get("licence_value_usd")) is None:
+            yield error(
+                f"{prefix}.licence_value_usd",
+                "licence_value_required",
+                f"Licence code {code} needs the licence value, the value designated on the export "
+                "licence (15 CFR 30.6(b)(15); AESTIR Appendix F).",
+            )
+        if code == NO_LICENCE_CODE and not line.data.get("eccn"):
+            if destination in CHINA_RUSSIA_VENEZUELA:
+                yield error(
+                    f"{prefix}.eccn",
+                    "eccn_required",
+                    f"Line {line.line_no} goes to China, Hong Kong, Russia or Venezuela under "
+                    "NLR: give the item's ECCN (EAR99 when it isn't on the Commerce Control "
+                    "List), whatever the reason for control (15 CFR 758.1(g)(3)).",
+                )
+            elif d.number is not None:
+                yield warn(
+                    f"{prefix}.eccn",
+                    "eccn_if_controlled",
+                    f"Give line {line.line_no}'s ECCN if the item has a reason for control other "
+                    "than anti-terrorism (AT): the EEI reports it on NLR lines then (15 CFR "
+                    "758.1(g)(3)).",
+                )
+
+
+def _origin_text(origin: str | None) -> str:
+    label = _ORIGIN_LABELS.get(origin or "")
+    return f" ({label} origin)" if label else ""
 
 
 def low_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
-    """15 CFR 30.37(a): summed per Schedule B number, a total over $2,500 needs an ITN unless
-    another exemption is cited; at $2,500 or less (and no licence) no EEI is needed and the
-    loading document carries "NOEEI § 30.37(a)"."""
+    """15 CFR 30.37(a): summed per Schedule B number (and per origin, `LOW_VALUE_BY_ORIGIN`), a
+    total over $2,500 needs an ITN unless another exemption is cited; at $2,500 or less (and no
+    licence) no EEI is needed and the loading document carries "NOEEI § 30.37(a)". When the
+    origins are each $2,500 or less but together over, an information note says so (ADR 0454)."""
     citation = d.data.get("exemption_citation")
     if d.number is not None and citation is not None:
         yield error(
@@ -462,19 +684,29 @@ def low_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         return
     if d.number is not None or not d.lines:
         return
-    totals = schedule_b_totals(d)
-    over = {code: t for code, t in totals.items() if t[0] > LOW_VALUE_LIMIT_USD}
+    over = _over_limit(d)
     if citation in (None, LOW_VALUE_CITATION):
-        for code, (total, line_no) in sorted(over.items(), key=lambda item: item[1][1]):
+        for (code, origin), (total, line_no) in sorted(over.items(), key=lambda item: item[1][1]):
             yield error(
                 f"lines.{line_no}.data.value_usd",
                 "itn_required",
-                f"Schedule B {code} totals {total:,.2f} USD, over the {LOW_VALUE_LIMIT_USD:,} USD "
-                "low-value exemption: file the EEI in AES and record its ITN, or cite the "
-                "exemption that applies (15 CFR 30.37(a)).",
+                f"Schedule B {code}{_origin_text(origin)} totals {total:,.2f} USD, over the "
+                f"{LOW_VALUE_LIMIT_USD:,} USD low-value exemption: file the EEI in AES and record "
+                "its ITN, or cite the exemption that applies (15 CFR 30.37(a)).",
             )
     if over or _licensed(d):
         return
+    if citation in (None, LOW_VALUE_CITATION):
+        combined = _combined_over_limit(d)
+        for code, (total, line_no) in sorted(combined.items(), key=lambda item: item[1][1]):
+            yield warn(
+                f"lines.{line_no}.data.value_usd",
+                "eei_optional_combined_over_threshold",
+                f"Schedule B {code} totals {total:,.2f} USD with its domestic and foreign origin "
+                f"items together, but each origin is {LOW_VALUE_LIMIT_USD:,} USD or less: no EEI "
+                "filing is required (15 CFR 30.37(a) tests each origin separately). You may "
+                "still file, and your forwarder or broker may ask you to.",
+            )
     unstated = [ln.line_no for ln in d.lines if not ln.data.get("licence_code")]
     if unstated:
         yield warn(
@@ -487,11 +719,73 @@ def low_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         yield warn(
             "data.exemption_citation",
             "eei_not_required",
-            "No EEI is needed: every Schedule B number is 2,500 USD or less. Print "
-            f"{exemption_legend(LOW_VALUE_CITATION)} on the bill of lading or air waybill "
-            "(unless the Export Administration Regulations require EEI for these goods or this "
-            "destination).",
+            "No EEI is needed: every Schedule B number is 2,500 USD or less (each origin on its "
+            f"own). Print {exemption_legend(LOW_VALUE_CITATION)} on the bill of lading or air "
+            "waybill (unless the Export Administration Regulations require EEI for these goods "
+            "or this destination).",
         )
+
+
+def ear_reporting_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
+    """15 CFR 758.1(b): EEI whatever the value in the EAR cases (see `ear_reporting_reasons`).
+    Only without an ITN: a declaration with one has filed."""
+    if d.number is not None:
+        return
+    for line_no, reason in _ear_reasons_unwaived(d):
+        path = f"lines.{line_no}.data.eccn" if line_no is not None else None
+        if reason == "e1_e2_destination":
+            yield error(
+                "data.destination_country",
+                "itn_required_ear",
+                "The destination is in Country Group E:1 or E:2: file the EEI in AES and record "
+                "its ITN whatever the value, unless a shipment listed in "
+                f"{exemption_legend('30.37(y)')} applies (15 CFR 758.1(b)(1)).",
+            )
+        elif reason == "unverified_list_party":
+            yield error(
+                "data.unverified_list_party",
+                "itn_required_ear",
+                "A party to this export is on the BIS Unverified List: file the EEI in AES and "
+                "record its ITN whatever the value (15 CFR 758.1(b)(8)).",
+            )
+        elif reason == "cn_ru_ve_ccl_item":
+            yield error(
+                str(path),
+                "itn_required_ear",
+                f"Line {line_no} is on the Commerce Control List and goes to China (Hong Kong "
+                "included), Russia or Venezuela: file the EEI in AES and record its ITN whatever "
+                "the value (15 CFR 758.1(b)(10)).",
+            )
+        elif reason == "600_series_or_9x515":
+            yield error(
+                str(path),
+                "itn_required_ear",
+                f"Line {line_no} is a 9x515 or 600-series item: file the EEI in AES and record its "
+                "ITN whatever the value and destination, Canada included (15 CFR 758.1(b)(3)).",
+            )
+        elif reason == "firearms":
+            yield error(
+                str(path),
+                "itn_required_ear",
+                f"Line {line_no} is a firearm or shotgun item (0A506 or 0A507): file the EEI in "
+                "AES and record its ITN whatever the value, unless it ships under License "
+                "Exception BAG (15 CFR 758.1(b)(9)).",
+            )
+    for line in d.lines:
+        eccn = _eccn(line.data)
+        if (
+            eccn is not None
+            and eccn[:5] in FIREARMS_BY_PARAGRAPH
+            and line.data.get("licence_code") != BAG_CODE
+        ):
+            yield warn(
+                f"lines.{line.line_no}.data.eccn",
+                "ear_reporting_check",
+                f"Line {line.line_no} ({eccn}) may need EEI whatever the value: it depends on "
+                "the paragraph (0A501.a or .b, a shotgun barrel under 18 inches, ammunition "
+                "other than 0A505.c). Check it, and file the EEI if it applies (15 CFR "
+                "758.1(b)(9)).",
+            )
 
 
 def canada_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
@@ -559,6 +853,7 @@ def _eei_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[s
         "exemption_legend": exemption_legend(str(citation)) if citation is not None else None,
         "eei_required": eei_required(d),
         "licensed": bool(_licensed(d)),
+        "ear_reporting": bool(_ear_reasons_unwaived(d)),
         "routed_export": d.data.get("routed_export") is True,
         "aes_accepted": CustomsEffect.CLEARED in effects,
         "exported": CustomsEffect.EXITED in effects,
@@ -593,6 +888,7 @@ EEI: Final = DeclarationSchema(
         licence_rule,
         low_value_rule,
         canada_rule,
+        ear_reporting_rule,
         eei_schedule_b_rule,
         eei_value_rule,
     ),
@@ -602,6 +898,12 @@ EEI: Final = DeclarationSchema(
         "bill of lading or air waybill carries the citation AES followed by the ITN.",
         "Lines of $2,500 or less per Schedule B number, without a licence, need no EEI: the "
         "loading document carries NOEEI § 30.37(a) instead.",
+        "Domestic and foreign origin items of one Schedule B number are tested separately "
+        "against the $2,500 (15 CFR 30.37(a)).",
+        "The Export Administration Regulations require EEI whatever the value for Country Group "
+        "E:1 and E:2 destinations, Commerce Control List items to China (Hong Kong included), "
+        "Russia or Venezuela, 9x515 and 600-series items, listed firearms and parties on the "
+        "Unverified List (15 CFR 758.1(b)).",
     ),
 )
 
@@ -1015,16 +1317,20 @@ PROVENANCE: Final[dict[str, Provenance]] = {
         FTR_30_6,
         what=(
             f"{_EXPORT_COMPLIANCE}: EEI is not required for Schedule B numbers of $2,500 or less "
-            "per USPPI, consignee and conveyance, summed over items of the same number (domestic "
-            "and foreign origin summed here), except licensed shipments."
+            "per USPPI, consignee and conveyance, summed over items of the same number and "
+            "origin (domestic and foreign origin tested separately, 30.37(a)), except licensed "
+            "shipments and the 758.1(b) cases."
         ),
     ),
     "exemption_citations": to_verify(
         FTR_APPENDIX_B,
         FTR_30_37,
+        EAR_758_1,
         what=(
             f"{_EXPORT_COMPLIANCE}: the NOEEI legends a shipment without an ITN may cite "
-            "(30.36, 30.37(a)-(y), 30.39, 30.40(a)-(c), 30.2(d)(1)-(5))."
+            "(30.36, 30.37(a)-(y), 30.39, 30.40(a)-(c), 30.2(d)(1)-(5)), and the only ones that "
+            "waive a 758.1(b) case: 30.37(y) for E:1/E:2, 30.39 and 30.40(a)-(c) for China, "
+            "Russia and Venezuela (758.1(c)(4))."
         ),
     ),
     "canada_exemption": to_verify(
@@ -1039,8 +1345,30 @@ PROVENANCE: Final[dict[str, Provenance]] = {
         FTR_30_2,
         EAR_758_1,
         what=(
-            f"{_EXPORT_COMPLIANCE}: the AESTIR Appendix F licence codes, C33 as the no-licence "
-            "code, the codes that need an ECCN, and that any other code needs an ITN at any value."
+            f"{_EXPORT_COMPLIANCE}: the AESTIR Appendix F (23 November 2026) licence codes, "
+            "C73-C80 and VDC/VDS/VDO included, C33 as the no-licence code, the codes that need "
+            "an ECCN, and that any other code needs an ITN at any value."
+        ),
+    ),
+    "ear_reporting": to_verify(
+        EAR_758_1,
+        EAR_740_SUPP1,
+        FTR_30_2,
+        FTR_30_37,
+        what=(
+            f"{_EXPORT_COMPLIANCE}: the 758.1(b) cases that need EEI whatever the value (E:1/E:2 "
+            "= CU, IR, KP, SY; CCL items to CN, HK, RU, VE; 9x515 and 600 series except C60; "
+            "0A506/0A507 except C45, 0A501/0A502/0A505/0A508 by paragraph; the Unverified "
+            "List), their waivers, and the ECCN on NLR lines (758.1(g)(3))."
+        ),
+    ),
+    "licence_authority": to_verify(
+        AESTIR_F,
+        FTR_30_6,
+        what=(
+            f"{_EXPORT_COMPLIANCE}: the licence number column of AESTIR Appendix F (the fixed "
+            "symbol per code, NLR for C33; the codes that need a number or citation) and the "
+            "codes whose licence value is required (C30, C67, C80, S05, S61, S73, S85, S94, T12)."
         ),
     ),
     "port_codes": to_verify(
