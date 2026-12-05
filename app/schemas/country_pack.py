@@ -242,6 +242,8 @@ class DeadlineRead(BaseModel):
 
 class EvidenceRead(FactRead):
     documents: list[str]
+    # Alternatives: every code of at least one of these sets is needed too (empty: no choice).
+    any_of: list[list[str]] = []
     deadline: DeadlineRead | None
     consequence: str | None
 

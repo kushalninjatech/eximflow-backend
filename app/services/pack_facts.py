@@ -77,6 +77,7 @@ def _evidence(e: EvidenceRule | None, today: date) -> EvidenceRead | None:
     return EvidenceRead(
         **_fact(e, today).model_dump(),
         documents=list(e.documents),
+        any_of=[list(option) for option in e.any_of],
         deadline=_deadline(e.deadline),
         consequence=e.consequence,
     )

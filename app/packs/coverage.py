@@ -356,7 +356,7 @@ def _tier_invoice_tax(pack: CountryPack) -> RowDepth:
         for t in pack.tax_treatments
         if t.direction is TradeDirection.EXPORT
         and t.evidence is not None
-        and t.evidence.documents
+        and t.evidence.codes  # documents needed, or alternatives (#511)
         and t.evidence.deadline is not None
     ]
     if proven:
