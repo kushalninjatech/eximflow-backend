@@ -210,6 +210,9 @@ def test_drawdown_read_serialises_amounts_as_strings() -> None:
         created_by=None,
         reversed_at=None,
         source="clearance",
+        reversed_by=None,
+        reversal_reason=None,
+        note=None,
     )
     body = DrawdownRead.model_validate(row).model_dump(mode="json")
     assert (body["quantity"], body["value"], body["currency"]) == ("12.0000", "4800.2500", "USD")

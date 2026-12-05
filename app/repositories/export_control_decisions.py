@@ -210,3 +210,23 @@ class ExportControlLookups:
             CustomsDeclaration.status.in_([s.value for s in CLEARED_DECLARATION_STATUSES]),
         )
         return int((await self.db.execute(stmt)).scalar_one())
+
+    # --- #510 drawdowns by hand
+    async def given_back_by_hand(
+        self, shipment_id: uuid.UUID
+    ) -> builtins.set[tuple[uuid.UUID, uuid.UUID]]:
+        """(licence, shipment line) pairs of the shipment whose clearance drawdown a person gave
+        back (`reversal_reason` set): the hook never draws them again (ADR 0455 §5)."""
+        stmt = select(
+            ExportLicenceDrawdown.licence_id, ExportLicenceDrawdown.shipment_line_id
+        ).where(
+            ExportLicenceDrawdown.shipment_id == shipment_id,
+            ExportLicenceDrawdown.source == DrawdownSource.CLEARANCE.value,
+            ExportLicenceDrawdown.reversal_reason.is_not(None),
+            ExportLicenceDrawdown.shipment_line_id.is_not(None),
+        )
+        return {
+            (licence_id, line_id)
+            for licence_id, line_id in (await self.db.execute(stmt)).all()
+            if line_id is not None
+        }
