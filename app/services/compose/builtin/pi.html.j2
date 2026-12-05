@@ -39,6 +39,10 @@
 </table>
 {% for d in declarations %}<p class="declaration">{{ d.text }}</p>
 {% endfor %}
+{% if doc.tax %}
+{# --- #66 invoice legends: the tax treatment's legend and the e-invoice reference #}
+{{ m.tax_blocks(doc.tax) }}
+{% endif %}
 {{ m.bank_block(bank) }}
 {{ m.signature(seller, signatory) }}
 {% endblock %}
