@@ -133,15 +133,13 @@ def test_ac2_e_invoice_phases_sourced() -> None:
     assert "AED 50 million" in scheme.phases[1].scope
     assert "Government" in scheme.phases[2].scope
     assert scheme.required_from == date(2027, 1, 1)
-    # Decisions 66 and 197 of 2026 are flagged for the expert, not written into the verified row.
-    entry = _entry("AE-E-INVOICE-AMENDMENTS")
-    assert entry.expert == "tax adviser"
-    assert "30 Oct 2026" in entry.assumed
-    # Both amending decisions are cited by their official PDF.
+    # Decisions 66 and 197 of 2026 are written into the verified row (owner decision on #126).
+    assert "30 Oct 2026" in scheme.phases[0].scope
+    assert any("same tax group" in n for n in scheme.notes)
     md_66 = "https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026"
     md_197 = "https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026"
-    assert md_66 in entry.source
-    assert md_197 in entry.source
+    assert any(s.startswith(md_66) for s in scheme.provenance.sources)
+    assert any(s.startswith(md_197) for s in scheme.provenance.sources)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -301,7 +299,6 @@ def test_ac5_verify_report_is_clean() -> None:
         "AE-EXPORT-ZERO-RATE",
         "AE-EXPORT-EVIDENCE",
         "AE-DESIGNATED-ZONE-VAT",
-        "AE-E-INVOICE-AMENDMENTS",
         "AE-MOFA-ATTESTATION",
         "AE-NO-EXCHANGE-CONTROL",
     ):
