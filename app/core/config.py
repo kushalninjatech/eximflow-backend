@@ -367,6 +367,11 @@ class Settings(BaseSettings):
     # `fake` is a fixed development/test key. A KMS adapter replaces `local` in cells (ADR 0069).
     field_encryption_provider: str = "fake"
     field_encryption_keys: SecretStr | None = None
+    # `aws_kms` (ADR 0430): the KMS key (key ARN, alias name or alias ARN) data keys are wrapped
+    # with, and its region (blank: boto3's default). Credentials come from the default chain. With
+    # FIELD_ENCRYPTION_KEYS also set, values wrapped by that keyring still decrypt (migration).
+    field_encryption_kms_key_id: str | None = None
+    field_encryption_kms_region: str | None = None
 
     # Tenant data rights (ADR 0068): export archives and scheduled deletion.
     data_export_url_ttl_s: int = 900

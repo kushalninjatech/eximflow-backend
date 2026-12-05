@@ -1,5 +1,10 @@
 """Read-only aggregates for the owner dashboard (HOM-04, ADR 0123). Tenant-scoped through RLS.
-Each method is one statement whatever the size of the workspace."""
+Each method is one statement whatever the size of the workspace.
+
+For a member limited to some legal entities (ADR 0130 §3) every entity-scoped table a statement
+reads carries an explicit `entity_id IN (...)` (`_in_scope`), not only the ORM's loader criteria:
+each figure and list then comes from those entities' records alone. Unrestricted readers' SQL is
+unchanged. Approvals carry no entity; the service leaves them out for a restricted member."""
 
 from __future__ import annotations
 
@@ -8,6 +13,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +32,7 @@ from app.core.payment_constants import (
     RealisationStatus,
 )
 from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel
+from app.db.entities import entity_scope
 from app.models.approval import Approval
 from app.models.dashboard import Dashboard
 from app.models.orders import SalesOrder
@@ -95,6 +102,14 @@ class DashboardRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    def _in_scope(self, *models: Any) -> builtins.list[ColumnElement[bool]]:
+        """`entity_id IN (...)` on each entity-scoped model for a restricted member (#101)."""
+        scope = entity_scope(self.db.sync_session)
+        if scope is None:
+            return []
+        allowed = sorted(scope)
+        return [m.entity_id.in_(allowed) for m in models]
+
     async def order_book(self, today: date) -> builtins.list[OrderBookRow]:
         """Open sales orders per currency: value, issued commercial invoices, balance."""
         invoiced = (
@@ -102,7 +117,11 @@ class DashboardRepository:
                 Invoice.sales_order_id.label("sales_order_id"),
                 func.sum(Invoice.total_amount).label("invoiced"),
             )
-            .where(Invoice.kind == InvoiceKind.COMMERCIAL.value, Invoice.status.in_(_ISSUED))
+            .where(
+                Invoice.kind == InvoiceKind.COMMERCIAL.value,
+                Invoice.status.in_(_ISSUED),
+                *self._in_scope(Invoice),
+            )
             .group_by(Invoice.sales_order_id)
             .subquery()
         )
@@ -119,7 +138,11 @@ class DashboardRepository:
                 func.count(SalesOrder.id).filter(SalesOrder.total_amount.is_(None)),
             )
             .outerjoin(invoiced, invoiced.c.sales_order_id == SalesOrder.id)
-            .where(SalesOrder.status.in_(OPEN_ORDER_STATUSES), SalesOrder.archived_at.is_(None))
+            .where(
+                SalesOrder.status.in_(OPEN_ORDER_STATUSES),
+                SalesOrder.archived_at.is_(None),
+                *self._in_scope(SalesOrder),
+            )
             .group_by(SalesOrder.currency)
             .order_by(SalesOrder.currency)
         )
@@ -139,7 +162,11 @@ class DashboardRepository:
     async def received(self, date_from: date, date_to: date) -> builtins.list[SumRow]:
         stmt = (
             select(PaymentReceived.currency, func.sum(PaymentReceived.amount), func.count())
-            .where(PaymentReceived.value_date >= date_from, PaymentReceived.value_date <= date_to)
+            .where(
+                PaymentReceived.value_date >= date_from,
+                PaymentReceived.value_date <= date_to,
+                *self._in_scope(PaymentReceived),
+            )
             .group_by(PaymentReceived.currency)
             .order_by(PaymentReceived.currency)
         )
@@ -155,6 +182,7 @@ class DashboardRepository:
                 Invoice.status.in_(_OPEN),
                 Invoice.due_date >= date_from,
                 Invoice.due_date <= date_to,
+                *self._in_scope(Invoice),
             )
             .group_by(Invoice.currency)
             .order_by(Invoice.currency)
@@ -167,7 +195,10 @@ class DashboardRepository:
         left = PaymentReceived.amount - PaymentReceived.allocated_amount
         stmt = (
             select(PaymentReceived.currency, func.sum(left), func.count())
-            .where(PaymentReceived.status != PaymentStatus.ALLOCATED.value)
+            .where(
+                PaymentReceived.status != PaymentStatus.ALLOCATED.value,
+                *self._in_scope(PaymentReceived),
+            )
             .group_by(PaymentReceived.currency)
             .order_by(PaymentReceived.currency)
         )
@@ -196,6 +227,7 @@ class DashboardRepository:
                 Invoice.kind == InvoiceKind.COMMERCIAL.value,
                 Invoice.trade_direction == TradeDirection.EXPORT.value,
                 Invoice.issue_date <= issued_on_or_before,
+                *self._in_scope(Invoice),
             )
             .order_by(Invoice.issue_date, Invoice.id)
             .limit(limit)
@@ -224,6 +256,8 @@ class DashboardRepository:
                 RealisationRecord.status == RealisationStatus.OPEN.value,
                 RealisationRecord.deadline.is_not(None),
                 RealisationRecord.deadline <= until,
+                # Realisation records carry no entity: their invoice's decides.
+                *self._in_scope(Invoice),
             )
             .order_by(RealisationRecord.deadline, RealisationRecord.id)
             .limit(limit)
@@ -241,6 +275,7 @@ class DashboardRepository:
                 Shipment.archived_at.is_(None),
                 Shipment.status.in_([s.value for s in ACTIVE_STATUSES]),
                 Shipment.risk_level.in_([RiskLevel.BLOCKING.value, RiskLevel.WATCH.value]),
+                *self._in_scope(Shipment),
             )
             .group_by(Shipment.risk_level)
         )
@@ -254,6 +289,7 @@ class DashboardRepository:
                 Shipment.archived_at.is_(None),
                 Shipment.status.in_([s.value for s in ACTIVE_STATUSES]),
                 Shipment.risk_level.in_([RiskLevel.BLOCKING.value, RiskLevel.WATCH.value]),
+                *self._in_scope(Shipment),
             )
             .order_by(severity, Shipment.etd.asc().nulls_last(), Shipment.id)
             .limit(limit)

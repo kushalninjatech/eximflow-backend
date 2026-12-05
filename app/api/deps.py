@@ -4283,6 +4283,45 @@ async def get_job_work_service(
 # --- end #301
 
 
+# --- #56 read an LC from a PDF or scan
+from app.ai.readers.lc_swift import LcSwiftReader  # noqa: E402
+from app.clients.ocr.base import OcrEngine  # noqa: E402
+from app.clients.ocr.factory import get_ocr  # noqa: E402
+from app.services.ai_usage_service import UsageMeter  # noqa: E402
+from app.services.lc_read_service import LcReadService  # noqa: E402
+
+
+def get_lc_swift_reader(router: ModelRouter = Depends(get_model_router)) -> LcSwiftReader:
+    return LcSwiftReader(router)
+
+
+def get_lc_read_ocr() -> OcrEngine | None:
+    """The OCR port for scans (None when switched off); overridden in tests."""
+    return get_ocr()
+
+
+def get_lc_read_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    reader: LcSwiftReader = Depends(get_lc_swift_reader),
+    renderer: DocumentRenderer = Depends(get_document_renderer),
+    ocr: OcrEngine | None = Depends(get_lc_read_ocr),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+) -> LcReadService:
+    return LcReadService(
+        ctx,
+        reader,
+        renderer,
+        ocr,
+        scanner,
+        UsageMeter.on(ctx, db),
+        ocr_languages=get_settings().ocr_languages,
+    )
+
+
+# --- end #56
+
+
 # --- #98 web push (ADR 0432)
 from app.repositories.push_subscription import PushSubscriptionRepository  # noqa: E402
 from app.services.push_service import PushService  # noqa: E402
