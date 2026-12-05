@@ -442,3 +442,10 @@ from app.api.v1.endpoints import export_controls  # noqa: E402
 api_router.include_router(export_controls.products_router)
 api_router.include_router(export_controls.router)
 # --- end #115
+
+
+# --- #116 export-control checks (ADR 0284)
+from app.api.v1.endpoints import export_control_decisions  # noqa: E402
+
+api_router.include_router(export_control_decisions.router)
+# --- end #116
