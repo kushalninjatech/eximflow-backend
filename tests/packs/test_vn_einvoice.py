@@ -88,7 +88,8 @@ def test_ac3_no_reference_asked() -> None:
             is None
         )
         assert e_invoice_requirement(export, in_scope=in_scope, scheme=scheme) is None
-    # Synthetic buyer abroad; the finalise checks raise no e-invoice finding either.
+    # Context only: `problems` never emits e_invoice_reference_missing for any treatment
+    # (tests/services/invoice_tax/test_checks.py), so AC3 rests on the two checks above.
     found = problems(export, InvoiceTaxFacts(issue_date=ON, buyer_country="US"), required=True)
     assert ProblemKind.E_INVOICE_REFERENCE_MISSING.value not in {p["kind"] for p in found}
     assert snapshot(export, ON)["e_invoice"] is None

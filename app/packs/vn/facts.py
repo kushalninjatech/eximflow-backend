@@ -29,7 +29,8 @@ ACCOUNTING: Final = "https://portal.mof.gov.vn/hoidapcstc/home/cthoidap/162984"
 # Decree 254/2026/ND-CP on invoices and documents (in force 1 Jul 2026), the government's signed
 # PDF (a scan), listed on the government portal at
 # https://vanban.chinhphu.vn/?pageid=27160&docid=218689 .
-# Arts. 6(3)(c), 8(3), 9(1), 12 and 43(2) re-read page by page on 2026-12-05 (#525).
+# Re-read page by page on 2026-12-05 (#525); the scan has no text layer, so pages are PDF pages:
+# art. 6(3)(c) p.11, art. 8(3) p.15, art. 9(1) p.16, art. 12 pp.23-24, art. 43(1)-(2) p.46.
 DECREE_254: Final = (
     "https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/"
     "254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf"
