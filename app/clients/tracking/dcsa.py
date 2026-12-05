@@ -1,32 +1,45 @@
-"""DCSA Track & Trace adapter skeleton, for carriers that publish the standard API (ADR 0055).
+"""DCSA Track & Trace adapter, for carriers that publish the standard API (ADR 0055).
 
 Events already arrive in the DCSA model, so mapping is mostly renaming. The event shape follows the
-DCSA Track & Trace 2.2 interface standard (`eventID`, `eventType`, `eventClassifierCode`,
+DCSA Track & Trace 2.2.0 interface standard (`eventID`, `eventType`, `eventClassifierCode`,
 `eventDateTime`, `transportEventTypeCode` / `equipmentEventTypeCode` / `shipmentEventTypeCode`,
 `equipmentReference`, `emptyIndicatorCode`, `transportCall.UNLocationCode`,
 `transportCall.vessel.vesselName` / `vesselIMONumber`, `transportCall.exportVoyageNumber`).
 
-Not verified against a live carrier (each carrier hosts its own base URL and auth), hence:
-- TODO(verify): the polling query parameter names on `GET /events`
-  (`carrierBookingReference`, `transportDocumentReference`, `equipmentReference`) and paging;
-- TODO(verify): `POST /event-subscriptions` (callback URL + secret) and the
-  `Notification-Signature: sha256=<hex>` header computed over the raw body. Until verified the
-  adapter subscribes "polling only".
+Verified on 2026-12-06 (ticket #320) against the DCSA Track & Trace OpenAPI 2.2.0 published on
+SwaggerHub (https://api.swaggerhub.com/apis/dcsaorg/DCSA_TNT/2.2.0 with its domains
+EVENT_DOMAIN 1.0.4 and DCSA_DOMAIN 1.0.3; the DCSA Standards Public Reference,
+https://reference.dcsa.org/content/standards/releases/track-and-trace, now lists v3, whose spec is
+not publicly readable, see the register entry):
+- polling is `GET /v2/events` with the query parameters `carrierBookingReference`,
+  `transportDocumentReference`, `equipmentReference`, `limit` and `cursor`; a page's successor is
+  announced in the `Next-Page` response header;
+- push is `POST /v2/event-subscriptions` (body: `callbackUrl`, a required Base64 `secret`, and the
+  same reference names as filters; 201 with a `subscriptionID`), `GET` to list them and
+  `DELETE /v2/event-subscriptions/{subscriptionID}` (204);
+- the carrier posts a JSON array of events to the callback with `Notification-Signature:
+  sha256=<hex>`, an HMAC-SHA256 over the raw body bytes;
+- the standard has no security scheme: each carrier decides, so authentication is a per-carrier
+  setting (`DcsaCarrierSettings`: API key in a named header, or OAuth2 client credentials).
+`base_url` is the carrier's root including the version path (`https://carrier/dcsa/tnt/v2`).
+TODO(verify): which key the carrier signs with (the decoded `secret` bytes or the Base64 text; both
+are accepted here) and which authentication each real carrier uses; both need a carrier's portal.
 DCSA events don't say whether a port is origin, transshipment or destination; the tracking service
 works that out from the shipment's ports.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 import httpx
-from pydantic import JsonValue
+from pydantic import JsonValue, SecretStr
 
 from app.clients.tracking.base import (
     ProviderEvent,
@@ -39,6 +52,8 @@ from app.clients.tracking.base import (
     WebhookRejectedError,
     WebhookUpdate,
 )
+from app.core import clock
+from app.core.config import DcsaCarrierSettings
 from app.core.tracking_constants import (
     ALL_EVENT_CODES,
     DcsaEventType,
@@ -69,6 +84,10 @@ def _obj(value: object) -> dict[str, Any]:
 
 
 def _str(value: object) -> str | None:
+    # The spec types `vesselIMONumber` as a string but its own example is a number, so carriers
+    # may send either.
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
@@ -123,6 +142,13 @@ def events_from(items: object) -> tuple[ProviderEvent, ...]:
     return tuple(e for e in (event_from_dcsa(_obj(i)) for i in items) if e is not None)
 
 
+PAGE_LIMIT = 100
+MAX_PAGES = 50
+# An access token is renewed this long before the carrier says it expires.
+TOKEN_SKEW = timedelta(seconds=30)
+DEFAULT_TOKEN_TTL = timedelta(minutes=5)
+
+
 class DcsaTrackTraceProvider:
     def __init__(
         self,
@@ -132,68 +158,223 @@ class DcsaTrackTraceProvider:
         webhook_secret: str | None,
         timeout_s: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        carriers: Mapping[str, DcsaCarrierSettings] | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._api_key = api_key
-        self._secret = webhook_secret
+        # The single endpoint (DCSA_TNT_BASE_URL) is the fallback for a carrier with no entry.
+        self._default = DcsaCarrierSettings(
+            base_url=base_url.rstrip("/"),
+            auth="api_key" if api_key else "none",
+            api_key=SecretStr(api_key) if api_key else None,
+            webhook_secret=SecretStr(webhook_secret) if webhook_secret else None,
+        )
+        self._carriers = {k.upper(): v for k, v in (carriers or {}).items()}
         self._timeout = timeout_s
         self._transport = transport
+        self._tokens: dict[str, tuple[str, datetime]] = {}
 
     @property
     def name(self) -> str:
         return TrackingProviderName.DCSA.value
 
-    async def subscribe(self, request: TrackingRequest) -> SubscriptionAck:
-        # Polling only until event subscriptions are verified (see module docstring).
-        return SubscriptionAck(
-            external_id=f"{request.ref_type.value}:{request.ref_value}",
-            status=SubscriptionStatus.ACTIVE,
-        )
+    def _carrier(self, scac: str | None) -> tuple[str, DcsaCarrierSettings]:
+        key = (scac or "").upper()
+        if key in self._carriers:
+            return key, self._carriers[key]
+        if not scac and len(self._carriers) == 1 and not self._default.base_url:
+            return next(iter(self._carriers.items()))
+        if not self._default.base_url:
+            raise TrackingRejectedError(f"no DCSA endpoint configured for carrier {key or '?'}")
+        return "", self._default
 
-    async def fetch(self, ref: SubscriptionRef) -> TrackingSnapshot:
-        headers = {"Accept": "application/json"}
-        if self._api_key:
-            # TODO(verify): carriers differ (API key header, OAuth2 client credentials).
-            headers["API-Key"] = self._api_key
+    async def _token(
+        self, key: str, cfg: DcsaCarrierSettings, client: httpx.AsyncClient, *, renew: bool
+    ) -> str:
+        cached = self._tokens.get(key)
+        if cached and not renew and cached[1] > clock.now():
+            return cached[0]
+        if not (cfg.token_url and cfg.client_id and cfg.client_secret):
+            raise TrackingRejectedError("dcsa carrier has no OAuth2 client credentials")
+        form = {"grant_type": "client_credentials"}
+        if cfg.scope:
+            form["scope"] = cfg.scope
+        secret = cfg.client_secret.get_secret_value()
+        auth = httpx.Auth()  # no client authentication header
+        if cfg.token_client_auth == "basic":  # noqa: S105 - a mode name, not a secret
+            auth = httpx.BasicAuth(cfg.client_id, secret)
+        else:
+            form |= {"client_id": cfg.client_id, "client_secret": secret}
+        response = await client.post(cfg.token_url, data=form, auth=auth)
+        if response.status_code in (400, 401, 403):
+            raise TrackingRejectedError(
+                f"dcsa token endpoint refused the credentials ({response.status_code})"
+            )
+        if response.status_code >= 400:
+            raise TrackingError(f"dcsa token endpoint answered {response.status_code}")
+        try:
+            doc = _obj(response.json())
+        except ValueError as exc:
+            raise TrackingError("dcsa token endpoint returned no JSON") from exc
+        token = _str(doc.get("access_token"))
+        if token is None:
+            raise TrackingError("dcsa token endpoint returned no access_token")
+        expires_in = doc.get("expires_in")
+        ttl = (
+            timedelta(seconds=expires_in)
+            if isinstance(expires_in, int | float) and expires_in > 0
+            else DEFAULT_TOKEN_TTL
+        )
+        self._tokens[key] = (token, clock.now() + max(ttl - TOKEN_SKEW, timedelta(0)))
+        return token
+
+    async def _send(
+        self,
+        scac: str | None,
+        method: str,
+        url: str,
+        *,
+        params: Mapping[str, str | int] | None = None,
+        json_body: object = None,
+    ) -> httpx.Response:
+        key, cfg = self._carrier(scac)
         try:
             async with httpx.AsyncClient(
-                base_url=self._base_url,
+                base_url=cfg.base_url,
                 timeout=self._timeout,
                 transport=self._transport,
-                headers=headers,
+                headers={"Accept": "application/json"},
             ) as client:
-                response = await client.get(
-                    "/events", params={QUERY_PARAMS[ref.ref_type]: ref.ref_value}
-                )
+                for attempt in (0, 1):
+                    headers: dict[str, str] = {}
+                    if cfg.auth == "api_key" and cfg.api_key:
+                        headers[cfg.api_key_header] = cfg.api_key.get_secret_value()
+                    elif cfg.auth == "oauth2_client_credentials":
+                        token = await self._token(key, cfg, client, renew=attempt == 1)
+                        headers["Authorization"] = f"Bearer {token}"
+                    response = await client.request(
+                        method, url, params=params, json=json_body, headers=headers
+                    )
+                    # A token the carrier no longer accepts is renewed once.
+                    if response.status_code != 401 or cfg.auth != "oauth2_client_credentials":
+                        break
         except httpx.HTTPError as exc:
             raise TrackingError(f"dcsa endpoint unreachable: {type(exc).__name__}") from exc
-        if response.status_code in (400, 404):
+        return response
+
+    @staticmethod
+    def _check(response: httpx.Response) -> None:
+        if response.status_code in (400, 404, 422):
             raise TrackingRejectedError(
-                f"dcsa endpoint rejected the query ({response.status_code})"
+                f"dcsa endpoint rejected the request ({response.status_code})"
             )
         if response.status_code >= 400:
             raise TrackingError(f"dcsa endpoint answered {response.status_code}")
-        try:
-            items = response.json()
-        except ValueError as exc:
-            raise TrackingError("dcsa endpoint returned no JSON") from exc
+
+    async def subscribe(self, request: TrackingRequest) -> SubscriptionAck:
+        ack = SubscriptionAck(
+            external_id=f"{request.ref_type.value}:{request.ref_value}",
+            status=SubscriptionStatus.ACTIVE,
+        )
+        # Push only for a carrier configured with our callback URL and a shared secret; the
+        # others are polled.
+        _, cfg = self._carrier(request.carrier_scac)
+        if cfg.callback_url is None or cfg.webhook_secret is None:
+            return ack
+        secret = base64.b64encode(cfg.webhook_secret.get_secret_value().encode("utf-8"))
+        response = await self._send(
+            request.carrier_scac,
+            "POST",
+            "/event-subscriptions",
+            json_body={
+                "callbackUrl": cfg.callback_url,
+                "secret": secret.decode("ascii"),
+                QUERY_PARAMS[request.ref_type]: request.ref_value,
+            },
+        )
+        self._check(response)
+        return ack
+
+    async def fetch(self, ref: SubscriptionRef) -> TrackingSnapshot:
+        param = QUERY_PARAMS[ref.ref_type]
+        params: dict[str, str | int] | None = {param: ref.ref_value, "limit": PAGE_LIMIT}
+        url = "/events"
+        items: list[object] = []
+        for _ in range(MAX_PAGES):
+            response = await self._send(ref.carrier_scac, "GET", url, params=params)
+            self._check(response)
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise TrackingError("dcsa endpoint returned no JSON") from exc
+            if isinstance(page, list):
+                items.extend(page)
+            # `Next-Page` is a cursor value (as in the spec's example) or, at some carriers, a URL.
+            more = (response.headers.get("Next-Page") or "").strip()
+            if not more:
+                break
+            if more.startswith(("http://", "https://")):
+                url, params = more, None
+            else:
+                url, params = "/events", {**(params or {}), "cursor": more}
         return TrackingSnapshot(status=SubscriptionStatus.ACTIVE, events=events_from(items))
 
     async def unsubscribe(self, ref: SubscriptionRef) -> None:
-        return None
+        _, cfg = self._carrier(ref.carrier_scac)
+        if cfg.callback_url is None or cfg.webhook_secret is None:
+            return
+        # The subscription id isn't kept (our external id is the reference), so find ours by its
+        # callback URL and reference filter, then delete it.
+        param = QUERY_PARAMS[ref.ref_type]
+        params: dict[str, str | int] = {"limit": PAGE_LIMIT}
+        for _ in range(MAX_PAGES):
+            response = await self._send(
+                ref.carrier_scac, "GET", "/event-subscriptions", params=params
+            )
+            self._check(response)
+            try:
+                page = response.json()
+            except ValueError as exc:
+                raise TrackingError("dcsa endpoint returned no JSON") from exc
+            for item in page if isinstance(page, list) else []:
+                sub = _obj(item)
+                sid = _str(sub.get("subscriptionID"))
+                if (
+                    sid
+                    and _str(sub.get("callbackUrl")) == cfg.callback_url
+                    and _str(sub.get(param)) == ref.ref_value
+                ):
+                    gone = await self._send(
+                        ref.carrier_scac, "DELETE", f"/event-subscriptions/{sid}"
+                    )
+                    if gone.status_code != 404:
+                        self._check(gone)
+            more = (response.headers.get("Next-Page") or "").strip()
+            if not more:
+                break
+            params = {**params, "cursor": more}
+
+    def _secrets(self) -> list[str]:
+        configs = [self._default, *self._carriers.values()]
+        return [c.webhook_secret.get_secret_value() for c in configs if c.webhook_secret]
 
     def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> None:
-        if not self._secret:
+        secrets = self._secrets()
+        if not secrets:
             raise WebhookRejectedError("no webhook secret configured")
         lowered = {k.lower(): v for k, v in headers.items()}
         sent = (lowered.get(SIGNATURE_HEADER) or "").strip()
         if not sent.startswith("sha256="):
             raise WebhookRejectedError("missing signature header")
-        expected = hmac.new(self._secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(
-            sent.removeprefix("sha256=").lower().encode(), expected.encode()
-        ):
-            raise WebhookRejectedError("signature mismatch")
+        given = sent.removeprefix("sha256=").lower().encode()
+        # The callback doesn't name the carrier, so any configured secret may have signed it. The
+        # key is the secret's bytes, or its Base64 text (see the module docstring).
+        for secret in secrets:
+            raw = secret.encode("utf-8")
+            for key in (raw, base64.b64encode(raw)):
+                if hmac.compare_digest(
+                    given, hmac.new(key, body, hashlib.sha256).hexdigest().encode()
+                ):
+                    return
+        raise WebhookRejectedError("signature mismatch")
 
     def parse_webhook(self, body: bytes) -> WebhookUpdate:
         try:
@@ -204,6 +385,8 @@ class DcsaTrackTraceProvider:
         events = events_from(items)
         if not events:
             raise ValueError("webhook carried no usable DCSA event")
+        # A 2.2 event names its booking and transport document in `documentReferences`
+        # (`BKG` / `TRD`); some carriers also send the references as top-level fields.
         keys = {
             v
             for i in items
@@ -211,6 +394,10 @@ class DcsaTrackTraceProvider:
                 _str(_obj(i).get("carrierBookingReference")),
                 _str(_obj(i).get("transportDocumentReference")),
                 _str(_obj(i).get("equipmentReference")),
+                *(
+                    _str(_obj(d).get("documentReferenceValue"))
+                    for d in (_obj(i).get("documentReferences") or [])
+                ),
             )
             if v
         }
