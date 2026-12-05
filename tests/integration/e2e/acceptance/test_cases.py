@@ -14,7 +14,7 @@ import textwrap
 import uuid
 import warnings
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -36,13 +36,16 @@ from tests.integration.e2e.acceptance.case import (
     ExtraFiling,
     Filing,
     Incentive,
+    OpenBookStage,
     PackCase,
     PackFacts,
+    Proceeds,
     ReceivedDocument,
+    RecordedStage,
     pack_fact_problems,
 )
 from tests.integration.e2e.acceptance.cases.de import DE_CASE
-from tests.integration.e2e.acceptance.cases.in_ import IN_CASE
+from tests.integration.e2e.acceptance.cases.in_ import IN_CASE, dgft_ebrc_file
 from tests.integration.e2e.acceptance.marks import (
     NotRequired,
     StepSkipsLaterSteps,
@@ -493,13 +496,20 @@ class FakeApi:
     """Answers what steps 7 and 11 ask the way the API does for the case, and records every
     call as (method, path)."""
 
-    def __init__(self, case: PackCase, missing: list[str] | None = None) -> None:
+    def __init__(
+        self, case: PackCase, missing: list[str] | None = None, *, stall: bool = False
+    ) -> None:
         self.case = case
         self.missing = missing or []
         self.calls: list[tuple[str, str]] = []
         self.bodies: list[Any] = []
         self.certified = False
         self.client = FakeClient(self)
+        # The stage each realisation record reached by a person recording it; `stall`: the
+        # record stays at its stage whatever is recorded. `if_match`: version sent per path.
+        self.stages: dict[str, str] = {}
+        self.stall = stall
+        self.if_match: dict[str, int] = {}
 
     def respond(self, method: str, url: str, body: Any) -> tuple[int, Any]:
         path = url.split("?", 1)[0]
@@ -512,22 +522,26 @@ class FakeApi:
         if method == "GET" and path.startswith("/customs-declarations/"):
             return 200, {"number": "D-1", "declaration_date": "2026-12-03"}
         if method == "POST" and path == remittances:
-            if proceeds is None:
+            if proceeds is None or proceeds.remittance is None:
                 return 422, {"details": {"code": "remittances_not_in_pack"}}
             return 201, {"id": f"r{n}", "version": 1}
         if method == "POST" and path.startswith(remittances) and path.endswith("/allocations"):
             return 200, {"status": "allocated"}
         if method == "POST" and path == certificates:
-            if proceeds is None:
+            if proceeds is None or proceeds.certificate is None:
                 return 422, {"details": {"code": "certificates_not_in_pack"}}
             self.certified = True
             return 201, {"matched": 1, "unmatched": 0, "created": [{"id": "cert-1"}]}
         if method == "GET" and path == "/realisations":
             if proceeds is None:
                 return 200, {"items": []}
-            done = ("complete", proceeds.certified_stage) if self.certified else ("open", "irm")
-            return 200, {"items": [{"declaration_ref": "D-1", "status": done[0],
-                                    "current_stage": done[1]}]}  # fmt: skip
+            return 200, {"items": [self.realisation(rid) for rid in ("re-1", "re-2")]}
+        if method == "POST" and path.startswith("/realisations/") and path.endswith("/stages"):
+            assert proceeds is not None
+            rid = path.split("/")[2]
+            if not self.stall:
+                self.stages[rid] = body["stage"]
+            return 200, self.realisation(rid)
         if method == "POST" and path == "/incentives":
             return 201, {"id": f"c-{body['programme_code']}", "version": 1, "status": "eligible",
                          "expected_amount": body["expected_amount"]}  # fmt: skip
@@ -543,11 +557,29 @@ class FakeApi:
             return 200, {}
         raise AssertionError(f"the fake API has no answer for {method} {url}")
 
+    def realisation(self, rid: str) -> dict[str, Any]:
+        """One of the shipment's two realisation records (advance and balance), as the register
+        lists it: complete once certified or once its last recorded stage is reached."""
+        proceeds = self.case.proceeds
+        assert proceeds is not None
+        stage = self.stages.get(rid)
+        last = proceeds.recorded_stages[-1].stage if proceeds.recorded_stages else None
+        if self.certified:
+            status, current = "complete", proceeds.certified_stage
+        elif stage is not None:
+            status, current = ("complete" if stage == last else "open"), stage
+        else:
+            status, current = "open", "irm"
+        return {"id": rid, "version": 2 if stage else 1, "declaration_ref": "D-1",
+                "status": status, "current_stage": current}  # fmt: skip
+
     async def call(
         self, method: str, url: str, body: Any = None, *, as_: str = "owner", code: int = 200,
         version: int | None = None, params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
     ) -> Any:  # fmt: skip
+        if version is not None:
+            self.if_match[url] = version
         status, data = self.respond(method, url, body)
         assert status == code, (method, url, status, data)
         return data
@@ -810,3 +842,172 @@ def test_the_in_incentives_are_the_former_claims() -> None:
     ]
     assert DE_CASE.incentives == ()
     assert DE_CASE.proceeds is None
+
+
+# ---------------------------------------------------------------- proceeds: each country's own process
+
+# South Africa's exchange control (ADR 0331) as a case states it: no remittance messages, no
+# certificate; a person records the authorised dealer's reference on each record.
+ZA_PROCEEDS = Proceeds(
+    open_book=OpenBookStage("Export proceeds received", "proceeds_received"),
+    recorded_stages=(RecordedStage("proceeds_sold_or_cfc", "SYN-AD-ZA"),),
+    certified_stage="proceeds_sold_or_cfc",
+)
+ZA_SHAPED = replace(IN_CASE, code="ZZ", proceeds=ZA_PROCEEDS, incentives=())
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"allocation": {"port_code": "X"}}, "allocation fields need a remittance"),
+        ({"recorded_stages": ()}, "proceeds need evidence"),
+        (
+            {"recorded_stages": (RecordedStage("other_stage", "R"),)},
+            "the last recorded stage is the certified stage",
+        ),
+        (
+            {
+                "recorded_stages": (
+                    RecordedStage("proceeds_received", "R"),
+                    RecordedStage("proceeds_sold_or_cfc", "R"),
+                )
+            },
+            "the open-book stage is not recorded again",
+        ),
+        (
+            {
+                "recorded_stages": (
+                    RecordedStage("proceeds_sold_or_cfc", "R"),
+                    RecordedStage("proceeds_sold_or_cfc", "R"),
+                )
+            },
+            "recorded twice",
+        ),
+    ],
+    ids=[
+        "allocation-without-remittance",
+        "no-evidence",
+        "last-stage-not-certified",
+        "open-book-stage-recorded",
+        "stage-recorded-twice",
+    ],
+)
+def test_proceeds_refuses_inconsistent_evidence(changes: dict[str, Any], problem: str) -> None:
+    with pytest.raises(ValueError, match=problem):
+        replace(ZA_PROCEEDS, **changes)
+
+
+def test_proceeds_with_a_certificate_need_no_recorded_stage() -> None:
+    assert IN_CASE.proceeds is not None
+    without_remittance = replace(IN_CASE.proceeds, remittance=None, allocation={})
+    assert without_remittance.recorded_stages == ()
+    assert replace(IN_CASE.proceeds, certificate=None, recorded_stages=(
+        RecordedStage("ebrc_issued", "SYN-BRC"),)).certified_stage == "ebrc_issued"  # fmt: skip
+
+
+def test_the_in_proceeds_add_only_the_open_book_stage() -> None:
+    proceeds = IN_CASE.proceeds
+    assert proceeds is not None
+    assert proceeds.open_book == OpenBookStage(
+        "Bank advice", "bank_advice", reference_prefix="FIRA"
+    )
+    assert dict(proceeds.remittance or {}) == {
+        "purpose_code": "P0102",
+        "bank_code": "SYNB0001234",
+        "branch_code": "1234567",
+    }
+    assert dict(proceeds.allocation) == {"port_code": "INNSA1"}
+    assert proceeds.certificate is dgft_ebrc_file
+    assert proceeds.certified_stage == "ebrc_issued"
+    assert proceeds.recorded_stages == ()
+    assert (proceeds.close_blocker, proceeds.remittances, proceeds.certificates) == (
+        "realisation_certificate",
+        REMITTANCES,
+        CERTIFICATES,
+    )
+
+
+def former_open_book_row(code: str) -> dict[str, str]:
+    """Step 2b's realisation row as the step wrote it inline before #506."""
+    return {"invoice_number": f"OB-INV-{code}-1", "realised_amount": "1000.00",
+            "realised_on": acceptance.day_first(-5), "payment_reference": f"SWIFT-{code}-OB1",
+            "realisation_stage": "Bank advice", "stage_reference": f"FIRA-{code}-OB1",
+            "stage_date": acceptance.day_first(-4), "declaration_number": "7712345",
+            "declaration_date": acceptance.day_first(-13)}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("case", "row", "stage"),
+    [
+        (IN_CASE, former_open_book_row("IN"), "bank_advice"),
+        (DE_CASE, former_open_book_row("DE"), None),
+        (
+            ZA_SHAPED,
+            {k: v for k, v in former_open_book_row("ZZ").items() if k != "stage_reference"}
+            | {"realisation_stage": "Export proceeds received"},
+            "proceeds_received",
+        ),
+    ],
+    ids=["IN", "DE", "ZA-shaped"],
+)
+def test_step_02b_open_book_row_comes_from_the_case(
+    case: PackCase, row: dict[str, str], stage: str | None
+) -> None:
+    got, expected_stage = acceptance.open_book_realisation(case)
+    assert got == row
+    assert list(got) == list(row)  # the same columns, in the same order
+    assert expected_stage == stage
+
+
+async def test_step_11_with_recorded_stages_and_no_remittance_or_certificate() -> None:
+    """A country whose proceeds a person evidences stage by stage (South Africa's authorised
+    dealer reference): the remittance endpoint refuses, the payment match's records carry the
+    declaration, the early close names the realisation, each record gets the stage with its own
+    reference, the certificate import refuses, and every record is complete."""
+    fake = FakeApi(ZA_SHAPED, missing=["realisation_certificate"])
+    j = journey(ZA_SHAPED)
+    await acceptance.realise_and_claim(cast(acceptance.Api, fake), j, {})
+    assert fake.calls == [
+        ("GET", "/customs-declarations/d-1"),
+        ("POST", REMITTANCES),  # refused: no remittance messages
+        ("GET", "/realisations"),  # the payment match's records, declaration checked
+        ("GET", "/incentives"),  # nothing to claim
+        ("POST", "/shipments/s-1/transitions"),  # the early close, refused
+        ("GET", "/realisations"),  # the records to record the stage on
+        ("POST", "/realisations/re-1/stages"),
+        ("POST", "/realisations/re-2/stages"),
+        ("POST", CERTIFICATES),  # refused: no certificate (raw client)
+        ("GET", "/realisations"),  # every record complete at the certified stage
+    ]
+    assert fake.bodies[6] == {"stage": "proceeds_sold_or_cfc", "reference": "SYN-AD-ZA-1"}
+    assert fake.bodies[7] == {"stage": "proceeds_sold_or_cfc", "reference": "SYN-AD-ZA-2"}
+    assert fake.if_match == {"/realisations/re-1/stages": 1, "/realisations/re-2/stages": 1}
+    assert {fake.realisation(r)["status"] for r in ("re-1", "re-2")} == {"complete"}
+    assert j.records == {
+        "realisation_1": ("realisation_record", "re-1"),
+        "realisation_2": ("realisation_record", "re-2"),
+    }
+
+
+async def test_step_11_recorded_stages_early_close_must_name_the_realisation() -> None:
+    fake = FakeApi(ZA_SHAPED, missing=["incentive_claims"])  # the realisation isn't named
+    with pytest.raises(AssertionError):
+        await acceptance.realise_and_claim(cast(acceptance.Api, fake), journey(ZA_SHAPED), {})
+    assert ("POST", "/realisations/re-1/stages") not in fake.calls
+
+
+async def test_step_11_a_stage_not_reached_fails_the_step() -> None:
+    fake = FakeApi(ZA_SHAPED, missing=["realisation_certificate"], stall=True)
+    with pytest.raises(AssertionError, match="proceeds_sold_or_cfc"):
+        await acceptance.realise_and_claim(cast(acceptance.Api, fake), journey(ZA_SHAPED), {})
+    assert fake.calls[-1] == ("POST", "/realisations/re-1/stages")
+
+
+def test_the_readme_documents_every_proceeds_field() -> None:
+    readme = (Path(__file__).parent / "README.md").read_text()
+    for cls in (Proceeds, OpenBookStage, RecordedStage):
+        assert f"`{cls.__name__}" in readme, cls.__name__
+        for f in fields(cls):
+            assert f"`{f.name}`" in readme, f"{cls.__name__}.{f.name}"
+    follow_ups = readme.split("## Known follow-ups", 1)[1]
+    assert "Bank advice" not in follow_ups

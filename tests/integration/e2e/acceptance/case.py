@@ -183,18 +183,66 @@ CERTIFICATES = "/ebrcs/import"
 
 
 @dataclass(frozen=True)
-class Proceeds:
-    """How the country evidences export proceeds (step 11), when it tracks realisation: the
-    pack's remittance and allocation fields, the certificate file its authority issues, and
-    what an early close names as missing until the certificate is in."""
+class OpenBookStage:
+    """The stage an open-book realisation row names (step 2b): as a spreadsheet writes it, the
+    pack stage the import resolves it to, and the prefix of the row's stage reference (None: the
+    row has no stage reference, e.g. when the stage is the payment stage)."""
 
-    remittance: Mapping[str, str]  # extra fields of each remittance (purpose code, bank, branch)
-    allocation: Mapping[str, str]  # extra fields on each allocation line (port code)
-    certificate: Callable[[Certificate], UploadFile]  # the file the certificate import reads
-    certified_stage: str  # the realisation stage once the certificate is matched
+    written: str
+    code: str
+    reference_prefix: str | None = None
+
+
+@dataclass(frozen=True)
+class RecordedStage:
+    """A realisation stage a person records on each of the shipment's realisation records
+    (step 11) with the document's reference: `POST /realisations/{id}/stages`."""
+
+    stage: str
+    reference: str  # the step sends f"{reference}-{n}" for the n-th record (1-based)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Proceeds:
+    """How the country evidences export proceeds (steps 2b and 11), when it tracks realisation.
+    Three independent optional parts, each with its own branch in step 11:
+
+    - `remittance`: the pack's remittance messages (India's IRMs), mapped to the invoice with
+      the `allocation` fields; None: step 11 asserts the remittance endpoint refuses.
+    - `recorded_stages`: stages a person records on each realisation record with a reference
+      (South Africa's authorised dealer reference).
+    - `certificate`: the file the country's authority publishes (India's e-BRC), imported and
+      matched; None: step 11 asserts the certificate import refuses.
+
+    `open_book` is the stage the open-book realisation row is at (step 2b), and
+    `certified_stage` the realisation's last stage once complete (the certificate's stage, or
+    the last recorded stage)."""
+
+    open_book: OpenBookStage  # step 2b's open-book realisation row
+    certified_stage: str  # the realisation's last stage once complete
+    remittance: Mapping[str, str] | None = None  # extra fields of each remittance (purpose code)
+    allocation: Mapping[str, str] = field(default_factory=dict)  # extra allocation fields
+    certificate: Callable[[Certificate], UploadFile] | None = None  # the certificate file
+    recorded_stages: tuple[RecordedStage, ...] = ()  # stages a person records (step 11)
     close_blocker: str = "realisation_certificate"  # in the early close's `missing`
     remittances: str = REMITTANCES  # endpoint recording a remittance
     certificates: str = CERTIFICATES  # endpoint importing the certificate file
+
+    def __post_init__(self) -> None:
+        if self.allocation and self.remittance is None:
+            raise ValueError("allocation fields need a remittance")
+        if self.remittance is None and self.certificate is None and not self.recorded_stages:
+            raise ValueError("proceeds need evidence: a remittance, a certificate or a stage")
+        stages = [s.stage for s in self.recorded_stages]
+        if self.certificate is None and (not stages or stages[-1] != self.certified_stage):
+            raise ValueError(
+                f"without a certificate, the last recorded stage is the certified stage"
+                f" ({self.certified_stage}): {stages}"
+            )
+        if self.open_book.code in stages:
+            raise ValueError(f"the open-book stage is not recorded again: {self.open_book.code}")
+        if len(stages) != len(set(stages)):
+            raise ValueError(f"a stage is recorded twice: {stages}")
 
 
 @dataclass(frozen=True)
