@@ -638,12 +638,15 @@ def licence_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
                 f"Licence code {code} is reported with the symbol {symbol}, not {given}: give "
                 f"{symbol} or leave the licence number blank (AESTIR Appendix F).",
             )
-        if code in LICENCE_VALUE_REQUIRED and _decimal(line.data.get("licence_value_usd")) is None:
+        licence_value = _decimal(line.data.get("licence_value_usd"))
+        if code in LICENCE_VALUE_REQUIRED and not (
+            licence_value is not None and licence_value.is_finite() and licence_value > 0
+        ):
             yield error(
                 f"{prefix}.licence_value_usd",
                 "licence_value_required",
                 f"Licence code {code} needs the licence value, the value designated on the export "
-                "licence (15 CFR 30.6(b)(15); AESTIR Appendix F).",
+                "licence, above zero (15 CFR 30.6(b)(15); AESTIR Appendix F).",
             )
         if code == NO_LICENCE_CODE and not line.data.get("eccn"):
             if destination in CHINA_RUSSIA_VENEZUELA:
@@ -694,9 +697,10 @@ def low_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
                 f"{LOW_VALUE_LIMIT_USD:,} USD low-value exemption: file the EEI in AES and record "
                 "its ITN, or cite the exemption that applies (15 CFR 30.37(a)).",
             )
-    if over or _licensed(d):
-        return
-    if citation in (None, LOW_VALUE_CITATION):
+    licensed = _licensed(d)
+    # Per Schedule B number: a code whose origins are each under the limit gets the note even
+    # when another code is over it (only licensed goods need EEI whatever the value).
+    if citation in (None, LOW_VALUE_CITATION) and not licensed:
         combined = _combined_over_limit(d)
         for code, (total, line_no) in sorted(combined.items(), key=lambda item: item[1][1]):
             yield warn(
@@ -707,6 +711,8 @@ def low_value_rule(d: DeclarationInput) -> Iterable[DeclarationIssue]:
                 "filing is required (15 CFR 30.37(a) tests each origin separately). You may "
                 "still file, and your forwarder or broker may ask you to.",
             )
+    if over or licensed:
+        return
     unstated = [ln.line_no for ln in d.lines if not ln.data.get("licence_code")]
     if unstated:
         yield warn(

@@ -168,6 +168,15 @@ def test_ac3_licence_number_symbol_and_value() -> None:
     assert ("lines.1.data.licence_value_usd", "licence_value_required") not in errors(
         licence_code="C80", licence_number="D987654", eccn="5A002", licence_value_usd="5000"
     )
+    # A zero value is no licence value (#500 draws it down); the schema rejects the rest.
+    assert ("lines.1.data.licence_value_usd", "licence_value_required") in errors(
+        licence_code="C80", licence_number="D987654", eccn="5A002", licence_value_usd="0"
+    )
+    for bad in ("-5000", "NaN", "lots"):
+        found = errors(
+            licence_code="C80", licence_number="D987654", eccn="5A002", licence_value_usd=bad
+        )
+        assert any(field == "lines.1.data.licence_value_usd" for field, _ in found), bad
     assert errors(licence_code="C33", licence_number="NLR", eccn="EAR99") == set()
     assert customs.authorisation({"licence_code": "C33"}) == "NLR"
     assert customs.authorisation({"licence_code": "C30", "licence_number": "D123456"}) == "D123456"
@@ -245,6 +254,22 @@ def test_ac4b_combined_origins_over_the_limit_is_an_information_note() -> None:
         number=ITN,
     )
     assert "eei_optional_combined_over_threshold" not in {i.code for i in _issues(filed)}
+    # The note is per Schedule B number: another number over the limit doesn't hide it.
+    mixed = _eei(
+        _line(1, "2000.00", licence_code="C33"),
+        _line(2, "2000.00", licence_code="C33", origin="F"),
+        _line(3, "3000.00", "8471300100", licence_code="C33"),
+    )
+    assert ("lines.3.data.value_usd", "itn_required") in _errors(mixed)
+    mixed_notes = [i for i in _issues(mixed) if i.code == "eei_optional_combined_over_threshold"]
+    assert [i.field for i in mixed_notes] == ["lines.1.data.value_usd"]
+    # A licensed line needs EEI whatever the value: no note.
+    licensed = _eei(
+        _line(1, "2000.00", licence_code="C33"),
+        _line(2, "2000.00", licence_code="C33", origin="F"),
+        _line(3, "100.00", "8471300100", licence_code="C32"),
+    )
+    assert "eei_optional_combined_over_threshold" not in {i.code for i in _issues(licensed)}
 
 
 # ------------------------------------------------------------------------------------- AC5

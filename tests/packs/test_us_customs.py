@@ -590,7 +590,7 @@ def test_schema_data_is_to_verify_with_sources() -> None:
     for name, provenance in customs.PROVENANCE.items():
         assert provenance.status is FactStatus.TO_VERIFY, name
         assert provenance.verify, name
-        assert all(re.search(r"read \d{4}-\d{2}-\d{2}", s) for s in provenance.sources), name
+        assert all(re.search(r"read 2026-12-0[45]", s) for s in provenance.sources), name
         assert any(s.startswith("https://") for s in provenance.sources), name
 
 
