@@ -111,6 +111,8 @@ class DemoReport:
     slug: str
     already_seeded: bool
     counts: dict[str, int] = field(default_factory=dict)
+    # --- #237 seed modules: records each module created here (-1: it was already seeded)
+    modules: dict[str, int] = field(default_factory=dict)
 
     def bump(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n
@@ -878,6 +880,7 @@ async def seed_demo(
     storage: ObjectStorage | None = None,
     now: datetime | None = None,
     world: DemoWorld | None = None,
+    only: set[str] | None = None,  # --- #237 seed modules: run just these modules
 ) -> list[DemoReport]:
     """Seed both demo workspaces; returns one report per workspace."""
     from app.seed.demo_eu import NordhafenSeeder
@@ -885,6 +888,18 @@ async def seed_demo(
     w = world or DemoWorld(sessions, storage=storage)
     reports = [await MeridianSeeder(w, now=now).run()]
     reports.append(await NordhafenSeeder(w, now=now).run())
+    # --- #237 seed modules: after the core seeders, in registry order
+    from app.seed.modules.runner import run_modules
+    from app.seed.modules.workspaces import resolve_workspaces
+
+    workspaces = await resolve_workspaces(w.sessions)
+    by_tenant = {ws.tenant_id: ws.key for ws in workspaces}
+    done = await run_modules(w, workspaces, only=only, now=now)
+    for report in reports:
+        key = by_tenant.get(report.tenant_id)
+        for module, per_ws in done.items():
+            if key in per_ws:
+                report.modules[module] = per_ws[key]
     return reports
 
 
