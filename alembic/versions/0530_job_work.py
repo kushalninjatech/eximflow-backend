@@ -154,7 +154,7 @@ def upgrade() -> None:
         sa.Column("output_product_id", sa.Uuid(), nullable=False),
         sa.Column("output_quantity", QUANTITY, nullable=False),
         sa.Column("output_unit", sa.String(length=8), nullable=False),
-        sa.Column("allowed_loss_pct", PERCENT, nullable=False),
+        sa.Column("allowed_loss_pct", PERCENT, server_default=sa.text("0"), nullable=False),
         sa.Column("charge_amount", MONEY, nullable=True),
         sa.Column("charge_basis", sa.String(length=16), nullable=True),
         sa.Column("currency", sa.String(length=3), nullable=True),

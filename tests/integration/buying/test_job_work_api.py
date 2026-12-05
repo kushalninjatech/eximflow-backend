@@ -43,6 +43,7 @@ from tests.integration.buying.support import (
     warehouse,
 )
 from tests.integration.conftest import Workspace
+from tests.integration.masters.support import dubai_entity, location, member_headers
 
 JW = f"{API}/job-work-orders"
 
@@ -820,3 +821,187 @@ async def test_ac6_global_pack_arms_no_timer(
     assert iss["due_back_on"] is None
     assert order["required_documents"] == []
     assert await _timers(ws, order["id"]) == []
+
+
+# ---------------------------------------------------------------- review round
+
+
+def _in(ws: Workspace, entity_id: str) -> dict[str, str]:
+    return {**ws.headers(), "X-Entity-Id": entity_id}
+
+
+async def test_ac2_open_material_keeps_the_order_partly_received_until_settled(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    order, iss, _ = await sent(client, ws, w, "100", output_quantity="90")
+    body = {
+        "received_on": TODAY.isoformat(),
+        "lines": [line("output", w.dyed, "90", "MTR", use(iss["id"], "50"))],
+    }
+    got = ok(await receive(client, ws, order, body), 201)
+    # All the output is in, but 50 KGM is still at the job worker.
+    assert got["status"] == "partly_received"
+    assert got["issues"][0]["open_quantity"] == "50.0000"
+    url = f"{JW}/{order['id']}/transitions"
+    refused = problem(
+        await client.post(
+            url, json={"to": "completed"}, headers=if_match(ws.headers(), got["version"])
+        ),
+        409,
+        "transition_not_allowed",
+    )
+    assert "50 KGM" in refused["detail"]
+    # The rest comes back late as scrap: that settles the issue and completes the order.
+    late = {
+        "received_on": TODAY.isoformat(),
+        "lines": [line("scrap", w.grey, "50", "KGM", use(iss["id"], "50"))],
+    }
+    done = ok(await receive(client, ws, order, late), 201)
+    assert done["status"] == "completed"
+    assert done["issues"][0]["open_quantity"] == "0.0000"
+    assert "job_work.completed" in await events(ws, order["id"])
+
+
+async def test_ac2_manual_completion_once_everything_is_settled(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    order, iss, _ = await sent(client, ws, w, "100", output_quantity="90")
+    body = {
+        "received_on": TODAY.isoformat(),
+        "lines": [line("output", w.dyed, "40", "MTR", use(iss["id"], "100"))],
+    }
+    got = ok(await receive(client, ws, order, body), 201)
+    assert got["status"] == "partly_received"  # short on output, nothing open
+    done = ok(
+        await client.post(
+            f"{JW}/{order['id']}/transitions",
+            json={"to": "completed"},
+            headers=if_match(ws.headers(), got["version"]),
+        )
+    )
+    assert done["status"] == "completed"
+
+
+async def test_ac2_lump_sum_charge_is_not_charged_twice_for_extra_output(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    order, iss, _ = await sent(
+        client, ws, w, "100", output_quantity="50", charge_basis="lump_sum", charge_amount="400"
+    )
+    body = {
+        "received_on": TODAY.isoformat(),
+        "lines": [
+            line("output", w.dyed, "50", "MTR", use(iss["id"], "50")),
+            line("output", w.dyed, "50", "MTR", use(iss["id"], "50")),
+        ],
+    }
+    got = ok(await receive(client, ws, order, body), 201)
+    first, second = got["receipts"][0]["lines"]
+    # (50 kg x USD 2 + USD 400) / 50 m, then the extra 50 m carry material only.
+    assert (first["unit_cost"], second["unit_cost"]) == ("10.0000", "2.0000")
+
+
+async def test_ac1_a_lot_of_another_entity_is_refused(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    dxb = await dubai_entity(client, ws)
+    place = await location(client, ws, country="AE", city="Dubai", entity_id=dxb["id"])
+    lot = await grey_lot(client, ws, w, "100", location=place["id"])
+    order = await create(client, ws, w)
+    assert order["entity_id"] != dxb["id"]
+    r = await issue(
+        client,
+        ws,
+        order,
+        {
+            "product_id": w.grey,
+            "lot_id": lot["id"],
+            "quantity": "10",
+            "unit": "KGM",
+            "issued_on": TODAY.isoformat(),
+        },
+        code=422,
+    )
+    problem(r, 422, "lot_entity_mismatch")
+    still = ok(await client.get(f"{LOTS}/{lot['id']}", headers=ws.headers()))
+    assert still["on_hand_qty"] == "100.0000"
+
+
+async def test_ac4_a_bill_of_another_entity_is_not_linked(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    dxb = await dubai_entity(client, ws)
+    order = await create(client, ws, w)
+    body = {
+        "kind": "service",
+        "supplier_id": w.worker,
+        "supplier_bill_number": f"SD-{uuid.uuid4().hex[:6]}",
+        "bill_date": TODAY.isoformat(),
+        "currency": "USD",
+        "lines": [
+            {
+                "cost_category": "processing",
+                "description": "Dyeing charges, navy shade",
+                "amount": "100.00",
+                "tax_amount": "0",
+            }
+        ],
+    }
+    bill = dict(await post(client, BILLS, body, _in(ws, dxb["id"])))
+    r = await client.post(
+        f"{JW}/{order['id']}/bills", json={"vendor_bill_id": bill["id"]}, headers=ws.headers()
+    )
+    problem(r, 404, "bill_not_found")
+
+
+async def test_ac4_a_stale_if_match_answers_before_a_missing_reason(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    draft = await create(client, ws, w)
+    stale = if_match(ws.headers(), draft["version"] - 1)
+    r = await client.post(
+        f"{JW}/{draft['id']}/transitions", json={"to": "cancelled"}, headers=stale
+    )
+    problem(r, 412)
+
+
+async def test_ac4_bills_stay_on_a_cancelled_order(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    order = await create(client, ws, w)
+    bill = await service_bill(client, ws, w.worker)
+    url = f"{JW}/{order['id']}/bills"
+    linked = ok(await client.post(url, json={"vendor_bill_id": bill["id"]}, headers=ws.headers()))
+    cancelled = ok(
+        await client.post(
+            f"{JW}/{order['id']}/transitions",
+            json={"to": "cancelled", "reason": "Buyer cancelled"},
+            headers=if_match(ws.headers(), linked["version"]),
+        )
+    )
+    problem(await client.delete(f"{url}/{bill['id']}", headers=ws.headers()), 409, "not_editable")
+    assert ok(await client.get(f"{JW}/{order['id']}", headers=ws.headers()))["vendor_bill_ids"] == [
+        bill["id"]
+    ]
+    assert cancelled["status"] == "cancelled"
+
+
+async def test_ac5_a_member_limited_to_one_entity_sees_only_its_orders(
+    client: httpx.AsyncClient, ws: Workspace, w: World
+) -> None:
+    dxb = await dubai_entity(client, ws)
+    home = await create(client, ws, w)
+    dubai = dict(await post(client, JW, order_body(w), _in(ws, dxb["id"])))
+    assert dubai["entity_id"] == dxb["id"]
+    member, member_id = await member_headers(client, ws, Role.OPS)
+    ok(
+        await client.put(
+            f"{API}/workspace/members/{member_id}/entities",
+            json={"entity_ids": [dxb["id"]]},
+            headers=ws.headers(),
+        )
+    )
+    listed = ok(await client.get(JW, headers=member))["items"]
+    assert [o["id"] for o in listed] == [dubai["id"]]
+    problem(await client.get(f"{JW}/{home['id']}", headers=member), 404)
+    ok(await client.get(f"{JW}/{dubai['id']}", headers=member))

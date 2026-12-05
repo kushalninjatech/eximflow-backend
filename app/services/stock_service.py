@@ -902,8 +902,11 @@ class JobWorkStock(StockService):
         occurred_on: date,
         reference: str,
         reason: str,
+        entity_id: uuid.UUID | None = None,
     ) -> JobWorkIssued:
-        """Take `quantity` `unit` out of the lot (its free stock) for a job worker."""
+        """Take `quantity` `unit` out of the lot (its free stock) for a job worker. With
+        `entity_id`, the lot must belong to that legal entity (422 `lot_entity_mismatch`): stock
+        never crosses entities through a job work order."""
         lot = await self._r.lots.get_one(lot_id, lock=True)
         if lot is None:
             raise UnprocessableError(
@@ -914,6 +917,11 @@ class JobWorkStock(StockService):
             raise UnprocessableError(
                 copy.JOB_WORK["lot_product_mismatch"].format(ref=lot.ref),
                 details={"code": "lot_product_mismatch", "lot": lot.ref},
+            )
+        if entity_id is not None and lot.entity_id != entity_id:
+            raise UnprocessableError(
+                copy.JOB_WORK["lot_entity_mismatch"].format(ref=lot.ref),
+                details={"code": "lot_entity_mismatch", "lot": lot.ref},
             )
         self._ensure_usable(lot)
         products = await self._r.lookups.products([lot.product_id])

@@ -8120,6 +8120,11 @@ JOB_WORK: Final[dict[str, str]] = {
     "not_issuable": "No more material can be sent on a job work order that is {status}.",
     "not_receivable": "A job work order that is {status} can't take receipts.",
     "not_linkable": "Bills can't be linked to a cancelled job work order.",
+    "not_unlinkable": "Bills can't be unlinked from a cancelled job work order.",
+    "material_open": (
+        "Material is still at the job worker ({open}): receive it back, or record it as scrap or"
+        " loss, before completing."
+    ),
     "transition_not_allowed": "A job work order that is {status} can't be moved to {to}.",
     "no_issues": "Send material first: this order has nothing issued yet.",
     "open_issues": (
@@ -8129,6 +8134,9 @@ JOB_WORK: Final[dict[str, str]] = {
     "future_date": "The date can't be in the future.",
     "lot_not_found": "We couldn't find that lot.",
     "lot_product_mismatch": "Lot {ref} holds another product.",
+    "lot_entity_mismatch": (
+        "Lot {ref} belongs to another legal entity: send material from this order's entity."
+    ),
     "lot_insufficient": "Lot {ref} has only {available} {unit} free.",
     "issue_not_found": "That issue isn't on this job work order.",
     "issue_balance_exceeded": (

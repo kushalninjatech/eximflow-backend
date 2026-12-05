@@ -23,7 +23,9 @@ processed goods back. A job work order records:
 
 Status: `draft -> issued -> in_process -> partly_received -> completed`, or `cancelled` (only while
 nothing is still at the job worker). The first issue moves a draft to `issued`; receipts move the
-order to `partly_received` and, once the expected output arrived, `completed`.
+order to `partly_received` and, once the expected output arrived and every issue is settled (no
+material still at the job worker), `completed`. Completing by hand also needs every issue settled
+(409 `transition_not_allowed`), so a completed order never holds material it can't receive.
 
 Order of answers in a write (lessons from review): 404, then status (409), then `If-Match` (412),
 then the input (422). Every write records an audit entry and a domain event.
@@ -298,14 +300,23 @@ def charge_for(
     *,
     quantity: Decimal,
     order_quantity: Decimal,
+    already: Decimal = ZERO,
 ) -> Decimal:
     """The job-work charge for `quantity` of output (in the order's output unit): per unit, or the
-    lump sum's share of the expected output."""
+    lump sum's share of the expected output. `already` is the output received before this
+    quantity: lump-sum shares never add up to more than the lump sum, so output above the
+    expected quantity carries no further charge."""
     if amount is None or basis is None:
         return ZERO
     if basis == JobWorkChargeBasis.PER_UNIT:
         return amount * quantity
-    return amount * quantity / order_quantity
+    if order_quantity <= 0:
+        return ZERO
+
+    def share(received: Decimal) -> Decimal:
+        return min(amount, amount * received / order_quantity)
+
+    return share(already + quantity) - share(already)
 
 
 def material_cost(issue: JobWorkIssue, settled: Decimal) -> tuple[Decimal, str] | None:
@@ -348,11 +359,17 @@ def transition_allowed(status: str, to: str) -> bool:
     return JobWorkStatus(to) in JOB_WORK_TRANSITIONS[JobWorkStatus(status)]
 
 
-def after_receipt(status: str, received: Decimal, expected: Decimal) -> JobWorkStatus:
-    """Where receipts leave an order: completed once the expected output arrived, partly received
-    once some did, else where it was."""
-    if received >= expected:
+def after_receipt(
+    status: str, received: Decimal, expected: Decimal, *, material_open: bool = False
+) -> JobWorkStatus:
+    """Where receipts leave an order: completed once the expected output arrived and no material
+    is still at the job worker (every issue settled), partly received once some output did, else
+    where it was. An order whose output is in but whose material is still open stays partly
+    received, so the rest (scrap, returns, loss) can still be recorded against it."""
+    if received >= expected and not material_open:
         return JobWorkStatus.COMPLETED
+    if received >= expected:
+        return JobWorkStatus.PARTLY_RECEIVED
     if received > 0:
         return JobWorkStatus.PARTLY_RECEIVED
     return JobWorkStatus(status)
@@ -768,6 +785,7 @@ class JobWorkService:
                 occurred_on=data.issued_on,
                 reference=reference,
                 reason=copy.JOB_WORK["issue_reason"],
+                entity_id=order.entity_id,
             )
             issue.lot_id = issued.lot_id
             issue.lot_quantity = issued.quantity
@@ -960,7 +978,8 @@ class JobWorkService:
             checked.append(item)
 
         location_id = await self._location(order, data.location_id, checked, issues)
-        await self._cost(order, checked, issues, data.received_on)
+        received_before = sum((x.order_quantity or ZERO for x in earlier_lines), ZERO)
+        await self._cost(order, checked, issues, data.received_on, received_before)
 
         receipt = JobWorkReceipt(
             id=receipt_id,
@@ -998,11 +1017,12 @@ class JobWorkService:
         await repo.add_rows([i.row for i in checked])
         await repo.add_rows([c for i in checked for c in i.consumptions])
 
-        received = sum((x.order_quantity or ZERO for x in earlier_lines), ZERO) + sum(
-            (i.row.order_quantity or ZERO for i in checked), ZERO
-        )
+        received = received_before + sum((i.row.order_quantity or ZERO for i in checked), ZERO)
+        material_open = any(i.quantity - used[i.id] > 0 for i in issues.values())
         previous = order.status
-        order.status = after_receipt(order.status, received, order.output_quantity).value
+        order.status = after_receipt(
+            order.status, received, order.output_quantity, material_open=material_open
+        ).value
         order.version += 1
         order.updated_by = self._ctx.actor_id
         await repo.flush()
@@ -1062,6 +1082,7 @@ class JobWorkService:
         lines: Sequence[_Line],
         issues: dict[uuid.UUID, JobWorkIssue],
         on: date,
+        received_before: Decimal = ZERO,
     ) -> None:
         """Each stocked line's unit cost: the consumed material (loss included) at the issue
         lots' costs, plus, for output, the job-work charge for its quantity, in the order's
@@ -1069,6 +1090,7 @@ class JobWorkService:
         cost or rate leaves the cost null with `cost_incomplete`. Scrap carries no cost."""
         currencies = {order.currency} | {i.cost_currency for i in issues.values()}
         rates = await self._rates(currencies, on)
+        already = received_before  # output charged so far (a lump sum is shared only once)
         for item in lines:
             line = item.row
             kind = JobWorkLineKind(line.kind)
@@ -1092,10 +1114,12 @@ class JobWorkService:
                             order.charge_basis,
                             quantity=line.order_quantity,
                             order_quantity=order.output_quantity,
+                            already=already,
                         ),
                         order.currency,
                     )
                 )
+                already += line.order_quantity
             target = order.currency or (parts[0][1] if parts else None)
             if not complete or target is None:
                 line.cost_incomplete = True
@@ -1133,18 +1157,22 @@ class JobWorkService:
         issues = (await self._r.orders.issues_for([order.id]))[order.id]
         if to is JobWorkStatus.ISSUED and not issues:
             raise _conflict("transition_not_allowed", "no_issues")
-        if to is JobWorkStatus.CANCELLED and issues:
+        if to in (JobWorkStatus.CANCELLED, JobWorkStatus.COMPLETED) and issues:
+            # Neither ends an order while material is still at the job worker: a completed or
+            # cancelled order takes no receipts, so that material could never be settled.
             open_ = []
             for i in issues:
                 left = i.quantity - await self._r.orders.settled(i.id)
                 if left > 0:
                     open_.append(f"{fmt(left)} {i.unit}")
             if open_:
-                raise _conflict("transition_not_allowed", "open_issues", open=", ".join(open_))
+                key = "open_issues" if to is JobWorkStatus.CANCELLED else "material_open"
+                raise _conflict("transition_not_allowed", key, open=", ".join(open_))
+        # 404 -> 409 -> 412 -> 422: the version is checked before the input.
+        ensure_version(expected_version, order.version)
         reason = (data.reason or "").strip() or None
         if to is JobWorkStatus.CANCELLED and reason is None:
             raise _unprocessable("reason_required")
-        ensure_version(expected_version, order.version)
         before = _snapshot(order)
         previous = order.status
         order.status = to.value
@@ -1181,7 +1209,9 @@ class JobWorkService:
         if expected_version is not None:
             ensure_version(expected_version, order.version)
         bill = await self._r.orders.vendor_bill(data.vendor_bill_id)
-        if bill is None:
+        # A bill of another legal entity is not this order's to link; answered as not found so
+        # its kind, supplier and status don't show.
+        if bill is None or bill.entity_id != order.entity_id:
             raise NotFoundError(copy.JOB_WORK["bill_not_found"], details={"code": "bill_not_found"})
         if bill.kind != VendorBillKind.SERVICE:
             raise _unprocessable("bill_not_service")
@@ -1217,6 +1247,8 @@ class JobWorkService:
         self, order_id: uuid.UUID, vendor_bill_id: uuid.UUID, *, expected_version: int | None
     ) -> JobWorkOrderRead:
         order = await self._locked(order_id)
+        if order.status == JobWorkStatus.CANCELLED:
+            raise _conflict("not_editable", "not_unlinkable")
         if expected_version is not None:
             ensure_version(expected_version, order.version)
         link = await self._r.orders.bill_link(order.id, vendor_bill_id)

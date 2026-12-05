@@ -252,6 +252,40 @@ def test_ac2_status_after_a_receipt(
     assert after_receipt(status, D(received), D(expected)) is to
 
 
+def test_ac2_lump_sum_shares_never_exceed_the_lump_sum() -> None:
+    # 400 lump sum over 100 expected: 60 then 60 more is 240 + 160, not 240 + 240.
+    first = charge_for(D("400"), "lump_sum", quantity=D("60"), order_quantity=D("100"))
+    second = charge_for(
+        D("400"), "lump_sum", quantity=D("60"), order_quantity=D("100"), already=D("60")
+    )
+    assert (first, second) == (D("240"), D("160"))
+    assert first + second == D("400")
+    # Output past the expected quantity carries no further charge.
+    assert charge_for(
+        D("400"), "lump_sum", quantity=D("10"), order_quantity=D("100"), already=D("120")
+    ) == D(0)
+    # Per-unit charges are not capped.
+    assert charge_for(
+        D("2"), "per_unit", quantity=D("10"), order_quantity=D("100"), already=D("120")
+    ) == D("20")
+
+
+@pytest.mark.parametrize(
+    ("status", "received", "expected", "to"),
+    [
+        # The output is in but material is still at the job worker: not completed yet.
+        ("issued", "100", "100", JobWorkStatus.PARTLY_RECEIVED),
+        ("partly_received", "120", "100", JobWorkStatus.PARTLY_RECEIVED),
+        ("issued", "40", "100", JobWorkStatus.PARTLY_RECEIVED),
+        ("in_process", "0", "100", JobWorkStatus.IN_PROCESS),
+    ],
+)
+def test_ac2_open_material_keeps_the_order_from_completing(
+    status: str, received: str, expected: str, to: JobWorkStatus
+) -> None:
+    assert after_receipt(status, D(received), D(expected), material_open=True) is to
+
+
 def test_ac2_which_lines_make_a_lot() -> None:
     lot_issue = JobWorkIssue(id=uuid.uuid4(), lot_id=uuid.uuid4())
     loose_issue = JobWorkIssue(id=uuid.uuid4(), lot_id=None)

@@ -31,6 +31,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -105,7 +106,9 @@ class JobWorkOrder(
     output_quantity: Mapped[Decimal] = mapped_column()
     output_unit: Mapped[str] = mapped_column(String(8))
     # Process loss allowed on the material sent, in percent.
-    allowed_loss_pct: Mapped[Decimal] = mapped_column(Numeric(9, 4), default=Decimal(0))
+    allowed_loss_pct: Mapped[Decimal] = mapped_column(
+        Numeric(9, 4), default=Decimal(0), server_default=text("0")
+    )
     # The processing charge: per unit of output (in `output_unit`) or one amount.
     charge_amount: Mapped[Decimal | None] = mapped_column(default=None)
     charge_basis: Mapped[str | None] = mapped_column(String(16), default=None)

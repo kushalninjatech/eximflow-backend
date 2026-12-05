@@ -79,14 +79,19 @@ return to the outward issue.
   was sent from (422 `location_required` when neither is known), of the order's entity.
 - Status: the first issue moves a draft to `issued`; a receipt moves the order to
   `partly_received`, and to `completed` once the output received (in the order's output unit)
-  reaches the expected quantity. Scrap or returned material alone leaves the status as it was.
+  reaches the expected quantity and every issue is settled (nothing still at the job worker);
+  while material is open the order stays `partly_received`, which still takes receipts, so late
+  scrap, returns or a recorded loss can settle it (and then complete it). Scrap or returned
+  material alone leaves the status as it was until the output is in.
 
 ### 4. Cost
 
 The output lot's unit cost = (cost of the consumed issue material, loss included, at the costs
 copied from the issue lots + the job-work charge for that quantity) ÷ output quantity in the lot's
 unit, rounded half-up to 4 decimals, in the order's currency (else the material's). The charge
-for a quantity is the per-unit charge × quantity, or the lump sum's share of the expected output.
+for a quantity is the per-unit charge × quantity, or the lump sum's share of the expected output,
+capped so the shares never add up to more than the lump sum (output above the expected quantity
+carries no further charge).
 Amounts in another currency convert with the existing FX helper (newest rate within 30 days). A
 missing lot cost or rate leaves the cost null and sets `cost_incomplete`; nothing is guessed.
 Returned material is costed at its material cost only; scrap carries no cost. Unit costs and the
@@ -113,8 +118,11 @@ that is a follow-up, so until then the order keeps its own links.
 
 `draft → issued → in_process`, `partly_received → completed`, and `cancelled` from draft, issued
 or in process (with a reason) only when no material is still at the job worker (409
-`transition_not_allowed` names what is open). `issued` by hand needs an issue. Completed and
-cancelled are terminal. Only a draft's terms can change (409 `not_editable`).
+`transition_not_allowed` names what is open). Completing by hand also needs every issue settled
+(same 409), so a completed order never holds material it can no longer receive. `issued` by hand
+needs an issue. Completed and cancelled are terminal. Lots issued must belong to the order's
+entity (422 `lot_entity_mismatch`), and a bill of another entity is not found (404) when linking;
+bills can't be linked to or unlinked from a cancelled order (409 `not_editable`). Only a draft's terms can change (409 `not_editable`).
 
 ### 8. Packs
 
