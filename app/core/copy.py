@@ -8325,6 +8325,7 @@ NOTIFICATION_PUSH_URL: Final = "/notifications"
 PUSH_SUBSCRIPTION: Final[dict[str, str]] = {
     "created": "Registered a device for push notifications",
     "taken_over": "Moved a device's push notifications to another member",
+    "device_in_use": "This device is already registered to another member",
     "deleted": "Removed a device from push notifications",
     "disabled": "Turned off a device's push notifications after repeated failures",
 }

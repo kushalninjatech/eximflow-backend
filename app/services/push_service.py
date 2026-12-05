@@ -11,6 +11,7 @@ The text of a push never comes from the notification: it is one fixed line per k
 
 from __future__ import annotations
 
+import hmac
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
@@ -18,6 +19,7 @@ from datetime import datetime
 from app.core import clock, copy
 from app.core.config import Settings, get_settings
 from app.core.constants import AuditAction
+from app.core.exceptions import ConflictError
 from app.core.record_constants import (
     NOTIFICATION_PUSH_KIND,
     NOTIFICATION_PUSH_SUBJECT,
@@ -93,6 +95,12 @@ async def enqueue_pushes(
     return len(subscriptions)
 
 
+def _same_keys(row: PushSubscription, data: PushSubscriptionCreate) -> bool:
+    return hmac.compare_digest(row.p256dh.encode(), data.keys.p256dh.encode()) and (
+        hmac.compare_digest(row.auth.encode(), data.keys.auth.encode())
+    )
+
+
 class PushService:
     def __init__(
         self,
@@ -118,7 +126,8 @@ class PushService:
     async def subscribe(self, data: PushSubscriptionCreate) -> tuple[PushSubscriptionRead, bool]:
         """Register this device for the caller. `(read, created)`: the same endpoint again keeps
         its id (and turns a disabled one back on); a device another member of this workspace had
-        registered moves to the caller, because the browser is now theirs."""
+        registered moves to the caller, because the browser is now theirs (only when the keys match
+        or the old registration is off; a live device with other keys is refused, 409)."""
         row = await self._subs.by_endpoint(data.endpoint, lock=True)
         if row is None:
             row = await self._subs.add_once(
@@ -139,6 +148,13 @@ class PushService:
             if row is None:  # pragma: no cover - the winner's row is committed or ours failed
                 raise RuntimeError("push subscription vanished")
         taken_over = row.user_id != self._user
+        previous_user = row.user_id
+        if taken_over and row.disabled_at is None and not _same_keys(row, data):
+            # Another member's live device with different keys is not this browser: refuse, so
+            # knowing an endpoint cannot break someone else's push.
+            raise ConflictError(
+                copy.PUSH_SUBSCRIPTION["device_in_use"], details={"code": "push_device_in_use"}
+            )
         row.user_id = self._user
         row.p256dh = data.keys.p256dh
         row.auth = data.keys.auth
@@ -147,7 +163,12 @@ class PushService:
         row.disabled_at = None
         await self._subs.flush()
         if taken_over:
-            await self._written(row, AuditAction.UPDATE, copy.PUSH_SUBSCRIPTION["taken_over"])
+            await self._written(
+                row,
+                AuditAction.UPDATE,
+                copy.PUSH_SUBSCRIPTION["taken_over"],
+                previous=previous_user,
+            )
         return PushSubscriptionRead(id=row.id), False
 
     async def unsubscribe(self, data: PushSubscriptionDelete) -> None:
@@ -160,14 +181,25 @@ class PushService:
         await self._subs.flush()
         await self._written(row, AuditAction.DELETE, copy.PUSH_SUBSCRIPTION["deleted"])
 
-    async def _written(self, row: PushSubscription, action: AuditAction, summary: str) -> None:
+    async def _written(
+        self,
+        row: PushSubscription,
+        action: AuditAction,
+        summary: str,
+        previous: uuid.UUID | None = None,
+    ) -> None:
         await self._audit.record(
             self._ctx,
             action=action,
             subject_type=SUBJECT,
             subject_id=row.id,
             summary=summary,
-            changes={"user_id": {"from": None, "to": str(row.user_id)}},
+            changes={
+                "user_id": {
+                    "from": None if previous is None else str(previous),
+                    "to": str(row.user_id),
+                }
+            },
         )
         await self._events.append(
             self._ctx,

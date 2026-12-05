@@ -49,10 +49,20 @@ worker and calls `POST`/`DELETE /me/push-subscriptions`.
    by the outbox; other 4xx are not.
 9. **Same endpoint, another member**: a browser another member of the workspace signs in on is
    theirs now; registering its endpoint moves the subscription to the caller (audit
-   `taken_over`) so earlier pushes never reach the new person's lock screen (the sender also refuses
+   `taken_over`, with the previous user id in `changes`), but only when the keys sent match the
+   stored ones or the old registration is already off; a live device of another member with
+   different keys is refused (409 `push_device_in_use`), so knowing an endpoint cannot break
+   someone's push so earlier pushes never reach the new person's lock screen (the sender also refuses
    items whose notification is not the device owner's).
 
 ## Consequences
+
+- Disabled subscriptions (endpoint and encrypted keys) are kept: they are tiny, the encrypted
+  keys are useless without the endpoint's push service, and re-registering reuses the same id.
+  A purge of rows disabled for a long time is a follow-up job (not in this ticket's Owns).
+- If the VAPID keys are removed while `notification.push` items are pending, no sender is
+  registered for that kind; the dispatcher fails each item cleanly (`no_handler`) instead of
+  retrying forever.
 
 - Only notifications produced by `notification_rules` push today. Notifications written by the
   timer-driven services (scrip, guarantee, facility, case, job-work) keep in-app and email; they can

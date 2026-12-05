@@ -143,6 +143,14 @@ async def test_a_subscription_is_stored_with_encrypted_keys_and_the_same_endpoin
     endpoint, first, status = await _subscribe(client, ws.headers())
     assert status == 201
     assert set(first) == {"id"}
+    # Straight after the first insert (before any ORM update could seal the row).
+    [raw] = await rows(
+        ws, "SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = :e", e=endpoint
+    )
+    assert raw[0].startswith("enc:v1:")
+    assert raw[1].startswith("enc:v1:")
+    assert "BSyntheticClientKey" not in raw[0]
+    assert "synthetic-auth" not in raw[1]
     again, second, status = await _subscribe(client, ws.headers(), endpoint)
     assert (again, status, second) == (endpoint, 200, first)
     [stored] = await rows(
@@ -220,6 +228,54 @@ async def test_a_browser_another_member_signs_in_on_moves_to_them(
         " AND action = 'update'",
     )
     assert len(audit) == 1
+
+
+async def test_a_live_device_of_another_member_with_other_keys_is_not_taken_over(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    ops = await ws.add_member(Role.OPS)
+    endpoint, first, _ = await _subscribe(client, ws.headers())
+    r = await client.post(
+        SUBS,
+        json={"endpoint": endpoint, "keys": {"p256dh": "BOtherKey", "auth": "other-auth"}},
+        headers=ops,
+    )
+    assert r.status_code == 409, r.text
+    owner = await member_id(ws, ws.headers())
+    assert (await _sub_row(ws, endpoint))[1] == owner
+    # Once the owner turned it off, the browser may be claimed with any keys.
+    await client.request("DELETE", SUBS, json={"endpoint": endpoint}, headers=ws.headers())
+    r = await client.post(
+        SUBS,
+        json={"endpoint": endpoint, "keys": {"p256dh": "BOtherKey", "auth": "other-auth"}},
+        headers=ops,
+    )
+    assert (r.status_code, r.json()) == (200, first), r.text
+
+
+async def test_add_once_seals_the_keys_and_a_lost_race_returns_none(ws: Workspace) -> None:
+    from app.models.push_subscription import PushSubscription
+    from app.repositories.push_subscription import PushSubscriptionRepository
+
+    endpoint = _endpoint()
+    user = await member_id(ws, ws.headers())
+
+    def new() -> PushSubscription:
+        return PushSubscription(
+            tenant_id=ws.tenant_id, user_id=user, endpoint=endpoint, p256dh="BPlainKey", auth="a"
+        )
+
+    async with tenant_session(ctx_for(ws), ws.sessions) as s:
+        repo = PushSubscriptionRepository(s)
+        added = await repo.add_once(new())
+        assert added is not None
+        assert added.p256dh == "BPlainKey"
+        assert await repo.add_once(new()) is None
+    [raw] = await rows(
+        ws, "SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = :e", e=endpoint
+    )
+    assert raw[0].startswith("enc:v1:")
+    assert raw[1].startswith("enc:v1:")
 
 
 async def test_the_same_endpoint_may_exist_in_two_workspaces_and_each_sees_only_its_own(
