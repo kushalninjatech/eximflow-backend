@@ -62,12 +62,26 @@ IT_CIRCULAR_13_2018: Final = (
     "Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/"
     "da0b0db7-64eb-ac7b-c925-4fdbc776279d"
 )
-# Agenzia delle Entrate, Allegato A - Specifiche tecniche v1.6: IdentificativoSdI, "numero
-# attribuito dal Sistema di Interscambio al file ricevuto", alphanumeric, 1 to 36 characters.
+# Agenzia delle Entrate, Allegato A - Specifiche tecniche v1.10 (20 Nov 2026), re-read for #498:
+# IdentificativoSDI, "Numero attribuito dal Sistema di Interscambio al file ricevuto", "Formato
+# alfanumerico", 1 … 36; XSD IdentificativoSdI_Type is a string of minLength 1, maxLength 36. The
+# id belongs to the file, which holds one invoice or a batch (lotto). §1.6: when the file fails
+# SDI's checks it gets a ricevuta di scarto and "La fattura elettronica o il lotto di fatture
+# elettroniche contenute nel file si considerano non emesse". v1.9.1 (31 Mar 2026) has the same
+# type; the update list for v1.10 (D.Lgs 10/2026 references, RF21, RF13/RF19) doesn't touch it.
 IT_SPECIFICHE: Final = (
-    "https://www.agenziaentrate.gov.it/portale/documents/20143/2370834/"
-    "Allegato+A+-+Specifiche+tecniche+vers+1.6.pdf/a9917ec2-29a3-4f4a-a7d0-93af96fcaad5"
+    "https://www.agenziaentrate.gov.it/portale/documents/d/guest/"
+    "allegato-a-specifiche-tecniche-vers-1-10"
 )
+IT_SPECIFICHE_1_9_1: Final = (
+    "https://www.agenziaentrate.gov.it/portale/documents/d/guest/"
+    "allegato-a-specifiche-tecniche-vers-1-9-1"
+)
+IT_SPECIFICHE_UPDATES: Final = (
+    "https://www.agenziaentrate.gov.it/portale/documents/d/guest/"
+    "motivi_dell_aggiornamento_20novembre2026"
+)
+SPECIFICHE_READ_ON: Final = "(read 2026-12-05)"
 # Agenzia delle Entrate, Guida alla compilazione delle fatture elettroniche e dell'esterometro
 # v1.9 (5 Mar 2024): natura N3.1 (exports) and N3.2 (intra-EU supplies) on invoices sent via SDI.
 IT_GUIDA: Final = (
@@ -112,18 +126,27 @@ SDI: Final = EInvoiceScheme(
         "with recipient code XXXXXXX when the customer has no SDI code.",
         "An export with a customs export declaration (bolletta doganale) needn't go through "
         "SDI; sending it (natura N3.1) is allowed.",
+        "The Identificativo SdI is the number SDI gives the file it receives, so every invoice "
+        "in a batch (lotto) sent as one file shares one id.",
+        "A file SDI rejects (ricevuta di scarto) means its invoices count as not issued (si "
+        "considerano non emesse): record the id from the ricevuta di consegna, or from the "
+        "ricevuta di impossibilità di recapito (failed delivery), never from a rejection.",
     ),
     provenance=to_verify(
         f"{IT_CIRCULAR_26_2022} {READ_ON}",
         f"{IT_CIRCULAR_13_2018} {READ_ON}",
-        f"{IT_SPECIFICHE} {READ_ON}",
+        f"{IT_SPECIFICHE} {SPECIFICHE_READ_ON}",
+        f"{IT_SPECIFICHE_1_9_1} {SPECIFICHE_READ_ON}",
+        f"{IT_SPECIFICHE_UPDATES} {SPECIFICHE_READ_ON}",
         f"{IT_GUIDA} {READ_ON}",
         what=(
             "Tax adviser (Italy): confirm the 2019, 1 Jul 2022 (cross-border data, no "
             "threshold; flat-rate taxpayers above EUR 25,000) and 1 Jan 2024 phases, the "
             "customs-bill exclusion for exports under d.lgs. 127/2015 art. 1(3-bis), and that "
             "the Identificativo SdI is alphanumeric up to 36 characters in the current "
-            "Specifiche tecniche."
+            "Specifiche tecniche. The IdentificativoSdI definition was re-read in v1.10 (20 Nov "
+            "2026): one id per file (a batch shares it), and a rejected file's invoices count as "
+            "not issued."
         ),
     ),
 )

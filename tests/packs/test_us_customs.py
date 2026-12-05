@@ -5,6 +5,7 @@ with the 10-working-day summary deadline, and the ISF. Hermetic."""
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -165,12 +166,18 @@ def test_only_the_schedule_b_numbers_over_the_limit_are_flagged() -> None:
     assert _errors(EEI, d) == {("lines.2.data.value_usd", "itn_required")}
 
 
-def test_domestic_and_foreign_lines_of_one_schedule_b_are_summed() -> None:
-    d = _eei(
+def test_domestic_and_foreign_origin_are_tested_separately() -> None:
+    # #497, option A/C (15 CFR 30.37(a)): each origin of one Schedule B number on its own.
+    split = _eei(
         _line(1, "1500.00", licence_code="C33"),
         _line(2, "1500.00", licence_code="C33", origin="F"),
     )
-    assert _errors(EEI, d) == {("lines.1.data.value_usd", "itn_required")}
+    assert _errors(EEI, split) == set()
+    domestic_over = _eei(
+        _line(1, "2600.00", licence_code="C33"),
+        _line(2, "100.00", licence_code="C33", origin="F"),
+    )
+    assert _errors(EEI, domestic_over) == {("lines.1.data.value_usd", "itn_required")}
 
 
 def test_schedule_b_is_normalised_before_summing() -> None:
@@ -222,13 +229,32 @@ def test_unknown_exemption_citation_refused() -> None:
 
 
 def test_ac3_licensed_line_requires_itn() -> None:
-    licensed = _eei(_line(1, "1000.00", licence_code="C30", eccn="3A090"))
+    licensed = _eei(
+        _line(
+            1,
+            "1000.00",
+            licence_code="C30",
+            eccn="3A090",
+            licence_number="D123456",
+            licence_value_usd="1000.00",
+        )
+    )
     assert _errors(EEI, licensed) == {("lines.1.data.licence_code", "itn_required_licence")}
     # No exemption legend covers a licensed line, the low-value one included.
     for citation in ("30.37(a)", "30.36"):
         cited = replace(licensed, data={**licensed.data, "exemption_citation": citation})
         assert ("lines.1.data.licence_code", "itn_required_licence") in _errors(EEI, cited)
-    with_itn = _eei(_line(1, "1000.00", licence_code="C30", eccn="3A090"), number="X20261201123456")
+    with_itn = _eei(
+        _line(
+            1,
+            "1000.00",
+            licence_code="C30",
+            eccn="3A090",
+            licence_number="D123456",
+            licence_value_usd="1000.00",
+        ),
+        number="X20261201123456",
+    )
     assert _errors(EEI, with_itn) == set()
     found = facts_of(EEI, licensed, frozenset())
     assert found["eei_required"] is True
@@ -243,7 +269,12 @@ def test_any_code_other_than_nlr_requires_itn(code: str) -> None:
 
 def test_eccn_required_or_refused_by_licence_code() -> None:
     itn = "X20261201123456"
-    no_eccn = _eei(_line(1, "100.00", licence_code="C30"), number=itn)
+    no_eccn = _eei(
+        _line(
+            1, "100.00", licence_code="C30", licence_number="D123456", licence_value_usd="1000.00"
+        ),
+        number=itn,
+    )
     assert _errors(EEI, no_eccn) == {("lines.1.data.eccn", "eccn_required")}
     nlr = _eei(_line(1, "100.00", licence_code="C33"), number=itn)
     assert _errors(EEI, nlr) == set()
@@ -559,7 +590,7 @@ def test_schema_data_is_to_verify_with_sources() -> None:
     for name, provenance in customs.PROVENANCE.items():
         assert provenance.status is FactStatus.TO_VERIFY, name
         assert provenance.verify, name
-        assert all("read 2026-12-04" in s for s in provenance.sources), name
+        assert all(re.search(r"read 2026-12-0[45]", s) for s in provenance.sources), name
         assert any(s.startswith("https://") for s in provenance.sources), name
 
 
