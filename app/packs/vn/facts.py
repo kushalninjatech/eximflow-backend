@@ -137,3 +137,18 @@ RESIDENCY: Final = Residency(
         ),
     ),
 )
+
+# --- #498 e-invoice reference (proposal for the expert; the verified E_INVOICE row is not edited)
+# TODO(verify): Decree 254/2026 repealed Decrees 123/2020 and 70/2025 from 1 Jul 2026 (art. 43(2)(a)
+# and (c)), so the E_COMMERCIAL_INVOICE row is stale. Under Decree 254/2026, art. 8(3) defines the
+# e-commercial invoice for exporters who meet the condition of sending commercial-invoice data
+# electronically to the tax authority; otherwise they choose an e-VAT or e-sales invoice. Art.
+# 6(3)(c) lets exporters use an e-commercial, e-VAT or e-sales invoice, issued at the time in art.
+# 9(1). Art. 12 has the tax authority give a code only to invoices "có mã của cơ quan thuế". No
+# per-invoice government identifier was found for the e-commercial invoice, so no label is
+# proposed; proposed: unlink EXPORT_ZERO_RATED.e_invoice (or have #192 restate the scheme). Still
+# to verify: whether an e-commercial invoice ever carries a tax-authority code, and the issue
+# deadline under art. 9(1) (the row says next working day after customs clearance).
+# Sources (read 2026-12-05): https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf ;
+# https://vanban.chinhphu.vn/?pageid=27160&docid=218689
+# --- end #498
