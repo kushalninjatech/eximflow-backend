@@ -164,6 +164,9 @@ class ExportLicenceDrawdownService:
             (d.licence_id, d.shipment_line_id)
             for d in await self._r.lookups.live_drawdowns(shipment.id)
         }
+        # A clearance drawdown a person gave back (#510, ADR 0455 §5) is never drawn again: a
+        # later exit or a replayed clearance leaves it to the person to record the right use.
+        drawn |= await self._r.lookups.given_back_by_hand(shipment.id)
         orders = await self._r.lookups.orders(sorted({s.sales_order_id for s in sources.values()}))
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         today = tenant_today(tenant)

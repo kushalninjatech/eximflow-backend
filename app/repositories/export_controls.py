@@ -208,6 +208,19 @@ class ExportLicenceDrawdownRepository(BaseRepository[ExportLicenceDrawdown]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    # --- #510 drawdowns by hand
+    async def get_for_licence(
+        self, licence_id: uuid.UUID, drawdown_id: uuid.UUID, *, lock: bool = False
+    ) -> ExportLicenceDrawdown | None:
+        """The licence's drawdown (None when missing or another licence's)."""
+        stmt = select(ExportLicenceDrawdown).where(
+            ExportLicenceDrawdown.id == drawdown_id,
+            ExportLicenceDrawdown.licence_id == licence_id,
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
 
 class EndUserStatementRepository(BaseRepository[EndUserStatement]):
     model = EndUserStatement
