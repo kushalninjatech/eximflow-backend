@@ -18,16 +18,18 @@ from app.api.deps import (
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.schemas.export_controls import EndUserStatementRead, LicenceCreate, LicenceUpdate
+from app.schemas.export_controls import EndUserStatementRead
 from app.services.export_controls import (
     ClassificationCreate,
     ClassificationList,
-    ClassificationRead,
     ClassificationUpdate,
     EndUserStatementCreate,
     EndUserStatementList,
-    LicencePage,
-    LicenceRead,
+    ExportClassificationRead,
+    ExportLicenceCreate,
+    ExportLicencePage,
+    ExportLicenceRead,
+    ExportLicenceUpdate,
 )
 from app.services.export_controls.classification_service import (
     ExportControlClassificationService,
@@ -76,7 +78,7 @@ async def list_product_export_controls(
 
 @products_router.post(
     "/{product_id}/export-controls",
-    response_model=ClassificationRead,
+    response_model=ExportClassificationRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=MASTER_WRITE,
     summary="Classify the product under a regime of the workspace's packs (or not listed)",
@@ -96,7 +98,7 @@ async def create_product_export_control(
     service: Classifications,
     idempotency: Idempotency,
     idempotency_key: Annotated[str | None, Header()] = None,
-) -> ClassificationRead:
+) -> ExportClassificationRead:
     row = await idempotency.run(
         idempotency_key,
         method="POST",
@@ -104,7 +106,7 @@ async def create_product_export_control(
         body=body,
         status=status.HTTP_201_CREATED,
         call=lambda: service.create(product_id, body),
-        model=ClassificationRead,
+        model=ExportClassificationRead,
     )
     response.headers["ETag"] = etag_for(row.version)
     return row
@@ -112,7 +114,7 @@ async def create_product_export_control(
 
 @products_router.patch(
     "/{product_id}/export-controls/{classification_id}",
-    response_model=ClassificationRead,
+    response_model=ExportClassificationRead,
     dependencies=MASTER_WRITE,
     summary="Change a classification (a new code takes the list version in force)",
     openapi_extra=screens("PRD-14"),
@@ -124,7 +126,7 @@ async def update_product_export_control(
     response: Response,
     service: Classifications,
     if_match: Annotated[str | None, Header()] = None,
-) -> ClassificationRead:
+) -> ExportClassificationRead:
     row = await service.update(
         product_id, classification_id, body, expected_version=parse_if_match(if_match)
     )
@@ -153,7 +155,7 @@ async def delete_product_export_control(
 
 @router.get(
     "",
-    response_model=LicencePage,
+    response_model=ExportLicencePage,
     dependencies=TRADE_READ,
     summary="Export licences with their balances and status, newest first",
     openapi_extra=screens("ECL-01"),
@@ -172,7 +174,7 @@ async def list_export_licences(
     include_archived: IncludeArchived = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
-) -> LicencePage:
+) -> ExportLicencePage:
     return await service.list(
         regime=regime,
         valid_on=valid_on,
@@ -185,7 +187,7 @@ async def list_export_licences(
 
 @router.post(
     "",
-    response_model=LicenceRead,
+    response_model=ExportLicenceRead,
     status_code=status.HTTP_201_CREATED,
     dependencies=TRADE_WRITE,
     summary="Record an export licence (individual, global or general)",
@@ -197,13 +199,13 @@ async def list_export_licences(
     openapi_extra=screens("ECL-01"),
 )
 async def create_export_licence(
-    body: LicenceCreate,
+    body: ExportLicenceCreate,
     request: Request,
     response: Response,
     service: Licences,
     idempotency: Idempotency,
     idempotency_key: Annotated[str | None, Header()] = None,
-) -> LicenceRead:
+) -> ExportLicenceRead:
     row = await idempotency.run(
         idempotency_key,
         method="POST",
@@ -211,7 +213,7 @@ async def create_export_licence(
         body=body,
         status=status.HTTP_201_CREATED,
         call=lambda: service.create(body),
-        model=LicenceRead,
+        model=ExportLicenceRead,
         reload=service.get,
     )
     response.headers["ETag"] = etag_for(row.version)
@@ -220,14 +222,14 @@ async def create_export_licence(
 
 @router.get(
     "/{licence_id}",
-    response_model=LicenceRead,
+    response_model=ExportLicenceRead,
     dependencies=TRADE_READ,
     summary="One export licence with its balances, status and drawdowns",
     openapi_extra=screens("ECL-02"),
 )
 async def get_export_licence(
     licence_id: uuid.UUID, response: Response, service: Licences
-) -> LicenceRead:
+) -> ExportLicenceRead:
     row = await service.get(licence_id)
     response.headers["ETag"] = etag_for(row.version)
     return row
@@ -235,18 +237,18 @@ async def get_export_licence(
 
 @router.patch(
     "/{licence_id}",
-    response_model=LicenceRead,
+    response_model=ExportLicenceRead,
     dependencies=TRADE_WRITE,
     summary="Change an export licence (what was drawn changes only through drawdowns)",
     openapi_extra=screens("ECL-02"),
 )
 async def update_export_licence(
     licence_id: uuid.UUID,
-    body: LicenceUpdate,
+    body: ExportLicenceUpdate,
     response: Response,
     service: Licences,
     if_match: Annotated[str | None, Header()] = None,
-) -> LicenceRead:
+) -> ExportLicenceRead:
     row = await service.update(licence_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(row.version)
     return row

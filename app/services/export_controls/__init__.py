@@ -27,7 +27,12 @@ from app.packs.facts import ExportControlRegime
 from app.packs.registry import get_pack, list_packs
 from app.schemas.common import Decimal4, StrictModel
 from app.schemas.export_controls import ClassificationRead as ClassificationRecord
-from app.schemas.export_controls import DrawdownRead, EndUserStatementRead
+from app.schemas.export_controls import (
+    DrawdownRead,
+    EndUserStatementRead,
+    LicenceCreate,
+    LicenceUpdate,
+)
 from app.schemas.export_controls import LicenceRead as LicenceRecord
 from app.schemas.money import Notes, Ref120
 from app.schemas.pagination import Page
@@ -74,7 +79,7 @@ class ClassificationUpdate(StrictModel):
     list_version: Ref120 | None = None
 
 
-class ClassificationRead(ClassificationRecord):
+class ExportClassificationRead(ClassificationRecord):
     """A classification with its regime as the pack states it today."""
 
     # The regime's name ("Export Administration Regulations"); None when no pack states it.
@@ -86,13 +91,13 @@ class ClassificationRead(ClassificationRecord):
 
 
 class ClassificationList(BaseModel):
-    items: list[ClassificationRead]
+    items: list[ExportClassificationRead]
 
 
 # ---------------------------------------------------------------- licences
 
 
-class LicenceStatus(StrEnum):
+class ExportLicenceStatus(StrEnum):
     """A licence's standing today, computed from its dates and what has been drawn."""
 
     VALID = "valid"
@@ -101,17 +106,28 @@ class LicenceStatus(StrEnum):
     EXHAUSTED = "exhausted"  # value or quantity used has reached its cap
 
 
-class LicenceRead(LicenceRecord):
+# The licence shapes of #109 under names of their own: `LicenceCreate`, `LicenceRead` and
+# `LicenceUpdate` are already the advance-authorisation licences' OpenAPI components
+# (`app/schemas/licence.py`), and two classes with one name would rename both in the schema.
+class ExportLicenceCreate(LicenceCreate):
+    """Record an export licence: individual, global or general (with its name)."""
+
+
+class ExportLicenceUpdate(LicenceUpdate):
+    """PATCH: only the fields sent change; regime, number and what was drawn don't."""
+
+
+class ExportLicenceRead(LicenceRecord):
     """A licence with its balances (cap minus used; None without a cap; negative when
     overdrawn), its status today and its drawdowns (reversed ones included, oldest first)."""
 
     value_balance: Decimal4 | None
     quantity_balance: Decimal4 | None
-    status: LicenceStatus
+    status: ExportLicenceStatus
     drawdowns: list[DrawdownRead]
 
 
-LicencePage = Page[LicenceRead]
+ExportLicencePage = Page[ExportLicenceRead]
 
 
 class EndUserStatementCreate(StrictModel):
@@ -202,13 +218,15 @@ __all__ = [
     "REVIEW_DUE_DAYS",
     "ClassificationCreate",
     "ClassificationList",
-    "ClassificationRead",
     "ClassificationUpdate",
     "EndUserStatementCreate",
     "EndUserStatementList",
-    "LicencePage",
-    "LicenceRead",
-    "LicenceStatus",
+    "ExportClassificationRead",
+    "ExportLicenceCreate",
+    "ExportLicencePage",
+    "ExportLicenceRead",
+    "ExportLicenceStatus",
+    "ExportLicenceUpdate",
     "describe_regime",
     "display_code",
     "find_regime",

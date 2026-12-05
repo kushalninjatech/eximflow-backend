@@ -38,8 +38,8 @@ from app.services.export_controls import (
     REVIEW_DUE_DAYS,
     ClassificationCreate,
     ClassificationList,
-    ClassificationRead,
     ClassificationUpdate,
+    ExportClassificationRead,
     code_invalid,
     describe_regime,
     display_code,
@@ -129,7 +129,9 @@ class ExportControlClassificationService:
 
     # ---------------------------------------------------------------- writes
 
-    async def create(self, product_id: uuid.UUID, data: ClassificationCreate) -> ClassificationRead:
+    async def create(
+        self, product_id: uuid.UUID, data: ClassificationCreate
+    ) -> ExportClassificationRead:
         product = await self._p.product(product_id, lock=True, write=True)
         home, today = await self._home_and_today()
         codes = pack_codes(home, await self._packs.codes(), product.origin_country)
@@ -180,18 +182,17 @@ class ExportControlClassificationService:
         data: ClassificationUpdate,
         *,
         expected_version: int,
-    ) -> ClassificationRead:
+    ) -> ExportClassificationRead:
         product = await self._p.product(product_id, lock=True, write=True)
         row = await self._classification(product, classification_id, lock=True)
         ensure_not_archived(row.archived_at)
         ensure_version(expected_version, row.version)
         sent = data.model_dump(exclude_unset=True)
-        for field in ("method",):
-            if field in sent and sent[field] is None:
-                raise UnprocessableError(
-                    copy.EXPORT_CONTROLS["value_required"].format(field=field),
-                    details={"code": "value_required", "field": field},
-                )
+        if "method" in sent and sent["method"] is None:
+            raise UnprocessableError(
+                copy.EXPORT_CONTROLS["value_required"].format(field="method"),
+                details={"code": "value_required", "field": "method"},
+            )
         home, today = await self._home_and_today()
         codes = pack_codes(home, await self._packs.codes(), product.origin_country)
         before = self._audit_view(row)
@@ -274,6 +275,8 @@ class ExportControlClassificationService:
         return row.code, False
 
     def _actor(self) -> uuid.UUID:
+        """The person classifying. Only people write through this API; a system write (none
+        today) would have no person, and the workspace stands in."""
         return self._ctx.actor_id or self._ctx.tenant_id
 
     async def _home_and_today(self) -> tuple[str | None, date]:
@@ -305,9 +308,9 @@ class ExportControlClassificationService:
     @staticmethod
     def _read(
         row: ExportControlClassification, codes: builtins.list[str], today: date
-    ) -> ClassificationRead:
+    ) -> ExportClassificationRead:
         regime = describe_regime(codes, row.regime, today)
-        return ClassificationRead(
+        return ExportClassificationRead(
             **ClassificationRecord.model_validate(row).model_dump(),
             regime_name=regime.name if regime else None,
             display_code=display_code(regime, row.code, row.not_listed),

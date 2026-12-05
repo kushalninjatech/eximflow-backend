@@ -56,9 +56,9 @@ from app.schemas.export_controls import LicenceRead as LicenceRecord
 from app.services.export_controls import (
     EndUserStatementCreate,
     EndUserStatementList,
-    LicencePage,
-    LicenceRead,
-    LicenceStatus,
+    ExportLicencePage,
+    ExportLicenceRead,
+    ExportLicenceStatus,
     pack_codes,
     require_listed_code,
     require_regime,
@@ -94,18 +94,18 @@ _REQUIRED = ("authority", "kind")
 _LISTS = ("countries", "end_users", "items")
 
 
-def licence_status(row: ExportLicence, today: date) -> LicenceStatus:
+def licence_status(row: ExportLicence, today: date) -> ExportLicenceStatus:
     """Not yet valid before `valid_from`, expired after `valid_to`, exhausted once what was drawn
     reaches a cap; otherwise valid. Dates win over the balance."""
     if row.valid_from is not None and today < row.valid_from:
-        return LicenceStatus.NOT_YET_VALID
+        return ExportLicenceStatus.NOT_YET_VALID
     if row.valid_to is not None and today > row.valid_to:
-        return LicenceStatus.EXPIRED
+        return ExportLicenceStatus.EXPIRED
     if row.value_cap is not None and row.value_used >= row.value_cap:
-        return LicenceStatus.EXHAUSTED
+        return ExportLicenceStatus.EXHAUSTED
     if row.quantity_cap is not None and row.quantity_used >= row.quantity_cap:
-        return LicenceStatus.EXHAUSTED
-    return LicenceStatus.VALID
+        return ExportLicenceStatus.EXHAUSTED
+    return ExportLicenceStatus.VALID
 
 
 def balance(cap: Decimal | None, used: Decimal) -> Decimal | None:
@@ -158,7 +158,7 @@ class ExportLicenceService:
         include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
-    ) -> LicencePage:
+    ) -> ExportLicencePage:
         ensure_can_see_archived(self._permissions, include_archived)
         regime_key = regime.strip().upper() if regime and regime.strip() else None
         needle = q.strip() if q and q.strip() else None
@@ -178,11 +178,11 @@ class ExportLicenceService:
             keep=None if scope is None and needle is None else keep,
         )
         tenant = await self._tenant()
-        return LicencePage(
+        return ExportLicencePage(
             items=await self._reads(rows, tenant_today(tenant)), next_cursor=next_cursor
         )
 
-    async def get(self, licence_id: uuid.UUID) -> LicenceRead:
+    async def get(self, licence_id: uuid.UUID) -> ExportLicenceRead:
         row = await self._licence(licence_id)
         return await self._read(row)
 
@@ -195,7 +195,7 @@ class ExportLicenceService:
 
     # ---------------------------------------------------------------- writes
 
-    async def create(self, data: LicenceCreate) -> LicenceRead:
+    async def create(self, data: LicenceCreate) -> ExportLicenceRead:
         tenant = await self._tenant()
         today = tenant_today(tenant)
         entity_id = data.entity_id or self._ctx.entity_id or await self._r.entities.current_id()
@@ -243,7 +243,7 @@ class ExportLicenceService:
 
     async def update(
         self, licence_id: uuid.UUID, data: LicenceUpdate, *, expected_version: int
-    ) -> LicenceRead:
+    ) -> ExportLicenceRead:
         row = await self._licence(licence_id, lock=True)
         ensure_not_archived(row.archived_at)
         ensure_version(expected_version, row.version)
@@ -524,17 +524,17 @@ class ExportLicenceService:
             )
         return row
 
-    async def _read(self, row: ExportLicence) -> LicenceRead:
+    async def _read(self, row: ExportLicence) -> ExportLicenceRead:
         tenant = await self._tenant()
         return (await self._reads([row], tenant_today(tenant)))[0]
 
     async def _reads(
         self, rows: Iterable[ExportLicence], today: date
-    ) -> builtins.list[LicenceRead]:
+    ) -> builtins.list[ExportLicenceRead]:
         rows = list(rows)
         drawdowns = await self._r.drawdowns.for_licences([r.id for r in rows])
         return [
-            LicenceRead(
+            ExportLicenceRead(
                 **LicenceRecord.model_validate(r).model_dump(),
                 value_balance=balance(r.value_cap, r.value_used),
                 quantity_balance=balance(r.quantity_cap, r.quantity_used),
