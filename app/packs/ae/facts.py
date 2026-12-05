@@ -406,15 +406,68 @@ VAT_REGULATION_EXPORT_READ: Final = (
     f"Decision 100/2024 from 15 Nov 2024), art. 30(1), (3), (4), (7) and (9), accessed {ACCESSED}"
 )
 
-# Art. 30(1)(b): a customs declaration with Commercial Evidence, a Shipping Certificate with
-# Official Evidence, or (goods put into customs suspension) a customs declaration proving the
-# suspension of customs duties. Commercial Evidence (art. 30(4)(b)) is a sea, air or land carrier's document
-# proving the goods' transfer and departure, including air waybills, sea waybills and land
-# waybills (CMR); a bill of lading is the sea carrier's document of that kind. Official Evidence
-# (art. 30(4)(a)) is customs' export (exit) certificate, recorded on the export declaration (#114).
-# TODO(verify): "BL" is inferred: art. 30(4)(b) lists air, sea and land waybills and manifests, not
-# bills of lading; kept as the sea carrier's document until the FTA's export guide confirms it.
-EXPORT_EVIDENCE: Final = ("CUSTOMS_DEC", "BL", "SWB", "AWB", "CMR")
+# Proof of export (#516): any one of art. 30(1)(b)'s combinations, read 2026-12-05 in the MoF
+# consolidation of the Executive Regulation (up to Cabinet Decision 149/2026; "not an official
+# translation"). Art. 30(1)(b) as amended from 15 Nov 2024: "The exporter retains any of
+# the following: 1) a customs declaration, and Commercial Evidence that proves the Export, 2) a
+# Shipping Certificate and Official Evidence that prove the Export, or 3) a customs declaration
+# that proves the suspension arrangement of customs duties, in case the Goods are put into customs
+# suspension."
+VAT_REGULATION_MOF: Final = (
+    "https://mof.gov.ae/wp-content/uploads/2026/10/"
+    "Cabinet-Decision-No.-52-of-2017-of-the-Executive-Regulation-of-Federal-Decree-Law-No-8-of-"
+    "2017-and-its-amendments_En.pdf"
+)
+VAT_REGULATION_MOF_READ: Final = (
+    "VAT Executive Regulation (Cabinet Decision 52/2017, MoF consolidation up to Cabinet Decision "
+    "149/2026, not an official translation), art. 30(1)(a) and (b), (4)(a) to (c), (7) and (9), "
+    "read 2026-12-05"
+)
+# The FTA's guide: before 15 Nov 2024 both Official and Commercial Evidence were required, and
+# the amendment is not retroactive. EximFlow holds no invoices from before then, so no dated rule.
+FTA_ADMIN_EXCEPTIONS_GUIDE: Final = (
+    "https://tax.gov.ae/Datafolder/Files/Pdf/2025/"
+    "VAT%20Administrative%20Exceptions%20Guide%20-%20EN%20-%2005%2012%202025.pdf"
+)
+FTA_ADMIN_EXCEPTIONS_GUIDE_READ: Final = (
+    "FTA VAT Administrative Exceptions Guide (05 Dec 2025), exports before and from "
+    "15 Nov 2024, read 2026-12-05"
+)
+# The Executive Regulation before Cabinet Decision 100/2024 (FTA publication of 17 Nov 2022).
+VAT_REGULATION_PRE_2024: Final = (
+    "https://tax.gov.ae/Datafolder/Files/Legislation/"
+    "Executive%20Regulation%20of%20Federal%20Decree%20Law%20No%208%20of%202017%20-%20"
+    "Publish%2017112022.pdf"
+)
+VAT_REGULATION_PRE_2024_READ: Final = (
+    "VAT Executive Regulation before Cabinet Decision 100/2024 (FTA publication 17 Nov 2022), "
+    "art. 30(4)(b), read 2026-12-05"
+)
+
+# Each set below is enough on its own (EvidenceRule.any_of, #511):
+# - Route 1, a customs declaration with Commercial Evidence (art. 30(4)(b)): "1) Air waybill or
+#   air manifest. 2) Sea waybill or sea manifest. 3) Land waybill, or land manifest." SWB, AWB
+#   and CMR are the sea, air and land waybills; manifests have no document type.
+# - BL, the sea carrier's bill of lading, is kept beside them as route 1's sea document.
+# TODO(verify): "BL" is not in art. 30(4)(b) since 15 Nov 2024; the pre-2024 text listed
+# "1) Airway bill. 2) Bill of lading. 3) Consignment note. 4) Certificate of shipment."
+# (VAT_REGULATION_PRE_2024, read 2026-12-05). Kept as Commercial Evidence until a tax adviser
+# confirms a bill of lading still proves the export.
+# - Route 2, a Shipping Certificate (the carrier's "equivalent of a commercial evidence where it
+#   is not available", art. 30(4)(c)) with Official Evidence (customs' export or exit
+#   certificate, art. 30(4)(a)). The Shipping Certificate has no document type, so the
+#   alternative is the Official Evidence alone, EXIT_CONFIRMATION (#513).
+# TODO(verify): route 2 closes on customs' exit certificate alone; the shipping certificate that
+# art. 30(1)(b)(2) asks for with it is not tracked as a document.
+# - Route 3, a customs declaration proving customs suspension, is not an alternative: a bare
+#   CUSTOMS_DEC would close every task. It stays in the deadline rule and the "Evidence:" note.
+EXPORT_EVIDENCE: Final = (
+    ("CUSTOMS_DEC", "SWB"),
+    ("CUSTOMS_DEC", "AWB"),
+    ("CUSTOMS_DEC", "CMR"),
+    ("CUSTOMS_DEC", "BL"),
+    ("EXIT_CONFIRMATION",),
+)
 
 TAX_TREATMENTS: Final = (
     TaxTreatment(
@@ -432,7 +485,8 @@ TAX_TREATMENTS: Final = (
         legend=None,  # no mandated invoice wording found
         e_invoice="UAE_E_INVOICE",  # from the workspace's phase start (Decision 244/2025 art. 5)
         evidence=EvidenceRule(
-            documents=EXPORT_EVIDENCE,
+            documents=(),
+            any_of=EXPORT_EVIDENCE,  # #516: any one combination of art. 30(1)(b)
             deadline=Deadline(
                 start=StartEvent.TIME_OF_SUPPLY,
                 days=90,
@@ -452,12 +506,25 @@ TAX_TREATMENTS: Final = (
             provenance=to_verify(
                 VAT_REGULATION,
                 VAT_REGULATION_EXPORT_READ,
+                VAT_REGULATION_MOF,
+                VAT_REGULATION_MOF_READ,
+                FTA_ADMIN_EXCEPTIONS_GUIDE,
+                FTA_ADMIN_EXCEPTIONS_GUIDE_READ,
+                VAT_REGULATION_PRE_2024,
+                VAT_REGULATION_PRE_2024_READ,
                 what=(
                     "Tax adviser, United Arab Emirates: confirm the 90 days from the date of "
-                    "supply (art. 30(1)(a)), that a bill of lading counts as commercial evidence "
-                    "beside the air, sea and land waybills art. 30(4)(b) lists, that customs' exit "
-                    "certificate is the official evidence (art. 30(4)(a)), and that a late export "
-                    "is charged at 5% (art. 30(9))."
+                    "supply (art. 30(1)(a)); that any one of these proves the export "
+                    "(art. 30(1)(b)): the customs declaration with a sea, air or land waybill "
+                    "(art. 30(4)(b)), or a shipping certificate with customs' exit certificate "
+                    "as the official evidence (art. 30(4)(a) and (c)); EximFlow closes that "
+                    "second route on the exit certificate alone, and the shipping certificate "
+                    "is also needed. Confirm a bill of lading still counts as commercial "
+                    "evidence: art. 30(4)(b) has not listed it since 15 Nov 2024. Exports "
+                    "before 15 Nov 2024 needed both official and commercial evidence (FTA "
+                    "guide: the amendment is not retroactive); EximFlow holds no invoices from "
+                    "before then, so no dated rule is kept. Confirm a late export is charged "
+                    "at 5% (art. 30(9))."
                 ),
             ),
         ),
