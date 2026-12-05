@@ -299,7 +299,9 @@ class ExportControlDecision(
     )
     reason: Mapped[str | None] = mapped_column(Text, default=None)
     # {"military_end_use": false, "wmd_concern": false, "sanctioned_end_user": false}
-    catch_all: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    catch_all: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), default=None
+    )
     decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     decided_at: Mapped[datetime] = mapped_column()
     # Who let a "yes" catch-all answer go ahead (`approvals:decide`, with the reason).
