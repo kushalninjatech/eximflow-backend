@@ -51,6 +51,10 @@
 {# --- #66 invoice legends: the tax treatment's legend and the e-invoice reference #}
 {{ m.tax_blocks(doc.tax) }}
 {% endif %}
+{% if doc.export_control %}
+{# --- #116 export control: the regime's legend (the US DCS) and each controlled line's code #}
+<div class="export-control">{% if doc.export_control.legend %}<p class="declaration legend">{{ doc.export_control.legend }}</p>{% endif %}{% for l in doc.export_control.lines %}<p class="export-control-code">#{{ l.line_no }} {{ l.regime }} {{ l.code }}</p>{% endfor %}</div>
+{% endif %}
 {{ m.bank_block(bank) }}
 {{ m.signature(seller, signatory) }}
 {% endblock %}
