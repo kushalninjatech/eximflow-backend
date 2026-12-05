@@ -116,6 +116,8 @@ def test_gates_are_exactly_the_adr_table() -> None:
         (A.SEND_BUYER_UPDATE, CUS): (4, TELL, 100, "0.98", "0.995", 10, True),
         (A.SEND_PAYMENT_REMINDER, CUS): (5, UNSURE, 100, "0.98", "0.995", 10, False),
         (A.SUBMIT_SHIPPING_INSTRUCTIONS, FWD): (6, UNSURE, 100, "0.98", "0.995", 10, False),
+        # --- #332 drives: saves to the workspace's own drive (ADR 0418).
+        (A.SAVE_TO_DRIVE, RecipientClass.OWN_STORAGE): (7, TELL, 50, "0.92", "0", 50, False),
     }
 
 

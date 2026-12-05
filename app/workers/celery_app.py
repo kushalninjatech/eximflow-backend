@@ -96,6 +96,11 @@ def _init_process(**_: Any) -> None:
 
     install_licence_drawdowns()
     # --- end #116
+    # --- #332 drives: new final versions of synced shipments proposed for upload (ADR 0418)
+    from app.services.drive_sync_hooks import install as install_drive_sync
+
+    install_drive_sync()
+    # --- end #332
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

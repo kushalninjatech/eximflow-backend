@@ -470,3 +470,12 @@ from app.api.v1.endpoints import push  # noqa: E402
 
 api_router.include_router(push.router)
 # --- end #98
+
+
+# --- #332 drives: cloud drives (ADR 0418)
+from app.api.v1.endpoints import drives  # noqa: E402
+
+api_router.include_router(drives.router)
+api_router.include_router(drives.shipments_router)
+api_router.include_router(drives.documents_router)
+# --- end #332

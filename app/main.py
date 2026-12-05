@@ -157,6 +157,11 @@ def create_app() -> FastAPI:
 
     install_licence_drawdowns()
     # --- end #116
+    # --- #332 drives: new final versions of synced shipments are proposed for upload (ADR 0418).
+    from app.services.drive_sync_hooks import install as install_drive_sync
+
+    install_drive_sync()
+    # --- end #332
 
     app = FastAPI(
         title="EximFlow API",

@@ -719,3 +719,9 @@ from app.models.push_subscription import PushSubscription  # noqa: E402
 
 __all__ += ["PushSubscription"]
 # --- end #98
+
+# --- #332 drives: cloud drives (ADR 0418)
+from app.models.drive import DriveConnection, DriveUpload, ShipmentDriveSync  # noqa: E402
+
+__all__ += ["DriveConnection", "DriveUpload", "ShipmentDriveSync"]
+# --- end #332

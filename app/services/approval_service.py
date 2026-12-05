@@ -1254,6 +1254,8 @@ class ApprovalService:
                 addresses.append(address)
         if action_type is ActionType.GOVERNMENT_FILING:
             recipient_class = RecipientClass.GOVERNMENT
+        elif action_type is ActionType.SAVE_TO_DRIVE:  # --- #332 drives: our own drive (ADR 0418)
+            recipient_class = RecipientClass.OWN_STORAGE
         elif party is not None:
             recipient_class = classify_recipient(party.roles)
         else:
