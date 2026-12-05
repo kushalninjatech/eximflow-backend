@@ -324,3 +324,25 @@ Ran alone on the backend. Other sessions merged #528 and #532 (agent tooling) me
   - **#511:** the `EVIDENCE_TASKS['closed']` copy still says "every document".
   - **Italy:** the TU IVA (D.Lgs. 10/2026) renumbers the IT legal references from 2027-01-01.
 - **Worktrees kept:** `eximflow-wt/t-{278,299,301,496,497,498,500,506,510,511,512,513,514,515,516,517,518,519,521,524,525,526,527}`, `spec-{496..500,506}`, `s7-reservations`, `s7-evidence-base`, `s7-clean-stop`. The old `t-299` and `t-301` were moved to `t-299-stale` and `t-301-stale`. Branch `s7/evidence-base` is kept.
+
+## 7f. Queue-drain stream (session s8, 2026-12-06 00:21 → ~05:00 IST)
+
+Ran alone on both repos. It drained the whole agent-ready queue in 5 waves and 5 merge trains.
+
+- **Backend `dev`** = `0015b5bb`, Alembic head **0535** (chain 0585 → 0587 → 0560 → 0311 → 0443 → 0359 → 0535). `dev-contract` refreshed at `0015b5bb`.
+- **Merged, 22 backend tickets (issues closed):**
+  - **Train 1** (#552–#556): #85 SES mailer, #320 Terminal49/DCSA verification, #321 ShipsGo (migration **0587**, re-numbered from the builder's 0415), #98 web push (0560), #237 seed modules.
+  - **Trains 2–3** (#557–#565): docs #178, #184, #208, #209, #188 (re-baselined), #227, #228; #56 read-swift; #101 entity-scoped reports.
+  - **Train 4** (#566–#570): #87 AWS KMS, #112 intake bank-change phrasings, #61 invitation preview (0311), #331 PAdES signing (0443), #73 retention per record type (0359).
+  - **Train 5** (#572–#574): #225 capability register, #338 API translations, #332 Google Drive (0535).
+- **Frontend:** #13 HTTP smoke in CI (PR #184). The first baseline came from the CI artifact of run 47576668979; merge when `check` + `smoke` pass (e2e fails on main already).
+- **Queue:** no agent-ready tickets left in either repo. New, not agent-ready: #571 (timer reminders in the recipient's language), #575 (margin approval 409 in the smoke).
+- **Orchestrator decisions (on the issues; the owner may revisit):**
+  - #56: Owns widened by the `swift_text.v1` registry line and two `app/main.py` upload/body-limit lines.
+  - #188: re-baseline BUILD_PLAN to measured dev numbers; rows not decidable quickly are `unverified`.
+  - #73: option 1, the one assertion at `test_workspace_delete.py:218` became pack-accurate (8 years from FY close); 0359 adds `retention_basis` and `retention_start_assumed`; coverage EXPECTED rows raised for US/EU/CA/JP.
+  - #332: option A, a non-message `save_to_drive` action with recipient class `own_storage`, always-confirm by default; Google Drive only (OneDrive/Dropbox `TODO(verify)`).
+  - #112: the bare Indonesian "mohon transfer ke rekening" is not held on its own (it is on ordinary invoices); change-cue phrasings are.
+  - #321: outside-Owns enum, production check and provider CHECK migration accepted (needed for AC1).
+- **Follow-ups noted, not ticketed:** #56 LC eval cases not wired into the extraction runner; #237 role-keyed users and UTC `today`; #338 500 responses stay English; #87 `TODO(verify)` against a real KMS key; #13 margin-approval 409 (#575).
+- **Cost:** 65 Sonnet agents ≈ 64M and 34 Opus agents ≈ 179M cumulative tokens (`agent_usage.py`; Opus = reviews + `model:opus` tickets).

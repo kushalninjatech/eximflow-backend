@@ -380,3 +380,21 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ### `uv run` warns about VIRTUAL_ENV in worktrees (known, harmless)
 - `warning: VIRTUAL_ENV=… does not match the project environment path .venv` appears in every worktree. Filter it with `grep -v VIRTUAL_ENV` when you parse output.
+
+### The migration head is not the highest file number (2026-12-06, s8)
+Dev had `0586` *under* `0585` (0585's down_revision is 0586). Re-chaining onto "the newest id" made two heads. Always take `uv run alembic heads` after merging dev, and re-chain the ticket's migration onto the *other* head.
+
+### Check for conflicts after `git add`, not before (2026-12-06, s8)
+`keep_both_merge.py` resolves the files but leaves them unstaged, so `git diff --diff-filter=U` still lists them. Stage first, then test for leftover conflicts and `<<<<<<<` markers. Run `ruff format` after keep-both: two appended tuple entries can leave blank lines that fail `format --check`.
+
+### Every OpenAPI operation has exactly one tag (2026-12-06, s8)
+`tests/api/test_openapi.py::test_every_operation_has_a_summary_and_one_tag` failed a train tail: #56 declared `tags=["ai", "letters-of-credit"]`. Builders and reviewers: one tag per router.
+
+### Docs tickets: use measured numbers instead of stopping (2026-12-06, s8)
+#188 stopped because its baseline figures were days old. Tell docs builders in `extra` to use the measured value and note it in PR.md; #227/#228/#225 then finished first time.
+
+### A new CI comparison job needs its first baseline from CI (2026-12-06, s8)
+FE #13's smoke started with an empty baseline, so the first run failed on 66 known gaps. Download the run's artifact (`gh run download <id> -n http-smoke`), `--init` the baseline from it, check the write entries for real bugs (#575), commit.
+
+### `agent_usage.py` buckets days in UTC (2026-12-06, s8)
+Before 05:30 IST, today's agents are under yesterday's date. Filter by the workflow's transcript ids instead of `--since <today>`.
