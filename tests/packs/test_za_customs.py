@@ -156,6 +156,9 @@ def test_ac1_tariff_check_digit() -> None:
     assert _codes(IMPORT, mismatch) == [("lines.1.data.tariff_heading", "tariff_heading_mismatch")]
     nine = _declaration(TradeDirection.IMPORT, _line("291411008"))
     assert _codes(IMPORT, nine) == [("lines.1.data.tariff_heading", "tariff_heading_mismatch")]
+    # Same subheading, different check digit: the message names the check digit.
+    assert "check digit" in _issues(IMPORT, nine)[0].message
+    assert "check digit" not in _issues(IMPORT, mismatch)[0].message
 
     # The pack's tariff takes the 8-digit code and the 9-digit code with its check digit.
     assert ZA.validate_tariff_code("2914.11.00").ok
@@ -166,8 +169,6 @@ def test_ac1_tariff_check_digit() -> None:
     register = yaml.safe_load((ROOT / "docs/reference/verify_register.yaml").read_text())
     ids = {item["id"] for item in register["items"]}
     assert {"ZA-TARIFF-CHECK-DIGIT", "ZA-TARIFF-HEADING-FIELD"} <= ids
-    source = (ROOT / "app/packs/za/customs.py").read_text()
-    assert "the tariff heading's check digit is checked on shape only" in source
 
 
 # ---------------------------------------------------------------------------------------------

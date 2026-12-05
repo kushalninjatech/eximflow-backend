@@ -404,15 +404,12 @@ CUSTOMS_VALUE_RULES: Final = (
         ),
         notes=(
             "Import VAT is charged on the added tax value (ATV): the customs value, plus 10% of "
-            "it, plus the duties levied on the goods. The 10% is not paid to SARS: it stands in "
-            "for transport and insurance.",
+            "it, plus the duties levied on the goods (VAT Act s.13(2)(a)).",
             "Goods originating in Botswana, Lesotho, Namibia or Eswatini and imported from one of "
             "them get no 10% uplift; goods from elsewhere imported through those countries do.",
             "Only customs duty is computed into the ATV here: other duties levied on the goods "
             "(excise, ad valorem, anti-dumping) also belong in it; check them with your customs "
             "broker.",
-            "A VAT vendor deducts import VAT as input tax in the period the goods are released, "
-            "holding the release message, the bill of entry and the payment receipt.",
         ),
         provenance=to_verify(
             VALUATION_POLICY,

@@ -7,12 +7,12 @@ here files anything.
 
 Read on 2026-12-05 (every datum stays `to_verify` until a South African customs broker signs it
 off):
-- SARS SC-CF-55-A01 Completion of Goods Declarations, external annexure, revision 6 (effective
-  14 August 2026): §1.2 District Office Code (AN 3, where the goods are released), §1.5 MRN
-  (office of entry AN 3 + date CCYYMMDD + number), §1.6 Procedure Category Code (A to L), §1.13
-  Port of Destination/Exit (AN 3, SAD box 29), §1.15.1 / §1.16.1 importer and exporter code
-  (N 8, the customs client number), §4.5 Tariff Code (N 9, SAD box 33A: "Until implementation of
-  the new Customs Tariff check digits must be inserted"), §4.7-4.8 statistical quantity and its
+- SARS SC-CF-55-A01 Completion of Goods Declarations, external annexure, revision 6 (effective 14
+  August 2026): §1.2 District Office Code (AN 3, where the goods are released), §1.5 MRN (office of
+  entry AN 3 + date CCYYMMDD + number N 7; its example has 8), §1.6 Procedure Category Code (A to
+  L), §1.13 Port of Destination/Exit (AN 3, SAD box 29), §1.15.1 / §1.16.1 importer and exporter
+  code (N 8, the customs client number), §4.5 Tariff Code (N 9, SAD box 33A: "Until implementation
+  of the new Customs Tariff check digits must be inserted"), §4.7-4.8 statistical quantity and its
   unit code (AN 2), §4.15 Customs Value (whole rand, at least R1), §4.21-4.22 requested and
   previous procedure codes (N 2 each).
 - SARS SC-CF-55-A03 CPC Combination Matrix, external annexure, revision 4 (effective 30 March
@@ -72,6 +72,14 @@ GOODS_DECLARATION_POLICY_READ: Final = (
     "SARS SC-CF-55 Goods Declaration external policy rev 14 (effective 14 August 2026), EDI "
     f"submissions (CN 1 and CUSRES 1 release), accessed {ACCESSED}"
 )
+# The FAQ answers for the customs client code: SARS does not share the algorithm or its "check
+# digit modulus rules", and tariff questions are sent to the Schedule 1 headings. No SARS page
+# gives a rule for the Schedule 1 CD column either, hence the shape-only tariff heading.
+CHECK_DIGIT_FAQ: Final = "https://www.sars.gov.za/faq/how-can-i-calculate-customs-code-check-digit/"
+CHECK_DIGIT_FAQ_READ: Final = (
+    "SARS FAQ How can I calculate customs code check digit (the algorithm and its check digit "
+    f"modulus rules are not shared), accessed {ACCESSED}"
+)
 STATUS_MESSAGES: Final = (
     "https://www.sars.gov.za/wp-content/uploads/Ops/Policies/"
     "SC-CF-55-A09-Customs-Status-Response-Messages-External-Annexure.pdf"
@@ -117,6 +125,8 @@ PROVENANCE: Final[dict[str, Provenance]] = {
         SCHEDULE_1_READ,
         GOODS_DECLARATIONS,
         GOODS_DECLARATIONS_READ,
+        CHECK_DIGIT_FAQ,
+        CHECK_DIGIT_FAQ_READ,
         what=(
             "Customs broker, South Africa: a declaration line's tariff code is the 8-digit "
             "subheading of Schedule 1 followed by its check digit (CD column), 9 digits; SARS "
@@ -320,13 +330,19 @@ def tariff_heading_agrees(d: DeclarationInput) -> Iterable[DeclarationIssue]:
         if not line.tariff_code or not isinstance(heading, str):
             continue
         code = normalize_hs_code(line.tariff_code)
-        if not heading.startswith(code):
-            yield error(
-                f"lines.{line.line_no}.data.tariff_heading",
-                "tariff_heading_mismatch",
-                f"The tariff heading {heading} doesn't match the line's tariff code {code}: "
-                "enter the same subheading in both.",
+        if heading.startswith(code):
+            continue
+        if len(code) == HEADING_DIGITS and code[:SUBHEADING_DIGITS] == heading[:SUBHEADING_DIGITS]:
+            message = (
+                f"The tariff heading {heading} and the line's tariff code {code} have different "
+                "check digits: enter the same check digit in both."
             )
+        else:
+            message = (
+                f"The tariff heading {heading} doesn't match the line's tariff code {code}: "
+                "enter the same subheading in both."
+            )
+        yield error(f"lines.{line.line_no}.data.tariff_heading", "tariff_heading_mismatch", message)
 
 
 def customs_value_whole_rand(d: DeclarationInput) -> Iterable[DeclarationIssue]:
@@ -378,12 +394,15 @@ AMENDMENT: Final = EventKind(
 # --------------------------------------------------------------------------------------------
 # Schemas
 
+# A01 §§1.5, 1.11: "Office Of Entry (AN3) Date (CCYYMMDD) (N8) Number (N7)", yet §1.5's own
+# example (DBN2026052312345678) has 8 digits after the date, so 7 or 8 are usual (a warning only).
+MRN_USUAL: Final = r"[A-Za-z0-9]{3}\d{8}\d{7,8}"
 MRN_HINT: Final = (
     "the MRN: office of entry (3 characters), date (CCYYMMDD) and number, e.g. DBN202611270123456"
 )
 EXPORT_DECLARATION: Final = DeclarationSchema(
     number_label="MRN",
-    number_usual=r"[A-Za-z0-9]{3}\d{8}\d{7,8}",
+    number_usual=MRN_USUAL,
     number_hint=MRN_HINT,
     office_label="District office code",
     office_pattern=OFFICE_RE.pattern,
@@ -405,7 +424,7 @@ EXPORT_DECLARATION: Final = DeclarationSchema(
 
 IMPORT_DECLARATION: Final = DeclarationSchema(
     number_label="MRN",
-    number_usual=r"[A-Za-z0-9]{3}\d{8}\d{7,8}",
+    number_usual=MRN_USUAL,
     number_hint=MRN_HINT,
     office_label="District office code",
     office_pattern=OFFICE_RE.pattern,

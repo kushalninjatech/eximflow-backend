@@ -3552,7 +3552,7 @@ items:
     assumed: A declaration line's tariff heading is the 8-digit Schedule 1 subheading plus its check digit (SAD box 33A, N 9); any check digit is accepted because SARS publishes no algorithm (see ZA-TARIFF-CHECK-DIGIT); when the line also has a tariff code, both name the same subheading.
     used_in: South African export and import declarations (CUS-04, CUS-07), line field `tariff_heading`.
     why: A wrong check digit is not caught, and SARS rejects the declaration.
-    source: SARS SC-CF-55-A01 Completion of Goods Declarations rev 6 (effective 14 August 2026) §4.5; Schedule 1 Part 1 CD column (SARS consolidation dated 2026-11-13); SARS FAQ How can I calculate customs code check digit (no algorithm published); read 2026-12-05.
+    source: SARS SC-CF-55-A01 Completion of Goods Declarations rev 6 (effective 14 August 2026) §4.5; Schedule 1 Part 1 CD column (SARS consolidation dated 2026-11-13); SARS FAQ How can I calculate customs code check digit, https://www.sars.gov.za/faq/how-can-i-calculate-customs-code-check-digit/ (the algorithm and its check digit modulus rules are not shared; the answer is about the customs client code, and no SARS page gives a rule for the tariff CD column); read 2026-12-05.
     expert: customs broker
     anchors:
       - {path: app/packs/za/customs.py, text: "the tariff heading's check digit is checked on shape only"}
