@@ -603,6 +603,13 @@ class InvoiceTaxSnap(_Frozen):
     def has_treatment(self) -> bool:
         return self.source is not None
 
+    @property
+    def replaces_declarations(self) -> bool:
+        """The legend prints, so it replaces the declarations it supersedes. A treatment without
+        a legend (a snapshot with none, or a pack treatment that has none) prints nothing, so
+        the old declarations stay: the document carries exactly one endorsement either way."""
+        return self.legend is not None
+
 
 # --- end #66
 

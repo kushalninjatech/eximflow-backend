@@ -24,8 +24,7 @@ def declarations_for(
     order: global ones first, then the country's. `treatment`: the document's invoice has a tax
     treatment, whose legend replaces the declarations flagged `superseded_by_treatment` (#66)."""
     if treatment:  # --- #66 invoice legends
-        skip = superseded_by_treatment(country)
-        return tuple(d for d in declarations_for(country, facts) if d.code not in skip)
+        return without_superseded(country, declarations_for(country, facts))
     base = PACKS[GLOBAL_CODE]
     pack = get_pack(country)
     own: tuple[DocumentDeclaration, ...] = (
@@ -43,6 +42,10 @@ def declarations_for(
 
 
 # --- #66 invoice legends
+from collections.abc import Iterable  # noqa: E402
+from typing import Protocol  # noqa: E402
+
+
 def superseded_by_treatment(country: str | None) -> frozenset[str]:
     """Codes of the declarations (`_global`'s and `country`'s) that an invoice's tax treatment
     legend replaces: a document of an invoice with a treatment prints the legend instead, so it
@@ -54,6 +57,20 @@ def superseded_by_treatment(country: str | None) -> frozenset[str]:
         for d in (*PACKS[GLOBAL_CODE].document_declarations, *own)
         if d.superseded_by_treatment
     )
+
+
+class _Coded(Protocol):
+    @property
+    def code(self) -> str: ...
+
+
+def without_superseded[D: _Coded](country: str | None, declarations: Iterable[D]) -> tuple[D, ...]:
+    """`declarations` (built from `country`'s pack) less those a treatment legend replaces. The
+    one skip rule: `declarations_for(treatment=True)` and the compose loader (which filters
+    declarations built before the invoice was known) both call it. Callers apply it only when
+    the legend actually prints, so the document never ends up with no endorsement at all."""
+    skip = superseded_by_treatment(country)
+    return tuple(d for d in declarations if d.code not in skip)
 
 
 # --- end #66

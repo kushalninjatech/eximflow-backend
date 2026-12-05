@@ -1398,7 +1398,7 @@ class SnapshotLoader:
         (none, or several), print as before."""
         if doc_type not in INVOICE_TAX_DOC_TYPES:
             return loaded
-        from app.packs.document_wording import superseded_by_treatment
+        from app.packs.document_wording import without_superseded
         from app.packs.registry import get_pack
         from app.repositories.payments import InvoiceFilters, InvoiceRepository
         from app.services.compose.context import invoice_tax_snap
@@ -1436,9 +1436,16 @@ class SnapshotLoader:
         if tax is None:
             return loaded
         update: dict[str, object] = {"invoice_tax": tax}
-        if tax.has_treatment and master.declarations is not None:
-            skip = superseded_by_treatment(master.seller.country)
-            update["declarations"] = [d for d in master.declarations if d.code not in skip]
+        if tax.replaces_declarations and master.declarations is not None:
+            # Two packs on purpose: the legend is the invoice entity's pack's (the one invoice-tax
+            # chose and snapshotted the treatment from), while the skip set must come from the
+            # pack that built `master.declarations` (`declarations()` uses `seller.country`), as
+            # it filters exactly those codes (a code from another pack would never match). The
+            # two differ only when the document's seller isn't the invoice's entity (a drop-ship
+            # shipper, or a default entity in another country than the workspace's).
+            update["declarations"] = list(
+                without_superseded(master.seller.country, master.declarations)
+            )
         return replace(loaded, master=master.model_copy(update=update))
 
     # --- end #66

@@ -288,6 +288,28 @@ async def test_ac5_an_invoice_without_a_treatment_keeps_the_old_declaration(
     assert "tax-legend" not in html
 
 
+async def test_a_treatment_without_a_legend_keeps_the_old_declaration(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A treatment that prints no legend replaces nothing: one endorsement, never zero."""
+    await _lut(client, ws)
+    w = await world(client, ws)
+    await _confirmed(client, ws, w)
+    inv = await _invoice(client, ws, w)
+    await _sql(
+        ws,
+        "UPDATE invoices SET tax_treatment_code = 'EXPORT_LUT',"
+        " tax_treatment = CAST(:snap AS jsonb) WHERE id = :id",
+        snap=json.dumps({"code": "EXPORT_LUT", "legend": None, "legend_verbatim": False}),
+        id=inv["id"],
+    )
+    html = await _ci_html(client, ws, w)
+    assert f"{OLD_LUT} INTEGRATED TAX (LUT ARN {LUT_ARN})" in html
+    assert html.count("SUPPLY MEANT FOR EXPORT") == 1
+    assert LUT_LEGEND not in html
+    assert "tax-legend" not in html
+
+
 async def test_ac5_a_shipment_without_an_invoice_prints_as_before(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:

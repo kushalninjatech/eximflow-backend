@@ -22,7 +22,11 @@ from app.core.constants import TradeDirection
 from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.models.payments import Invoice
 from app.packs.base import CountryPack, DeclarationFacts
-from app.packs.document_wording import declarations_for, superseded_by_treatment
+from app.packs.document_wording import (
+    declarations_for,
+    superseded_by_treatment,
+    without_superseded,
+)
 from app.packs.facts import FactStatus, TaxTreatment
 from app.packs.in_.documents import DOCUMENT_DECLARATIONS
 from app.packs.in_.facts import LUT_LEGEND
@@ -415,6 +419,32 @@ def test_ac5_without_a_treatment_the_declarations_are_unchanged() -> None:
     html = _html(ctx)
     assert f"{OLD_LUT} INTEGRATED TAX (LUT ARN {LUT_ARN})" in html
     assert LUT_LEGEND not in html
+
+
+def test_only_a_legend_that_prints_replaces_the_declarations() -> None:
+    no_legend = invoice_tax_snap(
+        _in(), snapshot={"code": "EXPORT_LUT", "legend": None}, treatment_code=None, on=ON
+    )
+    assert no_legend is not None
+    assert no_legend.has_treatment
+    assert not no_legend.replaces_declarations
+    assert _lut().replaces_declarations
+    e_invoice_only = InvoiceTaxSnap(
+        e_invoice=EInvoiceSnap(scheme="IN_IRN", label="IRN", reference=IRN)
+    )
+    assert not e_invoice_only.replaces_declarations
+
+
+def test_without_superseded_is_the_one_skip_rule() -> None:
+    resolved = declarations_for("IN", _lut_facts())
+    snaps = [DeclarationSnap(code=d.code, text=d.text, label=d.label) for d in resolved]
+    kept = without_superseded("IN", snaps)
+    assert [d.code for d in kept] == [
+        d.code for d in declarations_for("IN", _lut_facts(), treatment=True)
+    ]
+    assert "in.ci.export_under_lut" not in [d.code for d in kept]
+    assert all(isinstance(d, DeclarationSnap) for d in kept)
+    assert without_superseded("DE", snaps) == tuple(snaps)
 
 
 def test_ac5_a_context_saved_before_this_change_renders_as_it_did() -> None:
