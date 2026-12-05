@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TradeDirection
 from app.core.customs_constants import CLEARED_DECLARATION_STATUSES
+from app.core.export_control_constants import DrawdownSource
 from app.models.customs import CustomsDeclaration
 from app.models.entity import LegalEntity
 from app.models.export_controls import (
@@ -140,10 +141,10 @@ class ExportControlLookups:
         return {r.id: r for r in (await self.db.execute(stmt)).scalars()}
 
     async def live_drawdowns(
-        self, shipment_id: uuid.UUID, *, lines_only: bool = False
+        self, shipment_id: uuid.UUID, *, source: DrawdownSource | None = None
     ) -> builtins.list[ExportLicenceDrawdown]:
-        """The shipment's drawdowns not reversed, oldest first (`lines_only`: those of a shipment
-        line, which is what the clearance hook writes)."""
+        """The shipment's drawdowns not reversed, oldest first (`source`: only those that writer
+        wrote, such as the clearance hook's own; None: all of them)."""
         stmt = (
             select(ExportLicenceDrawdown)
             .where(
@@ -152,8 +153,8 @@ class ExportControlLookups:
             )
             .order_by(ExportLicenceDrawdown.created_at, ExportLicenceDrawdown.id)
         )
-        if lines_only:
-            stmt = stmt.where(ExportLicenceDrawdown.shipment_line_id.is_not(None))
+        if source is not None:
+            stmt = stmt.where(ExportLicenceDrawdown.source == source.value)
         return list((await self.db.execute(stmt)).scalars())
 
     async def drawn_quantities(

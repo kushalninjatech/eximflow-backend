@@ -260,3 +260,10 @@ Ran alone on the backend (de and b5 had stopped; d1 works on the landing site).
   - #66: the QR prints as text (compose has no QR helper).
   - #115: licence search filters in Python.
 - **Worktrees kept:** `eximflow-wt/t-{60,66,69,115,116,166b,256,275,276,278,287,289}`, `t-60-premise`, `t-60-combined`, `s6-reservations`, `s6-acc-premise`, `s6-acc-usd`, `s6-clean-stop`. The old `t-166` holds a stale s5 train and is not #166's branch.
+
+## 7e. s6 follow-ups stream (session s7 = eximflow-d1, from 2026-12-05 19:40 IST)
+
+*In progress; this section is replaced at the session's clean stop.*
+
+- **Tickets owned:** #506 (acceptance harness `Proceeds`), #278 ZA acceptance (stacked on #506), #496 (e-invoice send/share gate), #497 (US EAR/AES, needs owner), #498 (e-invoice labels per scheme), #499 (evidence-rule gaps, split per pack), #500 (#116 follow-ups); if time allows #299 and #301.
+- **Reserved ids:** migrations **0583** (#500, if needed) and **0584** (#497, if needed); ADRs **0453** (#496), **0454** (#497/#499), **0455** (#500). ADR 0452 is held by open PR #481. 0530 + ADR 0414 (#301) and 0538 (#299) stay with those tickets.

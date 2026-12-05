@@ -1169,3 +1169,148 @@ async def events(ws: Workspace, subject_id: str) -> list[DomainEvent]:
             select(DomainEvent).where(DomainEvent.subject_id == uuid.UUID(subject_id))
         )
         return list(rows.scalars())
+
+
+# ---------------------------------------------------------------- #500 follow-ups (ADR 0455)
+
+
+async def drawn_order(
+    client: httpx.AsyncClient, ws: Workspace, *, used: str = "120000"
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """An AE buyer's order (line 1: 20 x USD 1,000, EAR 5A002) decided on a global licence:
+    (buyer, order, licence)."""
+    customer = await buyer(client, ws)
+    pid = await product(client, ws)
+    await classify(client, ws, pid)
+    so = await order(client, ws, customer, pid)
+    lic = await licence(client, ws, customer, used=used)
+    ok(await decide(client, ws, so, {"licence_required": True, "licence_id": lic["id"]}))
+    return customer, so, lic
+
+
+async def test_clearance_drawdowns_are_marked_clearance(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    customer, so, lic = await drawn_order(client, ws)
+    shipment = await shipped(client, ws, so, customer)
+    await clear_declaration(client, ws, shipment["id"])
+    [drawdown] = (await read_licence(client, ws, lic["id"]))["drawdowns"]
+    assert drawdown["source"] == "clearance"
+    assert drawdown["shipment_line_id"] is not None
+    assert drawdown["reversed_at"] is None
+
+
+async def test_the_give_back_leaves_a_manual_drawdown_alone(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """The hook's reversal (dormant while ADR 0098 refuses cancelling a cleared declaration; the
+    declaration is put back to `filed` in SQL as the reversal test above does) gives back only the
+    rows it drew: a manual drawdown on the same shipment line stays, and stays used."""
+    customer, so, lic = await drawn_order(client, ws)
+    shipment = await shipped(client, ws, so, customer)
+    decl_id = await clear_declaration(client, ws, shipment["id"])
+    assert (await read_licence(client, ws, lic["id"]))["value_used"] == "140000.0000"
+    # Someone recorded 5,000 more of the licence by hand against the same shipment line.
+    await sql(
+        ws,
+        "INSERT INTO export_licence_drawdowns"
+        " (id, tenant_id, licence_id, shipment_id, shipment_line_id, value, currency, source)"
+        " SELECT gen_random_uuid(), :t, :lic, :s, sl.id, 5000, 'USD', 'manual'"
+        " FROM shipment_lines sl WHERE sl.shipment_id = :s",
+        t=str(ws.tenant_id),
+        lic=lic["id"],
+        s=shipment["id"],
+    )
+    await sql(
+        ws, "UPDATE export_licences SET value_used = value_used + 5000 WHERE id = :id", id=lic["id"]
+    )
+    assert (await read_licence(client, ws, lic["id"]))["value_used"] == "145000.0000"
+
+    current = ok(await client.get(f"{DECLARATIONS}/{decl_id}", headers=ws.headers()))
+    await sql(ws, "UPDATE customs_declarations SET status = 'filed' WHERE id = :id", id=decl_id)
+    ok(
+        await client.post(
+            f"{DECLARATIONS}/{decl_id}/transitions",
+            json={"to": "cancelled", "reason": "Wrong exporter"},
+            headers={**ws.headers(), "If-Match": f'W/"{current["version"]}"'},
+        )
+    )
+    back = await read_licence(client, ws, lic["id"])
+    assert back["value_used"] == "125000.0000"  # only the hook's 20,000 given back
+    by_source = {d["source"]: d for d in back["drawdowns"]}
+    assert set(by_source) == {"clearance", "manual"}
+    assert by_source["clearance"]["reversed_at"] is not None
+    assert by_source["manual"]["reversed_at"] is None
+    assert by_source["manual"]["shipment_line_id"] == by_source["clearance"]["shipment_line_id"]
+
+
+async def ship_part(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    so: dict[str, Any],
+    customer: str,
+    qty: int,
+) -> str:
+    """A shipment to AE carrying `qty` pieces of the order's line 1 (USD 1,000 each)."""
+    shipment = ok(
+        await client.post(
+            f"{API}/shipments",
+            json={
+                "customer_id": customer,
+                "destination_country": "AE",
+                "origin_country": "IN",
+                "pol": "INNSA",
+                "pod": "AEJEA",
+                "incoterm": "FOB",
+                "incoterm_place": "Nhava Sheva",
+                "payment_method": "advance",
+                "sales_order_id": so["id"],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    line = so["lines"][0]
+    ok(
+        await client.post(
+            f"{API}/shipments/{shipment['id']}/lines",
+            json={
+                "product_id": line["product_id"],
+                "sales_order_line_id": line["id"],
+                "description": "Synthetic encryption module",
+                "hs_code": "8543.70",
+                "quantity": str(qty),
+                "quantity_unit": "C62",
+                "value_amount": f"{qty * 1000}.00",
+                "value_currency": "USD",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    return str(shipment["id"])
+
+
+async def test_a_fully_shipped_line_on_a_used_up_licence_is_ok_on_the_tab(
+    client: httpx.AsyncClient, ws: Workspace, regimes: None
+) -> None:
+    """USD 20,000 left on the licence for the order's 20 x USD 1,000: shipping all 20 uses it
+    up, and the line (nothing left to deliver) stays ok. Shipping 15 of 20 on a licence that 15
+    uses up leaves 5 to deliver: that line is `licence_insufficient`."""
+    customer, so, lic = await drawn_order(client, ws, used="480000")
+    assert ok(await confirm(client, ws, so))["status"] == "confirmed"
+    await clear_declaration(client, ws, await ship_part(client, ws, so, customer, 20))
+    used_up = await read_licence(client, ws, lic["id"])
+    assert (used_up["value_used"], used_up["status"]) == ("500000.0000", "exhausted")
+    tab = await status(client, ws, so)
+    assert [(ln["status"], ln["decision"]["licence_id"]) for ln in tab["lines"]] == [
+        ("ok", lic["id"])
+    ]
+    assert tab["ok"] is True
+
+    customer, part, lic = await drawn_order(client, ws, used="485000")
+    await clear_declaration(client, ws, await ship_part(client, ws, part, customer, 15))
+    assert (await read_licence(client, ws, lic["id"]))["status"] == "exhausted"
+    tab = await status(client, ws, part)
+    assert [ln["status"] for ln in tab["lines"]] == ["licence_insufficient"]
+    assert tab["ok"] is False
