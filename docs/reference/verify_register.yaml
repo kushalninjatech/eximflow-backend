@@ -3743,6 +3743,21 @@ items:
       - {path: app/clients/tracking/shipsgo.py, text: "detects it when"}
       - {path: app/clients/tracking/shipsgo.py, text: "ShipsGo has no bill-of-lading field"}
   # --- end #321 shipsgo
+  # --- #332 drives
+  - id: ENG-COMPOSIO-DRIVES
+    country: global
+    topic: Composio cloud drive toolkits (Google Drive result shapes, OneDrive, Dropbox)
+    assumed: Google Drive tool results carry the new file or folder id as `id`, a listing as `files[]` with `nextPageToken`, and the download as a file object, within three levels of `data`; `fields` is taken as written. OneDrive and Dropbox are not offered until their toolkits' create-folder, upload, list and download steps are checked.
+    used_in: Cloud drives (ADR 0418) — browsing, saving shipment documents and importing files.
+    why: A different result shape fails every save or listing; an unchecked toolkit could upload to the wrong place.
+    source: A live Composio project (Google Drive, OneDrive and Dropbox toolkit pages and a test account).
+    expert: engineer
+    anchors:
+      - {path: app/clients/drives/base.py, text: "Composio's OneDrive"}
+      - {path: app/clients/drives/composio.py, text: "where each tool puts its result"}
+      - {path: docs/adr/0418-*.md, text: "the remaining shape questions"}
+      - {path: docs/adr/0418-*.md, text: "with a live account"}
+  # --- end #332
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

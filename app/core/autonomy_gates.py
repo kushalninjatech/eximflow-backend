@@ -142,6 +142,10 @@ _ROWS: Final = (
         "0.995",
         10,
     ),
+    # --- #332 drives: copies of final documents to the workspace's own drive (ADR 0418). No model
+    # writes anything, so no golden set applies (`0`: any nightly result passes); the evidence is
+    # people approving the saves as proposed.
+    _gate(7, ActionType.SAVE_TO_DRIVE, RecipientClass.OWN_STORAGE, _C, 50, "0.92", "0", 50),
 )
 
 GATES: Final[dict[tuple[ActionType, RecipientClass], Gate]] = {g.key: g for g in _ROWS}

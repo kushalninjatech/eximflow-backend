@@ -95,6 +95,8 @@ class RecipientClass(StrEnum):
     GOVERNMENT = "government"
     NEW_RECIPIENT = "new_recipient"
     OTHER = "other"
+    # --- #332 drives: the workspace's own cloud drive (ADR 0418), not another party.
+    OWN_STORAGE = "own_storage"
 
 
 # Recipient classes that no policy may make automatic.
@@ -162,6 +164,9 @@ class ActionType(StrEnum):
     APPLY_RECORD_CHANGE = "apply_record_change"
     # --- #349 import lc: submitting an LC application commits the credit line (ADR 0397).
     SUBMIT_LC_APPLICATION = "submit_lc_application"
+    # --- #332 drives: copy a shipment's final documents to the workspace's own cloud drive
+    # (ADR 0418). Data leaves EximFlow, so it goes through Approvals and the outbox.
+    SAVE_TO_DRIVE = "save_to_drive"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -266,6 +271,8 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         _spec(
             ActionType.SUBMIT_LC_APPLICATION, sends=False, money=True, decision=True, internal=True
         ),
+        # --- #332 drives: carried out by the drive sender (`approval.save_to_drive` outbox kind).
+        _spec(ActionType.SAVE_TO_DRIVE, sends=False),
     )
 }
 
@@ -383,3 +390,9 @@ class DemotionReason(StrEnum):
     SCAN_BLOCKED = "scan_blocked"
     # Migration 0122: every level raised before gates existed was raised without evidence.
     GATE_RESET = "gate_reset"
+
+
+# --- #332 drives: saving to the workspace's drive is proposed with the documents job (ADR 0418).
+AUTOMATION_ACTIONS[AutomationKey.DOCUMENT_DRAFTING] = AUTOMATION_ACTIONS[
+    AutomationKey.DOCUMENT_DRAFTING
+] | frozenset({ActionType.SAVE_TO_DRIVE})

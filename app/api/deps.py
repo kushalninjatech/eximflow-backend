@@ -4344,6 +4344,56 @@ def get_push_service(
 # --- end #98
 
 
+# --- #332 drives: cloud drives (ADR 0418)
+from app.clients.drives.base import DriveClients  # noqa: E402
+from app.clients.drives.factory import get_drive_clients as _drive_clients  # noqa: E402
+from app.repositories.drive import DriveRepositories  # noqa: E402
+from app.services.drive_service import DriveService, DriveSettings  # noqa: E402
+
+
+def get_drive_clients() -> DriveClients:
+    """Overridden in tests with an in-memory drive."""
+    return _drive_clients()
+
+
+def get_drive_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    composio: ComposioClient = Depends(get_composio_client),
+    drives: DriveClients = Depends(get_drive_clients),
+) -> DriveService:
+    settings = get_settings()
+    return DriveService(
+        ctx,
+        DriveRepositories.on(db),
+        approvals=ApprovalService(ctx, ApprovalRepositories.on(db), settings=approval_settings()),
+        approval_rows=ApprovalRepositories.on(db).approvals,
+        outbox=OutboxRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        access=access,
+        composio=composio,
+        drives=drives,
+        settings=DriveSettings(
+            auth_configs=settings.composio_auth_configs,
+            callback_url=settings.composio_callback_url,
+            document_max_bytes=settings.document_max_bytes,
+        ),
+    )
+
+
+def get_drive_import_service(
+    service: DriveService = Depends(get_drive_service),
+    documents: DocumentRecordService = Depends(get_document_record_service),
+) -> DriveService:
+    """The drive service with the normal document upload path (scan, size cap, versions)."""
+    return service.with_documents(documents)
+
+
+# --- end #332
+
+
 # --- #331 signing (ADR 0362)
 from app.clients.signing.base import PdfSigner  # noqa: E402
 from app.clients.signing.factory import get_pdf_signer  # noqa: E402
