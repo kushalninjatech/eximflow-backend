@@ -39,7 +39,7 @@ uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py -k "[HK]"
 error, so a typo never gives you an empty green run. Cases run in code order, each in its own
 freshly signed-up workspace, so the order doesn't change any result.
 
-Today a full run gives `34 passed`. Each case passes all 17 steps, including step 10c (what
+Today there are eight cases (AE, CA, DE, IN, IT, MX, PL, US), and a full run passes 17 steps per case with no marks. Each case passes every step, including step 10c (what
 the invoice carries); see `ci_checks` below.
 
 ## Add a home country
@@ -136,16 +136,85 @@ nowhere`.
 | Field | Type | Meaning | Example |
 |---|---|---|---|
 | `realisation` | `bool` | The pack tracks realisation of export proceeds. If `False`, the open-book realisation row is refused (2b), the remittance and certificate endpoints refuse (11), and the realisation report is not offered (12). | `True`; DE: `False` (default) |
-| `proceeds` | `Proceeds \| None` | Required exactly when `realisation` is true. It says how the country evidences proceeds. `remittance`: extra fields of each remittance. `allocation`: extra fields per allocation line. `certificate`: a function from `Certificate(invoice_ref, declaration_ref, amount, currency, on)` to the `UploadFile` the country's authority publishes. `certified_stage`: the realisation stage once matched. The defaults are `close_blocker="realisation_certificate"` (what an early close names as missing), `remittances="/irms"` and `certificates="/ebrcs/import"` (the endpoints). | `Proceeds(remittance={"purpose_code": "P0102", …}, allocation={"port_code": "INNSA1"}, certificate=dgft_ebrc_file, certified_stage="ebrc_issued")` |
+| `proceeds` | `Proceeds \| None` | Required exactly when `realisation` is true. It says how the country evidences proceeds: see [`Proceeds`](#proceeds-how-a-country-evidences-export-proceeds) below. | `Proceeds(open_book=OpenBookStage("Bank advice", "bank_advice", reference_prefix="FIRA"), remittance={"purpose_code": "P0102", …}, allocation={"port_code": "INNSA1"}, certificate=dgft_ebrc_file, certified_stage="ebrc_issued")` |
 | `incentives` | `tuple[Incentive, ...]` | Export incentives claimed on the declaration, each `Incentive(programme, expected_amount, facts, credit_ref, close_blocker="incentive_claims")`. The amount is in the base currency, and `facts` are the declaration facts that make it eligible. The claim must be `eligible`; the early close names `close_blocker`; then the claim goes claimed → received with `credit_ref`. Empty: `GET /incentives` lists nothing. | `(Incentive("RODTEP", "8715.00", {"rodtep_claimed": True}, "SYN-SCRIP-1"), …)`; DE: `()` (default) |
 
-Step 11 has four forms, and `test_cases.py` covers the two that IN and DE don't run:
+#### `Proceeds`: how a country evidences export proceeds
+
+A country's realisation process has three independent optional parts. Step 11 has one branch
+per part, so a country combines the parts it has, and needs no new branch:
+
+- **remittance messages** (India's IRMs): `remittance`, with `allocation`;
+- **stages a person records** with a reference (South Africa's authorised dealer reference):
+  `recorded_stages`;
+- **a certificate file** (India's e-BRC): `certificate`.
+
+| Field | Type | Meaning | Example |
+|---|---|---|---|
+| `open_book` | `OpenBookStage` | **Required.** The stage step 2b's open-book realisation row is at (see below). | `OpenBookStage("Bank advice", "bank_advice", reference_prefix="FIRA")` |
+| `certified_stage` | `str` | **Required.** The realisation's last stage once complete: the certificate's stage, or the last recorded stage. Step 11 ends with every record `("complete", certified_stage)`. | `"ebrc_issued"`; ZA: `"proceeds_sold_or_cfc"` |
+| `remittance` | `Mapping[str, str] \| None` | The extra fields of each remittance message (purpose code, bank, branch). Step 11 records one per payment at `remittances` and maps it to the invoice and the declaration. **`None`: the pack has no remittance messages, and step 11 asserts the endpoint refuses (422 `remittances_not_in_pack`).** | `{"purpose_code": "P0102", "bank_code": BANK_CODE, "branch_code": "1234567"}`; ZA: `None` (default) |
+| `allocation` | `Mapping[str, str]` | Extra fields on each allocation line (port code). Needs a `remittance`. | `{"port_code": "INNSA1"}`; default `{}` |
+| `certificate` | `Callable[[Certificate], UploadFile] \| None` | A function from `Certificate(invoice_ref, declaration_ref, amount, currency, on)` to the `UploadFile` the country's authority publishes. Step 11 imports it at `certificates` and expects it matched. **`None`: the pack has no certificate, and step 11 asserts the import refuses (422 `certificates_not_in_pack`).** | `dgft_ebrc_file`; ZA: `None` (default) |
+| `recorded_stages` | `tuple[RecordedStage, ...]` | The stages a person records, in order, on each of the shipment's realisation records (`POST /realisations/{id}/stages` as finance, with `If-Match`, no `occurred_on`: the company's own today). **Empty: nothing is recorded by hand.** | `()` (default); ZA: `(RecordedStage("proceeds_sold_or_cfc", "SYN-AD-ZA"),)` |
+| `close_blocker` | `str` | What an early close names as missing until the realisation is complete. | `"realisation_certificate"` (default, for every pack) |
+| `remittances` | `str` | The endpoint recording a remittance (or refusing one). | `"/irms"` (default) |
+| `certificates` | `str` | The endpoint importing the certificate file (or refusing one). | `"/ebrcs/import"` (default) |
+
+The case is refused when it is built if the parts are inconsistent: `allocation` without a
+`remittance`; no remittance, no certificate and no recorded stage (the record could never
+complete); no certificate and a last recorded stage other than `certified_stage`; a recorded
+stage equal to `open_book.code`; a stage recorded twice.
+
+`OpenBookStage(written, code, reference_prefix=None)`: the stage an open-book realisation row
+names (step 2b). The register must then show the entry at that stage.
+
+| Field | Type | Meaning | Example |
+|---|---|---|---|
+| `written` | `str` | The stage as a spreadsheet writes it (the import matches a stage's code or name, ignoring case, accents and punctuation). | `"Bank advice"`; ZA: `"Export proceeds received"` |
+| `code` | `str` | The pack stage the import resolves it to. It can't be the pack's last stage (a complete entry isn't open). | `"bank_advice"`; ZA: `"proceeds_received"` |
+| `reference_prefix` | `str \| None` | The prefix of the row's stage reference (`<prefix>-<CC>-OB1`). `None`: the row has no stage reference, as for the payment stage. | `"FIRA"`; ZA: `None` |
+
+`RecordedStage(stage, reference)`: a stage a person records on each realisation record in step 11.
+
+| Field | Type | Meaning | Example |
+|---|---|---|---|
+| `stage` | `str` | The pack's stage code. The record must reach it. | `"proceeds_sold_or_cfc"` |
+| `reference` | `str` | The document's reference; the step sends `<reference>-<n>` for the n-th record (1-based). | `"SYN-AD-ZA"` |
+
+IN (remittances and a certificate):
+
+```python
+# in the case: PackCase(…, proceeds=…)
+proceeds = Proceeds(
+    open_book=OpenBookStage("Bank advice", "bank_advice", reference_prefix="FIRA"),
+    remittance={"purpose_code": "P0102", "bank_code": BANK_CODE, "branch_code": "1234567"},
+    allocation={"port_code": "INNSA1"},
+    certificate=dgft_ebrc_file,
+    certified_stage="ebrc_issued",
+)
+```
+
+ZA-style (recorded stages; ADR 0331): the payment match records `proceeds_received`, then a
+person records `proceeds_sold_or_cfc` with the authorised dealer's reference. Step 11 asserts
+the remittance and certificate endpoints refuse.
+
+```python
+# in the case: PackCase(…, proceeds=…)
+proceeds = Proceeds(
+    open_book=OpenBookStage("Export proceeds received", "proceeds_received"),
+    recorded_stages=(RecordedStage("proceeds_sold_or_cfc", "SYN-AD-ZA"),),
+    certified_stage="proceeds_sold_or_cfc",
+)
+```
+
+Step 11 has four forms, and `test_cases.py` covers the ones that IN and DE don't run:
 
 | Realisation | Incentives | Step 11 |
 |---|---|---|
 | no | no | The not-required form (`not_required` is required, see step marks), as in DE. |
 | no | yes | The remittance and certificate endpoints refuse, the claims are made, the early close names the claims, and the credits come in. |
-| yes | no | The remittances are mapped, `GET /incentives` is empty, the early close names the certificate, and the certificate is matched. |
+| yes | no | The remittances are mapped (or refused), `GET /incentives` is empty, the early close names the certificate, the recorded stages are recorded, and the certificate is matched (or refused). `test_cases.py` covers both the IN-style and the ZA-style proceeds. |
 | yes | yes | All of it, as in IN. |
 
 ### What the invoice carries (step 10c) and pack facts (step 7)
@@ -203,6 +272,5 @@ literal in place.
 |---|---|---|
 | Step 2 `counterparts` | The carrier's country `"Denmark"` | The shipping line is abroad for every exporter; this isn't the home country's data. |
 | Step 2 `party_rows` | `FILLER_COUNTRIES` (Germany, India, USA, …) and the filler `default_currency` cycle (EUR, USD, INR) | These are filler parties. `open_buyer` must name one of them in a country other than home; each country's ticket checks that it exists. |
-| Step 2b `realised` row | `"Bank advice"` stage, `FIRA-…` reference, declaration `7712345`, expected stage `bank_advice` | This is IN's open-book realisation row. DE only needs it refused. A second realisation country moves it onto `Proceeds`. |
-| Step 11 `no_realisation_regime` | Refusal probe body `purpose_code: "P0102"`, `bank_code: "X"` | The step asserts the refusal (`remittances_not_in_pack`); the body only has to be a well-formed remittance. |
+| Step 11 `refuse_remittances` | Refusal probe body `purpose_code: "P0102"`, `bank_code: "X"` | The step asserts the refusal (`remittances_not_in_pack`); the body only has to be a well-formed remittance. |
 | Step 11 | `j.records["ebrc"]`, `"inward_remittance"`, `"realisation_certificate"` subject types | These are the product's record names, not the country's. |

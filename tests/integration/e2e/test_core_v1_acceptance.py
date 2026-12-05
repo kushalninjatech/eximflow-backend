@@ -68,6 +68,7 @@ from tests.integration.e2e.acceptance.case import (
     REMITTANCES,
     Certificate,
     ChecklistItem,
+    OpenBookStage,
     PackCase,
     pack_fact_problems,
 )
@@ -711,6 +712,26 @@ def day_first(offset: int) -> str:
     return f"{TODAY + timedelta(days=offset):%d/%m/%Y}"
 
 
+# The open-book realisation row of a case without a realisation regime: the import refuses it
+# with `invoice_direction` before reading the stage, so the stage only has to be present.
+NO_REGIME_OPEN_BOOK = OpenBookStage("Bank advice", "bank_advice", "FIRA")
+
+
+def open_book_realisation(case: PackCase) -> tuple[dict[str, str], str | None]:
+    """Step 2b's open-book realisation row, at the case's open-book stage, and the stage the
+    register then shows (None: the pack has no realisation regime and refuses the row)."""
+    code = case.code
+    stage = case.proceeds.open_book if case.proceeds is not None else NO_REGIME_OPEN_BOOK
+    row = {"invoice_number": f"OB-INV-{code}-1", "realised_amount": "1000.00",
+           "realised_on": day_first(-5), "payment_reference": f"SWIFT-{code}-OB1",
+           "realisation_stage": stage.written}  # fmt: skip
+    if stage.reference_prefix is not None:
+        row["stage_reference"] = f"{stage.reference_prefix}-{code}-OB1"
+    row |= {"stage_date": day_first(-4), "declaration_number": "7712345",
+            "declaration_date": day_first(-13)}  # fmt: skip
+    return row, stage.code if case.proceeds is not None else None
+
+
 @packs()
 async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey: Journey) -> None:
     """The open book a new workspace starts with, through the wizard's open-balance kinds (ADRs
@@ -750,7 +771,8 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
         {"invoice_number": invoice, "buyer": buyer, "order_number": order,
          "shipment_number": shipment, "currency": "USD", "invoice_date": day_first(-10),
          "due_date": day_first(20), "invoice_amount": "3300.00", "outstanding_amount": "2300.00",
-         "fx_rate": case.fx_rate},
+         # A USD company has no rate to give for a USD invoice (the import refuses one).
+         **({"fx_rate": case.fx_rate} if case.base_currency != "USD" else {})},
     ], as_="finance", created=1)  # fmt: skip
     [lc_row] = await import_open(api, "open_lcs", [
         {"lc_number": lc, "applicant": buyer, "issuing_bank": "Synthetic Handelsbank AG",
@@ -760,11 +782,7 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
          "drawn_amount": "3300.00", "settled_amount": "1000.00", "lc_status": "Accepted",
          "order_number": order},
     ], as_="operations", created=1)  # fmt: skip
-    realised = {"invoice_number": invoice, "realised_amount": "1000.00",
-                "realised_on": day_first(-5), "payment_reference": f"SWIFT-{code}-OB1",
-                "realisation_stage": "Bank advice", "stage_reference": f"FIRA-{code}-OB1",
-                "stage_date": day_first(-4), "declaration_number": "7712345",
-                "declaration_date": day_first(-13)}  # fmt: skip
+    realised, open_stage = open_book_realisation(case)
     if case.realisation:
         await import_open(api, "open_realisations", [realised], as_="finance", created=1)
     else:
@@ -793,7 +811,7 @@ async def test_step_02b_import_the_open_book(client: httpx.AsyncClient, journey:
     open_entries = [r for r in register["items"] if r["invoice_ref"] == invoice]
     if case.realisation:
         [entry] = open_entries
-        assert entry["current_stage"] == "bank_advice"
+        assert entry["current_stage"] == open_stage
     else:
         assert open_entries == []
     j.ids["open_invoice"] = invoice
@@ -879,13 +897,14 @@ async def test_step_03_enquiry_cost_sheet_quotation_emailed_and_revised(
     api = Api(client, j)
     case = j.case
 
-    # Today's rate for costing (finance keeps the rates).
-    await api.post(
-        "/fx-rates",
-        {"base": "USD", "quote": case.base_currency, "rate": case.fx_rate,
-         "rate_date": TODAY.isoformat()},
-        as_="finance", code=201,
-    )  # fmt: skip
+    # Today's rate for costing (finance keeps the rates); none when the base currency is USD.
+    if case.base_currency != "USD":
+        await api.post(
+            "/fx-rates",
+            {"base": "USD", "quote": case.base_currency, "rate": case.fx_rate,
+             "rate_date": TODAY.isoformat()},
+            as_="finance", code=201,
+        )  # fmt: skip
 
     # ---- the enquiry (ENQ-02)
     enquiry = await api.post(
@@ -1875,28 +1894,38 @@ def step_11_has_nothing_to_do(case: PackCase) -> bool:
     return not case.realisation and not case.incentives
 
 
+async def refuse_remittances(api: Api, j: Journey, url: str) -> None:
+    """The pack has no remittance messages: the remittance endpoint refuses a well-formed one."""
+    refused = await api.raw(
+        "POST", url,
+        {"reference": f"SYNIRM-{j.case.code}-1", "remittance_date": TODAY.isoformat(),
+         "currency": "USD", "amount": "1.00", "purpose_code": "P0102", "bank_code": "X",
+         "branch_code": "Y"},
+        as_="finance",
+    )  # fmt: skip
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["details"]["code"] == "remittances_not_in_pack"
+
+
+async def refuse_certificates(api: Api, j: Journey, url: str) -> None:
+    """The pack has no realisation certificate: the certificate import refuses a file."""
+    no_certificates = await api.client.post(
+        f"{API}{url}",
+        files={"file": ("ebrc.json", io.BytesIO(b"[]"), "application/octet-stream")},
+        headers=j.h("finance"),
+    )
+    assert no_certificates.status_code == 422, no_certificates.text
+    assert no_certificates.json()["details"]["code"] == "certificates_not_in_pack"
+
+
 async def no_realisation_regime(api: Api, j: Journey, pack: dict[str, Any]) -> None:
     """Nothing to realise here: the pack has no regime, the remittance and certificate screens
     refuse, nothing is pending."""
     fin = "finance"
     assert pack["realisation"] is None
     assert pack["remittance"] is None
-    refused = await api.raw(
-        "POST", REMITTANCES,
-        {"reference": f"SYNIRM-{j.case.code}-1", "remittance_date": TODAY.isoformat(),
-         "currency": "USD", "amount": "1.00", "purpose_code": "P0102", "bank_code": "X",
-         "branch_code": "Y"},
-        as_=fin,
-    )  # fmt: skip
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["details"]["code"] == "remittances_not_in_pack"
-    no_certificates = await api.client.post(
-        f"{API}{CERTIFICATES}",
-        files={"file": ("ebrc.json", io.BytesIO(b"[]"), "application/octet-stream")},
-        headers=j.h(fin),
-    )
-    assert no_certificates.status_code == 422, no_certificates.text
-    assert no_certificates.json()["details"]["code"] == "certificates_not_in_pack"
+    await refuse_remittances(api, j, REMITTANCES)
+    await refuse_certificates(api, j, CERTIFICATES)
     sid = j.ids["shipment"]
     assert (await api.get(f"/realisations?shipment_id={sid}", as_=fin))["items"] == []
 
@@ -1952,32 +1981,41 @@ async def test_step_11_irm_ebrc_incentives_recorded_and_the_shipment_closed(
 
 async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
     """Step 11 where the pack has a realisation regime, incentives, or both: the remittances
-    mapped, the claims made, an early close refused, the certificate matched, the credits in."""
+    mapped, the claims made, an early close refused, the stages a person records recorded, the
+    certificate matched, the credits in. Each part of the case's proceeds the pack lacks (no
+    remittance messages, no certificate) is asserted refused instead."""
     fin, sid, case = "finance", j.ids["shipment"], j.case
     decl = await api.get(f"/customs-declarations/{j.ids['declaration']}", as_=fin)
     decl_ref, decl_date = decl["number"], decl["declaration_date"]
 
     # ---- the remittances (IRMs in India) mapped to the invoice and the declaration
-    if case.proceeds is None:
+    proceeds = case.proceeds
+    if proceeds is None:
         await no_realisation_regime(api, j, pack)
     else:
-        for key, amount in (
-            ("advance_payment", ADVANCE),
-            ("balance_payment", BALANCE - BANK_CHARGES),
-        ):
+        # No remittance messages (South Africa): the endpoint refuses, nothing is mapped.
+        remittance = proceeds.remittance
+        if remittance is None:
+            await refuse_remittances(api, j, proceeds.remittances)
+        payments = (
+            (("advance_payment", ADVANCE), ("balance_payment", BALANCE - BANK_CHARGES))
+            if remittance is not None
+            else ()
+        )
+        for key, amount in payments:
             made = await api.post(
-                case.proceeds.remittances,
+                proceeds.remittances,
                 {"reference": f"SYNIRM{uuid.uuid4().hex[:10].upper()}",
                  "remittance_date": TODAY.isoformat(), "currency": "USD",
-                 "amount": f"{amount:.2f}", **case.proceeds.remittance,
+                 "amount": f"{amount:.2f}", **(remittance or {}),
                  "payment_id": j.ids[key], "customer_id": j.ids["buyer"]},
                 as_=fin, code=201,
             )  # fmt: skip
             mapped = await api.post(
-                f"{case.proceeds.remittances}/{made['id']}/allocations",
+                f"{proceeds.remittances}/{made['id']}/allocations",
                 {"lines": [{"amount": f"{amount:.2f}", "invoice_id": j.ids["invoice"],
                             "declaration_ref": decl_ref, "declaration_date": decl_date,
-                            **case.proceeds.allocation}]},
+                            **proceeds.allocation}]},
                 as_=fin, version=made["version"],
             )  # fmt: skip
             assert mapped["status"] == "allocated"
@@ -2005,13 +2043,32 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
     r = await close(api, sid)
     assert r.status_code == 409
     missing = r.json()["details"]["missing"]
-    expected = {case.proceeds.close_blocker} if case.proceeds is not None else set()
+    expected = {proceeds.close_blocker} if proceeds is not None else set()
     expected |= {i.close_blocker for i in case.incentives}
     assert expected <= set(missing)
 
+    # ---- the stages a person records on each realisation record, with the document's
+    # reference (the authorised dealer's in South Africa); the company's own today
+    if proceeds is not None and proceeds.recorded_stages:
+        register = await api.get("/realisations", as_=fin, shipment_id=sid)
+        assert register["items"]
+        for n, record in enumerate(register["items"], start=1):
+            version = record["version"]
+            for recorded in proceeds.recorded_stages:
+                reached = await api.post(
+                    f"/realisations/{record['id']}/stages",
+                    {"stage": recorded.stage, "reference": f"{recorded.reference}-{n}"},
+                    as_=fin, version=version,
+                )  # fmt: skip
+                assert reached["current_stage"] == recorded.stage, reached
+                version = reached["version"]
+            j.records[f"realisation_{n}"] = ("realisation_record", record["id"])
+
     # ---- the realisation certificate (the e-BRC data file from DGFT), imported and matched
-    if case.proceeds is not None:
-        file = case.proceeds.certificate(
+    if proceeds is not None and proceeds.certificate is None:
+        await refuse_certificates(api, j, proceeds.certificates)
+    elif proceeds is not None and proceeds.certificate is not None:
+        file = proceeds.certificate(
             Certificate(
                 invoice_ref=j.ids["invoice_ref"],
                 declaration_ref=decl_ref,
@@ -2020,13 +2077,14 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
                 on=TODAY,
             )
         )
-        result = await api.upload(case.proceeds.certificates, file.name, file.content,
+        result = await api.upload(proceeds.certificates, file.name, file.content,
                                   file.media_type, as_=fin)  # fmt: skip
         assert (result["matched"], result["unmatched"]) == (1, 0)
         j.records["ebrc"] = ("realisation_certificate", result["created"][0]["id"])
+    if proceeds is not None:
         register = await api.get("/realisations", as_=fin, shipment_id=sid)
         assert {(r["status"], r["current_stage"]) for r in register["items"]} == {
-            ("complete", case.proceeds.certified_stage)
+            ("complete", proceeds.certified_stage)
         }
 
     # ---- the credits in (the RoDTEP scrip and the IGST refund scroll in India)
