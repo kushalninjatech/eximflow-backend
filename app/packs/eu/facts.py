@@ -50,6 +50,7 @@ EXPORT_LEGEND: Final = "VAT exempt – export, Article 146(1)(a) Directive 2006/
 INTRA_EU_LEGEND: Final = "VAT exempt – intra-Community supply, Article 138(1) Directive 2006/112/EC"  # noqa: RUF001
 # Proof of export and of intra-Community dispatch (#514), all read 2026-12-05.
 VAT_DIRECTIVE_READ: Final = f"{VAT_DIRECTIVE} (art. 131, art. 146(1)(a); read 2026-12-05)"
+VAT_DIRECTIVE_INTRA_READ: Final = f"{VAT_DIRECTIVE} (art. 131, art. 138; read 2026-12-05)"
 UCC_IA: Final = (
     "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX:02015R2447-20260701 "
     "(Implementing Regulation (EU) 2015/2447 art. 334(1), art. 335, consolidated 01.07.2026; "
@@ -148,7 +149,7 @@ TAX_TREATMENTS: Final = (
             consequence=None,
             provenance=to_verify(
                 REG_2018_1912,
-                VAT_DIRECTIVE_READ,
+                VAT_DIRECTIVE_INTRA_READ,
                 what=(
                     "Art. 45a of Regulation 282/2011 (applies from 1 Jan 2020, Reg. 2018/1912 "
                     "art. 2): two non-contradictory items of category (a) (a signed CMR, a bill "

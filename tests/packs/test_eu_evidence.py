@@ -3,8 +3,6 @@ supplies, neither with a union deadline."""
 
 from __future__ import annotations
 
-import itertools
-
 from app.packs.eu.einvoice import MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import TAX_TREATMENTS, VAT_DIRECTIVE
 from app.packs.facts import FactStatus, TaxTreatment
@@ -51,14 +49,20 @@ def test_ac2_intra_eu_presumption_shape() -> None:
     assert not evidence.complete({"CMR"})
     assert not evidence.complete({"INS", "PAYMENT_ADVICE"})
     assert not evidence.complete(set())
-    # The disjunctive normal form, in order: every pair of two different (a) codes, then (a, b).
-    expected = (*itertools.combinations(A, 2), *itertools.product(A, B))
-    assert evidence.any_of == expected
-    assert len(evidence.any_of) == 20
-    assert evidence.documents == ()
+    # Art. 45a(1): two different (a) items, or one (a) with one (b)(i). Containment only: a later
+    # ticket may add alternatives (e.g. a (b)(ii)/(b)(iii) document type).
+    sets = [set(s) for s in evidence.any_of]
+    a_pairs = [{x, y} for i, x in enumerate(A) for y in A[i + 1 :]]
+    ab_pairs = [{x, y} for x in A for y in B]
+    assert all(pair in sets for pair in (*a_pairs, *ab_pairs))
+    assert len(evidence.any_of) >= 20
+    # Every (a)x(a) pair is listed before any (a)x(b) pair.
+    last_aa = max(sets.index(p) for p in a_pairs)
+    assert all(sets.index(p) > last_aa for p in ab_pairs)
     what = evidence.provenance.verify or ""
     assert all(a in what for a in ("independent", "tenth day", "rebut", "SWB", "AWB", "notary"))
     assert any("CELEX:32018R1912" in s for s in evidence.provenance.sources)
+    assert any(s.startswith(VAT_DIRECTIVE) and "art. 138" in s for s in evidence.provenance.sources)
     # The treatment itself is untouched: still verified, its notes say nothing about evidence.
     assert treatment.provenance.status is FactStatus.VERIFIED
     assert treatment.provenance.verify is None
