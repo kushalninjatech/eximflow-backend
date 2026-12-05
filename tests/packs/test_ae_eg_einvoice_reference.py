@@ -61,7 +61,8 @@ def test_ac2_eg_label_and_pattern() -> None:
 @pytest.mark.parametrize(
     ("country", "code", "label", "good", "bad"),
     [
-        ("AE", "UAE_E_INVOICE", "UUID (BTAE-07)", "19e2c9a3-b000-4fb0-9bd5-a9c4ebda2358", None),
+        # AE: label only, no pattern (PINT AE states no format), so any non-empty value passes.
+        ("AE", "UAE_E_INVOICE", "UUID (BTAE-07)", "ASP-REF-0001", None),
         ("EG", "ETA_E_INVOICE", "ETA UUID", ETA_SAMPLE, RECEIPT_UUID),
     ],
 )
