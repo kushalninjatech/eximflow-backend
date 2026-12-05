@@ -83,6 +83,7 @@ class ShareLinkService:
         permissions: frozenset[Permission],
         policy: AccessPolicy | None = None,
         web_app_url: str,
+        send_gate: EInvoiceSendGate | None = None,
     ) -> None:
         self._ctx = ctx
         self._links = links
@@ -91,6 +92,8 @@ class ShareLinkService:
         self._permissions = permissions
         self._policy = policy if policy is not None else AccessPolicy.build(permissions)
         self._web_app_url = web_app_url
+        # The e-invoice send gate (#496) defaults to one on the repository's own session.
+        self._send_gate = send_gate
 
     @property
     def _user(self) -> uuid.UUID:
@@ -194,7 +197,7 @@ class ShareLinkService:
 
         # An invoice in scope of e-invoicing is shared only with its reference (#496, ADR 0453):
         # after every check above, before the token exists.
-        gate = EInvoiceSendGate(self._links.db)
+        gate = self._send_gate or EInvoiceSendGate(self._links.db)
         if document_ids:
             await gate.require_documents(document_ids)
         else:
