@@ -158,7 +158,6 @@ class SupportedLanguageRead(BaseModel):
     "/languages",
     response_model=list[SupportedLanguageRead],
     summary="Languages EximFlow speaks: API messages and generated documents",
-    openapi_extra=screens("SH-07"),
 )
 async def list_supported_languages(response: Response) -> list[SupportedLanguageRead]:
     """English first. A member's profile language (`PATCH /me`) picks the API language; without
