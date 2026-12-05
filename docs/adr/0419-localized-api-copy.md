@@ -35,10 +35,14 @@ call sites (`copy.ORDERS["requirement_not_found"]`) to pass a language was not a
    problem+json answered in another language than English gets the translated `title` (the
    `PROBLEM_TITLES` group, keyed by the `type` slug) and `"lang": "<code>"`; `type`, `status` and
    every `code` never change (clients key on codes). An English problem is byte-identical to
-   before: no `lang` member.
+   before: no `lang` member, so a missing `lang` means English (a deliberate deviation from the
+   ticket's contract, for AC6). `lang` names the response's language (as `Content-Language`
+   does): the title is always translated, but a `detail` from a group without a catalog yet is
+   still English. Every response also carries `Vary: Accept-Language`; a 500 built by
+   Starlette's outermost error middleware is outside the language scope (English, no headers).
 5. **Notifications** are rendered per recipient inside `copy_language(member.language)` (title,
-   body, email footer), so a member reads their own language and never the actor's. `Member`
-   carries the profile language.
+   body, email footer), so a member reads their own language and never the actor's; the daily
+   digest email (subject, intro, footer) likewise. `Member` carries the profile language.
 6. **Catalogs are read once and frozen** (`install()` from `create_app`/the middleware); no file
    is read per request. Validation (start-up and `tests/core/test_copy_catalogs.py`): every key
    exists in English with the same shape and the same `{placeholders}`; values are non-empty
@@ -60,7 +64,9 @@ call sites (`copy.ORDERS["requirement_not_found"]`) to pass a language was not a
   option maps in `app/core/reports.py`) stay English. They are not in the first catalogs.
 - Text a request *stores* (activity lines, validation results kept on a record) is written in the
   request's language once that group has a catalog. The first catalogs are error and notification
-  groups; a group whose text is stored for others should store codes, or use `group.english(key)`.
+  groups; a group whose text is stored for others should store codes, or use
+  `localization.english(group, key)` (the notification-preferences audit summary does).
 - Timer handlers that render one notification text for many recipients (`scrip_timers`,
   `guarantee_timers`, `facility_timers`, `case_timers`, `job_work_service`) run outside requests
-  and stay English until they render per recipient like `notification_rules.produce`.
+  and stay English until they render per recipient like `notification_rules.produce` (follow-up
+  #571).

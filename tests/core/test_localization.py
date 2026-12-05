@@ -272,6 +272,53 @@ async def test_a_route_that_sets_content_language_keeps_it() -> None:
     assert r.headers.get_list("content-language") == ["ar"]
 
 
+async def test_every_response_varies_on_accept_language_once() -> None:
+    from fastapi import Response
+
+    app = _app()
+
+    @app.get("/cors-like")
+    async def cors_like() -> Response:
+        return Response(b"x", headers={"Vary": "Origin"})
+
+    @app.get("/already")
+    async def already() -> Response:
+        return Response(b"x", headers={"Vary": "accept-language"})
+
+    assert (await _get(app, "/ok")).headers.get_list("vary") == ["Accept-Language"]
+    missing = await _get(app, "/requirements/missing", {"Accept-Language": "es"})
+    assert missing.headers.get_list("vary") == ["Accept-Language"]
+    assert (await _get(app, "/cors-like")).headers.get_list("vary") == ["Origin, Accept-Language"]
+    assert (await _get(app, "/already")).headers.get_list("vary") == ["accept-language"]
+
+
+def test_english_reads_english_whatever_the_language() -> None:
+    """For stored, shared text (audit summaries): `english(group, key)`."""
+    with copy_language("es"):
+        assert copy.NOTIFICATIONS["preferences_updated"] != "Notification preferences updated"
+        assert (
+            localization.english(copy.NOTIFICATIONS, "preferences_updated")
+            == "Notification preferences updated"
+        )
+        assert localization.english({"k": "plain"}, "k") == "plain"
+
+
+@pytest.mark.parametrize(
+    ("text", "forbidden"),
+    [
+        ("وكيل", True),
+        ("الوكيل", True),
+        ("والوكيل", True),
+        ("للوكيل", True),
+        ("الوكلاء", True),
+        ("توكيل رسمي", False),  # a power of attorney: a legitimate trade term
+        ("التوكيل", False),
+    ],
+)
+def test_the_arabic_wording_check_matches_whole_words_only(text: str, forbidden: bool) -> None:
+    assert bool(localization.FORBIDDEN_WORDS.search(text)) is forbidden
+
+
 # ---------------------------------------------------------------- AC4 (renderer)
 
 

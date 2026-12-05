@@ -41,8 +41,12 @@ REVIEW_MARKER: Final = "review: pending-native-speaker"
 _PACKAGE: Final = "app.core.copy_catalogs"
 _LANGUAGE_DIR = re.compile(r"^[a-z]{2,3}$")
 _GROUP_FILE = re.compile(r"^(_?[A-Z][A-Z0-9_]*)\.yaml$")
-# Never "agent" in any language (hard rule 7): agent/agents/agente/agentes, and the Arabic words.
-FORBIDDEN_WORDS: Final = re.compile(r"\bagent\w*|وكيل|وكلاء", re.IGNORECASE)
+# Never "agent" in any language (hard rule 7): agent/agents/agente/agentes, and the Arabic words
+# (وكيل, وكلاء) as words of their own: with the attached prefixes (و ف ب ل ك, ال, لل) and any
+# suffix, but not inside another word (توكيل, a power of attorney, is a legitimate trade term).
+FORBIDDEN_WORDS: Final = re.compile(
+    r"\bagent\w*|(?<!\w)[وفبلك]?(?:ال|لل)?(?:وكيل|وكلاء)", re.IGNORECASE
+)
 
 type Catalogs = Mapping[str, Mapping[str, Mapping[str, Any]]]
 
@@ -330,6 +334,14 @@ class LocalizedGroup[V](dict[str, V]):
 
     def __reduce__(self) -> tuple[Any, ...]:
         return (LocalizedGroup, (self.name, dict(dict.items(self))))
+
+
+def english[V](group: Mapping[str, V], key: str) -> V:
+    """`group[key]` in English whatever the current language: for text stored where everyone
+    reads it (audit summaries, activity lines). Works on a plain dict too."""
+    if isinstance(group, LocalizedGroup):
+        return cast("V", group.english(key))
+    return group[key]
 
 
 def localize_groups(namespace: dict[str, Any]) -> list[str]:

@@ -150,3 +150,5 @@ def test_install_validates_every_catalog_and_wraps_late_groups() -> None:
         assert isinstance(copy.ZZ_LATE_GROUP, LocalizedGroup)  # type: ignore[attr-defined]
     finally:
         del copy.ZZ_LATE_GROUP  # type: ignore[attr-defined]
+        localization._GROUPS.pop("ZZ_LATE_GROUP", None)
+    assert "ZZ_LATE_GROUP" not in localization.registered_groups()
