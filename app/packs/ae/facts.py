@@ -43,7 +43,7 @@ E_INVOICE: Final = (
                 starts=date(2027, 1, 1),
                 scope=(
                     "Businesses with revenue of AED 50 million or more (Accredited Service "
-                    "Provider appointed by 31 Jul 2026)"
+                    "Provider appointed by 30 Oct 2026)"
                 ),
                 threshold=Decimal("50000000"),
                 currency="AED",
@@ -58,16 +58,21 @@ E_INVOICE: Final = (
             EInvoicePhase(starts=date(2027, 10, 1), scope="Government entities"),
         ),
         notes=(
-            "Ministerial Decisions 243 and 244 of 2025: every business transaction of a person "
-            "doing business in the State, exports included; voluntary use and a pilot from "
-            "1 Jul 2026.",
+            "Ministerial Decisions 243 and 244 of 2025 as amended by Decisions 66 and 197 of "
+            "2026: every business transaction of a person doing business in the State, exports "
+            "included; voluntary use and a pilot from 1 Jul 2026.",
             "Excluded: sovereign government activity, airline passenger tickets and EMDs, airline "
-            "air waybills (for 24 months), and exempt or zero-rated financial services; B2C-only "
-            "businesses wait for a later decision.",
+            "air waybills (for 24 months), exempt or zero-rated financial services, and "
+            "transactions between members of the same tax group (for 24 months from "
+            "1 Jan 2027); B2C transactions and B2C-only businesses wait for a later decision.",
+            "Issue and transmit within 14 business days of the transaction (the VAT Law's "
+            "timeline applies to registrants); keep records for the Tax Procedures Law period.",
         ),
         provenance=verified(
             "https://mof.gov.ae/wp-content/uploads/2025/09/Ministerial-Decision-no.-243-of-2025-on-the-Electronic-Invoicing-System.pdf",
             "https://mof.gov.ae/wp-content/uploads/2025/09/Ministerial-Decision-No.-244-of-2025-on-the-Implementation-of-the-Electronic-Invoicing-System.pdf",
+            "https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf",
+            "https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf",
         ),
     ),
 )
@@ -365,17 +370,13 @@ CUSTOMS_VALUE_RULES: Final = (
 
 # --- #126 UAE VAT on exports: the zero rate for exported goods and its 90-day evidence. Every
 # fact is to verify until an expert signs it off (TICKET_STANDARD §10); each cites the source URL
-# and the date it was read. The e-invoice scheme (`E_INVOICE`, verified on Ministerial Decisions
-# 243 and 244 of 2025) is unchanged: its implementation dates and AED thresholds match art. 5 of
-# Decision 244 as read on the date above.
-# TODO(verify): Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider
-# appointment for revenue of AED 50 million or more to 30 Oct 2026 (go-live 1 Jan 2027 unchanged)
-# and Ministerial Decision No. 197 of 2026 (in force 1 Oct 2026) amends Decision 243's exclusions
-# (adds same-tax-group transactions for 24 months from 1 Jan 2027) and storage; the verified
-# UAE_E_INVOICE phase scope and notes still say 31 Jul 2026 and the 2025 exclusions, so an expert
-# updates that verified row (raised with the owner on #126; ticket §11). Both read 2026-12-04:
-# https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf
-# https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf
+# and the date it was read. The e-invoice scheme (`E_INVOICE`) is verified on Ministerial
+# Decisions 243 and 244 of 2025 as amended by Decision 66 of 2026 (ASP appointment for revenue of
+# AED 50 million or more by 30 Oct 2026; go-live 1 Jan 2027 unchanged) and Decision 197 of 2026
+# (in force 1 Oct 2026: same-tax-group transactions excluded for 24 months from 1 Jan 2027,
+# 14 business days to issue, storage no longer tied to the State). Re-read against the Ministry's
+# published texts and its Electronic Invoicing Guidelines v2.1 (25 Nov 2026) on 2026-12-05;
+# owner decision on #126.
 
 VAT_LAW_EXPORT_READ: Final = (
     f"Federal Decree-Law No. 8 of 2017 (VAT) as amended, arts. 3 (5% standard rate) and 45(1) "
