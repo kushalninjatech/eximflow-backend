@@ -12,7 +12,7 @@ The rule behind everything here: **the ticket is the prompt.** An agent (usually
 |---|---|---|
 | **Owner** | Decides product scope, countries, pricing, paid services; approves promotion to `main` | — |
 | **Orchestrator** (lead session, strongest model) | Writes epics and tickets; reserves migration ids and ADR numbers; owns the single-writer files (§5); dispatches agents; pushes branches; opens PRs; reviews; merges to `dev`; promotes `dev → stage → main` | Leaves a ticket ambiguous; merges without the evidence in §8 |
-| **Agent** (Sonnet by default; Opus for tickets labelled `model:opus` or `risk:high`, ADR 0250 decision 10) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Pushes, merges, rebases, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
+| **Agent** (Sonnet by default; Opus for tickets labelled `model:opus` or `risk:high`, ADR 0250 decision 10) | Implements exactly one ticket in its own worktree and branch; writes the tests; runs the ticket's verification commands; commits; writes the PR description (§7) | Merges, rebases, pushes anything but its own ticket branch, edits files outside the ticket's *Owns* list, edits or skips existing tests, widens scope |
 
 ## 2. Lifecycle and git flow
 
