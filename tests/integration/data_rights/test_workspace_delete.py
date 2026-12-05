@@ -5,7 +5,7 @@ documents until their retention date, and touches nothing of any other workspace
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -215,7 +215,10 @@ async def test_purge_removes_the_workspace_keeps_statutory_documents_and_spares_
     assert str(doc.id) == mine["invoice"]["id"]
     assert doc.document_type_code == "CI"
     assert doc.shipment_id is None  # unlinked from everything that was deleted
-    assert doc.retain_until.year == clock.now().year + 8  # IN pack: 8 years
+    # IN pack: books of account 8 years from the close of the financial year (April-March).
+    today = clock.now().date()
+    fy_close = date(today.year + 1 if today.month >= 4 else today.year, 3, 31)
+    assert doc.retain_until == date(fy_close.year + 8, 3, 31)
     files = _objects(storage, ws)
     assert files == {tenant_root(ctx_of(ws)) + doc.storage_key}
     assert await vectors.count(ctx_of(ws), VectorCollection.PRODUCTS) == 0

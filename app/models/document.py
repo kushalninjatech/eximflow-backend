@@ -225,6 +225,14 @@ class Document(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Bas
     locked_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Why this version was made (`POST /documents/{id}/revise`).
     revision_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #73 retention per record type (ADR 0282): set with `retain_until` when a deletion is
+    # requested: the pack rule that decided it (or "default"), and whether its start was assumed.
+    retention_basis: Mapped[str | None] = mapped_column(String(120), default=None)
+    retention_start_assumed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # --- end #73
+
     # --- #331 signing (ADR 0362): this version's file carries a digital signature made when it
     # was finalised; the unsigned finalised file stays as the version before it.
     signed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
