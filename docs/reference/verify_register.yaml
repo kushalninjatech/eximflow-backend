@@ -759,16 +759,6 @@ items:
     expert: tax adviser
     anchors:
       - {path: app/packs/ae/facts.py, text: "no DESIGNATED_ZONE treatment"}
-  - id: AE-E-INVOICE-AMENDMENTS
-    country: AE
-    topic: E-invoicing amendments of 2026
-    assumed: "The verified UAE_E_INVOICE row keeps Decisions 243 and 244 of 2025 as published: phase 1 (revenue AED 50 million or more) says the Accredited Service Provider is appointed by 31 Jul 2026; Decision 66/2026 moved that to 30 Oct 2026 (go-live 1 Jan 2027 unchanged) and Decision 197/2026 (from 1 Oct 2026) amends Decision 243's exclusions and storage."
-    used_in: E-invoice scheme shown on the AE country pack; the e-invoice reference an in-scope AE export invoice needs.
-    why: The scheme's scope text and exclusions are out of date, though its implementation dates and thresholds are unchanged.
-    source: "Ministerial Decision No. 66 of 2026 amending Decision 244 of 2025, art. 1 (https://mof.gov.ae/wp-content/uploads/2026/05/Ministerial-Resolution-No.-66-of-2026-Amending-Certain-Provisions-of-Ministerial-Resolution-No.-244-of-2025-Regarding-the-Implementation-of-the-Electronic-Invoicing-System-En-20260514.pdf); Ministerial Decision No. 197 of 2026 amending Decision 243 of 2025, arts. 2 (new art. 4 exclusions, incl. same-tax-group transactions for 24 months from 1 Jan 2027; new art. 11 storage) and 4 (in force 1 Oct 2026) (https://mof.gov.ae/wp-content/uploads/2026/10/Ministerial-Decision-No.-197-of-2026-%E2%80%93-Amending-Certain-Provisions-of-Ministerial-Decision-No.-243-of-2025-on-the-Electronic-Invoicing-System_En.pdf); both read 2026-12-04. Raised with the owner on #126 (ticket §11: verified e-invoice fields are not edited here)."
-    expert: tax adviser
-    anchors:
-      - {path: app/packs/ae/facts.py, text: "Ministerial Decision No. 66 of 2026 moves the Accredited Service Provider"}
   - id: AE-MOFA-ATTESTATION
     country: AE
     topic: MoFA attestation of import documents
