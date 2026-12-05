@@ -190,6 +190,9 @@ def order_book(ctx: ReportSqlContext) -> Source:
         .join(s, s.id == sl.shipment_id)
         .outerjoin(src, src.c.code == func.upper(sl.quantity_unit))
         .outerjoin(dst, dst.c.code == func.upper(ln.unit))
+        # A restricted member's shipped quantity counts only their entities' shipments (#101: every
+        # figure from in-scope rows): a shipment booked under another entity against this order
+        # line leaves the line's balance larger for them than for an unrestricted reader.
         .where(sl.sales_order_line_id == ln.id, *_live_shipment(s), *in_scope(ctx, s))
         .lateral("moved")
     )

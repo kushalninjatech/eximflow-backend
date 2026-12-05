@@ -122,7 +122,9 @@ class OwnerDashboardService:
         closed_count, _ = await self._r.advances.on_closed_orders()
         risk_counts = await self._repo.risk_counts()
         at_risk = await self._repo.at_risk(limit=TOP)
-        # --- #101 entity scope: approvals belong to no entity; a restricted member gets none.
+        # --- #101 entity scope: approvals belong to no entity; a restricted member gets none, also
+        # those whose subject is a record of their own entity. A deliberate limit until approvals
+        # can be told apart by their subject's entity (follow-up noted on #101).
         approvals = (
             await self._repo.approvals(now)
             if self._ctx.entity_scope is None

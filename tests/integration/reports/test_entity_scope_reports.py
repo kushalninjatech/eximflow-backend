@@ -7,7 +7,9 @@ built through the API in each."""
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.sql import operators, visitors
 from sqlalchemy.sql.elements import BinaryExpression, ColumnClause
@@ -35,6 +38,7 @@ from app.db.entities import EntityScopedMixin
 from app.db.session import tenant_session
 from app.models.company import CompanyRegistration
 from app.repositories.reports import ReportRepository, ReportSqlContext
+from app.repositories.reports.context import BaseRate, DeadlinePeriod
 from app.repositories.reports.sources import SOURCES
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import bank, create_lc, create_submission, move, sb_body
@@ -401,20 +405,92 @@ async def test_a_restricted_members_export_holds_their_entitys_rows_only(
 # ---------------------------------------------------------------- AC4: owners unchanged
 
 
+# The SQL each source compiles to for an unrestricted reader, pinned from the code before #101
+# (merge base 32ea1cbd): `_digest(SOURCES[key](_OWNER_CTX))`. Same SQL over the same rows gives the
+# same results, so this is the owner's "before" snapshot that no later edit of this module's sources
+# can follow silently. A change that alters an unrestricted reader's SQL on purpose re-pins its key
+# (the failure prints the new digest and the SQL). Keys added after #101 aren't pinned.
+_BEFORE_101 = {
+    "order-book": "91d1b8f3a33bfbc7",
+    "shipment-register": "8649d9cfd3250237",
+    "pending-documents": "6176274947fb0dca",
+    "receivables-ageing": "b239f30ad6036328",
+    "realisation-pending": "db9888c98949d49c",
+    "incentives-pending": "28e2005b057285e6",
+    "export-register": "e046baebdf9bb888",
+    "lc": "397a1610694d7d24",
+    "sales": "668932274d1bd694",
+}
+# Rates and realisation periods so the context-dependent parts of each source are in the SQL.
+_OWNER_CTX = ReportSqlContext(
+    today=date(2026, 12, 1),
+    now=datetime(2026, 12, 1, 6, 30, tzinfo=UTC),
+    time_zone="Asia/Kolkata",
+    base_currency="INR",
+    base_digits=2,
+    rates={
+        "USD": BaseRate(Decimal("84.00"), date(2026, 11, 30)),
+        "EUR": BaseRate(Decimal("91.50"), date(2026, 11, 29)),
+    },
+    periods=(
+        DeadlinePeriod(9, None, date(2025, 11, 12)),
+        DeadlinePeriod(15, date(2025, 11, 13), None),
+    ),
+    default_months=9,
+)
+
+
+def _digest(stmt: Any) -> str:
+    """The compiled Postgres SQL and its bound values (list values sorted: some come from sets)."""
+    compiled = stmt.compile(dialect=postgresql.dialect())
+    params = {
+        k: sorted(map(repr, v)) if isinstance(v, list | tuple | set | frozenset) else repr(v)
+        for k, v in compiled.params.items()
+    }
+    raw = f"{compiled}\n{json.dumps(params, sort_keys=True)}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def test_every_report_has_its_sql_from_before_the_change_pinned() -> None:
+    assert set(_BEFORE_101) <= {k.value for k in SOURCES}
+    assert _OWNER_CTX.entity_scope is None
+
+
+@pytest.mark.parametrize("key", sorted(_BEFORE_101))
+def test_an_unrestricted_readers_report_sql_is_the_sql_before_the_change(key: str) -> None:
+    stmt = SOURCES[ReportKey(key)](_OWNER_CTX)
+    got = _digest(stmt)
+    assert got == _BEFORE_101[key], f"{key}: {got}\n{stmt.compile(dialect=postgresql.dialect())}"
+
+
 async def test_an_owners_reports_equal_the_results_before_the_change(
     client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """With the pinned source SQL above, the owner's results are the ones before the change when
+    the engine hands each source the owner's context untouched (no entity scope put in) on every
+    page, total and count it runs for them."""
     s = await _setup(client, ws)
+    scoped = ReportRepository._scoped
+    seen: list[tuple[ReportSqlContext, ReportSqlContext]] = []
+
+    def spy(self: ReportRepository, ctx: ReportSqlContext) -> ReportSqlContext:
+        out = scoped(self, ctx)
+        seen.append((ctx, out))
+        return out
+
+    monkeypatch.setattr(ReportRepository, "_scoped", spy)
     now = {key: await _run(client, s.owner, key.value) for key in CATALOGUE}
-    # The engine as it was: no entity scope put into the report's SQL context.
-    with monkeypatch.context() as m:
-        m.setattr(ReportRepository, "_scoped", lambda self, ctx: ctx)
-        before = {key: await _run(client, s.owner, key.value) for key in CATALOGUE}
-    assert now == before
+    assert seen
+    assert all(out is ctx and ctx.entity_scope is None for ctx, out in seen)
     for key, data in now.items():
-        seen = {i for r in data["rows"] for i in _mentions(r)}
-        assert seen & s.a.marks, key
-        assert seen & s.b.marks, key
+        mentioned = {i for r in data["rows"] for i in _mentions(r)}
+        assert mentioned & s.a.marks, key
+        assert mentioned & s.b.marks, key
+    # A member's scope does reach the context (the spy sees it), so the check above can fail.
+    seen.clear()
+    await _run(client, s.member_a, ReportKey.ORDER_BOOK.value)
+    assert seen
+    assert all(out.entity_scope == {uuid.UUID(s.entity_a)} for _, out in seen)
 
 
 # ---------------------------------------------------------------- AC5: the SQL
