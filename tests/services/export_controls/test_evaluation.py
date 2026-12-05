@@ -463,8 +463,9 @@ def test_ac8_no_regime_means_nothing_to_check() -> None:
 
 
 def test_ac8_real_packs_declare_no_regime_yet() -> None:
-    for country in ("IN", "US", "DE", "GB", "AE", "CN"):
+    for country in ("IN", "DE", "GB", "AE", "CN"):
         assert evaluation.seller_regimes(country, ON) == ()
+    assert [r.code for r in evaluation.seller_regimes("US", ON)] == ["EAR"]
     assert evaluation.seller_regimes(None, ON) == ()
 
 

@@ -1,9 +1,9 @@
 """E-invoice reference labels and patterns per scheme (#498).
 
-Italy's SDI row (to verify) is edited in place; the verified VN and IN rows are not: their
-proposed labels and patterns are verify notes plus register entries for the expert. The AE and EG
-labels were added to their verified rows on the owner decision of 2026-12-05
-(tests/packs/test_ae_eg_einvoice_reference.py, #527).
+Italy's SDI row (to verify) is edited in place. The verified AE, EG, IN and VN rows were then
+restated on the owner decision of 2026-12-05: AE and EG labels (#527,
+tests/packs/test_ae_eg_einvoice_reference.py), India's IRN (#526, test_in_irn_reference.py) and
+VN on Decree 254/2026 (#525, tests/packs/test_vn_einvoice.py).
 """
 
 from __future__ import annotations
@@ -31,35 +31,7 @@ IRN_PATTERN = "[0-9a-fA-F]{64}"
 ETA_PATTERN = "[A-Za-z0-9]{26}"
 
 # Register id -> (pack facts.py, anchor phrase, every URL from the ticket's contract row).
-ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "VN-E-INVOICE-DECREE-254": (
-        "app/packs/vn/facts.py",
-        "Decree 254/2026 repealed Decrees 123/2020 and 70/2025",
-        (
-            "https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/"
-            "254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf",
-            "https://vanban.chinhphu.vn/?pageid=27160&docid=218689",
-        ),
-    ),
-    "IN-IRN-PATTERN": (
-        "app/packs/in_/facts.py",
-        "IRN is 64 hexadecimal characters",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
-            "https://einvoice1.gst.gov.in/Documents/GST_eInvoiceSystemDetailedOverview.pdf",
-            "https://einvoice1.gst.gov.in/Documents/SampleJson.json",
-        ),
-    ),
-    "IN-IRN-SEZ-SUPPLIES": (
-        "app/packs/in_/facts.py",
-        "SEZ supplies (SEZWP/SEZWOP) are in the IRN schema",
-        (
-            "https://www.gstcouncil.gov.in/sites/default/files/2024-05/"
-            "notfctn-60-central-tax-english-2020.pdf",
-        ),
-    ),
-}
+ENTRIES: dict[str, tuple[str, str, tuple[str, ...]]] = {}
 
 
 @cache
@@ -111,17 +83,14 @@ def test_ac2_verified_rows_stay_verified() -> None:
     for country, code in (
         ("AE", "UAE_E_INVOICE"),
         ("EG", "ETA_E_INVOICE"),
-        ("VN", "E_COMMERCIAL_INVOICE"),
         ("IN", "IRN"),
     ):
         pack = get_pack(country)
         scheme = pack.e_invoice_scheme(code)
         assert scheme is not None, (country, code)
         assert scheme.status is FactStatus.VERIFIED, (country, code)
-        # Proposals live in the register, not in the rows (AE and EG: #527 put theirs in the rows).
-        if country == "VN":
-            assert scheme.reference_label is None, country
-        if country in ("VN", "IN"):
+        # The proposals are now in the rows (AE label only, no pattern: #527).
+        if country == "AE":
             assert scheme.reference_pattern is None, country
         assert any(t.e_invoice == code for t in pack.tax_treatments), (country, code)
     # The linked treatments keep their status (AE's export treatment was already to verify, #126).
@@ -164,8 +133,6 @@ def test_ac4_proposed_patterns_match_official_samples() -> None:
     # The e-receipt hash uuid and the 42-character longId are not the invoice reference.
     assert re.fullmatch(ETA_PATTERN, "TZRKK8MFZCPSTW9XCYWBMKME10ABC1231602681697") is None
     assert re.fullmatch(ETA_PATTERN, IRN_SAMPLE) is None
-    assert IRN_PATTERN in _entry("IN-IRN-PATTERN").assumed
-    assert IRN_SAMPLE in _entry("IN-IRN-PATTERN").source
     # The EG proposal is now the row's pattern (#527).
     eta = get_pack("EG").e_invoice_scheme("ETA_E_INVOICE")
     assert eta is not None
