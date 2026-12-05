@@ -30,7 +30,7 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 ## 3. Policies learned (batch 1, 2026-12-03)
 
 - Blind review caught real bugs in 6 of 8 tickets, for **both** models (a safety hole in #23, a "false Deep" in #21, a test that tested nothing in #18). Keep it for M/risk tickets.
-- Sonnet passed first time on a small ticket once the brief's "Lessons from review" existed; feed every recurring review finding into `docs/AGENT_BRIEF.md`.
+- Sonnet passed first time on a small ticket once the brief's "Lessons from review" existed; feed every recurring review finding into the matching `docs/lessons/<area>.md` (one-line rule + one-line why).
 - Agents stop correctly when a ticket is wrong (#23): amend the ticket in a comment (scope, which tests may change and how), then resume the same agent.
 - Orchestrator misses so far: not running all of `tests/scripts` and `make lint` on review (both now standard).
 - Frontend types must be regenerated from the fresh `dev-contract` right before merging a frontend PR (the backend moves underneath).
@@ -101,12 +101,18 @@ Details are in `docs/agents/LESSONS.md`.
 - **Approve Owns widening in the dispatch, not after.** API_PLAN/SCREEN_INVENTORY rows (#115, #116), the compose `loader.py` step (#66, #116) and hook installs in `main.py`/`celery_app.py` (#69, #116) were needed every time. Saying so in `extra`/`approved` saved checker rounds.
 - **Wave cost:** a 5-ticket Opus wave with review ≈ 2.5M subagent tokens and ~55 min; acceptance cases ≈ 0.3–0.5M each; three research agents ≈ 0.65M in total.
 
+## 3f. Agents and token budget (ADR 0250 §10)
+
+- Dispatch with `subagent_type`: `builder` (Sonnet) by default, `builder-opus` for `risk:high`/`model:opus`, `reviewer` (Opus) for blind review, `mech` (Haiku) for renames/translations/label chores. `Explore` is overridden to Haiku.
+- Builders read only the ticket, `docs/AGENT_BRIEF.md` (≤4KB core) and the matching `docs/lessons/` files; final report ≤120 words.
+- Measure every trial with `uv run python scripts/agent_usage.py --since <day> [--ticket <n>]` (cumulative tokens per subagent, totals per model per day).
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
 You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue kushalninjatech/<repo>#<n> exactly as written.
 1. Read the ticket and its comments: `gh issue view <n> -R kushalninjatech/<repo> --comments`.
-2. Read docs/AGENT_BRIEF.md (incl. "Lessons from review"), CLAUDE.md and docs/agents/TICKET_STANDARD.md in your worktree. The ticket wins where they differ.
+2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: <path>, already on branch <branch> from dev. Work only there. Run `uv sync` / `pnpm install --frozen-lockfile --prefer-offline` first.
 4. Migrations: keep the reserved revision id; down_revision = current head (`uv run alembic heads`).
 5. Run Docker/integration pytest only through `scripts/agents/docker-gate.sh <command>`; never the full suite (CI runs it). Always run `make lint` and `uv run pytest -q -p no:cacheprovider tests/scripts`.
@@ -118,7 +124,7 @@ Keep going until every AC is proven by a passing test you ran.
 ## 5. Review prompt template (blind, Opus)
 
 ```
-You are a senior reviewer. Review one implementation of kushalninjatech/<repo>#<n>. Read the ticket and comments (`gh issue view ...`). Standard: TICKET_STANDARD §8 and AGENT_BRIEF "Lessons from review".
+You are a senior reviewer. Review one implementation of kushalninjatech/<repo>#<n>. Read the ticket and comments (`gh issue view ...`). Standard: TICKET_STANDARD §8, AGENT_BRIEF and the matching docs/lessons/ files.
 Code: worktree <path>; diff `git -C <path> diff origin/dev...HEAD`. Static checks/tests already pass. Read-only; hermetic tests allowed.
 Look for real defects: <ticket-specific risks>. Output (< 450 words): scores 1–5 (correctness, tests, scope, conventions), defects with file:line and severity (blocker/should-fix/nit), verdict.
 ```
