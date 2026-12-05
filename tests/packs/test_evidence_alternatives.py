@@ -4,9 +4,15 @@ sets. Synthetic rules only."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
+from app.core.constants import TradeDirection
+from app.packs.base import CountryPack
+from app.packs.coverage import Depth, TierRow, pack_tier
 from app.packs.facts import EvidenceRule, verified
+from app.packs.registry import get_pack
 
 SOURCE = verified("https://example.test/synthetic-vat-notice")
 
@@ -67,3 +73,32 @@ def test_ac1_alternatives_only_and_multi_document_sets() -> None:
 def test_ac2_invalid_rules_rejected(values: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=f"^{message}$"):
         EvidenceRule(provenance=SOURCE, **values)  # type: ignore[arg-type]
+
+
+def test_coverage_counts_alternatives_only_evidence() -> None:
+    # A pack whose export evidence names only alternatives keeps its INVOICE_TAX depth (#511).
+    pack = get_pack("AE")
+    treatments = tuple(
+        dataclasses.replace(
+            t,
+            evidence=dataclasses.replace(
+                t.evidence, documents=(), any_of=tuple((code,) for code in t.evidence.codes)
+            ),
+        )
+        if t.direction is TradeDirection.EXPORT and t.evidence is not None
+        else t
+        for t in pack.tax_treatments
+    )
+    alternatives = dataclasses.replace(pack, tax_treatments=treatments)
+    assert any(
+        t.evidence is not None and not t.evidence.documents and t.evidence.any_of
+        for t in alternatives.tax_treatments
+    )
+
+    def depth(p: CountryPack) -> Depth:
+        tier = pack_tier(p, has_destination_rule_pack=False)
+        (row,) = [r for r in tier.rows if r.row is TierRow.INVOICE_TAX]
+        return row.depth
+
+    assert depth(pack) is Depth.DEEP
+    assert depth(alternatives) is Depth.DEEP
