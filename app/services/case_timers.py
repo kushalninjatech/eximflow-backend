@@ -26,6 +26,7 @@ from app.core.constants import (
     CaseStatus,
     TimerStatus,
 )
+from app.core.localization import copy_language
 from app.core.logging import get_logger
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
@@ -121,19 +122,24 @@ async def handle_case_overdue(ctx: TenantContext, uow: UnitOfWork, job: TimerJob
     email = email and get_settings().mailer_provider != "none"
     if not (in_app or email):
         return
-    text = copy.NOTIFICATION_TEXT[kind.value]
     tz_name, _country = await uow.repo(CaseRepository).locale(ctx.tenant_id)
     try:
         zone = ZoneInfo(tz_name)
     except (ZoneInfoNotFoundError, ValueError):
         zone = ZoneInfo("UTC")
     due = case.due_at.astimezone(zone).strftime("%d %b %Y %H:%M %Z")
-    title = text["title"].format(
-        record=case.ref,
-        what=copy.CASES["overdue_what"].format(subject=case.subject),
-        when=copy.CASES["overdue_when"].format(date=due),
-    )[:300]
-    body = text["body"].format(detail=copy.CASES["overdue_detail"].format(ref=case.ref, date=due))
+    # --- #571: the texts in the owner's own language (ADR 0419), as `notification_rules`.
+    with copy_language(member.language):
+        text = copy.NOTIFICATION_TEXT[kind.value]
+        title = text["title"].format(
+            record=case.ref,
+            what=copy.CASES["overdue_what"].format(subject=case.subject),
+            when=copy.CASES["overdue_when"].format(date=due),
+        )[:300]
+        body = text["body"].format(
+            detail=copy.CASES["overdue_detail"].format(ref=case.ref, date=due)
+        )
+        footer = copy.NOTIFICATIONS["email_footer"]
     row = await uow.repo(NotificationRepository).add_once(
         Notification(
             tenant_id=ctx.tenant_id,
@@ -158,9 +164,7 @@ async def handle_case_overdue(ctx: TenantContext, uow: UnitOfWork, job: TimerJob
             payload={
                 "to": member.email,
                 "subject": title,
-                "body_text": "\n\n".join(
-                    p for p in (title, row.body, copy.NOTIFICATIONS["email_footer"]) if p
-                ),
+                "body_text": "\n\n".join(p for p in (title, row.body, footer) if p),
                 "summary": title,
                 "notification_id": str(row.id),
             },
