@@ -234,3 +234,48 @@ async def test_eu_importer_is_isolated(api: DemoClient, eu: DemoClient) -> None:
     intruder = {"Authorization": f"Bearer fake:{EU_ORG}:{api.prefix}owner"}
     r = await eu.http.get("/api/v1/shipments", headers=intruder)
     assert r.status_code == 403
+
+
+async def test_margin_floor_is_seeded(api: DemoClient) -> None:
+    limits = await api.get("settings/approval-limits")
+    assert limits["margin_floor_pct"] == "10.0000"
+    assert limits["role_limits"] == []
+    assert limits["payment_threshold"] is None
+
+
+async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) -> None:
+    customer = next(
+        p["id"] for p in (await api.get("parties", limit=200))["items"] if "customer" in p["roles"]
+    )
+    q = await api.post(
+        "orders/quotations",
+        {
+            "customer_id": customer,
+            "currency": "USD",
+            "incoterm": "FOB",
+            "trade_direction": "export",
+            "lines": [
+                {
+                    "description": "Smoke quote line",
+                    "quantity": "10",
+                    "unit": "KG",
+                    "unit_price": "10",
+                    "unit_cost": "12",
+                }
+            ],
+        },
+    )
+    assert q["margin_approval"]["below_floor"] is True
+    url = f"orders/quotations/{q['id']}/margin-approval"
+    requested = await api.post(
+        url,
+        {"decision": "requested", "note": "smoke"},
+        headers={"If-Match": f'"{q["version"]}"'},
+    )
+    assert requested["margin_approval"]["status"] == "requested"
+    approved = await api.post(
+        url,
+        {"decision": "approved", "note": "smoke"},
+        headers={"If-Match": f'"{requested["version"]}"'},
+    )
+    assert approved["margin_approval"]["status"] == "approved"
