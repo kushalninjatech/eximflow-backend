@@ -335,12 +335,17 @@ class MeridianSeeder:
 
     async def _margin_floor(self) -> None:
         """A 10% quotation margin floor, written last so no seeded quotation is blocked by it
-        (QUO-07): below-cost quotes then really need a margin approval."""
+        (QUO-07): below-cost quotes then really need a margin approval. The PUT replaces the whole
+        object, so the other limits are passed back as read."""
         current = await self.api.get("settings/approval-limits")
         await self.api.call(
             "PUT",
             "settings/approval-limits",
-            {"margin_floor_pct": "10", "role_limits": []},
+            {
+                "margin_floor_pct": "10",
+                "role_limits": current["role_limits"],
+                "payment_threshold": current["payment_threshold"],
+            },
             headers={"If-Match": f'W/"{current["version"]}"'},
         )
 

@@ -244,6 +244,8 @@ async def test_margin_floor_is_seeded(api: DemoClient) -> None:
 
 
 async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) -> None:
+    # Adds one draft quotation to the session-shared demo workspace: tests that count demo
+    # quotations or expect none needing margin approval must not rely on a fresh workspace.
     customer = next(
         p["id"] for p in (await api.get("parties", limit=200))["items"] if "customer" in p["roles"]
     )
@@ -256,7 +258,7 @@ async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) 
             "trade_direction": "export",
             "lines": [
                 {
-                    "description": "Smoke quote line",
+                    "description": "Smoke quote line (margin-approval round trip)",
                     "quantity": "10",
                     "unit": "KG",
                     "unit_price": "10",
@@ -266,6 +268,8 @@ async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) 
         },
     )
     assert q["margin_approval"]["below_floor"] is True
+    assert q["margin_approval"]["required"] is True
+    assert q["margin_approval"]["floor_pct"] == "10.0000"
     url = f"orders/quotations/{q['id']}/margin-approval"
     requested = await api.post(
         url,
