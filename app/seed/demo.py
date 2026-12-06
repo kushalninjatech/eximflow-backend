@@ -303,6 +303,7 @@ class MeridianSeeder:
 
             flows = DemoFlows(self)
             await flows.run()
+            await self._margin_floor()
             await self._mark_seeded()
         finally:
             await self.api.http.aclose()
@@ -331,6 +332,22 @@ class MeridianSeeder:
     async def _seeded(self) -> bool:
         async with tenant_session(self.ctx, self.w.sessions) as s:
             return await EventRepository(s).exists_of_type(SEEDED_EVENT)
+
+    async def _margin_floor(self) -> None:
+        """A 10% quotation margin floor, written last so no seeded quotation is blocked by it
+        (QUO-07): below-cost quotes then really need a margin approval. The PUT replaces the whole
+        object, so the other limits are passed back as read."""
+        current = await self.api.get("settings/approval-limits")
+        await self.api.call(
+            "PUT",
+            "settings/approval-limits",
+            {
+                "margin_floor_pct": "10",
+                "role_limits": current["role_limits"],
+                "payment_threshold": current["payment_threshold"],
+            },
+            headers={"If-Match": f'W/"{current["version"]}"'},
+        )
 
     async def _mark_seeded(self) -> None:
         assert self.report is not None
