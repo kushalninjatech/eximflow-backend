@@ -7,7 +7,9 @@ import uuid
 from dataclasses import dataclass
 
 import httpx
+import pytest
 
+from app.core import copy
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
 from tests.integration.records.conftest import API, member_id, ok, rows
@@ -21,6 +23,19 @@ class Sent:
     title: str
     subject: str
     body_text: str
+
+
+ES_MARK = "[ES]"
+
+
+def spanish_expiry_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give `es` an `expiry_reminder` title (the shipped catalog has none), so the in-app title
+    must be rendered inside the recipient's `copy_language` to differ from English."""
+    group = copy.NOTIFICATION_TEXT
+    english = dict.__getitem__(group, "expiry_reminder")
+    translated = {**english, "title": f"{ES_MARK} {english['title']}"}
+    group._overlay("es")
+    monkeypatch.setitem(group._overlays["es"], "expiry_reminder", translated)
 
 
 async def spanish_and_english(
@@ -51,4 +66,6 @@ async def sent_to(ws: Workspace, subject_id: str) -> dict[uuid.UUID, Sent]:
         " WHERE n.subject_id = :sid",
         sid=uuid.UUID(subject_id),
     )
+    # One row per recipient (a redelivery must not add a second notification or email).
+    assert len({r[0] for r in found}) == len(found), "a recipient got more than one notification"
     return {r[0]: Sent(r[1], r[2], r[3]) for r in found}

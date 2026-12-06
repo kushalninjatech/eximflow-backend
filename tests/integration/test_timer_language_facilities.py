@@ -14,8 +14,10 @@ from tests.integration.money.test_bank_facilities_api import NOW, _fire, draw, m
 from tests.integration.timer_language_support import (
     EN_FOOTER,
     ES_FOOTER,
+    ES_MARK,
     sent_to,
     spanish_and_english,
+    spanish_expiry_title,
 )
 
 
@@ -26,8 +28,9 @@ def frozen() -> Iterator[None]:
 
 
 async def test_ac1_ac2_overdue_alert_in_each_members_language(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    spanish_expiry_title(monkeypatch)
     es, en = await spanish_and_english(client, ws)
     made = await make(client, ws)
     ok(await draw(client, ws, made, "120000"), 201)
@@ -39,3 +42,5 @@ async def test_ac1_ac2_overdue_alert_in_each_members_language(
     assert sent[en].body_text.endswith(EN_FOOTER)
     assert "PCFC - USD" in sent[en].title
     assert sent[es].subject == sent[es].title
+    assert sent[es].title.startswith(ES_MARK)
+    assert not sent[en].title.startswith(ES_MARK)

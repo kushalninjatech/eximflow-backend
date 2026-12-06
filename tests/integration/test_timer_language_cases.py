@@ -15,7 +15,14 @@ from tests.integration.conftest import Workspace
 from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import NOW, customer
 from tests.integration.records.conftest import API, ok
-from tests.integration.timer_language_support import EN_FOOTER, ES_FOOTER, sent_to
+from tests.integration.timer_language_support import (
+    EN_FOOTER,
+    ES_FOOTER,
+    ES_MARK,
+    Sent,
+    sent_to,
+    spanish_expiry_title,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -24,10 +31,10 @@ def frozen() -> Iterator[None]:
         yield
 
 
-async def _overdue_note(client: httpx.AsyncClient, ws: Workspace, language: str | None) -> str:
+async def _overdue_note(client: httpx.AsyncClient, ws: Workspace, language: str | None) -> Sent:
     if language:
-        ok(await client.patch(f"{API}/me", json={"language": language}, headers=ws.headers()))
-    ok(
+        await ok(await client.patch(f"{API}/me", json={"language": language}, headers=ws.headers()))
+    await ok(
         await client.put(
             f"{API}/me/notification-preferences",
             json={"channels": {"expiry_reminder": {"in_app": True, "email": True}}},
@@ -42,16 +49,23 @@ async def _overdue_note(client: httpx.AsyncClient, ws: Workspace, language: str 
         assert (await service.fire_due(ctx(ws), now=late)).fired == 0  # redelivery
     sent = await sent_to(ws, case["id"])
     assert list(sent) == [ws.owner_id]
-    return sent[ws.owner_id].body_text
+    return sent[ws.owner_id]
 
 
 async def test_ac1_ac2_overdue_alert_in_the_owners_language(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert (await _overdue_note(client, ws, "es")).endswith(ES_FOOTER)
+    """A case alert goes only to the owner, so es and no-language are fired in separate tests."""
+    spanish_expiry_title(monkeypatch)
+    note = await _overdue_note(client, ws, "es")
+    assert note.body_text.endswith(ES_FOOTER)
+    assert note.title.startswith(ES_MARK)
 
 
 async def test_ac1_an_owner_without_a_language_gets_english(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert (await _overdue_note(client, ws, None)).endswith(EN_FOOTER)
+    spanish_expiry_title(monkeypatch)
+    note = await _overdue_note(client, ws, None)
+    assert note.body_text.endswith(EN_FOOTER)
+    assert not note.title.startswith(ES_MARK)
