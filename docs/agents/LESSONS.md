@@ -398,3 +398,12 @@ FE #13's smoke started with an empty baseline, so the first run failed on 66 kno
 
 ### `agent_usage.py` buckets days in UTC (2026-12-06, s8)
 Before 05:30 IST, today's agents are under yesterday's date. Filter by the workflow's transcript ids instead of `--since <today>`.
+
+### Poll CI with `gh run view`, never `gh pr view -q` in a loop (2026-12-06, s9)
+The s9 train script polled `gh pr view <n> --json statusCheckRollup -q ...` and got empty output every time: gh now prints `gh event listen` hint lines and the query result went missing, so the script spun ~1 h without seeing the green tail. Poll `gh run list -b <branch> --json databaseId` then `gh run view <id> --json status,conclusion,attempt,jobs` (§3c). Also: GitHub API calls can stall for minutes on this network; give gh calls `timeout` and run merge steps in the background.
+
+### A merge-train step whose `git fetch` fails still merges (2026-12-06, s9)
+`train_go.sh` printed `Connection reset by peer` on its fetch, skipped merging the squashed predecessor, pushed and squash-merged #578 anyway. It was safe only because the tail already contained #575. After every train step, check `git diff origin/<tail-branch> origin/dev` is empty.
+
+### Spec the smoke's failures from the error code first (2026-12-06, s9)
+#575 looked like an If-Match/version bug. The code was 409 `margin_not_below_floor`, not 412: the demo seed had no margin floor. A stale version returns 412 here; a 409 means a business rule refused.
