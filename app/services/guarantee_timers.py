@@ -15,12 +15,14 @@ re-delivered timer adds neither a second event nor a second notification.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import TYPE_CHECKING
 
 from app.core import copy
 from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction
+from app.core.localization import copy_language
 from app.core.logging import get_logger
 from app.core.money_constants import (
     GUARANTEE_DEADLINE_TIMER,
@@ -137,18 +139,25 @@ async def _alert(
     amount = fmt(g.amount, g.currency)
     label = label_of(g)
     today = tenant_today(await uow.repo(TenantRepository).get(ctx.tenant_id))
-    if threshold == GuaranteeDeadline.CLAIM_END:
-        when = copy.BANK_GUARANTEES["when_claim_end"].format(date=_date(on))
-        detail = copy.BANK_GUARANTEES["detail_claim_end"].format(
-            amount=amount, label=label, date=_date(on)
+
+    def texts() -> tuple[str, str]:
+        # Rendered per recipient (#571), so it runs inside that member's `copy_language`.
+        if threshold == GuaranteeDeadline.CLAIM_END:
+            return (
+                copy.BANK_GUARANTEES["when_claim_end"].format(date=_date(on)),
+                copy.BANK_GUARANTEES["detail_claim_end"].format(
+                    amount=amount, label=label, date=_date(on)
+                ),
+            )
+        return (
+            copy.BANK_GUARANTEES["when_expiry"].format(
+                date=_date(g.expiry_date), days=(g.expiry_date - today).days
+            ),
+            copy.BANK_GUARANTEES["detail_expiry"].format(
+                amount=amount, label=label, date=_date(g.expiry_date)
+            ),
         )
-    else:
-        when = copy.BANK_GUARANTEES["when_expiry"].format(
-            date=_date(g.expiry_date), days=(g.expiry_date - today).days
-        )
-        detail = copy.BANK_GUARANTEES["detail_expiry"].format(
-            amount=amount, label=label, date=_date(g.expiry_date)
-        )
+
     event = await uow.events.append(
         ctx,
         type="bank_guarantee.deadline",
@@ -164,7 +173,7 @@ async def _alert(
             "actor": ActorType.SYSTEM.value,
         },
     )
-    await _notify(ctx, uow, g, event, key=key, what=amount, when=when, detail=detail)
+    await _notify(ctx, uow, g, event, key=key, what=amount, texts=texts)
 
 
 async def _notify(
@@ -175,21 +184,13 @@ async def _notify(
     *,
     key: str,
     what: str,
-    when: str,
-    detail: str,
+    texts: Callable[[], tuple[str, str]],
 ) -> None:
     members = await uow.repo(MemberDirectory).with_permission(FINANCE)
     if not members:
         return
     prefs = await uow.repo(NotificationPreferenceRepository).for_users([m.user_id for m in members])
     kind = NotificationKind.EXPIRY_REMINDER
-    text = copy.NOTIFICATION_TEXT[kind.value]
-    title = text["title"].format(
-        record=label_of(g),
-        what=copy.BANK_GUARANTEES["what"].format(amount=what),
-        when=when,
-    )[:300]
-    body = text["body"].format(detail=detail).strip()[:1000] or None
     email_on = get_settings().mailer_provider != "none"
     notifications = uow.repo(NotificationRepository)
     outbox = uow.repo(OutboxRepository)
@@ -198,6 +199,17 @@ async def _notify(
         email = email and email_on
         if not (in_app or email):
             continue
+        # --- #571: the texts in this member's own language (ADR 0419), as `notification_rules`.
+        with copy_language(member.language):
+            text = copy.NOTIFICATION_TEXT[kind.value]
+            when, detail = texts()
+            title = text["title"].format(
+                record=label_of(g),
+                what=copy.BANK_GUARANTEES["what"].format(amount=what),
+                when=when,
+            )[:300]
+            body = text["body"].format(detail=detail).strip()[:1000] or None
+            footer = copy.NOTIFICATIONS["email_footer"]
         row = await notifications.add_once(
             Notification(
                 tenant_id=ctx.tenant_id,
@@ -222,9 +234,7 @@ async def _notify(
                 payload={
                     "to": member.email,
                     "subject": title,
-                    "body_text": "\n\n".join(
-                        p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                    ),
+                    "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                     "summary": title,
                     "notification_id": str(row.id),
                 },

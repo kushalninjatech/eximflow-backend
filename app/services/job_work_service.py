@@ -50,6 +50,7 @@ from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.ids import new_id
+from app.core.localization import copy_language
 from app.core.logging import get_logger
 from app.core.order_constants import (
     JOB_WORK_ISSUABLE,
@@ -1395,32 +1396,12 @@ async def handle_return_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) 
     key = job.dedupe_key or f"{JOB_WORK_RETURN_TIMER}:{issue.id}:{expected}"
     products = await repo.product_names([issue.product_id])
     workers = await repo.party_names([order.job_worker_id])
-    detail = copy.JOB_WORK["return_due_detail"].format(
-        ref=order.ref,
-        open=fmt(open_),
-        unit=issue.unit,
-        product=products.get(issue.product_id, ""),
-        worker=workers.get(order.job_worker_id, ""),
-        date=issue.due_back_on.strftime("%d %b %Y"),
-    )
     members = await uow.repo(MemberDirectory).with_permission(TRADE)
     if not members:
         return
     prefs = await uow.repo(NotificationPreferenceRepository).for_users([m.user_id for m in members])
     kind = NotificationKind.EXPIRY_REMINDER
-    text = copy.NOTIFICATION_TEXT[kind.value]
     days = (issue.due_back_on - clock.now().date()).days
-    if days < 0:
-        when = copy.JOB_WORK["return_overdue_when"].format(date=expected)
-    elif days == 0:
-        when = copy.JOB_WORK["return_due_today"].format(date=expected)
-    else:
-        when = copy.JOB_WORK["return_due_when"].format(days=days, date=expected)
-    what = copy.JOB_WORK["return_due_what"].format(
-        issued_on=issue.issued_on.isoformat(), open=fmt(open_), unit=issue.unit
-    )
-    title = text["title"].format(record=order.ref, what=what, when=when).strip()[:300]
-    body = text["body"].format(detail=detail).strip()[:1000] or None
     email_on = get_settings().mailer_provider != "none"
     notifications = uow.repo(NotificationRepository)
     outbox = uow.repo(OutboxRepository)
@@ -1430,6 +1411,29 @@ async def handle_return_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) 
         email = email and email_on
         if not (in_app or email):
             continue
+        # --- #571: the texts in this member's own language (ADR 0419), as `notification_rules`.
+        with copy_language(member.language):
+            text = copy.NOTIFICATION_TEXT[kind.value]
+            if days < 0:
+                when = copy.JOB_WORK["return_overdue_when"].format(date=expected)
+            elif days == 0:
+                when = copy.JOB_WORK["return_due_today"].format(date=expected)
+            else:
+                when = copy.JOB_WORK["return_due_when"].format(days=days, date=expected)
+            what = copy.JOB_WORK["return_due_what"].format(
+                issued_on=issue.issued_on.isoformat(), open=fmt(open_), unit=issue.unit
+            )
+            detail = copy.JOB_WORK["return_due_detail"].format(
+                ref=order.ref,
+                open=fmt(open_),
+                unit=issue.unit,
+                product=products.get(issue.product_id, ""),
+                worker=workers.get(order.job_worker_id, ""),
+                date=issue.due_back_on.strftime("%d %b %Y"),
+            )
+            title = text["title"].format(record=order.ref, what=what, when=when).strip()[:300]
+            body = text["body"].format(detail=detail).strip()[:1000] or None
+            footer = copy.NOTIFICATIONS["email_footer"]
         row = await notifications.add_once(
             Notification(
                 tenant_id=ctx.tenant_id,
@@ -1454,9 +1458,7 @@ async def handle_return_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) 
                 payload={
                     "to": member.email,
                     "subject": title,
-                    "body_text": "\n\n".join(
-                        p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                    ),
+                    "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                     "summary": title,
                     "notification_id": str(row.id),
                 },

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from app.core import copy
 from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction
+from app.core.localization import copy_language
 from app.core.logging import get_logger
 from app.core.permissions import Permission
 from app.core.record_constants import (
@@ -155,7 +156,7 @@ async def _remind(ctx: TenantContext, uow: UnitOfWork, scrip: Scrip, days: int, 
             "actor": ActorType.SYSTEM.value,
         },
     )
-    await _notify(ctx, uow, scrip, event, days, key, f"{name} {scrip.number}", detail)
+    await _notify(ctx, uow, scrip, event, days, key, f"{name} {scrip.number}", balance)
 
 
 async def _notify(
@@ -166,7 +167,7 @@ async def _notify(
     days: int,
     key: str,
     record: str,
-    detail: str,
+    balance: str,
 ) -> None:
     """The expiry notification to every finance member (ADR 0076's kind `expiry_reminder`, its
     texts and each member's channel preferences; email through the outbox)."""
@@ -175,11 +176,6 @@ async def _notify(
         return
     prefs = await uow.repo(NotificationPreferenceRepository).for_users([m.user_id for m in members])
     kind = NotificationKind.EXPIRY_REMINDER
-    text = copy.NOTIFICATION_TEXT[kind.value]
-    when = copy.EXPIRY_WHEN["expiring"].format(days=days, date=scrip.expires_on.isoformat())
-    what = copy.SCRIPS["expiring_notification_what"].format(number=scrip.number)
-    title = text["title"].format(record=record, what=what, when=when).strip()[:300]
-    body = text["body"].format(detail=detail).strip()[:1000] or None
     email_on = get_settings().mailer_provider != "none"
     notifications = uow.repo(NotificationRepository)
     outbox = uow.repo(OutboxRepository)
@@ -188,6 +184,17 @@ async def _notify(
         email = email and email_on
         if not (in_app or email):
             continue
+        # --- #571: the texts in this member's own language (ADR 0419), as `notification_rules`.
+        with copy_language(member.language):
+            text = copy.NOTIFICATION_TEXT[kind.value]
+            when = copy.EXPIRY_WHEN["expiring"].format(days=days, date=scrip.expires_on.isoformat())
+            what = copy.SCRIPS["expiring_notification_what"].format(number=scrip.number)
+            title = text["title"].format(record=record, what=what, when=when).strip()[:300]
+            detail = copy.SCRIPS["expiring_detail"].format(
+                balance=balance, date=scrip.expires_on.strftime("%d %b %Y"), days=days
+            )
+            body = text["body"].format(detail=detail).strip()[:1000] or None
+            footer = copy.NOTIFICATIONS["email_footer"]
         row = await notifications.add_once(
             Notification(
                 tenant_id=ctx.tenant_id,
@@ -212,9 +219,7 @@ async def _notify(
                 payload={
                     "to": member.email,
                     "subject": title,
-                    "body_text": "\n\n".join(
-                        p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                    ),
+                    "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                     "summary": title,
                     "notification_id": str(row.id),
                 },

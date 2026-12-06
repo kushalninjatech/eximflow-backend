@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from app.core import copy
 from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction
+from app.core.localization import copy_language
 from app.core.logging import get_logger
 from app.core.money_constants import (
     FACILITY_DRAWDOWN_TIMER,
@@ -118,21 +119,8 @@ async def _notify(
         return
     prefs = await uow.repo(NotificationPreferenceRepository).for_users([m.user_id for m in members])
     kind = NotificationKind.EXPIRY_REMINDER
-    text = copy.NOTIFICATION_TEXT[kind.value]
     amount = fmt(drawdown.amount, drawdown.currency)
     due = drawdown.due_on.strftime("%d %b %Y") if drawdown.due_on else ""
-    title = text["title"].format(
-        record=facility.name,
-        what=copy.BANK_FACILITIES["overdue_what"].format(amount=amount),
-        when=copy.BANK_FACILITIES["overdue_when"].format(date=due),
-    )[:300]
-    detail = copy.BANK_FACILITIES["overdue_detail"].format(
-        amount=amount,
-        drawn=drawdown.drawn_on.strftime("%d %b %Y"),
-        facility=facility.name,
-        due=due,
-    )
-    body = text["body"].format(detail=detail).strip()[:1000] or None
     key = f"facility_drawdown:{drawdown.id}:overdue"
     email_on = get_settings().mailer_provider != "none"
     notifications = uow.repo(NotificationRepository)
@@ -142,6 +130,22 @@ async def _notify(
         email = email and email_on
         if not (in_app or email):
             continue
+        # --- #571: the texts in this member's own language (ADR 0419), as `notification_rules`.
+        with copy_language(member.language):
+            text = copy.NOTIFICATION_TEXT[kind.value]
+            title = text["title"].format(
+                record=facility.name,
+                what=copy.BANK_FACILITIES["overdue_what"].format(amount=amount),
+                when=copy.BANK_FACILITIES["overdue_when"].format(date=due),
+            )[:300]
+            detail = copy.BANK_FACILITIES["overdue_detail"].format(
+                amount=amount,
+                drawn=drawdown.drawn_on.strftime("%d %b %Y"),
+                facility=facility.name,
+                due=due,
+            )
+            body = text["body"].format(detail=detail).strip()[:1000] or None
+            footer = copy.NOTIFICATIONS["email_footer"]
         row = await notifications.add_once(
             Notification(
                 tenant_id=ctx.tenant_id,
@@ -166,9 +170,7 @@ async def _notify(
                 payload={
                     "to": member.email,
                     "subject": title,
-                    "body_text": "\n\n".join(
-                        p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                    ),
+                    "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                     "summary": title,
                     "notification_id": str(row.id),
                 },
