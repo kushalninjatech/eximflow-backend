@@ -346,3 +346,14 @@ Ran alone on both repos. It drained the whole agent-ready queue in 5 waves and 5
   - #321: outside-Owns enum, production check and provider CHECK migration accepted (needed for AC1).
 - **Follow-ups noted, not ticketed:** #56 LC eval cases not wired into the extraction runner; #237 role-keyed users and UTC `today`; #338 500 responses stay English; #87 check against a real KMS key; #13 margin-approval 409 (#575).
 - **Cost:** 65 Sonnet agents ≈ 64M and 34 Opus agents ≈ 179M cumulative tokens (`agent_usage.py`; Opus = reviews + `model:opus` tickets).
+
+## 7g. Follow-ups stream (session s9, 2026-12-06 08:59 → ~13:40 IST)
+
+Specced and merged the s8 leftovers. Two waves (Sonnet + Haiku, ~0.65M subagent tokens), one backend train.
+- **Backend `dev`** = `b773fdfc`, Alembic head still **0535** (no migrations).
+  - **#575** (PR #577): the smoke's 409 was `margin_not_below_floor`; the demo seed now sets a 10% margin floor after `DemoFlows.run()`. Already-seeded environments (showcase VPS) need a reseed.
+  - **#571** (PR #578): the five timer handlers render per recipient inside `copy_language`. Visible Spanish today is only the email footer: `expiry_reminder` and the helper groups have no es/fr/ar catalog (follow-up, not ticketed).
+- **Frontend:** #185 (PR #186) freezes `Date` at midday in the purser hooks test. #187 (PR #188) drops the two margin-approval 409 entries from `docs/build/smoke-baseline.json`; merge when `check` + `smoke` pass.
+- **Queue:** no agent-ready tickets in either repo.
+- **Follow-ups noted:** translations for `expiry_reminder`/`EXPIRY_WHEN`/`SCRIPS`/`BANK_GUARANTEES`/`BANK_FACILITIES`/`JOB_WORK`; #575's AC3 ETag-header assertion needs `DemoClient` to expose headers.
+
