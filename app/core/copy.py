@@ -8547,3 +8547,13 @@ AI_FEATURE_MANUAL.update(
 # --- #34 AI settings
 AI_SETTINGS_UPDATED: Final = "AI limits changed"
 # --- end #34
+
+
+# --- #589 autonomy digest
+ACTIVITY["autonomy_digest_ready"] = "Summary of what ran on its own: {count}"
+AUTONOMY_DIGEST: Final[dict[str, str]] = {
+    "line": "Done for you: {count} actions since the last digest",
+    "line_one": "Done for you: 1 action since the last digest",
+}
+TIMER_KIND_LABELS.update({"autonomy.digest": "the summary of what ran on its own"})
+# --- end #589

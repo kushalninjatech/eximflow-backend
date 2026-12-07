@@ -429,6 +429,12 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_job_work_timers(registry)
     # --- end #301
+
+    # --- #589 autonomy digest: the owner's "done for you" summary (ADR 0459 part 2c).
+    from app.services.autonomy_digest import register_autonomy_timers
+
+    register_autonomy_timers(registry)
+    # --- end #589
     return registry
 
 

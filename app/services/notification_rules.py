@@ -728,3 +728,36 @@ async def automation_demoted(rc: RuleContext, event: DomainEvent) -> list[Draft]
 
 RULES["automation.demoted"] = automation_demoted
 # --- end #30
+
+
+# --- #589 autonomy digest (ADR 0459 part 2c)
+async def autonomy_digest(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """What ran on its own since the last digest → owners and admins (`settings:manage`), once
+    per slot (the key names the window's end)."""
+    from app.services.autonomy_digest import DIGEST_BODY_LINES
+
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    raw_items = payload.get("items")
+    items = raw_items if isinstance(raw_items, list) else []
+    lines = "; ".join(
+        str(i.get("summary") or "") for i in items[:DIGEST_BODY_LINES] if isinstance(i, dict)
+    )
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.AUTONOMY_DIGEST,
+            [m.user_id for m in admins],
+            "autonomy_digest",
+            event.subject_id,
+            key=f"autonomy_digest:{event.subject_id}:{payload.get('until')}",
+            # `period` is the body of #30's text; it holds the first summaries.
+            params={"count": str(payload.get("count") or 0), "lines": lines, "period": lines},
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["autonomy.digest_ready"] = autonomy_digest
+# --- end #589
