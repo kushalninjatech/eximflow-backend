@@ -11,3 +11,4 @@ ai_allowance: {body: "{used} من {included} {unit} · {next}"}
 integration_failed: {title: "توقف {integration} عن العمل"}
 access_request: {title: "طلب {requester} صلاحية الوصول"}
 lead_received: {title: "عميل محتمل جديد من {source}"}
+expiry_reminder: {title: "{record}: {what} {when}"}
