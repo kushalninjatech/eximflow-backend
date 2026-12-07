@@ -504,6 +504,9 @@ class ApprovalService:
         approval.outbox_item_id = item_id
         await self._r.approvals.flush()
         await self._record(approval, AuditAction.APPROVE, "approval.auto_approved", "approval_auto")
+        # --- #589 autonomy digest
+        await self._schedule_digest(now)
+        # --- end #589
         return ProposalOutcome(
             route=ApprovalRoute.AUTO_WITH_UNDO,
             route_reason=RouteReason(approval.route_reason),
@@ -511,6 +514,25 @@ class ApprovalService:
             outbox_item_id=item_id,
             undo_until=undo_until,
         )
+
+    # --- #589 autonomy digest
+    async def _schedule_digest(self, now: datetime) -> None:
+        """The "done for you" digest of the next slot (ADR 0459 part 2c): one timer write."""
+        from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
+        from app.repositories.autonomy_digest import AutonomyDigestRepository
+        from app.services.autonomy_digest import schedule_digest
+
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        row = await AIWorkspaceSettingsRepository(self._r.session).current()
+        await schedule_digest(
+            self._ctx,
+            AutonomyDigestRepository(self._r.session),
+            tenant.timezone if tenant is not None else None,
+            now,
+            row.digest if row is not None else None,
+        )
+
+    # --- end #589
 
     async def _outcome(self, approval: Approval) -> ProposalOutcome:
         undo_until = None

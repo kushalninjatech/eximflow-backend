@@ -171,3 +171,7 @@ NOTIFICATION_PUSH_SUBJECT = "notification"
 # After this many failures in a row a subscription is turned off.
 PUSH_DISABLE_AFTER_FAILURES = 5
 # --- end #98
+
+# --- #589 autonomy digest: the owner's summary of what ran on its own (ADR 0459 part 2c).
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.AUTONOMY_DIGEST})
+# --- end #589

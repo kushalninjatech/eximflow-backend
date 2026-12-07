@@ -8584,6 +8584,16 @@ AI_SETTINGS_UPDATED: Final = "AI limits changed"
 # --- end #34
 
 
+# --- #589 autonomy digest
+ACTIVITY["autonomy_digest_ready"] = "Summary of what ran on its own: {count}"
+AUTONOMY_DIGEST: Final[dict[str, str]] = {
+    "line": "Done for you: {count} actions since the last digest",
+    "line_one": "Done for you: 1 action since the last digest",
+}
+TIMER_KIND_LABELS.update({"autonomy.digest": "the summary of what ran on its own"})
+# --- end #589
+
+
 # --- #588 AG2 task summaries
 AI_RUN_TASK_SUMMARIES["desk_plan_documentation"] = (
     "Chose what the documentation desk should do next"
