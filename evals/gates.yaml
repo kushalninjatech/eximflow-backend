@@ -13,12 +13,6 @@
 version: 1
 
 planned_features:
-  - documentation_desk
-  - logistics_desk
-  - collections_desk
-  - sales_desk
-  - form_drafts
-  - report_questions
   - translation
   - voice_notes
   - compliance_assist

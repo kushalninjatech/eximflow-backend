@@ -127,6 +127,11 @@ class AutomationKey(StrEnum):
     LIVE_TRACKING = "live_tracking"
     COLLECTIONS = "collections"
     PURSER = "purser"
+    # The four desks (ADR 0210 §4.1, ADR 0456).
+    DOCUMENTATION_DESK = "documentation_desk"
+    LOGISTICS_DESK = "logistics_desk"
+    COLLECTIONS_DESK = "collections_desk"
+    SALES_DESK = "sales_desk"
 
 
 # The `automation` of an approval recorded for a message a person sent themselves (ADR 0096). It is
@@ -311,6 +316,35 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
             # --- #349 import lc: a finance person submits an LC application (ADR 0397).
             ActionType.SUBMIT_LC_APPLICATION,
         }
+    ),
+    # The four desks (ADR 0210 §4.1, ADR 0456). A government filing is always a proposal a person
+    # approves (`NEVER_AUTOMATIC`). `submit_booking_request` joins the logistics desk with #138.
+    AutomationKey.DOCUMENTATION_DESK: frozenset(
+        {
+            ActionType.REQUEST_AMENDMENT,
+            ActionType.SEND_DOCUMENT,
+            ActionType.SEND_MESSAGE,
+            ActionType.SEND_REMINDER,
+            ActionType.FINALIZE_DOCUMENT,
+            ActionType.APPLY_RECORD_CHANGE,
+            ActionType.GOVERNMENT_FILING,
+        }
+    ),
+    AutomationKey.LOGISTICS_DESK: frozenset(
+        {
+            ActionType.SEND_REMINDER,
+            ActionType.SEND_MESSAGE,
+            ActionType.SUBMIT_SHIPPING_INSTRUCTIONS,
+            ActionType.SEND_BUYER_UPDATE,
+            ActionType.SELECT_FREIGHT_QUOTE,
+            ActionType.APPLY_RECORD_CHANGE,
+        }
+    ),
+    AutomationKey.COLLECTIONS_DESK: frozenset(
+        {ActionType.SEND_PAYMENT_REMINDER, ActionType.REQUEST_AMENDMENT, ActionType.SEND_MESSAGE}
+    ),
+    AutomationKey.SALES_DESK: frozenset(
+        {ActionType.SEND_MESSAGE, ActionType.SEND_REMINDER, ActionType.SEND_DOCUMENT}
     ),
     AutomationKey.PURSER: frozenset(ActionType),
 }

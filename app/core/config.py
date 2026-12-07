@@ -159,6 +159,12 @@ class Settings(BaseSettings):
     ai_memory_enabled: bool = True
     ai_skills_enabled: bool = True
     ai_import_mapping_enabled: bool = True
+    ai_documentation_desk_enabled: bool = True
+    ai_logistics_desk_enabled: bool = True
+    ai_collections_desk_enabled: bool = True
+    ai_sales_desk_enabled: bool = True
+    ai_form_drafts_enabled: bool = True
+    ai_report_questions_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.

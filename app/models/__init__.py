@@ -732,3 +732,10 @@ from app.models.signing_certificate import SigningCertificate  # noqa: E402
 
 __all__ += ["SigningCertificate"]
 # --- end #331
+
+# --- #64 AG2 wave base (ADR 0456)
+from app.models.ai_draft import AIDraft  # noqa: E402
+from app.models.report_question_run import ReportQuestionRun  # noqa: E402
+
+__all__ += ["AIDraft", "ReportQuestionRun"]
+# --- end #64
