@@ -493,3 +493,10 @@ from app.api.v1.endpoints import invitation_preview  # noqa: E402
 
 api_router.include_router(invitation_preview.router)
 # --- end #61
+
+
+# --- #28 create workspace (ADR 0457)
+from app.api.v1.endpoints import workspaces  # noqa: E402
+
+api_router.include_router(workspaces.router)
+# --- end #28

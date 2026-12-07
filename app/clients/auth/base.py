@@ -118,6 +118,15 @@ class OrganizationDirectory(Protocol):
         the organization doesn't exist). Raises `DirectoryError` like `get_user` (ADR 0262)."""
         ...
 
+    # --- #28 create workspace (ADR 0457)
+
+    async def create_organization(
+        self, *, name: str, created_by: str, public_metadata: dict[str, object]
+    ) -> str:
+        """Create an organization with `created_by` as its first member; returns its id.
+        Raises DirectoryError (retryable for network/429/5xx)."""
+        ...
+
     # --- #410 application-level external invitations (ADR 0450)
     # An outside person (broker, forwarder, buyer or supplier contact) is invited to the
     # application, never to an organization: accepting creates a sign-in and no membership.

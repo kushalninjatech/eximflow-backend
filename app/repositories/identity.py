@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.tenant import Tenant
 from app.models.user import AuthIdentity, User
@@ -27,6 +28,28 @@ class TenantRepository(BaseRepository[Tenant]):
     async def get_by_slug(self, slug: str) -> Tenant | None:
         stmt = select(Tenant).where(Tenant.slug == slug)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- #28 create workspace (ADR 0457)
+
+    async def get_by_creation_key(self, user_id: uuid.UUID, key: str) -> Tenant | None:
+        """The workspace this person created from the app with this Idempotency-Key."""
+        stmt = select(Tenant).where(
+            Tenant.created_by_user_id == user_id, Tenant.creation_key == key
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def count_created_by_since(self, user_id: uuid.UUID, since: datetime) -> int:
+        """Workspaces this person created from the app after `since` (claims included)."""
+        stmt = (
+            select(func.count())
+            .select_from(Tenant)
+            .where(
+                Tenant.created_by_user_id == user_id,
+                Tenant.creation_key.is_not(None),
+                Tenant.created_at > since,
+            )
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
 
 
 class UserRepository(BaseRepository[User]):
