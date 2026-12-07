@@ -11,3 +11,4 @@ ai_allowance: {body: "{used} de {included} {unit} · {next}"}
 integration_failed: {title: "{integration} dejó de funcionar"}
 access_request: {title: "{requester} solicitó acceso"}
 lead_received: {title: "Nuevo contacto comercial de {source}"}
+expiry_reminder: {title: "{record}: {what} {when}"}
