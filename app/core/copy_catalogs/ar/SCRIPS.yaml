@@ -1,0 +1,4 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+expiring_notification_what: "scrip رقم {number}"
+expiring_detail: "يتبقى {balance} على هذا الـ scrip وينتهي في {date} (متبقٍ {days} يومًا). استخدمه في رسم استيراد أو حوّله إلى تاجر آخر قبل ذلك؛ الرصيد غير المستخدم يسقط."
