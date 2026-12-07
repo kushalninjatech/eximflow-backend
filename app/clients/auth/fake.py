@@ -6,6 +6,9 @@ Refused outside development and test (see `app.clients.auth.factory`).
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Awaitable, Callable
+
 from app.clients.auth.base import (
     DirectoryError,
     DirectoryMembership,
@@ -61,6 +64,13 @@ class FakeOrganizationDirectory:
         self.user_invitations: dict[str, UserInvitationRequest] = {}
         self.revoked_user_invitations: list[str] = []
         self._user_seq = 0
+        # Workspace creation (ADR 0457): every organization created, by id. A test may set
+        # `on_create_organization` to act while the "provider" is creating it (e.g. deliver the
+        # `organization.created` webhook before the call returns); it gets the id and the body.
+        self.organizations: dict[str, dict[str, object]] = {}
+        self.on_create_organization: Callable[[str, dict[str, object]], Awaitable[None]] | None = (
+            None
+        )
 
     def _maybe_fail(self) -> None:
         if self.fail_next is not None:
@@ -98,6 +108,24 @@ class FakeOrganizationDirectory:
         self.lookups.append(("membership", org_external_id, user_subject))
         self._maybe_fail()
         return self.memberships.get((org_external_id, user_subject))
+
+    # --- #28 create workspace (ADR 0457)
+
+    async def create_organization(
+        self, *, name: str, created_by: str, public_metadata: dict[str, object]
+    ) -> str:
+        self._maybe_fail()
+        # Unique across directories: tests share one database, where org ids are unique.
+        org_id = f"org_fake_{uuid.uuid4().hex[:16]}"
+        body: dict[str, object] = {
+            "name": name,
+            "created_by": created_by,
+            "public_metadata": dict(public_metadata),
+        }
+        self.organizations[org_id] = body
+        if self.on_create_organization is not None:
+            await self.on_create_organization(org_id, body)
+        return org_id
 
     # ---------------------------------------------------------------- external invitations (ADR 0450)
 

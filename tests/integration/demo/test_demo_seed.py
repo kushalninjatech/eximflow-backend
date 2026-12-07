@@ -271,15 +271,22 @@ async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) 
     assert q["margin_approval"]["required"] is True
     assert q["margin_approval"]["floor_pct"] == "10.0000"
     url = f"orders/quotations/{q['id']}/margin-approval"
-    requested = await api.post(
+    first = await api.call_full(
+        "POST",
         url,
         {"decision": "requested", "note": "smoke"},
         headers={"If-Match": f'"{q["version"]}"'},
     )
+    requested = first.body
     assert requested["margin_approval"]["status"] == "requested"
-    approved = await api.post(
+    assert first.headers["ETag"] == f'W/"{requested["version"]}"'
+    second = await api.call_full(
+        "POST",
         url,
         {"decision": "approved", "note": "smoke"},
         headers={"If-Match": f'"{requested["version"]}"'},
     )
+    approved = second.body
     assert approved["margin_approval"]["status"] == "approved"
+    assert second.headers["ETag"] == f'W/"{approved["version"]}"'
+    assert len({first.headers["ETag"], second.headers["ETag"], f'W/"{q["version"]}"'}) == 3
