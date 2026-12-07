@@ -493,3 +493,10 @@ from app.api.v1.endpoints import invitation_preview  # noqa: E402
 
 api_router.include_router(invitation_preview.router)
 # --- end #61
+
+
+# --- #34 AI settings
+from app.api.v1.endpoints import ai_settings  # noqa: E402
+
+api_router.include_router(ai_settings.router)
+# --- end #34

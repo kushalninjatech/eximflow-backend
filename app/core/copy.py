@@ -8494,3 +8494,8 @@ AI_FEATURE_MANUAL.update(
     }
 )
 # --- end #64
+
+
+# --- #34 AI settings
+AI_SETTINGS_UPDATED: Final = "AI limits changed"
+# --- end #34
