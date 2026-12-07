@@ -4517,3 +4517,19 @@ def get_workspace_creation_service(
 
 
 # --- end #28
+
+
+# --- #34 AI settings
+from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository  # noqa: E402
+from app.services.ai_settings_service import AISettingsService  # noqa: E402
+
+
+def get_ai_settings_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> AISettingsService:
+    return AISettingsService(
+        ctx, AIWorkspaceSettingsRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #34

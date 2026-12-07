@@ -8474,3 +8474,111 @@ WORKSPACE_CREATION: Final[dict[str, str]] = {
 }
 EVENT_LINES.update({"workspace.created": "Workspace created"})
 # --- end #28
+
+
+# --- #30 autonomy demotion (ADR 0459)
+ROUTE_REASON_LABELS.update(
+    {
+        "policy_daily_cap": (
+            "It reached today's limit for running on its own, so a person checks it."
+        ),
+        "workspace_daily_cap": (
+            "Your workspace reached today's limit for actions run on their own, so a person "
+            "checks it."
+        ),
+        "anomaly_hold": (
+            "Far more ran on its own today than usual, so a person checks this one first."
+        ),
+    }
+)
+NOTIFICATION_KIND_LABELS["automation_demoted"] = "Automations set back to always ask"
+NOTIFICATION_TEXT["automation_demoted"] = {
+    "title": "{automation} now always asks first",
+    "body": "{action} · {why}",
+}
+NOTIFICATION_KIND_LABELS["autonomy_digest"] = "Summary of what ran on its own"
+NOTIFICATION_TEXT["autonomy_digest"] = {
+    "title": "What ran on its own: {count}",
+    "body": "{period}",
+}
+NOTIFICATION_PUSH_TEXT["automation_demoted"] = {
+    "title": "EximFlow",
+    "body": "An automation now always asks first",
+}
+NOTIFICATION_PUSH_TEXT["autonomy_digest"] = {
+    "title": "EximFlow",
+    "body": "Your summary of what ran on its own",
+}
+ACTIVITY["approval_reported_wrong"] = "Reported wrong: {summary}"
+ACTIVITY["automation_demoted"] = '{automation}: "{action}" now always asks first ({why})'
+APPROVAL_ERRORS["not_automatic"] = (
+    "Only something that ran on its own can be reported here. Reject or edit it instead."
+)
+APPROVAL_ERRORS["already_reported"] = "This was already reported as wrong."
+# Why a policy was lowered (`DemotionReason`), in the activity line and the notification.
+DEMOTION_REASON_LABELS: Final[dict[str, str]] = {
+    "critical_error": "reported wrong",
+    "scan_blocked": "the safety check stopped a message",
+    "gate_reset": "reset when autonomy checks started",
+}
+# --- end #30
+
+
+# --- #64 AG2 wave base (ADR 0456): the four desks, Draft with AI, questions answered as reports
+AUTOMATION_NAMES.update(
+    {
+        "documentation_desk": "Documentation desk",
+        "logistics_desk": "Logistics desk",
+        "collections_desk": "Collections desk",
+        "sales_desk": "Sales desk",
+    }
+)
+AI_FEATURE_NAMES.update(
+    {
+        "documentation_desk": "Documentation desk",
+        "logistics_desk": "Logistics desk",
+        "collections_desk": "Collections desk",
+        "sales_desk": "Sales desk",
+        "form_drafts": "Draft with AI",
+        "report_questions": "Questions answered as reports",
+    }
+)
+AI_FEATURE_DESCRIPTIONS.update(
+    {
+        "documentation_desk": (
+            "Keeps each shipment's documents moving: chases drafts, runs checks and prepares "
+            "corrections for you to approve."
+        ),
+        "logistics_desk": (
+            "Keeps bookings and shipments on track: compares freight quotes, sends shipping "
+            "instructions and keeps the buyer informed, with your approval."
+        ),
+        "collections_desk": (
+            "Keeps payments coming in: prepares payment reminders and correction requests for "
+            "you to approve."
+        ),
+        "sales_desk": (
+            "Keeps enquiries and quotations moving: prepares follow-ups and sends quotations "
+            "with your approval."
+        ),
+        "form_drafts": "Fills in a form from a document, a message or a short description.",
+        "report_questions": "Answers a question by opening the right report with its filters set.",
+    }
+)
+_AG2_DESK_MANUAL = "Work from the Next steps list on the record and take each action yourself."
+AI_FEATURE_MANUAL.update(
+    {
+        "documentation_desk": _AG2_DESK_MANUAL,
+        "logistics_desk": _AG2_DESK_MANUAL,
+        "collections_desk": _AG2_DESK_MANUAL,
+        "sales_desk": _AG2_DESK_MANUAL,
+        "form_drafts": "Fill in the form by hand.",
+        "report_questions": "Open the report and set its filters yourself.",
+    }
+)
+# --- end #64
+
+
+# --- #34 AI settings
+AI_SETTINGS_UPDATED: Final = "AI limits changed"
+# --- end #34

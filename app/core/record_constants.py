@@ -34,6 +34,10 @@ class NotificationKind(StrEnum):
     ACCESS_REQUEST = "access_request"
     # --- #316 leads: a lead from a website form or marketplace became an enquiry (in-app).
     LEAD_RECEIVED = "lead_received"
+    # --- #30 autonomy demotion: a policy was lowered to "always ask" on its own (ADR 0459);
+    # owners and admins, in-app. The digest of what ran on its own (the digest ticket).
+    AUTOMATION_DEMOTED = "automation_demoted"
+    AUTONOMY_DIGEST = "autonomy_digest"
 
 
 class NotificationChannel(StrEnum):
