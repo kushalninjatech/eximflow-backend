@@ -8439,3 +8439,8 @@ SIGNING: Final[dict[str, str]] = {
     "signed_reason": "Signed by {name} when it was finalised",
 }
 # --- end #331
+
+
+# --- #34 AI settings
+AI_SETTINGS_UPDATED: Final = "AI limits changed"
+# --- end #34
