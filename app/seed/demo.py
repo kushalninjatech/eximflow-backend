@@ -126,6 +126,15 @@ def _at(day: date, hour: int = 9) -> datetime:
     return datetime.combine(day, time(hour, 0), tzinfo=UTC)
 
 
+@dataclass(frozen=True)
+class DemoResponse:
+    """One API response as `DemoClient.call_full` returns it: status, headers and parsed body."""
+
+    status: int
+    headers: httpx.Headers
+    body: Any
+
+
 @dataclass
 class DemoClient:
     """The real API in-process, as the synthetic users of one workspace."""
@@ -137,6 +146,32 @@ class DemoClient:
 
     def headers(self, user: str = "owner") -> dict[str, str]:
         return {"Authorization": f"Bearer fake:{self.org}:{self.prefix}{user}"}
+
+    async def call_full(
+        self,
+        method: str,
+        url: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        user: str = "owner",
+        expect: tuple[int, ...] = (200, 201),
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        files: Any = None,
+        data: Mapping[str, str] | None = None,
+    ) -> DemoResponse:
+        r = await self.http.request(
+            method,
+            url if url.startswith("/") else f"{API}/{url}",
+            json=dict(body) if body is not None else None,
+            params=dict(params) if params else None,
+            headers={**self.headers(user), **(headers or {})},
+            files=files,
+            data=dict(data) if data else None,
+        )
+        if r.status_code not in expect:
+            raise DemoSeedError(f"{method} {url}: {r.status_code} {r.text[:600]}")
+        return DemoResponse(r.status_code, r.headers, r.json() if r.content else None)
 
     async def call(
         self,
@@ -151,18 +186,19 @@ class DemoClient:
         files: Any = None,
         data: Mapping[str, str] | None = None,
     ) -> Any:
-        r = await self.http.request(
-            method,
-            url if url.startswith("/") else f"{API}/{url}",
-            json=dict(body) if body is not None else None,
-            params=dict(params) if params else None,
-            headers={**self.headers(user), **(headers or {})},
-            files=files,
-            data=dict(data) if data else None,
-        )
-        if r.status_code not in expect:
-            raise DemoSeedError(f"{method} {url}: {r.status_code} {r.text[:600]}")
-        return r.json() if r.content else None
+        return (
+            await self.call_full(
+                method,
+                url,
+                body,
+                user=user,
+                expect=expect,
+                params=params,
+                headers=headers,
+                files=files,
+                data=data,
+            )
+        ).body
 
     async def get(self, url: str, *, user: str = "owner", **params: Any) -> Any:
         return await self.call("GET", url, user=user, params=params or None)

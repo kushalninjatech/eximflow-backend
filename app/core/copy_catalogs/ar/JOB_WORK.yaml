@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+return_overdue_when: "كان موعد عودته في {date}"
+return_due_today: "يحين موعد عودته اليوم ({date})"
+return_due_when: "يحين موعد عودته خلال {days} يومًا ({date})"
+return_due_what: "أُرسلت مواد في {issued_on} ({open} {unit} ما زالت خارج المنشأة)"
+return_due_detail: "أمر التشغيل الخارجي {ref}: {open} {unit} من {product} المرسلة إلى {worker} يحين موعد عودتها في {date}. استلمها، أو سجّل ما استُخدم منها."

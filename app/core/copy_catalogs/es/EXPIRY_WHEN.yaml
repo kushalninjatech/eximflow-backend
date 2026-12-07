@@ -1,0 +1,4 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+expiring: "expira en {days} días ({date})"
+expired: "venció el {date}"

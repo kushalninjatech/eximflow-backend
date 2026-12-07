@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+what: "garantía de {amount}"
+when_claim_end: "el período de reclamación vence el {date}"
+when_expiry: "vence el {date} (quedan {days} días)"
+detail_claim_end: "El período de reclamación de la garantía de {amount} {label} vence el {date}. Después de ese día la garantía caduca y puede liberarse."
+detail_expiry: "La garantía de {amount} {label} vence el {date}. Pida al banco que la libere o la extienda antes de esa fecha; el banco sigue cobrando comisión hasta que se devuelva el original."
