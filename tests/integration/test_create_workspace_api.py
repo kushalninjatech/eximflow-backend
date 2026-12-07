@@ -8,6 +8,7 @@ Clerk's Backend API would answer.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
@@ -40,8 +41,10 @@ from app.models.screening import SignupScreening
 from app.models.tenant import Tenant
 from app.models.user import AuthIdentity, User
 from app.packs.registry import get_pack
+from app.schemas.workspace_create import WorkspaceCreate
 from app.services import auth_service
 from app.services.clerk_sync_service import ensure_user
+from app.services.idempotency_service import request_hash
 from tests.integration.conftest import Workspace
 
 URL = "/api/v1/workspaces"
@@ -319,6 +322,45 @@ async def test_ac4_review_country_is_created_and_flagged(
     assert replay.json() == r.json()
 
 
+async def test_ac4_resumed_claim_in_a_review_country_is_flagged(
+    client: httpx.AsyncClient, ws: Workspace, directory: FakeOrganizationDirectory
+) -> None:
+    """A crash after the claim and before the flag: the resume flags it before activating."""
+    subject = person(directory)
+    user_id = await known(ws.sessions, subject)
+    key, payload = str(uuid.uuid4()), body(country="BY", base_currency="BYN")
+    digest = request_hash("POST", URL, WorkspaceCreate.model_validate(payload))
+    tag = uuid.uuid4().hex[:10]
+    async with system_session(ws.sessions) as s:
+        s.add(
+            Tenant(
+                name=payload["name"],
+                slug=f"crashed-{tag}",
+                status="suspended",
+                home_cell="it-1",
+                country="BY",
+                base_currency="BYN",
+                trade_roles=["trader", "importer"],
+                fiscal_year_start_month=get_pack("BY").fiscal_year_start_month,
+                created_by_user_id=user_id,
+                creation_key=key,
+                creation_request_hash=digest,
+                created_at=clock.now() - timedelta(minutes=5),
+            )
+        )
+    r = await client.post(URL, json=payload, headers=headers(subject, key))
+    assert r.status_code == 201, r.text
+    assert r.json()["screening"] == "review"
+    (tenant,) = await tenants_of(ws.sessions, subject)
+    assert (tenant.status, tenant.screening_status, tenant.screening_jurisdiction) == (
+        "active",
+        "review",
+        "BY",
+    )
+    (membership,) = await in_tenant(ws.sessions, tenant.id, Membership)
+    assert membership.role == "owner"
+
+
 # ---------------------------------------------------------------- AC5
 
 
@@ -375,6 +417,26 @@ async def test_ac5_webhooks_after_and_during_creation_converge(
     async with system_session(ws.sessions) as s:
         stmt = select(func.count()).select_from(Tenant).where(Tenant.name == tenant.name)
         assert (await s.execute(stmt)).scalar_one() == 1
+
+    # Only claims made by `POST /workspaces` are adopted: metadata naming any other tenant
+    # provisions nothing and changes nothing.
+    stray = f"org_stray_{uuid.uuid4().hex[:10]}"
+    raw, sig = webhook(
+        "organization.created",
+        {
+            "id": stray,
+            "name": "Stray Org",
+            "created_by": subject,
+            "public_metadata": {"eximflow_tenant_id": str(ws.tenant_id)},
+        },
+    )
+    assert (await client.post(CLERK_URL, content=raw, headers=sig)).status_code == 200
+    async with system_session(ws.sessions) as s:
+        mine = await s.get(Tenant, ws.tenant_id)
+        assert mine is not None
+        assert mine.external_org_id == ws.org
+        found = await s.execute(select(Tenant).where(Tenant.external_org_id == stray))
+        assert found.scalar_one_or_none() is None
 
 
 # ---------------------------------------------------------------- AC6
@@ -454,6 +516,7 @@ async def test_ac6_region_limit_and_provider_failure(
                     home_cell="it-1",
                     country="HK",
                     base_currency="HKD",
+                    external_org_id=f"org_earlier_{tag}",
                     created_by_user_id=user_id,
                     creation_key=f"key-{i}",
                     creation_request_hash="0" * 64,
@@ -474,6 +537,61 @@ async def test_ac6_region_limit_and_provider_failure(
     allowed = await client.post(URL, json=body(), headers=headers(subject))
     assert allowed.status_code == 201, allowed.text
 
+    # Claims whose provider call failed don't count once they are over.
+    subject = person(directory)
+    await known(ws.sessions, subject)
+    for _ in range(5):
+        directory.fail_next = DirectoryError("clerk 503", retryable=True)
+        failed = await client.post(URL, json=body(), headers=headers(subject))
+        assert failed.status_code == 503, failed.text
+    async with system_session(ws.sessions) as s:
+        user_id = await user_id_of(ws.sessions, subject)
+        await s.execute(
+            update(Tenant)
+            .where(Tenant.created_by_user_id == user_id)
+            .values(created_at=clock.now() - timedelta(minutes=5))
+        )
+    after_failures = await client.post(URL, json=body(), headers=headers(subject))
+    assert after_failures.status_code == 201, after_failures.text
+
+
+async def test_ac6_parallel_requests_respect_the_daily_limit(
+    client: httpx.AsyncClient, ws: Workspace, directory: FakeOrganizationDirectory
+) -> None:
+    subject = person(directory)
+    await known(ws.sessions, subject)
+    answers = await asyncio.gather(
+        *(client.post(URL, json=body(), headers=headers(subject)) for _ in range(6))
+    )
+    statuses = sorted(r.status_code for r in answers)
+    assert statuses == [201, 201, 201, 201, 201, 409], [r.text for r in answers]
+    (limited,) = [r for r in answers if r.status_code == 409]
+    assert code(limited) == "workspace_limit"
+    assert len(await tenants_of(ws.sessions, subject)) == 5
+    assert len(directory.organizations) == 5
+
+
+async def test_ac2_parallel_requests_with_one_key_converge(
+    client: httpx.AsyncClient, ws: Workspace, directory: FakeOrganizationDirectory
+) -> None:
+    subject = person(directory)
+    await known(ws.sessions, subject)
+    key, payload = str(uuid.uuid4()), body()
+    answers = await asyncio.gather(
+        *(client.post(URL, json=payload, headers=headers(subject, key)) for _ in range(4))
+    )
+    created = [r for r in answers if r.status_code == 201]
+    assert created, [r.text for r in answers]
+    assert all(
+        r.status_code == 201 or code(r) == "workspace_creation_in_progress" for r in answers
+    ), [r.text for r in answers]
+    assert len({r.json()["tenant_id"] for r in created}) == 1
+    (tenant,) = await tenants_of(ws.sessions, subject)
+    assert tenant.status == "active"
+    assert len(directory.organizations) == 1
+    assert len(await in_tenant(ws.sessions, tenant.id, Membership)) == 1
+    assert len(await events(ws.sessions, tenant.id)) == 1
+
 
 # ---------------------------------------------------------------- AC7
 
@@ -489,6 +607,9 @@ async def test_ac6_region_limit_and_provider_failure(
         ({"trade_roles": ["trader", "trader"]}, "trade_roles"),
         ({"trade_roles": ["merchant_trader"]}, "trade_roles"),
         ({"plan": "pro"}, "plan"),
+        ({"name": "Visit https://example.test now"}, "name"),
+        ({"name": "Acme <b>Exports</b>"}, "name"),
+        ({"name": "www.acme-exports.com"}, "name"),
     ],
 )
 async def test_ac7_validation_names_the_field(

@@ -32,6 +32,7 @@ from app.core.constants import (
     TradeRole,
 )
 from app.core.exceptions import (
+    AppError,
     ConflictError,
     PreconditionRequiredError,
     UnauthorizedError,
@@ -39,7 +40,7 @@ from app.core.exceptions import (
     UpstreamUnavailableError,
 )
 from app.core.logging import get_logger
-from app.core.setup_constants import ScreeningSource, ScreeningStatus
+from app.core.setup_constants import ScreeningAction, ScreeningSource, ScreeningStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
@@ -60,7 +61,11 @@ from app.services.clerk_sync_service import (
 )
 from app.services.idempotency_service import request_hash
 from app.services.numbering_service import NumberingService
-from app.services.screening_service import ScreeningService
+from app.services.screening_service import (
+    ScreeningService,
+    restricted_error,
+    screen_location,
+)
 
 log = get_logger("workspace_creation")
 
@@ -164,23 +169,17 @@ class WorkspaceCreationService:
         if claim is not None:
             return await self._resume(user, claim, digest)
         await self._check_daily_limit(user)
-        screening = ScreeningService(self._sessions)
-        review = await screening.check_new_workspace(
+        # Refuses (403, logged) here; a review match is flagged in `_finish` before the provider
+        # call, on this request and on any resume, so an active workspace is never unflagged.
+        await ScreeningService(self._sessions).check_new_workspace(
             country=body.country,
             source=ScreeningSource.SIGNUP,
             name=body.name,
             external_org_id=None,
         )
-        claim = await self._claim(user, body, key, digest)
-        if claim is None:  # a parallel request with the same key claimed first
-            claim = await self._claim_for(user, key)
-            if claim is None:  # pragma: no cover - the unique index guarantees a winner
-                raise self._in_progress()
+        claim, mine = await self._claim(user, body, key, digest)
+        if not mine:  # a parallel request with the same key claimed first
             return await self._resume(user, claim, digest)
-        if review is not None:
-            await screening.flag_new_workspace(claim.id, review, source=ScreeningSource.SIGNUP)
-            claim = await self._claim_for(user, key)
-            assert claim is not None
         return await self._finish(user, claim)
 
     async def _resume(self, user: SignedInUser, claim: Tenant, digest: str) -> WorkspaceCreated:
@@ -209,10 +208,18 @@ class WorkspaceCreationService:
             return await TenantRepository(s).get_by_creation_key(user.user_id, key)
 
     async def _check_daily_limit(self, user: SignedInUser) -> None:
+        """Early answer before screening; `_claim` checks again under the person's lock."""
         async with system_session(self._sessions) as s:
-            count = await TenantRepository(s).count_created_by_since(
-                user.user_id, clock.now() - DAILY_WINDOW
-            )
+            await self._limit(TenantRepository(s), user)
+
+    @staticmethod
+    async def _limit(tenants: TenantRepository, user: SignedInUser) -> None:
+        """Workspaces created in the last 24 hours: those with an organization, plus claims still
+        in their provider call. A claim whose provider call failed doesn't count."""
+        now = clock.now()
+        count = await tenants.count_created_by_since(
+            user.user_id, now - DAILY_WINDOW, pending_since=now - IN_PROGRESS_FOR
+        )
         if count >= DAILY_LIMIT:
             raise ConflictError(
                 copy.WORKSPACE_CREATION["workspace_limit"].format(limit=DAILY_LIMIT),
@@ -221,45 +228,65 @@ class WorkspaceCreationService:
 
     async def _claim(
         self, user: SignedInUser, body: WorkspaceCreate, key: str, digest: str
-    ) -> Tenant | None:
-        """Insert the suspended, organization-less tenant and provision it; None when a parallel
-        request with the same key claimed first (the unique index refused ours)."""
+    ) -> tuple[Tenant, bool]:
+        """Insert the suspended, organization-less tenant and provision it; (claim, True). When a
+        parallel request with the same key claimed first: (theirs, False).
+
+        One transaction holds the person's row lock (`SELECT ... FOR UPDATE` on `users`), so the
+        daily limit is counted and the claim inserted without a parallel request in between. A
+        slug taken meanwhile by someone else is retried once with a random suffix."""
         fy_start = get_pack(body.country).fiscal_year_start_month
-        try:
-            async with system_session(self._sessions) as s:
-                tenants = TenantRepository(s)
-                tenant_id = uuid.uuid4()
-                slug = slugify(body.name, f"workspace-{tenant_id.hex[:8]}")
-                if await tenants.get_by_slug(slug) is not None:
-                    slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
-                tenant = await tenants.add(
-                    Tenant(
-                        name=body.name,
-                        slug=slug,
-                        external_org_id=None,
-                        status=TenantStatus.SUSPENDED.value,
-                        home_cell=self._settings.cell_id,
-                        country=body.country,
-                        base_currency=body.base_currency,
-                        timezone="UTC",
-                        fiscal_year_start_month=fy_start,
-                        trade_roles=[r.value for r in body.trade_roles],
-                        created_by_user_id=user.user_id,
-                        creation_key=key,
-                        creation_request_hash=digest,
-                        created_at=clock.now(),
+        tenant_id: uuid.UUID | None = None
+        for attempt in range(2):
+            try:
+                async with system_session(self._sessions) as s:
+                    await UserRepository(s).get_for_update(user.user_id)
+                    tenants = TenantRepository(s)
+                    existing = await tenants.get_by_creation_key(user.user_id, key)
+                    if existing is not None:
+                        return existing, False
+                    await self._limit(tenants, user)
+                    slug = slugify(body.name, "workspace")
+                    if attempt > 0 or await tenants.get_by_slug(slug) is not None:
+                        slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
+                    tenant = await tenants.add(
+                        Tenant(
+                            name=body.name,
+                            slug=slug,
+                            external_org_id=None,
+                            status=TenantStatus.SUSPENDED.value,
+                            home_cell=self._settings.cell_id,
+                            country=body.country,
+                            base_currency=body.base_currency,
+                            timezone="UTC",
+                            fiscal_year_start_month=fy_start,
+                            trade_roles=[r.value for r in body.trade_roles],
+                            created_by_user_id=user.user_id,
+                            creation_key=key,
+                            creation_request_hash=digest,
+                            created_at=clock.now(),
+                        )
                     )
-                )
-                tenant_id = tenant.id
-        except Exception:
-            # Services can't import SQLAlchemy's IntegrityError: the re-read decides.
-            if await self._claim_for(user, key) is not None:
-                log.info("workspace_claim_converged")
-                return None
-            raise
+                    tenant_id = tenant.id
+                break
+            except AppError:
+                raise
+            except Exception:
+                # Services can't import SQLAlchemy's IntegrityError: the re-read decides. The
+                # (person, key) index: theirs is the claim. Else the slug: one more try.
+                theirs = await self._claim_for(user, key)
+                if theirs is not None:
+                    log.info("workspace_claim_converged")
+                    return theirs, False
+                if attempt > 0:
+                    raise
+                log.info("workspace_slug_retry")
+        assert tenant_id is not None
         await self._provision(user, tenant_id, body.name, fy_start)
         log.info("workspace_claimed", tenant_id=str(tenant_id))
-        return await self._claim_for(user, key)
+        claim = await self._claim_for(user, key)
+        assert claim is not None
+        return claim, True
 
     async def _provision(
         self, user: SignedInUser, tenant_id: uuid.UUID, name: str, fy_start: int
@@ -296,6 +323,7 @@ class WorkspaceCreationService:
         activate it, answer from the row."""
         if claim.external_org_id is None:
             await self._provision(user, claim.id, claim.name, claim.fiscal_year_start_month)
+            await self._screen_claim(claim)
             org_id = await self._create_organization(user, claim)
             if not await activate_workspace(
                 self._sessions, claim.id, org_id, actor_id=user.user_id
@@ -311,6 +339,19 @@ class WorkspaceCreationService:
                 details=_code("auth_provider_unavailable"),
             )
         return self._read(claim, claim.external_org_id)
+
+    async def _screen_claim(self, claim: Tenant) -> None:
+        """Before the provider call, on the first request and on every resume: flag a review
+        match (idempotent, ADR 0120), so the workspace is never active and unflagged; refuse a
+        jurisdiction the list now refuses (the claim stays unreachable)."""
+        entry = screen_location(claim.country)
+        if entry is None:
+            return
+        if entry.action is ScreeningAction.REFUSE:
+            raise restricted_error(entry)
+        await ScreeningService(self._sessions).flag_new_workspace(
+            claim.id, entry, source=ScreeningSource.SIGNUP
+        )
 
     async def _create_organization(self, user: SignedInUser, claim: Tenant) -> str:
         if self._directory is None:

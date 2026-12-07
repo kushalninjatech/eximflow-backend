@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -34,8 +35,24 @@ def _iso4217(value: str) -> str:
     return result.value
 
 
+# The sign-in provider refuses organization names with URLs or HTML (Clerk `CreateOrganization`:
+# "May not contain URLs or HTML"): refused here, before anything is created.
+_URL_OR_HTML = re.compile(
+    r"[<>]|[a-z][a-z0-9+.-]*://|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|io|co|app|xyz|info|biz)\b",
+    re.IGNORECASE,
+)
+
+
+def _plain_name(value: str) -> str:
+    if _URL_OR_HTML.search(value):
+        raise ValueError(copy.WORKSPACE_CREATION["name_invalid"])
+    return value
+
+
 WorkspaceName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2, max_length=120),
+    AfterValidator(_plain_name),
 ]
 Region = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 

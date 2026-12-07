@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.models.tenant import Tenant
 from app.models.user import AuthIdentity, User
@@ -38,8 +38,11 @@ class TenantRepository(BaseRepository[Tenant]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def count_created_by_since(self, user_id: uuid.UUID, since: datetime) -> int:
-        """Workspaces this person created from the app after `since` (claims included)."""
+    async def count_created_by_since(
+        self, user_id: uuid.UUID, since: datetime, *, pending_since: datetime
+    ) -> int:
+        """Workspaces this person created from the app after `since`: those with an organization,
+        plus claims without one created after `pending_since` (still in their provider call)."""
         stmt = (
             select(func.count())
             .select_from(Tenant)
@@ -47,6 +50,7 @@ class TenantRepository(BaseRepository[Tenant]):
                 Tenant.created_by_user_id == user_id,
                 Tenant.creation_key.is_not(None),
                 Tenant.created_at > since,
+                or_(Tenant.external_org_id.is_not(None), Tenant.created_at > pending_since),
             )
         )
         return int((await self.db.execute(stmt)).scalar_one())

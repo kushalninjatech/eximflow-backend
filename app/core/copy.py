@@ -8446,6 +8446,7 @@ WORKSPACE_CREATION: Final[dict[str, str]] = {
     "country_invalid": "{code} is not an ISO 3166-1 alpha-2 country code.",
     "currency_invalid": "{code} is not an ISO 4217 currency code.",
     "trade_roles_duplicate": "Choose each trade role once.",
+    "name_invalid": "Enter the company name without web addresses or HTML.",
     "idempotency_key_required": (
         "Send an Idempotency-Key header so the workspace is created only once."
     ),

@@ -23,8 +23,12 @@ sends `name`, `country` (any ISO 3166-1 alpha-2; a country without its own pack 
 `base_currency` (ISO 4217), `trade_roles` (`exporter`, `importer`, `trader`) and optionally
 `data_region`, with a required `Idempotency-Key`. The new dependency `get_signed_in_user`
 resolves the person from the auth identity, else (Clerk only) through the directory and the JIT
-helper `ensure_user` (ADR 0262); else 401. Limits: 5 workspaces per person per rolling 24 hours,
-plus the sensitive-action limit per person per hour (fails closed).
+helper `ensure_user` (ADR 0262); else 401. Limits: 5 workspaces per person per rolling 24 hours
+(those with an organization plus claims still in their provider call; a claim whose provider call
+failed doesn't count), counted and claimed in one transaction under the person's row lock
+(`SELECT ... FOR UPDATE` on `users`) so parallel requests can't pass it together; plus the
+sensitive-action limit per person per hour (fails closed). Names with URLs or HTML are refused
+(422) before anything is created, as Clerk would refuse them.
 
 ### 2. Claim first, then Clerk, then activate
 
@@ -33,8 +37,10 @@ plus the sensitive-action limit per person per hour (fails closed).
 2. **Claim**: the tenant row is inserted `suspended` with `external_org_id = NULL`, so no token
    can reach it, plus `created_by_user_id`, `creation_key` and `creation_request_hash`
    (migration 0590). In one tenant transaction as the person: owner membership, audit `create`
-   ("Workspace {name} created"), default legal entity, numbering defaults. A review match flags
-   the workspace (`screening_status = review`); it is still created.
+   ("Workspace {name} created"), default legal entity, numbering defaults. A slug taken
+   meanwhile is retried once with a random suffix. Before the Clerk call, on the first request
+   and on every resume, a review match flags the workspace (`screening_status = review`,
+   idempotent); it is still created, and is never active without its flag.
 3. **Clerk** `POST /v1/organizations` with `name`, `created_by` (the person's Clerk user id) and
    `public_metadata` = `{country, base_currency, trade_roles, eximflow_tenant_id}`. No `slug`.
 4. **Activate** (`activate_workspace`): sets `external_org_id`, `status = active` and emits
@@ -53,7 +59,8 @@ resumed (provisioning re-run idempotently, Clerk asked again, activated).
 
 In `ClerkSyncService._organization`, when no tenant has the organization's id and its
 `public_metadata.eximflow_tenant_id` names a tenant, the webhook adopts that claim through the
-same `activate_workspace`. If the claimed tenant already has a different organization, nothing is
+same `activate_workspace`, which only ever activates a claim (`creation_key` set, suspended, no
+organization). If the claimed tenant already has a different organization, nothing is
 provisioned: logged `workspace_orphan_org`, answered 2xx. Clerk's `public_metadata` is writable
 only from its Backend API, so it is trusted. The later `organizationMembership.created` for the
 creator finds the owner membership and changes nothing; Clerk's `org:admin` never changes our

@@ -399,7 +399,9 @@ async def activate_workspace(
     async with system_session(sessions) as s:
         tenants = TenantRepository(s)
         tenant = await tenants.get_for_update(tenant_id)
-        if tenant is None:
+        if tenant is None or tenant.creation_key is None:
+            # Only a claim made by `POST /workspaces` is ever adopted.
+            log.warning("workspace_orphan_org", tenant_id=str(tenant_id), org=org_id)
             return False
         if tenant.external_org_id is not None or tenant.status != TenantStatus.SUSPENDED:
             if tenant.external_org_id != org_id:
