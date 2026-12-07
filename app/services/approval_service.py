@@ -510,13 +510,14 @@ class ApprovalService:
     async def _schedule_digest(self, now: datetime) -> None:
         """The "done for you" digest of the next slot (ADR 0459 part 2c): one timer write."""
         from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
+        from app.repositories.autonomy_digest import AutonomyDigestRepository
         from app.services.autonomy_digest import schedule_digest
 
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         row = await AIWorkspaceSettingsRepository(self._r.session).current()
         await schedule_digest(
             self._ctx,
-            self._r.timers,
+            AutonomyDigestRepository(self._r.session),
             tenant.timezone if tenant is not None else None,
             now,
             row.digest if row is not None else None,

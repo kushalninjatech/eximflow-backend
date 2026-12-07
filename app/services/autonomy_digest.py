@@ -17,15 +17,17 @@ from app.core import clock, copy
 from app.core.tenancy import TenantContext
 from app.models.ai_workspace_settings import DEFAULT_DIGEST
 from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
-from app.repositories.autonomy_digest import DIGEST_EVENT, AutonomyDigestRepository
-from app.repositories.reliability import TimerRepository
+from app.repositories.autonomy_digest import (
+    DIGEST_EVENT,
+    DIGEST_SUBJECT,
+    AutonomyDigestRepository,
+)
 
 if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
     from app.services.timer_handlers import TimerHandlerRegistry, TimerJob
 
 DIGEST_TIMER = "autonomy.digest"
-DIGEST_SUBJECT = "autonomy_digest"
 DIGEST_MAX_ITEMS = 50
 # How many summaries the notification body quotes.
 DIGEST_BODY_LINES = 5
@@ -75,26 +77,24 @@ def previous_slot(slot: datetime, schedule: str, zone: ZoneInfo) -> datetime:
 
 async def schedule_digest(
     ctx: TenantContext,
-    timers: TimerRepository,
+    digests: AutonomyDigestRepository,
     tenant_tz: str | None,
     now: datetime,
     schedule: str | None,
 ) -> None:
     """Make sure a digest timer waits for the next slot. `schedule` is the workspace's setting
-    (None: no row yet, so the default). Off schedules nothing; a slot's timer is shared."""
+    (None: no row yet, so the default). Off schedules nothing; a slot's timer is shared and keeps
+    the `since` it was first scheduled with."""
     schedule = schedule or DEFAULT_DIGEST
     if schedule == OFF or schedule not in _HOURS:
         return
     zone = _zone(tenant_tz)
     slot = next_slot(now, schedule, zone)
-    since = previous_slot(slot, schedule, zone)
-    await timers.schedule(
+    await digests.schedule_once(
         tenant_id=ctx.tenant_id,
         kind=DIGEST_TIMER,
-        subject_type=DIGEST_SUBJECT,
-        subject_id=ctx.tenant_id,
         due_at=slot,
-        payload={"since": since.isoformat()},
+        since=previous_slot(slot, schedule, zone),
         dedupe_key=f"{DIGEST_TIMER}:{ctx.tenant_id}:{int(slot.timestamp())}",
     )
 
@@ -117,9 +117,11 @@ async def handle_autonomy_digest(ctx: TenantContext, uow: UnitOfWork, job: Timer
         since = datetime.fromisoformat(str(job.payload["since"]))
     except (KeyError, ValueError):
         # A timer without its window (`schedule_digest` always writes it): one slot back.
-        since = previous_slot(until, schedule if schedule in _HOURS else DEFAULT_DIGEST, _UTC)
+        tenant = await uow.approvals.tenants.get(ctx.tenant_id)
+        zone = _zone(tenant.timezone if tenant is not None else None)
+        since = previous_slot(until, schedule if schedule in _HOURS else DEFAULT_DIGEST, zone)
     digests = uow.repo(AutonomyDigestRepository)
-    if await digests.already_written(until):
+    if await digests.already_written(ctx.tenant_id, until):
         return
     total, items = await digests.window(since, until, limit=DIGEST_MAX_ITEMS, now=clock.now())
     if total == 0:
@@ -138,9 +140,6 @@ async def handle_autonomy_digest(ctx: TenantContext, uow: UnitOfWork, job: Timer
             "line": digest_line(total),
         },
     )
-
-
-_UTC = ZoneInfo("UTC")
 
 
 def register_autonomy_timers(registry: TimerHandlerRegistry) -> None:

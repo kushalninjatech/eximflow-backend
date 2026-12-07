@@ -4,6 +4,7 @@ window become one `autonomy.digest_ready` event and a notice to owners and admin
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,6 +29,7 @@ from app.models.notification import Notification
 from app.models.outbox import Timer
 from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.autonomy_digest import AutonomyDigestRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.approval import PersonSendCreate, ProposalOutcome
 from app.services.approval_service import ApprovalService
@@ -36,6 +38,7 @@ from app.services.autonomy_digest import (
     DIGEST_MAX_ITEMS,
     DIGEST_TIMER,
     handle_autonomy_digest,
+    schedule_digest,
 )
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import TimerJob, default_registry
@@ -58,6 +61,8 @@ pytestmark = pytest.mark.usefixtures("frozen")
 KOLKATA = "Asia/Kolkata"
 # 10:00 in Kolkata, and the 18:00 slot of that day / the previous day's slot.
 MORNING = datetime(2026, 12, 1, 4, 30, tzinfo=UTC)
+# 13:00 in Kolkata: the 18:00 slot is next under both daily and twice_daily.
+AFTERNOON = datetime(2026, 12, 1, 7, 30, tzinfo=UTC)
 SLOT = datetime(2026, 12, 1, 12, 30, tzinfo=UTC)
 PREVIOUS = datetime(2026, 11, 30, 12, 30, tzinfo=UTC)
 
@@ -118,15 +123,6 @@ async def digest_notes(ws: Workspace) -> list[Notification]:
         return list((await s.execute(stmt)).scalars())
 
 
-async def created_at(ws: Workspace, approval_id: uuid.UUID, when: datetime) -> None:
-    """Approvals are stamped by the database clock; tests place them in the window."""
-    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
-        await s.execute(
-            text("UPDATE approvals SET created_at = :at WHERE id = :id"),
-            {"at": when, "id": approval_id},
-        )
-
-
 async def fire(ws: Workspace, at: datetime = SLOT) -> int:
     with clock.frozen_at(at):
         report = await TimerDispatchService(ws.sessions, default_registry()).fire_due(
@@ -181,8 +177,8 @@ async def test_ac2_digest_lists_window_items_once(ws: Workspace) -> None:
     r = await ready(ws)
     with clock.frozen_at(MORNING):
         first = await automatic(ws, r, summary="Reminder: SI for SHP-0042")
+    with clock.frozen_at(MORNING + timedelta(minutes=1)):
         second = await automatic(ws, r, summary="Reminder: BL for SHP-0043")
-        third = await automatic(ws, r, summary="Reminder: VGM for SHP-0044")
         # The second one is undone inside its window.
         assert second.outbox_item_id is not None
         ctx = human_ctx(ws, owner)
@@ -190,8 +186,8 @@ async def test_ac2_digest_lists_window_items_once(ws: Workspace) -> None:
             await ApprovalService(ctx, ApprovalRepositories.on(s), settings=settings()).undo(
                 second.outbox_item_id, owner
             )
-    for i, outcome in enumerate((first, second, third)):
-        await created_at(ws, outcome.approval.id, MORNING + timedelta(minutes=i))
+    with clock.frozen_at(MORNING + timedelta(minutes=2)):
+        third = await automatic(ws, r, summary="Reminder: VGM for SHP-0044")
 
     assert await fire(ws, SLOT - timedelta(minutes=1)) == 0  # not due yet
     assert await fire(ws) == 1
@@ -226,16 +222,7 @@ async def test_ac2_digest_lists_window_items_once(ws: Workspace) -> None:
         assert (n.subject_type, n.subject_id) == ("autonomy_digest", ws.tenant_id)
 
     # The same job again (a redelivery) writes nothing more.
-    job = TimerJob(
-        id=uuid.uuid4(),
-        kind=DIGEST_TIMER,
-        subject_type="autonomy_digest",
-        subject_id=ws.tenant_id,
-        due_at=SLOT,
-        payload={"since": PREVIOUS.isoformat()},
-    )
-    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
-        await handle_autonomy_digest(sys_ctx(ws), UnitOfWork(s), job)
+    await run_handler(ws, job(ws, SLOT, since=PREVIOUS))
     assert len(await digest_events(ws)) == 1
     assert len(await digest_notes(ws)) == 2
     # The window is closed at the slot: a later item belongs to the next digest.
@@ -254,13 +241,28 @@ async def test_ac2_email_is_on_by_default_for_the_digest() -> None:
 # ---------------------------------------------------------------- AC3
 
 
+def job(ws: Workspace, until: datetime, since: datetime | None = None) -> TimerJob:
+    return TimerJob(
+        id=uuid.uuid4(),
+        kind=DIGEST_TIMER,
+        subject_type="autonomy_digest",
+        subject_id=ws.tenant_id,
+        due_at=until,
+        payload={"since": (since or until - timedelta(days=1)).isoformat()},
+    )
+
+
+async def run_handler(ws: Workspace, timer_job: TimerJob) -> None:
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        await handle_autonomy_digest(sys_ctx(ws), UnitOfWork(s), timer_job)
+
+
 async def test_ac3_empty_window_and_off_send_nothing(ws: Workspace, other_ws: Workspace) -> None:
-    # Empty window: the only automatic item is older than the window.
+    # Empty window: the only automatic item was decided exactly at `since`, before the window.
     await configure(ws)
     r = await ready(ws)
-    with clock.frozen_at(MORNING):
-        old = await automatic(ws, r)
-    await created_at(ws, old.approval.id, PREVIOUS)  # exactly at `since`: before the window
+    with clock.frozen_at(PREVIOUS):
+        await automatic(ws, r)
     assert await fire(ws) == 1
     assert await digest_events(ws) == []
     assert await digest_notes(ws) == []
@@ -269,8 +271,7 @@ async def test_ac3_empty_window_and_off_send_nothing(ws: Workspace, other_ws: Wo
     await configure(other_ws)
     r2 = await ready(other_ws)
     with clock.frozen_at(MORNING):
-        item = await automatic(other_ws, r2)
-    await created_at(other_ws, item.approval.id, MORNING)
+        await automatic(other_ws, r2)
     assert len(await timers(other_ws)) == 1
     await set_digest(other_ws, "off")
     assert await fire(other_ws) == 1
@@ -300,8 +301,7 @@ async def test_ac3_a_timer_keeps_its_stored_window_after_the_setting_changes(
     await configure(ws)
     r = await ready(ws)
     with clock.frozen_at(MORNING):
-        item = await automatic(ws, r)
-    await created_at(ws, item.approval.id, SLOT)  # exactly at `due_at`: inside the window
+        await automatic(ws, r)
     await set_digest(ws, "weekly")
     assert await fire(ws) == 1
     [event] = await digest_events(ws)
@@ -311,9 +311,63 @@ async def test_ac3_a_timer_keeps_its_stored_window_after_the_setting_changes(
         SLOT.isoformat(),
     )
     assert event.payload["count"] == 1
-    # A second later goes to the next window.
-    await created_at(ws, item.approval.id, SLOT + timedelta(seconds=1))
-    assert await fire(ws, SLOT + timedelta(days=2)) == 0
+
+
+async def test_ac3_window_is_closed_at_until_and_open_at_since(ws: Workspace) -> None:
+    await configure(ws)
+    r = await ready(ws)
+    with clock.frozen_at(MORNING):
+        await automatic(ws, r)
+    # Decided exactly at `until` belongs to this digest.
+    await run_handler(ws, job(ws, MORNING))
+    [event] = await digest_events(ws)
+    assert event.payload["count"] == 1
+    # A second later goes to the next one: a window ending one second earlier is empty.
+    await run_handler(ws, job(ws, MORNING - timedelta(seconds=1)))
+    assert len(await digest_events(ws)) == 1
+    # And a window starting exactly there excludes it.
+    await run_handler(ws, job(ws, MORNING + timedelta(days=1), since=MORNING))
+    assert len(await digest_events(ws)) == 1
+
+
+async def test_a_pending_slot_timer_keeps_its_first_since(ws: Workspace) -> None:
+    await configure(ws, digest="twice_daily")
+    r = await ready(ws)
+    with clock.frozen_at(AFTERNOON):
+        await automatic(ws, r)
+    [first] = await timers(ws)
+    await set_digest(ws, "daily")
+    with clock.frozen_at(AFTERNOON + timedelta(minutes=1)):
+        await automatic(ws, r)
+    [again] = await timers(ws)
+    assert again.id == first.id
+    assert again.payload == first.payload == {"since": "2026-12-01T06:30:00+00:00"}
+
+
+async def test_two_first_actions_of_a_slot_race_without_losing_either(ws: Workspace) -> None:
+    """The loser of the unique dedupe key must not roll back its automatic run."""
+    await configure(ws)
+    r = await ready(ws)
+    slot_key = f"{DIGEST_TIMER}:{ws.tenant_id}:{int(SLOT.timestamp())}"
+    with clock.frozen_at(MORNING):
+        async with tenant_session(sys_ctx(ws), ws.sessions) as first:
+            await schedule_digest(
+                sys_ctx(ws), AutonomyDigestRepository(first), KOLKATA, MORNING, "daily"
+            )
+            # The second one starts while the first one's insert is still uncommitted: it sees
+            # no timer, blocks on the unique key, then fails once the first commits.
+            second = asyncio.create_task(automatic(ws, r))
+            await asyncio.sleep(0.5)
+            assert not second.done()
+    outcome = await second
+    assert outcome.outbox_item_id is not None
+    [timer] = await timers(ws)
+    assert timer.dedupe_key == slot_key
+    # Two truly concurrent proposals too.
+    with clock.frozen_at(MORNING + timedelta(days=1)):
+        results = await asyncio.gather(automatic(ws, r), automatic(ws, r))
+    assert all(o.outbox_item_id is not None for o in results)
+    assert len(await timers(ws)) == 2
 
 
 # ---------------------------------------------------------------- AC5
@@ -324,13 +378,9 @@ async def test_ac5_digest_is_per_tenant(ws: Workspace, other_ws: Workspace) -> N
         await configure(w)
     r, r_other = await ready(ws), await ready(other_ws)
     with clock.frozen_at(MORNING):
-        mine = await automatic(ws, r, summary="Mine")
-        theirs = [
-            await automatic(other_ws, r_other, summary="Theirs 1"),
-            await automatic(other_ws, r_other, summary="Theirs 2"),
-        ]
-    for o in (mine, *theirs):
-        await created_at(ws if o is mine else other_ws, o.approval.id, MORNING)
+        await automatic(ws, r, summary="Mine")
+        await automatic(other_ws, r_other, summary="Theirs 1")
+        await automatic(other_ws, r_other, summary="Theirs 2")
 
     assert (await timers(ws))[0].subject_id == ws.tenant_id
     assert (await timers(other_ws))[0].subject_id == other_ws.tenant_id
@@ -409,13 +459,9 @@ async def test_ac7_digest_caps_items_at_50(ws: Workspace) -> None:
     await configure(ws)
     r = await ready(ws)
     total = DIGEST_MAX_ITEMS + 5
-    ids: list[uuid.UUID] = []
-    with clock.frozen_at(MORNING):
-        for n in range(total):
-            outcome = await automatic(ws, r, summary=f"Reminder {n:03d}")
-            ids.append(outcome.approval.id)
-    for n, approval_id in enumerate(ids):
-        await created_at(ws, approval_id, MORNING + timedelta(seconds=n))
+    for n in range(total):
+        with clock.frozen_at(MORNING + timedelta(seconds=n)):
+            await automatic(ws, r, summary=f"Reminder {n:03d}")
     assert await fire(ws) == 1
     [event] = await digest_events(ws)
     assert event.payload["count"] == total

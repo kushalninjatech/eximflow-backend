@@ -85,13 +85,17 @@ default) listing what automations did on their own since the last digest.
    is recorded. It computes the next slot strictly after now in the tenant's local time and
    schedules the timer (subject `autonomy_digest` / tenant id, payload `{"since": <previous
    slot>}`, dedupe key `autonomy.digest:<tenant>:<slot epoch seconds>`), so all actions of one
-   slot share one timer. With `ai_workspace_settings.digest = off` nothing is scheduled; with no
+   slot share one timer. The timer keeps the `since` it was first scheduled with: if the setting changes
+   cadence before it fires, later actions of that slot do not move it, so no item falls between two
+   digests. Two first actions racing on the dedupe key are safe: the loser's insert runs in a
+   savepoint and is dropped. With `ai_workspace_settings.digest = off` nothing is scheduled; with no
    settings row the default (`daily`) applies. A proposal routed to a person schedules nothing.
 3. **Slots (tenant local time).** `daily` 18:00; `twice_daily` 12:00 and 18:00; `weekly` Friday
    18:00. `next_slot` / `previous_slot` are pure and build local wall times with `zoneinfo`, so a
    DST change moves nothing locally. A time exactly on a slot belongs to the following slot.
 4. **Firing.** The handler re-reads the setting (`off` now: nothing), lists automatic approvals
-   (`autonomy_policy_id` set, no `decided_by`) created in `(since, due_at]`, the newest 50 plus
+   (`autonomy_policy_id` set, no `decided_by`) decided in `(since, due_at]` (`decided_at`, from the
+   same clock that picks the slot; open at `since`, closed at `due_at`), the newest 50 plus
    the true count, and writes one `autonomy.digest_ready` event. No items: nothing. A timer keeps
    the `since` it was scheduled with, even if the setting changed meanwhile. A slot that already
    has its event gets no second one.
