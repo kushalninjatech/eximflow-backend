@@ -1,0 +1,5 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+overdue_what: "« {subject} » a dépassé son délai de réponse"
+overdue_when: "(échéance le {date})"
+overdue_detail: "Le dossier {ref} devait recevoir une réponse au plus tard le {date} et il est toujours ouvert."
