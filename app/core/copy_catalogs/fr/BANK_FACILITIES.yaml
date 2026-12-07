@@ -1,0 +1,5 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+overdue_what: "tirage de {amount}"
+overdue_when: "était dû le {date} et n'est pas remboursé"
+overdue_detail: "{amount} tiré le {drawn} sur {facility} était dû le {due}. Remboursez-le, ou enregistrez le remboursement s'il a déjà été effectué."
