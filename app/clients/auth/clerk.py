@@ -54,6 +54,21 @@ revoke-invitation, and clerk.com/docs/guides/users/inviting:
 Never `role`, `organization_id`, `inviter_user_id`, `private_metadata` or `template_slug` on an
 application invitation, and never an `/organizations/...` path: an outside person joins no
 organization, so nothing can create a membership for them (ADR 0450).
+
+Workspace creation from the app (ADR 0457), checked on 2026-12-07 against
+github.com/clerk/openapi-specs `bapi/2026-08-20.yml` (operation `CreateOrganization`, schemas
+`Organization` and `OrganizationMembership`) and
+clerk.com/docs/reference/backend/organization/create-organization:
+
+- `POST /organizations`, body `name` (required, max 256, no URLs or HTML), `created_by` ("The ID
+  of the User who will become the administrator for the new organization"), `public_metadata`
+  ("read-only from the Frontend API and fully accessible (read/write) from the Backend API"),
+  optional `slug`, `private_metadata`, `max_allowed_memberships`, `role_set_key`. Answers 200 with
+  the `Organization` (`id`, `public_metadata`, `created_by`); 400 `ClerkErrors`, 402, 403, 422.
+- We send exactly `name`, `created_by` and `public_metadata` (never a `slug`: our slug is ours).
+- The `OrganizationMembership` object (webhook `organizationMembership.*` data) embeds the full
+  `Organization`, whose `public_metadata` is required: the webhook can adopt a claimed workspace
+  from `public_metadata.eximflow_tenant_id` whichever event arrives first.
 """
 
 from __future__ import annotations
@@ -235,6 +250,22 @@ class ClerkOrganizationDirectory:
                 org_created_by=_text(org.get("created_by")),
             )
         return None
+
+    # --- #28 create workspace (ADR 0457)
+
+    async def create_organization(
+        self, *, name: str, created_by: str, public_metadata: dict[str, object]
+    ) -> str:
+        body: dict[str, Any] = {
+            "name": name,
+            "created_by": created_by,
+            "public_metadata": public_metadata,
+        }
+        data = await self._call("POST", "/organizations", body)
+        org_id = data.get("id")
+        if not isinstance(org_id, str) or not org_id:
+            raise DirectoryError("clerk answered without an organization id", retryable=False)
+        return org_id
 
     # ---------------------------------------------------------------- external invitations (ADR 0450)
 
