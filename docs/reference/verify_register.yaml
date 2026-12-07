@@ -17,7 +17,7 @@ items:
     assumed: Shipping bill numbers are digits, usually seven on ICEGATE today; other lengths are a warning, not an error.
     used_in: Customs declarations (shipping bill form), linking incentive claims and e-BRCs to shipping bills.
     why: A wrong shape either rejects a real shipping bill or lets a typo through, and claims link to the wrong bill.
-    source: CBIC ICEGATE shipping bill format / ICES user manual.
+    source: "CBIC ICEGATE shipping bill format / ICES user manual.; ICEGATE ICES/Exports CHA-Customs message format, release 3.4 of 27.02.2026 (https://www.icegate.gov.in/sites/default/files/2026-03/ICES_1.5_CHA_Customs_Exports_Mesg_Format_Ver_3.4.pdf), read 2026-12-07: every segment declares 'SB No.' as type N, length 7 (and 'Custom House Code' as C, length 6), which supports seven digits; it does not say whether shorter numbers are issued."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/customs.py, text: "shipping bill numbers are digits"}
@@ -27,7 +27,7 @@ items:
     assumed: Port codes are 5 letters + 1 character; the full CBIC list isn't loaded.
     used_in: Shipping bill and bill of entry forms, e-BRC matching by port.
     why: ICDs outside the 5+1 shape would be refused on the declaration form.
-    source: CBIC list of customs locations (port codes) on ICEGATE.
+    source: "CBIC list of customs locations (port codes) on ICEGATE.; ICEGATE SMTP mail list of customs locations (https://www.icegate.gov.in/guidelines/electronic-filing/smtp-mail-list), read 2026-12-07: 302 location codes (ports, ICDs, CFSs, LCSs), all of the 5 + 1 shape except 'INMUNUB' (7 characters); no downloadable master list was found. ICEGATE Terms and Conditions (https://www.icegate.gov.in/terms-conditions), read 2026-12-07: no reuse licence is published; 'Unauthorised activities' include 'web scraping' and the portal 'shall be used only for purposes as authorised by CBIC/ICEGATE portal policy', so loading the list as reference data needs CBIC's permission or an openly licensed copy."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/customs.py, text: "the full CBIC port code list"}
@@ -37,7 +37,7 @@ items:
     assumed: The scheme codes listed in the IN pack are the current ICES set.
     used_in: Shipping bill items (RoDTEP, drawback, AA, EPCG flags) and incentive blockers.
     why: A missing scheme code means a valid claim can't be recorded on the declaration.
-    source: ICES 1.5 user manual, scheme code table (CBIC).
+    source: "ICES 1.5 user manual, scheme code table (CBIC).; ICEGATE ICES/Exports CHA-Customs message format, release 3.4 of 27.02.2026 (https://www.icegate.gov.in/sites/default/files/2026-03/ICES_1.5_CHA_Customs_Exports_Mesg_Format_Ver_3.4.pdf), read 2026-12-07: it refers to a 'Scheme Code Directory at Annexure-A' that is not in the published file and names codes the pack lacks: 99 ('defined for NFEI (No Foreign Exchange Involved) category items'), 20, 47 and 73 ('Mandatory for scheme codes 20, 47, 73') and 06; this contradicts the assumption that the pack's list is complete."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/customs.py, text: "Item scheme codes (ICES)"}
@@ -47,7 +47,7 @@ items:
     assumed: The shipping bill types offered match the Shipping Bill and Bill of Export (Forms) Regulations.
     used_in: Shipping bill form (type field) and its checks.
     why: The type decides which incentives can be claimed on the bill.
-    source: Shipping Bill and Bill of Export (Forms) Regulations, 2017 (CBIC).
+    source: "Shipping Bill and Bill of Export (Forms) Regulations, 2017 (CBIC).; not found on cbic.gov.in, taxinformation.cbic.gov.in, indiacode.nic.in (refused automated reads) and customs commissionerate sites, 2026-12-07: the text of the Shipping Bill and Bill of Export (Forms) Regulations 2017 (reportedly Notification 60/2017-Customs (N.T.), unconfirmed) and its 2019 amendment; the CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf) still cites the 'Shipping Bill and Bill of Export (Form) Regulations, 1991' (courier chapter, para 6.2)."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/customs.py, text: "kinds of shipping bill"}
@@ -156,7 +156,7 @@ items:
     assumed: Exports are free unless listed; Schedule 2's restricted, prohibited and STE entries aren't loaded, so the screen asks to confirm.
     used_in: Product classification (export policy per code).
     why: A restricted item would show as free until loaded.
-    source: DGFT ITC(HS) 2022 Schedule 2 (Export Policy) with its notifications.
+    source: "DGFT ITC(HS) 2022 Schedule 2 (Export Policy) with its notifications.; DGFT General Notes to Export Policy, ITC (HS) 2022 (https://content.dgft.gov.in/Website/General_Note_on_Export_Policy_2025.pdf), read 2026-12-07: 'Goods listed as Free in the Schedule-II(Export Policy) may be exported without a Restricted export authorisation as such, but they are subject to conditions laid out against the respective entry'; Restricted goods need an export authorisation. The chapter-wise schedule and its amendments were not loaded."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/tariff.py, text: "load ITC(HS) 2022 Schedule 2"}
@@ -233,7 +233,7 @@ items:
     assumed: Importers and exporters keep customs records 5 years (Customs Audit Regulations 2018), counted from the end of the calendar year.
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: Customs Audit Regulations 2018 (CBIC) and the Customs Act section they are made under.
+    source: "Customs Audit Regulations 2018 (CBIC) and the Customs Act section they are made under.; CBIC Customs Manual 2025, chapter 34 (Audit) para 3.1 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: 'The auditee shall preserve ... records including electronic records ... maintained for a minimum period of five years in relation to imported goods or export goods or dutiable goods' (Customs Audit Regulations 2018, Notification 45/2018-Customs (N.T.) dated 24.05.2018); it does not say when the five years start. The regulation on indiacode.nic.in refused automated reads (HTTP 403/504) and has no Internet Archive copy."
     expert: customs broker
     anchors:
       - {data: "pack:IN:retention:CUSTOMS_RECORDS"}
@@ -243,10 +243,30 @@ items:
     assumed: Saturday and Sunday are the weekend; public holidays come from python-holidays (IN).
     used_in: Working-day deadlines (calendars, ADR 0232).
     why: A wrong weekend moves every deadline counted in working days.
-    source: The official working week and public holiday list for customs and banks.
+    source: "The official working week and public holiday list for customs and banks.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
     expert: customs broker
     anchors:
       - {data: "pack:IN:calendar"}
+  - id: IN-COURIER-EXPORT-CAP
+    country: IN
+    topic: "Courier export value cap"
+    assumed: "No value cap applies to commercial exports by courier from 1 April 2026 (it was Rs 10 lakh); no cap is published as a pack parameter."
+    used_in: "Courier exports (courier shipping bills); nothing checks a cap today."
+    why: "If a cap still applies, a courier export above it needs a regular shipping bill."
+    source: "CBIC Circular 17/2026-Customs dated 31.03.2026 (https://static.pib.gov.in/WriteReadData/specificdocs/documents/2026/mar/doc2026331837101.pdf), read 2026-12-07: 'Earlier, the value limit for commercial export consignment though Courier was fixed as Rs. 10 Lakhs ... Board has now decided to remove the value cap for export consignments'; Notification 33/2026-Customs (N.T.), G.S.R. 234(E) of 31.03.2026 (https://static.pib.gov.in/WriteReadData/specificdocs/documents/2026/mar/doc2026331837301.pdf), read 2026-12-07: 'in regulation 2, in sub-regulation (2), in clause (c), sub-clause (ii) along with the proviso thereto shall be omitted', in force 'on the 1st day of April, 2026'; CBIC consolidated Courier Regulations 2010 (https://courier.cbic.gov.in/regulation/2022/Updated%20ECCS%20Regulation%20with%20forms.pdf), read 2026-12-07: reg. 2(2)(c)(ii) excluded 'goods where the value of the consignment is above rupees [five lakh]'."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "courier export value cap"}
+  - id: IN-CUSTOMS-DUTY-WAIVER
+    country: IN
+    topic: "Small-duty waiver (Customs Act s.25(6))"
+    assumed: "No customs duty is collected when the duty leviable is Rs 100 or less (s.25(6), in force since 14-05-2003)."
+    used_in: "Pack parameter customs_duty_waiver_max (no duty computation uses it yet)."
+    why: "A bill of entry with a tiny duty would show an amount customs does not collect."
+    source: "Customs Act 1962 as on 30-03-2022 (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/acts/1962_custom_act/documents/Customs_Act__1962_30-March-2022.html), read 2026-12-07: s.25(6) 'Notwithstanding anything contained in this Act, no duty shall be collected if the amount of duty leviable is equal to, or less than, one hundred rupees', inserted by Act 32 of 2003 w.e.f. 14-5-2003; s.25(7), cited in the ticket, is the mineral-oils exemption."
+    expert: customs broker
+    anchors:
+      - {data: "pack:IN:parameter:customs_duty_waiver_max"}
   - id: IN-DPDP-TRANSFERS
     country: IN
     topic: Personal data leaving India

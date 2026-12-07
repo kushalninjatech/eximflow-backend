@@ -15,10 +15,12 @@ authorisation, 19 drawback, 41 drawback with advance authorisation, 60 drawback 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import date
 from decimal import Decimal
 from typing import Final
 
 from app.core.customs_constants import CustomsEffect, FieldKind
+from app.packs.base import PackParameter
 from app.packs.customs import (
     DeclarationInput,
     DeclarationIssue,
@@ -58,6 +60,36 @@ LICENCE_TYPES: Final = (
     ("AA", "Advance authorisation"),
     ("EPCG", "EPCG authorisation"),
     ("DFIA", "Duty-free import authorisation"),
+)
+
+CUSTOMS_ACT_2022: Final = (
+    "https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/acts/1962_custom_act/"
+    "documents/Customs_Act__1962_30-March-2022.html"
+)
+
+# TODO(verify): courier export value cap. CBIC Circular 17/2026-Customs (31.03.2026) says the cap
+# (Rs. 10 lakh) is removed from 1 April 2026 by Notification 33/2026-Customs (N.T.); no cap is
+# published as a parameter until a customs broker confirms it.
+
+# Customs Act s.25(6) (the ticket said s.25(7); CBIC's text numbers it (6)), inserted w.e.f.
+# 14-05-2003 by Act 32 of 2003.
+CUSTOMS_PARAMETERS: Final = (
+    PackParameter(
+        key="customs_duty_waiver_max",
+        label="Duty not collected when the duty on a bill of entry is at most this amount",
+        value="100",
+        unit="INR",
+        sources=(CUSTOMS_ACT_2022,),
+        effective_from=date(2003, 5, 14),
+        applies_to="Bill of entry duty (Customs Act s.25(6))",
+        verify=(
+            'Confirm the wording of s.25(6) ("no duty shall be collected if the amount of duty '
+            'leviable is equal to, or less than, one hundred rupees"), that Rs 100 is still the '
+            "amount after the Finance Acts since 2022 (CBIC's consolidated text is of 30-03-2022), "
+            "since when it applies (sub-section inserted w.e.f. 14-05-2003), and whether it is "
+            "per bill of entry or per item."
+        ),
+    ),
 )
 
 
