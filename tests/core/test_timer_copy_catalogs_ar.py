@@ -83,7 +83,7 @@ def test_ac2_header() -> None:
 
 
 @pytest.mark.parametrize(("group", "key"), TIMER_KEYS)
-def test_ac3_timer_keys_render_spanish_in_es_and_english_otherwise(group: str, key: str) -> None:
+def test_ac3_timer_keys_render_arabic_in_ar_and_english_otherwise(group: str, key: str) -> None:
     english = _english_value(group, key)
     arabic_text = localization.catalogs()["ar"][group][key]
     with localization.copy_language("ar"):
