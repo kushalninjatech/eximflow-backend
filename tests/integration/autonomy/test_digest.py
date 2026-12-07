@@ -91,6 +91,14 @@ async def set_digest(ws: Workspace, digest: str) -> None:
         row.digest = digest
 
 
+async def set_daily_cap(ws: Workspace, cap: int) -> None:
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        row = await AIWorkspaceSettingsRepository(s).get_or_create_locked(
+            tenant_id=ws.tenant_id, actor_id=None
+        )
+        row.daily_auto_cap = cap
+
+
 async def ready(ws: Workspace) -> Recipient:
     """A regular forwarder already contacted, with an "act then tell" policy: automatic."""
     r = await make_recipient(ws)
@@ -458,6 +466,10 @@ async def test_ac6_run_automatically_unchanged_and_ai_off(ws: Workspace) -> None
 async def test_ac7_digest_caps_items_at_50(ws: Workspace) -> None:
     await configure(ws)
     r = await ready(ws)
+    # The daily caps (#590) would hold the 21st item; this test is about the digest's own cap.
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        await s.execute(text("UPDATE autonomy_policies SET max_auto_per_day = 1000"))
+    await set_daily_cap(ws, 1000)
     total = DIGEST_MAX_ITEMS + 5
     for n in range(total):
         with clock.frozen_at(MORNING + timedelta(seconds=n)):
