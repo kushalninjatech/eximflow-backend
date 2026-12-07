@@ -38,7 +38,8 @@ async def test_ac1_six_new_switches_listed(client: httpx.AsyncClient, ws: Worksp
         for text in (f["name"], f["description"], f["manual"]):
             assert "agent" not in text.lower()
         assert f["enabled"] is True
-        assert f["shadow_supported"] is (key in DESKS), key
+        # No desk shadow runs exist yet (ADR 0456): none of the six can run in shadow.
+        assert f["shadow_supported"] is False, key
     assert feature(body, "sales_desk")["name"] == "Sales desk"
     assert feature(body, "logistics_desk")["manual"] == DESK_MANUAL
     assert feature(body, "form_drafts")["name"] == "Draft with AI"
@@ -59,15 +60,7 @@ async def test_ac2_set_shadow_and_permission(client: httpx.AsyncClient, ws: Work
     # Turning the new switches off leaves the existing ones on.
     assert feature(r.json(), "purser")["enabled"] is True
 
-    r = await client.put(f"{FEATURES}/logistics_desk", json={"mode": "shadow"}, headers=admin)
-    assert r.status_code == 200, r.text
-    f = feature(r.json(), "logistics_desk")
-    assert f["mode"] == "shadow"
-    assert f["reason"] == "shadow_for_workspace"
-    assert f["shadow_supported"] is True
-    assert f["manual"] == DESK_MANUAL
-
-    for key in HELPERS:
+    for key in NEW:
         refused = await client.put(f"{FEATURES}/{key}", json={"mode": "shadow"}, headers=admin)
         assert refused.status_code == 409, refused.text
         assert refused.json()["details"]["code"] == "ai_shadow_unsupported"

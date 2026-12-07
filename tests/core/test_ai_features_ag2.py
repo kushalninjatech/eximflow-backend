@@ -30,8 +30,6 @@ NEW = (
     AIFeature.FORM_DRAFTS,
     AIFeature.REPORT_QUESTIONS,
 )
-DESKS = NEW[:4]
-HELPERS = NEW[4:]
 
 
 def _settings() -> Settings:
@@ -87,11 +85,11 @@ def test_ac4_desk_keys_and_actions() -> None:
     # A government filing from the Documentation desk is always a proposal a person approves.
     assert a.GOVERNMENT_FILING in NEVER_AUTOMATIC
     for d in DeskKey:
-        assert AIFeature(f"{d}_desk") in SHADOW_FEATURES
         assert AutomationKey(f"{d}_desk").value == AIFeature(f"{d}_desk").value
         assert copy.AUTOMATION_NAMES[f"{d}_desk"] == copy.AI_FEATURE_NAMES[f"{d}_desk"]
-    for helper in HELPERS:
-        assert helper not in SHADOW_FEATURES
+    # No desk shadow runs exist yet (ADR 0456): none of the six can run in shadow.
+    for f in NEW:
+        assert f not in SHADOW_FEATURES
     for f in NEW:
         for group in (copy.AI_FEATURE_NAMES, copy.AI_FEATURE_DESCRIPTIONS, copy.AI_FEATURE_MANUAL):
             assert group[f.value]
@@ -108,16 +106,12 @@ def test_ac7_ai_off_turns_the_new_switches_off(monkeypatch: pytest.MonkeyPatch) 
         assert d.reason is FeatureReason.AI_OFF_FOR_DEPLOYMENT
 
 
-def test_ac7_deployment_shadow_runs_the_desks_and_turns_the_helpers_off(
+def test_ac7_deployment_shadow_turns_the_new_switches_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AI_DEFAULT_MODE", "shadow")
     switches = _settings().ai_switches
-    for f in DESKS:
-        d = decide(f, switches, {})
-        assert d.mode is AIMode.SHADOW
-        assert d.reason is FeatureReason.SHADOW_FOR_DEPLOYMENT
-    for f in HELPERS:
+    for f in NEW:
         d = decide(f, switches, {})
         assert d.mode is AIMode.OFF
         assert d.reason is FeatureReason.SHADOW_UNSUPPORTED

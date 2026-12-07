@@ -94,11 +94,7 @@ SHADOW_FEATURES: Final = frozenset(
         AIFeature.FREIGHT_QUOTES,
         AIFeature.LIVE_TRACKING,
         AIFeature.COLLECTIONS,
-        # The four desks (ADR 0210 §4.5, ADR 0456).
-        AIFeature.DOCUMENTATION_DESK,
-        AIFeature.LOGISTICS_DESK,
-        AIFeature.COLLECTIONS_DESK,
-        AIFeature.SALES_DESK,
+        # The four desks join when their shadow runs exist (desk `ShadowJob`s, ADR 0456).
     }
 )
 

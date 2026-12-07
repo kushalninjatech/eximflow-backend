@@ -31,11 +31,15 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
      record and take each action yourself."; `form_drafts` → "Fill in the form by hand.";
      `report_questions` → "Open the report and set its filters yourself." Turning any of them off
      changes nothing for existing features.
-   - **Shadow support.** The four desks join `SHADOW_FEATURES` (ADR 0210 §4.5: each desk has
-     `off|shadow|on`). `form_drafts` and `report_questions` do not: both are on-demand helpers a
-     person clicks, so there is nothing to measure in the background. `PUT /ai/features/{key}`
-     with `mode: shadow` for either is 409 `ai_shadow_unsupported`, and a deployment in shadow
-     (`AI_DEFAULT_MODE=shadow`) reports them `off` with reason `shadow_unsupported`.
+   - **Shadow support: none of the six yet.** ADR 0210 §4.5 gives each desk `off|shadow|on`,
+     but no desk shadow run exists (no desk `ShadowJob`, no dry-run path in the desk runtime), so
+     a desk in shadow would record nothing. The desks stay out of `SHADOW_FEATURES` until a
+     desk-runtime shadow ticket adds their `ShadowJob`s and joins them then. `form_drafts` and
+     `report_questions` never join: they are on-demand helpers a person clicks, with nothing to
+     measure in the background. `PUT /ai/features/{key}` with `mode: shadow` for any of the six is
+     409 `ai_shadow_unsupported`, and a deployment in shadow (`AI_DEFAULT_MODE=shadow`) reports
+     them `off` with reason `shadow_unsupported`. (Revised by the orchestrator on #64: the ticket
+     first had the desks join `SHADOW_FEATURES`.)
    - The six keys leave `evals/gates.yaml` `planned_features`.
 2. **Four desk automation keys** (`AutomationKey`, same values as the switches) and what each may
    propose (`AUTOMATION_ACTIONS`, ADR 0210 §4.1):
