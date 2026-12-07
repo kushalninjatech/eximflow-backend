@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, String, false, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +23,14 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         enum_array_check("trade_roles", TradeRole),
         CheckConstraint(
             "fiscal_year_start_month BETWEEN 1 AND 12", name="fiscal_year_start_month_valid"
+        ),
+        # One workspace per (person, Idempotency-Key) created from the app (ADR 0457).
+        Index(
+            "uq_tenants_creation_key",
+            "created_by_user_id",
+            "creation_key",
+            unique=True,
+            postgresql_where=text("creation_key IS NOT NULL"),
         ),
     )
 
@@ -62,6 +71,13 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     screening_jurisdiction: Mapped[str | None] = mapped_column(String(8), default=None)
     screened_at: Mapped[datetime | None] = mapped_column(default=None)
     screening_list_version: Mapped[date | None] = mapped_column(default=None)
+    # Created from the app (`POST /workspaces`, ADR 0457): by whom, with which Idempotency-Key and
+    # request hash. NULL for tenants made by the auth provider's webhook, the seed CLI or tests.
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id"), default=None
+    )
+    creation_key: Mapped[str | None] = mapped_column(String(200), default=None)
+    creation_request_hash: Mapped[str | None] = mapped_column(String(64), default=None)
 
     @property
     def has_logo(self) -> bool:

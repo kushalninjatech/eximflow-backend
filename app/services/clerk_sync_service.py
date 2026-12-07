@@ -14,6 +14,11 @@ member's open invitation (ADR 0077), else `viewer`, except the organization's cr
 `owner`. A member whose latest invitation was revoked joins without access. Clerk role changes
 never change our roles. Every handler is an upsert, so duplicates and out-of-order deliveries
 converge.
+
+A workspace created from the app (`POST /workspaces`, ADR 0457) exists before its organization:
+the organization carries `public_metadata.eximflow_tenant_id`, and `organization.created` (or a
+membership event) for it *adopts* that claimed tenant (`activate_workspace`) instead of creating a
+second one. Clerk's `public_metadata` is writable only from its Backend API, so it is trusted.
 """
 
 from __future__ import annotations
@@ -25,7 +30,14 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.config import Settings
-from app.core.constants import ActorType, AuditAction, MembershipStatus, Role, TradeRole
+from app.core.constants import (
+    ActorType,
+    AuditAction,
+    MembershipStatus,
+    Role,
+    TenantStatus,
+    TradeRole,
+)
 from app.core.exceptions import JurisdictionRestrictedError
 from app.core.logging import get_logger
 from app.core.setup_constants import ScreeningSource
@@ -120,6 +132,10 @@ class ClerkSyncService:
                 tenant.name = name
                 await tenants.flush()
                 return tenant.id
+        claimed = _claimed_tenant_id(meta)
+        if claimed is not None:
+            # Created from the app (ADR 0457): adopt the claimed workspace, never a second one.
+            return await self._adopt(claimed, org_id)
         country = country.upper() if country and len(country) == 2 else UNKNOWN_COUNTRY
         # Screened before it exists (ADR 0120): a refused organization never becomes a tenant;
         # its tokens get 403 `workspace_refused`. Acknowledged, so the provider doesn't retry.
@@ -178,6 +194,17 @@ class ClerkSyncService:
             )
         log.info("clerk_org_provisioned", tenant_id=str(tenant_id))
         return tenant_id
+
+    async def _adopt(self, tenant_id: uuid.UUID, org_id: str) -> uuid.UUID | None:
+        """The claimed workspace this organization was created for, activated; None (nothing
+        provisioned, acknowledged) when that workspace belongs to another organization."""
+        await activate_workspace(self._sessions, tenant_id, org_id)
+        async with system_session(self._sessions) as s:
+            tenant = await TenantRepository(s).get(tenant_id)
+            if tenant is not None and tenant.external_org_id == org_id:
+                return tenant.id
+        log.warning("workspace_orphan_org", tenant_id=str(tenant_id), org=org_id)
+        return None
 
     # ---------------------------------------------------------------- users
 
@@ -335,4 +362,70 @@ async def ensure_membership(
             subject_id=membership.id,
             summary=summary,
         )
+    return True
+
+
+# ---------------------------------------------------------------- workspaces created from the app
+#
+# ADR 0457: `POST /workspaces` claims a suspended tenant without an organization, asks Clerk for
+# the organization, then activates the claim; the `organization.created` webhook may get there
+# first. Whoever comes first activates it, through this one helper, and only that one emits
+# `workspace.created`.
+
+TENANT_ID_META = "eximflow_tenant_id"
+
+
+def _claimed_tenant_id(meta: Mapping[str, Any]) -> uuid.UUID | None:
+    raw = meta.get(TENANT_ID_META)
+    if not isinstance(raw, str):
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
+async def activate_workspace(
+    sessions: SessionMaker,
+    tenant_id: uuid.UUID,
+    org_id: str,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> bool:
+    """Give a claimed workspace (suspended, no organization) its organization and make it active.
+    True only on that transition, which appends `workspace.created` once; False when it was
+    already activated (with this organization) or belongs to another organization, which is
+    logged `workspace_orphan_org`."""
+    async with system_session(sessions) as s:
+        tenants = TenantRepository(s)
+        tenant = await tenants.get_for_update(tenant_id)
+        if tenant is None or tenant.creation_key is None:
+            # Only a claim made by `POST /workspaces` is ever adopted.
+            log.warning("workspace_orphan_org", tenant_id=str(tenant_id), org=org_id)
+            return False
+        if tenant.external_org_id is not None or tenant.status != TenantStatus.SUSPENDED:
+            if tenant.external_org_id != org_id:
+                log.warning("workspace_orphan_org", tenant_id=str(tenant_id), org=org_id)
+            return False
+        if await tenants.get_by_external_org_id(org_id) is not None:
+            log.warning("workspace_orphan_org", tenant_id=str(tenant_id), org=org_id)
+            return False
+        tenant.external_org_id = org_id
+        tenant.status = TenantStatus.ACTIVE.value
+        await tenants.flush()
+        name = tenant.name
+    ctx = TenantContext(
+        tenant_id=tenant_id,
+        actor_type=ActorType.HUMAN if actor_id is not None else ActorType.SYSTEM,
+        actor_id=actor_id,
+    )
+    async with tenant_session(ctx, sessions) as s:
+        await EventRepository(s).append(
+            ctx,
+            type="workspace.created",
+            subject_type="tenant",
+            subject_id=tenant_id,
+            payload={"name": name, "external_org_id": org_id},
+        )
+    log.info("workspace_activated", tenant_id=str(tenant_id))
     return True
