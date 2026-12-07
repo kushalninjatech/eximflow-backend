@@ -357,3 +357,23 @@ Specced and merged the s8 leftovers. Two waves (Sonnet + Haiku, ~0.65M subagent 
 - **Queue:** no agent-ready tickets in either repo.
 - **Follow-ups noted:** translations for `expiry_reminder`/`EXPIRY_WHEN`/`SCRIPS`/`BANK_GUARANTEES`/`BANK_FACILITIES`/`JOB_WORK`; #575's AC3 ETag-header assertion needs `DemoClient` to expose headers.
 
+
+## 7h. V1 picks and follow-ups (session s10, 2026-12-07 15:15 → ~19:45 IST)
+
+Ran alone on both repos. Opened the s9 follow-ups, specced six V1 tickets (one Opus spec agent each), built them in two waves and merged three backend trains plus one frontend PR.
+- **Backend `dev`** = `2393bf99`, Alembic head **0590** (chain 0535 → 0588 (#64) → 0592 (#30) → 0590 (#28)).
+- **Merged, 15 backend tickets (issues closed):**
+  - **Train 1** (#584–#587): #580 / #582 / #583 es/fr/ar catalogs for the timer reminder groups (EXPIRY_WHEN, SCRIPS, BANK_GUARANTEES, BANK_FACILITIES, JOB_WORK, CASES, expiry_reminder title; stored-record keys stay English; headers `# review: pending-native-speaker`); #581 `DemoClient.call_full` returns headers; #575's margin round trip asserts the ETag.
+  - **Train 2** (#591–#595): #34 `GET/PUT /ai/settings`; #64 AG2 wave base (six AI switches, four desk automation keys, 0588, ADR 0456); #345 India customs sources (s.25(6) small-duty waiver as a to-verify parameter; courier export cap removed 1 Apr 2026); #30 demotion and report-wrong (0592, ADR 0459); #28 `POST /workspaces` (0590, ADR 0457).
+  - **Train 3** (#596–#598): #588 AG2 router tasks, schemas and stub prompts; #590 daily caps and the anomaly hold; #589 the autonomy digest. It took three CI runs: #588 lacked `AI_RUN_TASK_SUMMARIES` labels (fixed on #588 and merged forward), then `tests/integration/tracking/test_exceptions_api.py` failed twice on a `created_at` tie. The order-independent test fix rides in #589's squash.
+- **Frontend:** #8 typed-client re-sync 737 → 892 operations (PR #190), regenerated from dev `2393bf99` after train 3; merged when `check` and `smoke` passed (e2e fails on main already).
+- **Orchestrator decisions (on the issues; the owner may revisit):**
+  - #64: option (c). The four desks stay out of `SHADOW_FEATURES` (409 on shadow) until a desk-runtime shadow ticket adds desk `ShadowJob`s and a dry-run path.
+  - #345: the waiver cites s.25(6) (CBIC text), not the ticket's s.25(7); no courier cap parameter (cap removed).
+  - #28: daily limit answers 409 `workspace_limit`; activation and `workspace.created` are two transactions (documented in ADR 0457).
+  - FE #8: the catalogue test exempts party role `agent` until #143; `check-wording` skips the generated `operations.gen.ts`; stale FEFO fixture dates fixed.
+- **New tickets:** #580–#583, #588 (split from #64), #589 / #590 (split from #30), FE #189 (`submit_lc_application` missing from the frontend `NEVER_AUTOMATIC`).
+- **Cross-ticket notes posted:** #80–#83, #94, #99 (ADR 0456, blocked by #588 until it merged, the evidence `min_length` and Decimal amounts notes), #108 (parent migration 0588), #138 (`submit_booking_request`), FE #10 (#28's error codes).
+- **Follow-ups noted, not ticketed:** a desk-runtime shadow ticket (needed by #80–#83 AC5); #28's event-outbox gap; #345's ICES scheme codes 06/20/47/73/99 missing from the pack, port code `INMUNUB` (7 chars), the ICEGATE port list licence; #34's desk-case budget default (column 5 vs ADR 0210's USD 0.50; an owner should confirm); whether raising a demoted policy clears `demoted_at` (#30).
+- **Queue:** V1 tickets unblocked by this session but needing a re-spec first: #67, #94, #99, #108 (after #64/#588), FE #10 (after #28), FE #21/#23/#24/#26/#29/#30/#31/#78/#138 (after FE #8; re-check each one's other blockers).
+- **Cost (from agent completion notices; `agent_usage.py` found no transcripts for this session):** about 19 Opus runs (6 specs, 5 builds, 8 reviews) ≈ 2.9M tokens, 6 Sonnet builds ≈ 0.9M, 3 Haiku builds ≈ 0.27M. The account hit the weekly Opus limit once at ~15:28. After the account switch, every stopped agent resumed with SendMessage and lost no work. CI was the bottleneck: train 3 took ~3.5 h over three tail runs.

@@ -407,3 +407,24 @@ The s9 train script polled `gh pr view <n> --json statusCheckRollup -q ...` and 
 
 ### Spec the smoke's failures from the error code first (2026-12-06, s9)
 #575 looked like an If-Match/version bug. The code was 409 `margin_not_below_floor`, not 412: the demo seed had no margin floor. A stale version returns 412 here; a 409 means a business rule refused.
+
+### A rate-limited agent resumes with SendMessage and keeps its work (2026-12-07, s10)
+Five Opus agents (three builds, one review, one spec) stopped mid-run on the weekly limit (HTTP 429). After the limit cleared, `SendMessage` to each agent id with "continue from where you stopped; check git status" finished every one of them, and no edits were lost. Don't start fresh agents: they redo the reading and can collide with the half-done worktree.
+
+### Downgrades must delete child rows before RESTRICT parents (2026-12-07, s10)
+#64's 0588 downgrade deleted `autonomy_policies` rows before `approvals`. `approvals.autonomy_policy_id` is `ON DELETE RESTRICT`, so any desk approval made the downgrade fail. The spec itself gave the wrong order. Reviewers: for every downgrade `DELETE`, grep the models for foreign keys that point at that table. The round-trip test must create linked rows. (`outbound_messages.approval_id` has the same hazard in 0053/0120.)
+
+### Stacked siblings can break each other's test premises (2026-12-07, s10)
+#590 (a daily cap of 20 automatic items) and #589 (a digest test that makes 51 automatic items) each passed alone. Stacked, #589's test was held at item 21. Run the stacked tail's integration directories (`tests/integration/autonomy`, `approvals`) before pushing a train, and give the fix to the later branch's builder as a test premise.
+
+### Spec agents find already-built tickets (2026-12-07, s10)
+Two of six V1 picks were mostly built: #345's import-side facts were already on dev, and FE #8's original scope had merged in FE PR #170 on 3 Dec. Issues stay open because PRs merge into `dev`. Both tickets were re-scoped to the real remaining gap. Always let the spec agent check "is any of this already on dev?" before the builder starts.
+
+### Run the whole hermetic suite on a train tail before pushing (2026-12-07, s10)
+Train 3's tail failed CI on `tests/services/test_ai_run_query_service.py`: #588 added eight `tasks.yaml` entries without `copy.AI_RUN_TASK_SUMMARIES` labels. Neither the builder nor the reviewer ran `tests/services`, and the orchestrator's tail check ran only `tests/core`. That cost one CI round (~70 min of queueing). `uv run pytest -q tests --ignore=tests/integration` takes ~9 min locally. Run it on every tail before pushing. Adding to `tasks.yaml` means adding a summary label too.
+
+### Merge a frontend re-sync against the train tail's contract (2026-12-07, s10)
+FE #8 was built against `openapi.json` generated in the train 3 tail worktree (all of this session's routes), not `dev-contract`. Then it merged after the backend trains landed, so no second re-sync was needed.
+
+### `ORDER BY created_at` ties inside one transaction (2026-12-07, s10)
+`tests/integration/tracking/test_exceptions_api.py` read three approvals `ORDER BY created_at` and asserted their order. All three are inserted in one transaction, so `created_at` (the transaction's `now()`) ties, and the order is arbitrary. It passed locally and on train 2, then failed twice on train 3's tail. Assert such lists without order, or order by a real key. A failed-only rerun (`gh run rerun --failed`) didn't help, because the failure was stable for that tree.
