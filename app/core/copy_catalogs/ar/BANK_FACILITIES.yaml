@@ -1,0 +1,5 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+overdue_what: "سحب تمويل بقيمة {amount}"
+overdue_when: "حان موعد سداده في {date} ولم يُسدَّد بعد"
+overdue_detail: "السحب بقيمة {amount} الذي تم في {drawn} من التسهيل {facility} كان مستحق السداد في {due}. سدِّده، أو سجّل السداد إن كان قد تم."

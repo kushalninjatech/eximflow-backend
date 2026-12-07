@@ -1,0 +1,4 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+expiring_notification_what: "scrip {number}"
+expiring_detail: "Quedan {balance} en este scrip y vence el {date} ({days} días). Úselo para pagar los derechos de una importación o transfiéralo a otro comerciante antes de esa fecha; el crédito no usado caduca."

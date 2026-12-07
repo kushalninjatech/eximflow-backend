@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+what: "ضمان بنكي بقيمة {amount}"
+when_claim_end: "تنتهي فترة المطالبة في {date}"
+when_expiry: "ينتهي في {date} (متبقٍ {days} يومًا)"
+detail_claim_end: "تنتهي فترة المطالبة بالضمان البنكي {amount} “{label}” في {date}. بعد ذلك اليوم يسقط الضمان ويمكن الإفراج عنه."
+detail_expiry: "ينتهي الضمان البنكي {amount} “{label}” في {date}. اطلب من البنك الإفراج عنه أو تمديده قبل ذلك؛ يواصل البنك احتساب العمولة حتى يُعاد الأصل."
