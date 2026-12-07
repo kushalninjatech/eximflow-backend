@@ -1,0 +1,5 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+overdue_what: "“{subject}” superó el plazo de respuesta"
+overdue_when: "(vencía el {date})"
+overdue_detail: "El caso {ref} debía tener respuesta antes del {date} y sigue abierto."
