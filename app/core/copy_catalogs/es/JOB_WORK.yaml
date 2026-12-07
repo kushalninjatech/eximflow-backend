@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+return_overdue_when: "debía devolverse el {date}"
+return_due_today: "debe devolverse hoy ({date})"
+return_due_when: "debe devolverse en {days} días ({date})"
+return_due_what: "material enviado el {issued_on} ({open} {unit} aún fuera)"
+return_due_detail: "Orden de trabajo a terceros {ref}: {open} {unit} de {product} enviados a {worker} deben devolverse antes del {date}. Recíbalos o registre lo que se utilizó."
