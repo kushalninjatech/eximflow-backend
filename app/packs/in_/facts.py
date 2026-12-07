@@ -193,10 +193,13 @@ RETENTION: Final = (
         ),
         document_types=("CUSTOMS_DEC",),
         provenance=to_verify(
-            "https://taxclue.in/blog/regulation-1-7-customs-audit-regulations-2018-auditee-records-selection-and-conduct-of-audit/",
+            "https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf",
             what=(
-                "Secondary source only; read the regulations. The start of the period is not "
-                "stated, so the end of the calendar year is assumed."
+                "CBIC Customs Manual 2025 (audit chapter, para 3.1) restates Customs Audit "
+                "Regulations 2018 reg. 3: records kept for a minimum of five years. Read the "
+                "regulations themselves (Notification 45/2018-Customs (N.T.); India Code refused "
+                "automated reads) and confirm when the five years start; the end of the calendar "
+                "year is assumed."
             ),
         ),
     ),
@@ -329,9 +332,12 @@ CALENDAR: Final = (
         provenance=to_verify(
             "https://pypi.org/project/holidays/",
             "docs/product/research/global/cross-cutting.md §G",
+            "https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf",
             what=(
                 "The Saturday-Sunday weekend is assumed (the research lists only countries whose "
-                "weekend differs); confirm against the official working week."
+                "weekend differs); confirm against the official working week. The CBIC Customs "
+                "Manual 2025 makes all Saturdays except the second a working day for faceless "
+                "assessment groups."
             ),
         ),
     ),
