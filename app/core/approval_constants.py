@@ -69,6 +69,13 @@ class RouteReason(StrEnum):
     # No autonomy gate exists for this action and recipient class (or for the policy's level):
     # it can't run on its own whatever the policy says.
     NO_GATE = "no_gate"
+    # --- #30 autonomy demotion: contract values for the caps ticket (ADR 0459, migration 0592).
+    # It would have run on its own, but this policy's daily cap is reached.
+    POLICY_DAILY_CAP = "policy_daily_cap"
+    # It would have run on its own, but the workspace's daily cap is reached.
+    WORKSPACE_DAILY_CAP = "workspace_daily_cap"
+    # Far more automatic actions today than usual: held for a person.
+    ANOMALY_HOLD = "anomaly_hold"
 
 
 class AutonomyLevel(StrEnum):

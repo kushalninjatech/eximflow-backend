@@ -364,6 +364,8 @@ class OutboxDispatcher:
             ),
         )
         if scan.blocked:
+            # --- #30 autonomy demotion: an automatic item blocked here lowers its policy.
+            await self._demote_blocked(ctx, repos, item)
             await self._fail(ctx, repos, item, "blocked", report)
             return None
         if envelope.message.attachments and await self._attachments_hidden(repos, envelope):
@@ -624,6 +626,29 @@ class OutboxDispatcher:
         report.outcomes[item_id] = outcome
         setattr(report, outcome, getattr(report, outcome) + 1)
 
+    # --- #30 autonomy demotion (ADR 0210 §5.3, ADR 0459)
+    @staticmethod
+    async def _demote_blocked(
+        ctx: TenantContext, repos: ApprovalRepositories, item: OutboxItem
+    ) -> None:
+        """The re-scan blocked an item a policy sent on its own: that policy goes back to
+        "always ask", in the claim transaction that fails the item. A person's send demotes
+        nothing."""
+        payload = item.payload if isinstance(item.payload, dict) else {}
+        if payload.get("automatic") is not True or item.approval_id is None:
+            return
+        approval = await repos.approvals.get(item.approval_id)
+        if approval is None or approval.autonomy_policy_id is None:
+            return
+        await AutonomyDemotion(ctx, repos).demote(
+            approval.autonomy_policy_id,
+            reason=DemotionReason.SCAN_BLOCKED,
+            reason_code=None,
+            approval_id=approval.id,
+        )
+
+    # --- end #30
+
 
 async def tenants_with_due_outbox(
     sessions: SessionMaker, *, now: datetime, max_tenants: int
@@ -631,3 +656,8 @@ async def tenants_with_due_outbox(
     """Cross-tenant lookup through the SECURITY DEFINER function (tenant ids only)."""
     async with system_session(sessions) as session:
         return await OutboxRepository(session).tenants_with_due(now=now, max_tenants=max_tenants)
+
+
+# --- #30 autonomy demotion (ADR 0459)
+from app.core.approval_constants import DemotionReason  # noqa: E402
+from app.services.autonomy_demotion import AutonomyDemotion  # noqa: E402
