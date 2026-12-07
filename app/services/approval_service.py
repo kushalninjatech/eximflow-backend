@@ -318,9 +318,6 @@ class ApprovalService:
             decision = RouteDecision(
                 ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
             )
-        # --- #30 autonomy demotion: a scan block on what would have run on its own (ADR 0459)
-        if self._shadow is None and scan.blocked:
-            await self._demote_if_scan_blocked(data, policy, routing_flags, scan, recipient)
         if self._shadow is not None:
             # Shadow mode (ADR 0212): record the route it would really have taken (a paused
             # allowance included) and stop here; nothing is written.
@@ -359,6 +356,11 @@ class ApprovalService:
                 content_provenance=_value(data.content_provenance),
             )
         )
+        # --- #30 autonomy demotion: a scan block on what would have run on its own (ADR 0459)
+        if scan.blocked:
+            await self._demote_if_scan_blocked(
+                data, policy, routing_flags, scan, recipient, approval.id
+            )
         if decision.automatic:
             assert policy is not None  # decide_route never automates without one
             return await self._run_automatically(approval, policy, recipient, now)
@@ -1494,9 +1496,12 @@ class ApprovalService:
         routing_flags: Sequence[str],
         scan: ScanResult,
         recipient: ResolvedRecipient,
+        approval_id: uuid.UUID,
     ) -> None:
         """The scanner blocked a message: if the same proposal without the scan's own flags would
-        have run on its own, the policy is lowered (`scan_blocked`). Routing is unchanged."""
+        have run on its own (a policy allowing it, and this month's allowance not paused), the
+        policy is lowered (`scan_blocked`). Routing is unchanged. Never in shadow mode, which
+        returns before any approval is written."""
         if policy is None or policy.level == AutonomyLevel.ALWAYS_ASK.value:
             return
         scan_added = (set(scan.codes) | {RiskFlag.SCAN_BLOCKED.value}) - {
@@ -1519,10 +1524,15 @@ class ApprovalService:
             without_scan,
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
-        if counterfactual.automatic:
-            await AutonomyDemotion(self._ctx, self._r).demote(
-                policy.id, reason=DemotionReason.SCAN_BLOCKED, reason_code=None, approval_id=None
-            )
+        if not counterfactual.automatic or await self._automatic_paused():
+            # It would have waited for a person anyway (a paused allowance included).
+            return
+        await AutonomyDemotion(self._ctx, self._r).demote(
+            policy.id,
+            reason=DemotionReason.SCAN_BLOCKED,
+            reason_code=None,
+            approval_id=approval_id,
+        )
 
     # --- end #30
 

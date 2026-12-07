@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core import clock
+from app.core.ai_usage import AllowanceBehaviour, Meter
 from app.core.approval_constants import (
     ApprovalRoute,
     AutonomyLevel,
@@ -24,6 +25,7 @@ from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
 from app.schemas.approval import ApproveRequest, ProposalCreate, RejectRequest
 from app.services.approval_service import ApprovalService
+from tests.integration.ai_usage.support import set_allowance, used
 from tests.integration.approvals.conftest import (
     NOW,
     DispatchRig,
@@ -149,6 +151,8 @@ async def test_ac6_scan_block_demotes_at_propose_and_dispatch(ws: Workspace) -> 
     [ev] = await events(ws, "automation.demoted")
     assert ev.subject_id == lowered.id
     assert (ev.payload["reason"], ev.payload["reason_code"]) == ("scan_blocked", None)
+    # Linked to the held message.
+    assert ev.payload["approval_id"] == str(outcome.approval.id)
 
     # At dispatch: a person-approved item blocked by the re-scan fails and demotes nothing.
     person = await propose(ws, flagged(supplier))
@@ -219,3 +223,31 @@ async def item(ws: Workspace, item_id: uuid.UUID) -> OutboxItem:
         found = await s.get(OutboxItem, item_id)
         assert found is not None
         return found
+
+
+async def test_ac6_scan_block_with_the_allowance_paused_does_not_demote(ws: Workspace) -> None:
+    """This month's automatic-actions allowance is used up and the workspace pauses (ADR 0214):
+    a blocked message would have waited for a person anyway, so its policy stays."""
+    forwarder = await contacted(ws)
+    await set_allowance(ws, Meter.AUTONOMOUS_ACTIONS, 1, AllowanceBehaviour.PAUSE)
+    await set_policy(ws)
+    first = await automatic(ws, forwarder)
+    assert first.outbox_item_id is not None
+    after_undo = NOW + timedelta(seconds=31)
+    with clock.frozen_at(after_undo):
+        assert (await DispatchRig(ws).dispatcher().dispatch_tenant(ws.tenant_id)).sent == 1
+        assert await used(ws, Meter.AUTONOMOUS_ACTIONS) == 1
+        # Unblocked, it would be held for the allowance; blocked, it is held as before.
+        paused = await propose(ws, proposal(forwarder, summary="Paused reminder"))
+        assert paused.route_reason is RouteReason.ALLOWANCE_EXHAUSTED
+        outcome = await propose(
+            ws, proposal(forwarder, payload={"subject": "Payment", "body": BLOCKED_BODY})
+        )
+    assert outcome.route_reason is RouteReason.RISK_FLAGS
+    assert outcome.outbox_item_id is None
+    assert await state(ws, RecipientClass.REGULAR_FORWARDER) == (
+        AutonomyLevel.ACT_THEN_TELL.value,
+        None,
+        None,
+    )
+    assert await events(ws, "automation.demoted") == []

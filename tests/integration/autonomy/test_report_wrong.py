@@ -4,6 +4,7 @@ policy to `always_ask` once, with an event, an audit entry and a notice to owner
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -26,6 +27,7 @@ from app.models.audit import AuditLog, DomainEvent
 from app.models.notification import Notification
 from app.repositories.approval import ApprovalRepositories
 from app.schemas.approval import ApproveRequest, ProposalOutcome
+from app.schemas.outbox import ReportWrongCreate, ReportWrongRead
 from app.services.approval_service import ApprovalService
 from tests.integration.approvals.conftest import (
     NOW,
@@ -344,6 +346,43 @@ async def test_ac3_errors_and_idempotent_replay(client: httpx.AsyncClient, ws: W
     assert again.json()["details"]["code"] == "already_reported"
     assert again.json()["detail"] == copy.APPROVAL_ERRORS["already_reported"]
     assert (await approval(ws, outcome.approval.id)).reject_reason_code == "wrong_recipient"
+
+
+async def test_ac2_concurrent_critical_reports_demote_once(ws: Workspace) -> None:
+    """Two critical reports on two items under one policy, at the same time, in separate
+    transactions: the policy row lock lets exactly one of them lower it."""
+    forwarder = await contacted(ws)
+    await set_policy(ws)
+    one = await automatic(ws, forwarder)
+    two = await automatic(ws, forwarder)
+    owner = await actor(ws)
+
+    async def report_in_own_session(item_id: uuid.UUID | None) -> ReportWrongRead:
+        assert item_id is not None
+        ctx = human_ctx(ws, owner)
+        async with tenant_session(ctx, ws.sessions) as s:
+            return await ApprovalService(ctx, ApprovalRepositories.on(s)).report_wrong(
+                item_id, ReportWrongCreate(reason_code="wrong_recipient"), owner
+            )
+
+    results = await asyncio.gather(
+        report_in_own_session(one.outbox_item_id), report_in_own_session(two.outbox_item_id)
+    )
+    assert sorted(r.demoted for r in results) == [False, True]
+    lowered = await policy(ws, RecipientClass.REGULAR_FORWARDER)
+    assert lowered.level == AutonomyLevel.ALWAYS_ASK.value
+    [demoted] = await events(ws, "automation.demoted")
+    assert demoted.subject_id == lowered.id
+    assert (
+        await count(
+            ws,
+            AuditLog,
+            AuditLog.subject_id == lowered.id,
+            AuditLog.summary == demoted.payload["line"],
+        )
+        == 1
+    )
+    assert len(await events(ws, "approval.reported_wrong")) == 2
 
 
 # ---------------------------------------------------------------- AC4
