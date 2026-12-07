@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from decimal import Decimal
 
 import pytest
@@ -14,11 +15,11 @@ from app.ai.schemas import resolve_output_schema
 from app.ai.schemas.form_draft import FormDraft, FormDraftField
 from app.ai.schemas.hs_suggestions import HsSuggestions
 from app.ai.schemas.report_query import ReportQuery
-from app.core.ai_features import AIFeature
+from app.core.ai_features import AIFeature, FeatureReason
 from app.core.config import get_settings
 from app.core.tenancy import TenantContext
 from app.services.ai_run_service import AIRunService
-from evals.suites.ai_off import drive_every_task
+from evals.suites.ai_off import TaskOutcome, drive_every_task
 from tests.ai_switches import StubFeatures
 from tests.evals.test_ai_off import build, every_mode, no_database
 
@@ -62,6 +63,7 @@ def test_ac1_eight_tasks_as_planned() -> None:
         override,
     ) in PLAN.items():
         spec = cfg.task(name)
+        assert spec.tier is not None, name
         assert spec.tier.value == tier, name
         assert spec.feature is AIFeature(feature), name
         assert spec.mode == "structured", name
@@ -184,6 +186,7 @@ def test_ac4_per_call_narrowing() -> None:
     assert ok.report_key == "order_book"
     with pytest.raises(ValidationError):
         narrowed.model_validate({**VALID_REPORT, "report_key": "sql"})
+    assert narrowed.model_validate({**VALID_REPORT, "report_key": None}).report_key is None
 
     draft = narrow_choices(FormDraft, {"fields.path": ["lines.0.quantity"]})
     draft.model_validate(VALID_FORM_DRAFT)
@@ -205,24 +208,49 @@ async def test_ac5_ai_off_never_calls_a_model(
         get_settings.cache_clear()
 
 
+def _assert_disabled(outcomes: list[TaskOutcome], reason: FeatureReason) -> None:
+    for o in outcomes:
+        assert o.refused_cleanly, o
+        assert o.error is not None
+        assert o.error.details is not None
+        assert o.error.details["code"] == "ai_feature_disabled", o
+        assert o.error.details["reason"] == reason.value, o
+
+
 async def _ai_off_case(tenant_a: TenantContext) -> None:
     assert get_settings().ai_enabled is False
     cfg = every_mode(get_router_config())
     names = sorted(PLAN)
-    # AI_ENABLED=false: nothing reaches a provider.
     router, providers, speech, recorder = build(cfg, AIRunService(no_database))
     outcomes = await drive_every_task(
         router, tenant_a, providers=providers, speech=speech, recorder=recorder, tasks=names
     )
     assert {o.task for o in outcomes} == set(names)
-    assert all(o.refused_cleanly for o in outcomes), outcomes
+    _assert_disabled(outcomes, FeatureReason.AI_OFF_FOR_DEPLOYMENT)
     assert all(p.calls == [] for p in providers.values())
+    assert recorder.started == recorder.calls == 0
 
 
 async def test_ac5_feature_off_never_calls_a_model(tenant_a: TenantContext) -> None:
     cfg = every_mode(get_router_config())
     router, providers, speech, recorder = build(cfg, StubFeatures(off=[AIFeature.REPORT_QUESTIONS]))
-    [outcome] = await drive_every_task(
+    names = sorted(PLAN)
+    # Positive control: the other seven reached the fake provider.
+    for name in names:
+        if name == "report_query_plan":
+            continue
+        before = sum(len(p.calls) for p in providers.values())
+        with contextlib.suppress(Exception):  # the fake's canned reply may not fit the schema
+            await drive_every_task(
+                router,
+                tenant_a,
+                providers=providers,
+                speech=speech,
+                recorder=recorder,
+                tasks=[name],
+            )
+        assert sum(len(p.calls) for p in providers.values()) > before, name
+    [off] = await drive_every_task(
         router,
         tenant_a,
         providers=providers,
@@ -230,5 +258,5 @@ async def test_ac5_feature_off_never_calls_a_model(tenant_a: TenantContext) -> N
         recorder=recorder,
         tasks=["report_query_plan"],
     )
-    assert outcome.refused_cleanly, outcome
-    assert all(p.calls == [] for p in providers.values())
+    assert off.provider_calls == 0
+    _assert_disabled([off], FeatureReason.FEATURE_OFF_FOR_WORKSPACE)
