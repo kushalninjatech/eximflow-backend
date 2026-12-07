@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from app.core import copy
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import AUTOMATION_ACTIONS, AutomationKey, RecipientClass
 from app.core.constants import Role
@@ -93,6 +94,10 @@ async def test_ac4_desk_automation_policies(client: httpx.AsyncClient, ws: Works
             f"{AUTOMATIONS}/{key}/policy", json=policy(action), headers=ws.headers()
         )
         assert r.status_code == 400, (key, action, r.text)
+        # The existing `action_not_in_automation` refusal: it names the automation (no code).
+        assert r.json()["detail"] == copy.APPROVAL_ERRORS["action_not_in_automation"].format(
+            automation=copy.AUTOMATION_NAMES[key]
+        )
 
     for key in DESKS:
         r = await client.get(f"{AUTOMATIONS}/{key}/readiness", headers=ws.headers())

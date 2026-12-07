@@ -196,9 +196,10 @@ def downgrade() -> None:
         "ai_feature_settings",
         f"DELETE FROM ai_feature_settings WHERE feature IN ({_in(FEATURES)})",
     )
+    # Approvals first: `approvals.autonomy_policy_id` is a RESTRICT key into autonomy_policies.
+    _unforced("approvals", f"DELETE FROM approvals WHERE automation IN ({_in(DESKS)})")
     _unforced(
         "autonomy_policies", f"DELETE FROM autonomy_policies WHERE automation IN ({_in(DESKS)})"
     )
-    _unforced("approvals", f"DELETE FROM approvals WHERE automation IN ({_in(DESKS)})")
     for (table, column), values in ADDED.items():
         _set(table, column, tuple(v for v in _live_values(table, column) if v not in values))

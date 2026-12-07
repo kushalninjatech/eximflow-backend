@@ -14,16 +14,20 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.integration.test_migrations import empty_db
+from tests.integration.test_migrations import ROOT, empty_db
 
 __all__ = ["empty_db"]
 
-PARENT = "0535"
+# The migration's parent, read from the script so the test follows a re-chain at merge.
+_SCRIPT = ScriptDirectory(str(ROOT / "alembic")).get_revision("0588")
+assert _SCRIPT is not None
+PARENT = str(_SCRIPT.down_revision)
 TENANT_A = uuid.UUID("01890000-0000-7000-8000-0000000588aa")
 TENANT_B = uuid.UUID("01890000-0000-7000-8000-0000000588bb")
 DESKS = ("documentation_desk", "logistics_desk", "collections_desk", "sales_desk")
@@ -103,33 +107,37 @@ def _feature(dsn: str, feature: str) -> None:
     )
 
 
-def _policy(dsn: str, automation: str, action: str) -> None:
+def _policy(dsn: str, automation: str, action: str) -> uuid.UUID:
+    pid = uuid.uuid4()
     run(
         dsn,
         "INSERT INTO autonomy_policies (id, tenant_id, automation, action_type, recipient_class,"
         " level, conditions, consecutive_approved_as_is, approved_as_is_total, edited_total,"
         " rejected_total, version) VALUES (:id, :t, :a, :act, 'customer', 'always_ask',"
         " CAST('{}' AS jsonb), 0, 0, 0, 0, 1)",
-        id=uuid.uuid4(),
+        id=pid,
         t=TENANT_A,
         a=automation,
         act=action,
     )
+    return pid
 
 
-def _approval(dsn: str, automation: str) -> None:
+def _approval(dsn: str, automation: str, policy: uuid.UUID | None = None) -> None:
     run(
         dsn,
         "INSERT INTO approvals (id, tenant_id, automation, action_type, summary,"
         " recipient_contact_ids, recipient_class, first_contact, payload, reasoning, risk_flags,"
-        " scan_findings, inbound_excerpts, route, route_reason, status, version)"
+        " scan_findings, inbound_excerpts, route, route_reason, status, version,"
+        " autonomy_policy_id)"
         " VALUES (:id, :t, :a, 'send_message', 'Synthetic follow-up',"
         " CAST('{}' AS uuid[]), 'customer', false, CAST(:payload AS jsonb),"
         " CAST('{}' AS jsonb), CAST('{}' AS varchar[]), CAST('[]' AS jsonb),"
-        " CAST('{}' AS text[]), 'require_approval', 'no_policy', 'pending', 1)",
+        " CAST('{}' AS text[]), 'require_approval', 'no_policy', 'pending', 1, :p)",
         id=uuid.uuid4(),
         t=TENANT_A,
         a=automation,
+        p=policy,
         payload=json.dumps({"subject": "Hello", "body": "Synthetic"}),
     )
 
@@ -181,8 +189,8 @@ def test_ac5_round_trip_with_data(empty_db: Config) -> None:
     for feature in FEATURES:
         _feature(dsn, feature)
     for desk in DESKS:
-        _policy(dsn, desk, "send_message")
-        _approval(dsn, desk)
+        # Each desk approval points at its policy (a RESTRICT key the downgrade must respect).
+        _approval(dsn, desk, _policy(dsn, desk, "send_message"))
     _draft(dsn, TENANT_A)
     _question(dsn, TENANT_A)
     for bad in (
