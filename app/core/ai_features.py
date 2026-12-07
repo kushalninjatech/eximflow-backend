@@ -55,6 +55,15 @@ class AIFeature(StrEnum):
     SKILLS = "skills"
     # AI column mapping for spreadsheet imports.
     IMPORT_MAPPING = "import_mapping"
+    # The four desks (ADR 0210 §4, ADR 0456): each keeps its records moving and proposes actions.
+    DOCUMENTATION_DESK = "documentation_desk"
+    LOGISTICS_DESK = "logistics_desk"
+    COLLECTIONS_DESK = "collections_desk"
+    SALES_DESK = "sales_desk"
+    # "Draft with AI" on every editor (POST /ai/drafts, ADR 0456).
+    FORM_DRAFTS = "form_drafts"
+    # Questions answered as reports (POST /reports/ask, ADR 0456).
+    REPORT_QUESTIONS = "report_questions"
 
 
 class AIMode(StrEnum):
@@ -85,6 +94,11 @@ SHADOW_FEATURES: Final = frozenset(
         AIFeature.FREIGHT_QUOTES,
         AIFeature.LIVE_TRACKING,
         AIFeature.COLLECTIONS,
+        # The four desks (ADR 0210 §4.5, ADR 0456).
+        AIFeature.DOCUMENTATION_DESK,
+        AIFeature.LOGISTICS_DESK,
+        AIFeature.COLLECTIONS_DESK,
+        AIFeature.SALES_DESK,
     }
 )
 
