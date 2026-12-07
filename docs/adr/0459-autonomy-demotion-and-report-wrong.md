@@ -108,3 +108,33 @@ default) listing what automations did on their own since the last digest.
    (`POST /outbox/{id}/report-wrong`). Items undone are listed with `status = cancelled`.
 7. No endpoint, no migration. WhatsApp delivery is AG3.
 <!-- --- end #589 -->
+
+
+## Part 2b: caps and the anomaly hold
+
+Ticket #590 (ADR 0210 §5.1 "a daily cap per policy", §5.2 "Caps"). No endpoint, no migration:
+it uses the route reasons `policy_daily_cap`, `workspace_daily_cap` and `anomaly_hold` from 0592.
+
+1. **What counts.** An automatic approval (`autonomy_policy_id IS NOT NULL AND decided_by IS
+   NULL`) counts on the workspace's local day of its `created_at` (`tenants.timezone`,
+   `local_midnight`), whatever its status: undone and reported items count too.
+2. **Policy cap.** Held when today's count for the policy is at least `max_auto_per_day`, or the
+   gate's `cap_per_day` when that is unset.
+3. **Workspace cap.** Held when today's count across the workspace is at least
+   `ai_workspace_settings.daily_auto_cap` (100 without a row).
+4. **Anomaly.** Only when `anomaly_hold` is on (on without a row). Over the 30 local days before
+   today, active days are those with at least one item; with at least 7 of them, held when today's
+   count is above 3 × their median. Fewer than 7 active days: no anomaly hold.
+5. **Order.** Policy cap, workspace cap, anomaly; the first that holds names the route reason.
+6. **Where.** `ApprovalService.propose`, right after the allowance pause and before the shadow
+   branch, only when the route is automatic. A held item is a normal pending approval
+   (`require_approval`), never dropped; shadow mode records the held route too. Routes already
+   for a person run no count query.
+7. **Race safety.** `AutonomyCaps.hold_reason` first takes
+   `pg_advisory_xact_lock(hashtextextended('autonomy_caps:' || tenant_id, 0))`, so two concurrent
+   proposals cannot both take the last slot. Counts run on the tenant session (RLS); a system
+   session is never used.
+8. **Queries.** `AutonomyCountRepository.automatic_today` (one query, two `count(case …)`) and
+   `automatic_by_local_day` (group by `date_trunc('day', created_at AT TIME ZONE :tz)`, the zone a
+   bound parameter). They filter on `tenant_id` and `created_at` (`ix_approvals_automation`); no
+   new index. An unknown time zone name falls back to UTC, as `local_midnight` does.

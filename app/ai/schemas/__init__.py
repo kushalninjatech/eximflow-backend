@@ -14,7 +14,11 @@ from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
 from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
+
+# --- #588 AG2 schemas
+from app.ai.schemas.form_draft import FormDraft
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
+from app.ai.schemas.hs_suggestions import HsSuggestions
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
 from app.ai.schemas.intake import (
     IntakeClassification,
@@ -24,6 +28,7 @@ from app.ai.schemas.intake import (
 )
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
+from app.ai.schemas.report_query import ReportQuery
 from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
 from app.ai.schemas.transcript import Transcript
 
@@ -46,6 +51,9 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "coa_reading.v1": CoaReading,
     # --- #56 swift_text
     "swift_text.v1": SwiftText,
+    "form_draft.v1": FormDraft,
+    "hs_suggestions.v1": HsSuggestions,
+    "report_query.v1": ReportQuery,
 }
 
 

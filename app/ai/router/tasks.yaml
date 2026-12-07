@@ -423,3 +423,111 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.40"
     allow_bank_details: false
+
+  # --- #588 AG2 tasks (plan §4)
+  desk_plan_documentation:
+    tier: fast
+    feature: documentation_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_logistics:
+    tier: fast
+    feature: logistics_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_collections:
+    tier: fast
+    feature: collections_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_sales:
+    tier: fast
+    feature: sales_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  form_draft_text:
+    tier: fast
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 8192
+    timeout_s: 90
+    second_opinion: false
+    cost_ceiling_usd: "0.20"
+    allow_bank_details: false
+  form_draft_vision:
+    tier: frontier
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
+    allow_bank_details: false
+  hs_suggest:
+    tier: frontier
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: hs_suggestions.v1
+    effort: medium
+    max_tokens: 2048
+    timeout_s: 90
+    second_opinion: false
+    cost_ceiling_usd: "0.30"
+    allow_bank_details: false
+  report_query_plan:
+    tier: decide
+    feature: report_questions
+    mode: structured
+    prompt_version: v1
+    output_schema: report_query.v1
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false

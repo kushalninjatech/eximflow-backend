@@ -318,6 +318,15 @@ class ApprovalService:
             decision = RouteDecision(
                 ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
             )
+        # --- #590 caps: daily caps and the anomaly hold route it to a person (ADR 0459 Part 2b)
+        if decision.automatic:
+            from app.services.autonomy_caps import AutonomyCaps
+
+            assert policy is not None  # decide_route never automates without one
+            held = await AutonomyCaps(self._ctx, self._r.session).hold_reason(policy, now)
+            if held is not None:
+                decision = RouteDecision(ApprovalRoute.REQUIRE_APPROVAL, held)
+        # --- end #590
         if self._shadow is not None:
             # Shadow mode (ADR 0212): record the route it would really have taken (a paused
             # allowance included) and stop here; nothing is written.
