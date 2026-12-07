@@ -696,3 +696,35 @@ async def lead_received(rc: RuleContext, event: DomainEvent) -> list[Draft]:
 
 
 RULES["lead.received"] = lead_received
+
+
+# --- #30 autonomy demotion (ADR 0459)
+async def automation_demoted(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A policy was lowered to "always ask" on its own (a critical report or a scan block):
+    owners and admins (`settings:manage`) are told in the app; the actor is dropped as always."""
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    automation = str(payload.get("automation") or "")
+    action = str(payload.get("action_type") or "")
+    reason = str(payload.get("reason") or "")
+    return [
+        Draft(
+            NotificationKind.AUTOMATION_DEMOTED,
+            [m.user_id for m in admins],
+            "autonomy_policy",
+            event.subject_id,
+            key=f"automation_demoted:{event.subject_id}:{event.id}",
+            params={
+                "automation": copy.AUTOMATION_NAMES.get(automation, automation),
+                "action": copy.ACTION_LABELS.get(action, action),
+                "why": copy.DEMOTION_REASON_LABELS.get(reason, reason),
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["automation.demoted"] = automation_demoted
+# --- end #30

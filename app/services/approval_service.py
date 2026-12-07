@@ -318,6 +318,9 @@ class ApprovalService:
             decision = RouteDecision(
                 ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
             )
+        # --- #30 autonomy demotion: a scan block on what would have run on its own (ADR 0459)
+        if self._shadow is None and scan.blocked:
+            await self._demote_if_scan_blocked(data, policy, routing_flags, scan, recipient)
         if self._shadow is not None:
             # Shadow mode (ADR 0212): record the route it would really have taken (a paused
             # allowance included) and stop here; nothing is written.
@@ -631,6 +634,8 @@ class ApprovalService:
         await self._r.approvals.flush()
         await self._feedback(approval, FeedbackKind.REJECT, actor, reason=request.reason)
         await self._learn(approval, FeedbackKind.REJECT, now)
+        # --- #30 autonomy demotion: a critical code lowers the exact policy (ADR 0459)
+        await self._demote_on_critical_reject(approval)
         await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
         await self._record(
             approval,
@@ -1384,6 +1389,143 @@ class ApprovalService:
             return read
         return read.model_copy(update={"money": None})
 
+    # --- #30 autonomy demotion and "report wrong" (ADR 0210 §5.3, ADR 0459)
+
+    async def report_wrong(
+        self, outbox_item_id: uuid.UUID, body: ReportWrongCreate, actor: CurrentUser
+    ) -> ReportWrongRead:
+        """A person reports an item that ran on its own as wrong. The code is stored on its
+        approval (the autonomy gate counts it); a critical code lowers the policy it ran under to
+        `always_ask`. Status, `reject_reason` and the decision stay as they are."""
+        item = await self._r.outbox.get(outbox_item_id)
+        if item is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        approval = await self._r.approvals.by_outbox_item(item.id)
+        if (
+            approval is None
+            or approval.autonomy_policy_id is None
+            or approval.decided_by is not None
+            or approval.status
+            not in (ApprovalStatus.APPROVED.value, ApprovalStatus.CANCELLED.value)
+        ):
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["not_automatic"], details={"code": "not_automatic"}
+            )
+        if approval.reject_reason_code is not None:
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["already_reported"], details={"code": "already_reported"}
+            )
+        code = body.reason_code
+        critical = code in CRITICAL_REASON_CODES
+        approval.reject_reason_code = code.value
+        approval.version += 1
+        await self._r.approvals.flush()
+        # The undo (if any) already counted one reject in the stats: no `_learn` here.
+        await self._feedback(
+            approval, FeedbackKind.THUMBS_DOWN, actor, reason=body.note or code.value
+        )
+        line = copy.ACTIVITY["approval_reported_wrong"].format(summary=approval.summary)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            summary=line[:500],
+            changes={"reject_reason_code": {"from": None, "to": code.value}},
+            ai_run_id=approval.ai_run_id,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="approval.reported_wrong",
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            payload={
+                "automation": approval.automation,
+                "action_type": approval.action_type,
+                "status": approval.status,
+                "summary": approval.summary,
+                "route_reason": approval.route_reason,
+                "outbox_item_id": str(item.id),
+                "line": line,
+                "reason_code": code.value,
+                "critical": critical,
+                **({"note": body.note} if body.note else {}),
+            },
+        )
+        demoted = False
+        if critical:
+            demoted = await AutonomyDemotion(self._ctx, self._r).demote(
+                approval.autonomy_policy_id,
+                reason=DemotionReason.CRITICAL_ERROR,
+                reason_code=code,
+                approval_id=approval.id,
+            )
+        return ReportWrongRead(
+            outbox_item_id=item.id,
+            approval_id=approval.id,
+            reason_code=code,
+            demoted=demoted,
+            policy_id=approval.autonomy_policy_id,
+        )
+
+    async def _demote_on_critical_reject(self, approval: Approval) -> None:
+        """A person rejected with a critical code: lower the exact policy (no-op at always_ask)."""
+        code = approval.reject_reason_code
+        if code is None or RejectReasonCode(code) not in CRITICAL_REASON_CODES:
+            return
+        if approval.recipient_class is None:
+            return
+        policy = await self._r.policies.get_exact(
+            approval.automation, approval.action_type, approval.recipient_class
+        )
+        if policy is None:
+            return
+        await AutonomyDemotion(self._ctx, self._r).demote(
+            policy.id,
+            reason=DemotionReason.CRITICAL_ERROR,
+            reason_code=RejectReasonCode(code),
+            approval_id=approval.id,
+        )
+
+    async def _demote_if_scan_blocked(
+        self,
+        data: ProposalCreate,
+        policy: AutonomyPolicy | None,
+        routing_flags: Sequence[str],
+        scan: ScanResult,
+        recipient: ResolvedRecipient,
+    ) -> None:
+        """The scanner blocked a message: if the same proposal without the scan's own flags would
+        have run on its own, the policy is lowered (`scan_blocked`). Routing is unchanged."""
+        if policy is None or policy.level == AutonomyLevel.ALWAYS_ASK.value:
+            return
+        scan_added = (set(scan.codes) | {RiskFlag.SCAN_BLOCKED.value}) - {
+            str(f) for f in data.risk_flags
+        }
+        without_scan = [f for f in routing_flags if f not in scan_added]
+        counterfactual = decide_route(
+            ActionView(
+                automation=data.automation,
+                action_type=data.action_type,
+                channel=data.channel.value if data.channel else None,
+                party_id=data.recipient_party_id,
+                money_amount=data.money.amount if data.money else None,
+                money_currency=data.money.currency if data.money else None,
+                trigger_provenance=data.trigger_provenance,
+                content_provenance=data.content_provenance,
+            ),
+            _policy_view(policy),
+            data.confidence,
+            without_scan,
+            RecipientView(recipient.recipient_class, recipient.first_contact),
+        )
+        if counterfactual.automatic:
+            await AutonomyDemotion(self._ctx, self._r).demote(
+                policy.id, reason=DemotionReason.SCAN_BLOCKED, reason_code=None, approval_id=None
+            )
+
+    # --- end #30
+
 
 def _policy_view(policy: AutonomyPolicy | None) -> PolicyView | None:
     if policy is None:
@@ -1510,3 +1652,9 @@ def to_read(
 
 def _value(v: Provenance | ContentProvenance | None) -> str | None:
     return v.value if v is not None else None
+
+
+# --- #30 autonomy demotion (ADR 0459)
+from app.core.approval_constants import CRITICAL_REASON_CODES, DemotionReason  # noqa: E402
+from app.schemas.outbox import ReportWrongCreate, ReportWrongRead  # noqa: E402
+from app.services.autonomy_demotion import AutonomyDemotion  # noqa: E402
