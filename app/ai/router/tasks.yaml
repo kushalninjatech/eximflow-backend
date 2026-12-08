@@ -485,7 +485,7 @@ tasks:
     tier: fast
     feature: form_drafts
     mode: structured
-    prompt_version: v2
+    prompt_version: v3
     output_schema: form_draft.v1
     primary: claude-sonnet-5-5
     fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
@@ -499,7 +499,7 @@ tasks:
     tier: frontier
     feature: form_drafts
     mode: structured
-    prompt_version: v1
+    prompt_version: v2
     output_schema: form_draft.v1
     effort: medium
     max_tokens: 8192

@@ -13,19 +13,26 @@ What the model returns is a proposal. Code keeps a value only when:
    the person finishes the form.
 
 A path the person already filled is never offered (`is_filled`).
+
+#604 adds two readings. `read_vision` checks values a vision model read from page images: the
+quote must contain the value, but it can't be located on the page, so the evidence is marked
+`verified=False` and confidence is capped. `check_generated` checks text the model **wrote** (the
+`message` kind): every number, link and e-mail address it states must be in the source or the
+person's instruction (else `unsupported_fact`), and it must hold no bank details.
 """
 
 from __future__ import annotations
 
 import copy as _copy
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, cast
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from app.ai.drafts.kinds import KindSpec, Parser, expand, generic
+from app.ai.router.redaction import redact_text
 from app.ai.schemas.form_draft import FormDraft, FormDraftField
 from app.core.document_constants import FieldDataType, FieldNormalizer
 from app.core.evidence import WordBox, find_evidence
@@ -40,8 +47,10 @@ MissingReason = Literal[
     "no_catalogue_match",
     "no_list_price",
     "tax_id_invalid",
+    "unsupported_fact",
 ]
 MAX_VALIDATION_PASSES = 5
+VISION_CONFIDENCE_CAP = 0.6
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +78,8 @@ class Evidence:
     page: int | None = None
     bbox: tuple[float, float, float, float] | None = None
     quote: str | None = None
+    # False only for a value a vision model read from a page image (the quote can't be located).
+    verified: bool = True
 
 
 @dataclass(slots=True)
@@ -158,8 +169,20 @@ def clean_phone(raw: str) -> str | None:
     return kept if _E164.match(kept) else None
 
 
+_BLANK_LINES = re.compile(r"\n{3,}")
+
+
+def parse_multiline(raw: str) -> str | None:
+    """Line breaks kept: CRLF -> LF, trailing spaces per line stripped, 3+ newlines -> 2."""
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    text = _BLANK_LINES.sub("\n\n", "\n".join(line.rstrip() for line in lines)).strip()
+    return text or None
+
+
 def parse_value(parser: Parser, raw: str) -> str | None:
     """The form's string for a model value, or None when it doesn't parse."""
+    if parser is Parser.MULTILINE:
+        return parse_multiline(raw)
     text = " ".join(raw.split())
     if not text:
         return None
@@ -224,11 +247,18 @@ def prefer_current(
     return o.value if o is not None else None
 
 
-def read(spec: KindSpec, draft: FormDraft, blocks: Sequence[SourceBlock]) -> Reading:
-    """Evidence and parsing checks on the model's output (read paths)."""
+def read(
+    spec: KindSpec,
+    draft: FormDraft,
+    blocks: Sequence[SourceBlock],
+    *,
+    skip: Collection[str] = (),
+) -> Reading:
+    """Evidence and parsing checks on the model's output (read paths). Paths in `skip` are not
+    part of this draft at all (a WhatsApp message has no subject): never offered nor missing."""
     out = Reading()
-    allowed = set(spec.read_paths())
-    seen: set[str] = set()
+    allowed = set(spec.read_paths()) - set(skip)
+    seen: set[str] = set(skip)
     for f in draft.fields:
         if f.path not in allowed or f.path in seen:
             continue
@@ -250,6 +280,13 @@ def read(spec: KindSpec, draft: FormDraft, blocks: Sequence[SourceBlock]) -> Rea
         out.offers[f.path] = Offer(
             f.path, value, round(f.confidence, 4), evidence, reasoning=f.reasoning
         )
+    _not_stated(spec, draft, out, allowed, seen)
+    return out
+
+
+def _not_stated(
+    spec: KindSpec, draft: FormDraft, out: Reading, allowed: set[str], seen: set[str]
+) -> None:
     stated = set(draft.missing)
     for path in draft.missing:
         if path in allowed and path not in seen:
@@ -259,7 +296,117 @@ def read(spec: KindSpec, draft: FormDraft, blocks: Sequence[SourceBlock]) -> Rea
     for rf in spec.read_fields:
         if "*" not in rf.pattern and rf.pattern not in seen and rf.pattern not in stated:
             out.gaps.append(Gap(rf.pattern, "not_stated"))
+
+
+def has_bank_details(text: str) -> bool:
+    return bool(redact_text(text).redacted)
+
+
+def read_vision(
+    spec: KindSpec,
+    draft: FormDraft,
+    *,
+    document_id: str,
+    labels: Mapping[int, str],
+    skip: Collection[str] = (),
+    unpaged_label: str = "",
+) -> Reading:
+    """Checks on values a vision model read from page images (`labels`: page sent -> its label).
+
+    The quote must contain the value (it can't be located on an image, so the evidence is
+    `verified=False`, without a box); the value must parse and hold no bank details; confidence is
+    capped at `VISION_CONFIDENCE_CAP`."""
+    out = Reading()
+    allowed = set(spec.read_paths()) - set(skip)
+    seen: set[str] = set(skip)
+    ref = f"doc:{document_id}"
+    for f in draft.fields:
+        if f.path not in allowed or f.path in seen:
+            continue
+        seen.add(f.path)
+        rf = spec.read_field(f.path)
+        if rf is None:  # pragma: no cover - allowed paths all have a field
+            continue
+        if f.value is None:
+            out.gaps.append(Gap(f.path, "not_stated"))
+            continue
+        evidence: list[Evidence] = []
+        for item in f.evidence:
+            if item.source_ref != ref or not quote_found(f.value, item.quote):
+                continue
+            page = item.page if item.page is not None and item.page in labels else None
+            found = Evidence(
+                kind="document",
+                source_label=(labels.get(page) if page is not None else None) or unpaged_label,
+                document_id=document_id,
+                page=page,
+                quote=item.quote,
+                verified=False,
+            )
+            if found not in evidence:
+                evidence.append(found)
+        if not evidence:
+            out.gaps.append(Gap(f.path, "evidence_not_found"))
+            continue
+        value = parse_value(rf.parser, f.value)
+        if value is None or has_bank_details(value):
+            out.gaps.append(Gap(f.path, "invalid_value"))
+            continue
+        confidence = round(min(f.confidence, VISION_CONFIDENCE_CAP), 4)
+        out.offers[f.path] = Offer(f.path, value, confidence, evidence, reasoning=f.reasoning)
+    _not_stated(spec, draft, out, allowed, seen)
     return out
+
+
+# ---------------------------------------------------------------- generated text (#604)
+
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_EMAIL_IN_TEXT = re.compile(r"[^@\s<>()\[\]\"',;:]+@[^@\s<>()\[\]\"',;:]+\.[A-Za-z]{2,}")
+_URL_TRAIL = ".,;:)!?"
+
+
+def stated_numbers(text: str) -> list[str]:
+    """The whole numbers a text states, commas removed (`1,200` -> `1200`; `70%` -> `70`)."""
+    return [n.replace(",", "") for n in _NUMBER.findall(text)]
+
+
+def stated_links(text: str) -> list[str]:
+    """The links and e-mail addresses a text states, lower-cased, trailing punctuation stripped."""
+    out = [u.lower().rstrip(_URL_TRAIL) for u in _URL.findall(text)]
+    out.extend(e.lower().rstrip(_URL_TRAIL) for e in _EMAIL_IN_TEXT.findall(text))
+    return [f for f in out if f]
+
+
+def stated_facts(text: str) -> list[str]:
+    """The numbers, links and e-mail addresses a text states."""
+    return [*stated_numbers(text), *stated_links(text)]
+
+
+def check_generated(
+    offers: dict[str, Offer], blocks: Sequence[SourceBlock], instruction: str | None
+) -> list[Gap]:
+    """Text the model wrote may state no bank details (`invalid_value`) and no number, link or
+    e-mail address that is in neither the source nor the person's instruction
+    (`unsupported_fact`): a hallucinated or injected price, quantity, date or link never reaches
+    the composer. Mutates `offers`."""
+    known = "\n".join([*(b.text for b in blocks), instruction or ""]).casefold()
+    # Numbers compare whole ("7" is not "70%", "2" is not "20 MT"); links and addresses by
+    # containment in the known text.
+    known_numbers = set(stated_numbers(known))
+    gaps: list[Gap] = []
+    for path, offer in list(offers.items()):
+        if has_bank_details(offer.value):
+            del offers[path]
+            gaps.append(Gap(path, "invalid_value"))
+            continue
+        supported = all(n in known_numbers for n in stated_numbers(offer.value)) and all(
+            link in known for link in stated_links(offer.value)
+        )
+        if not supported:
+            del offers[path]
+            gaps.append(Gap(path, "unsupported_fact"))
+    return gaps
 
 
 def check_tax_ids(
@@ -371,6 +518,7 @@ __all__ = [
     "Offer",
     "Reading",
     "SourceBlock",
+    "check_generated",
     "check_tax_ids",
     "clean_phone",
     "form_paths",
@@ -379,8 +527,13 @@ __all__ = [
     "locate",
     "lookup",
     "merge_and_validate",
+    "parse_multiline",
     "parse_value",
     "quote_found",
     "read",
+    "read_vision",
+    "stated_facts",
+    "stated_links",
+    "stated_numbers",
     "verify",
 ]

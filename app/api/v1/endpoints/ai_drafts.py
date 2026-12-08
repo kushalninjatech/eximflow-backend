@@ -38,7 +38,11 @@ async def create_ai_draft(
 ) -> AIDraftRead:
     """Values come with a verbatim quote from the source (or the record they come from) and a
     confidence; prices, customers and products come from your records, never from the source.
-    Fields already filled in `current` are never offered. 403 permission or `costs_hidden`, 404
+    Fields already filled in `current` are never offered. Kind `message` writes the composer's
+    `subject` (email only; `current.channel`) and `body` and never states a figure, link or
+    address the source or instruction doesn't (`unsupported_fact`). A scanned document is read
+    by OCR, else from its page images (`evidence[].verified` false). 403 permission or
+    `costs_hidden`, 404
     subject or source, 409 `ai_feature_disabled` / `document_not_ready`, 422
     `draft_source_required` / `draft_subject_unsupported` / `document_no_text` / `draft_failed`,
     503 `draft_deferred`."""

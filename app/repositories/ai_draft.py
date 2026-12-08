@@ -100,6 +100,15 @@ class DraftSourceRepository:
         )
         return [(row[0], row[1]) for row in (await self.db.execute(stmt)).all()]
 
+    async def pages(self, document_id: uuid.UUID) -> builtins.list[tuple[int, Any, str]]:
+        """Each page's number, saved words and page-image key, in page order (#604)."""
+        stmt = (
+            select(DocumentPage.page_number, DocumentPage.words, DocumentPage.image_key)
+            .where(DocumentPage.document_id == document_id)
+            .order_by(DocumentPage.page_number)
+        )
+        return [(row[0], row[1], row[2]) for row in (await self.db.execute(stmt)).all()]
+
     async def requirement(self, requirement_id: uuid.UUID) -> RequirementFacts | None:
         req = await self.db.get(Requirement, requirement_id)
         if req is None:

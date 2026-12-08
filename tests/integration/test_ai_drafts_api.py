@@ -418,7 +418,7 @@ async def test_ac1_kind_drafts(
                 assert len(e["bbox"]) == 4
                 assert e["source_label"] == "RFQ.pdf, page 1"
     validates(schema, current, got)
-    assert got["run"]["prompt_version"] == "v2"
+    assert got["run"]["prompt_version"] == "v3"
     assert got["run"]["model"]
     fields = by_path(got)
     if kind == "quotation":
@@ -445,7 +445,7 @@ async def test_ac1_kinds_list(client: httpx.AsyncClient, ws: Workspace) -> None:
     r = await client.get(f"{URL}/kinds", headers=ws.headers())
     assert r.status_code == 200, r.text
     body: list[dict[str, Any]] = r.json()
-    assert [k["kind"] for k in body] == ["quotation", "party", "contact"]
+    assert [k["kind"] for k in body] == ["quotation", "party", "contact", "message"]
     quotation = {f["path"]: f["label"] for f in body[0]["fields"]}
     assert quotation["lines.*.unit_price"] == "Unit price"
     assert {"customer_id", "lines.*.product_id", "lines.*.price_source_ref"} <= set(quotation)
@@ -938,7 +938,7 @@ async def test_ac8_source_and_model_errors(
     )
     blank = await document(client, ws, storage, [" "])
     problem(
-        await draft(client, ws, {"kind": "contact", "source": {"document_id": blank}}),
+        await draft(client, ws, {"kind": "message", "source": {"document_id": blank}}),
         422,
         "document_no_text",
     )
