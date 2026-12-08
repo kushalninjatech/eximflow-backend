@@ -84,8 +84,11 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         document_type_code: str | None,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[DocumentTemplate], str | None]:
-        stmt = select(DocumentTemplate).where(DocumentTemplate.archived_at.is_(None))
+        stmt = select(DocumentTemplate)
+        if not include_archived:
+            stmt = stmt.where(DocumentTemplate.archived_at.is_(None))
         if document_type_code:
             stmt = stmt.where(DocumentTemplate.document_type_code == document_type_code)
         return await self.page(
