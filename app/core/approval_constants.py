@@ -386,6 +386,10 @@ class RiskFlag(StrEnum):
     UNTRUSTED_TRIGGER = "untrusted_trigger"
     # The words were written by a model rather than taken from our own template (ADR 0213).
     AI_FREE_TEXT = "ai_free_text"
+    # Drafted from a voice note: a person checks what was understood (ADR 0210 §7).
+    VOICE_ORIGIN = "voice_origin"
+    # The words were machine-translated; a person checks the back-translation (ADR 0463).
+    TRANSLATED = "translated"
 
 
 class RejectReasonCode(StrEnum):
