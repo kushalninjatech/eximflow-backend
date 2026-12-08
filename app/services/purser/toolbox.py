@@ -17,6 +17,7 @@ model.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
@@ -43,6 +44,7 @@ from app.ai.purser.tools import (
     ProposeRuleInput,
     QueryMetricsInput,
     RecordRef,
+    RunReportInput,
     SearchDocumentsInput,
     SearchMessagesInput,
     SearchShipmentsInput,
@@ -51,6 +53,8 @@ from app.ai.purser.tools import (
     ToolOutcome,
 )
 from app.ai.readers.base import UntrustedText
+from app.ai.reports.planner import Dropped, convert, offered_catalogue
+from app.ai.schemas.report_query import ReportQuery
 from app.core import clock, copy
 from app.core.access_policy import (
     FieldClass,
@@ -64,6 +68,7 @@ from app.core.exceptions import AppError, NotFoundError
 from app.core.masking import mask_tail
 from app.core.permissions import Permission
 from app.core.purser_constants import MemorySource, ToolStatus
+from app.core.reports import Report
 from app.core.rules_constants import RequirementStage, RuleProvider, RuleSuggestionSource
 from app.core.shipment_constants import MilestoneCode
 from app.core.tenancy import TenantContext
@@ -74,6 +79,7 @@ from app.rules.requirements import RuleConditions, RuleSpec
 from app.schemas.approval import MoneyIn, ProposalCreate, Reasoning
 from app.schemas.auth import CurrentUser
 from app.schemas.memory import MemoryProposal, ProvenanceEntry
+from app.schemas.report import ReportData
 from app.schemas.rule_pack import RuleSuggestionCreate, SuggestionEvidence
 from app.schemas.shipment import ShipmentFilters
 from app.services.approval_service import ApprovalService, ApprovalSettings
@@ -81,6 +87,7 @@ from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.numbering_service import NumberingService
 from app.services.purser.sources import SourceResult
+from app.services.report_service import ReportService
 from app.services.rule_pack_service import RulePackService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
@@ -88,6 +95,9 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 MAX_TIMELINE = 15
 REF_LIKE = 40
 QUANT = Decimal("0.0001")
+RUN_REPORT_ROWS = 25
+# Required by `ReportQuery`; never shown to anyone (no second model call is made).
+TOOL_EXPLANATION = "run_report"
 
 
 class ModuleDataSource(Protocol):
@@ -208,6 +218,48 @@ class PurserToolbox:
         )
 
     # ================================================================ read
+
+    async def _run_report(self, a: ToolInput) -> ToolOutcome:
+        assert isinstance(a, RunReportInput)
+        # The Purser context carries no entity scope; a restricted member's reports must not
+        # show other legal entities (ADR 0130 section 3).
+        ctx = self.tc.ctx.model_copy(update={"entity_scope": self.tc.actor.entity_ids})
+        async with self.scope(ctx) as r:
+            service = ReportService(
+                ctx,
+                frozenset(self.tc.actor.permissions),
+                r.reports,
+                r.tenants,
+                policy=self.tc.actor.policy,
+            )
+            context = await service.question_context()
+            query = ReportQuery(
+                report_key=a.report_key.value,
+                filters=list(a.filters),
+                group_by=a.group_by,
+                sort=a.sort,
+                explanation=TOOL_EXPLANATION,
+                alternatives=[],
+            )
+            checked = convert(query, context.reports)
+            if checked.report_key is None:
+                reports: list[JsonValue] = [*sorted(k.value for k in context.reports)]
+                return ToolOutcome(
+                    ToolStatus.NOT_AVAILABLE,
+                    data={"reports": reports},
+                    message=copy.PURSER["report_not_offered"],
+                )
+            if checked.dropped:
+                return refused_outcome(context.reports[checked.report_key], checked.dropped)
+            data = await service.data(
+                checked.report_key.value,
+                filters=json.dumps(checked.filters) if checked.filters else None,
+                group_by=checked.group_by,
+                sort=checked.sort,
+                cursor=None,
+                limit=RUN_REPORT_ROWS,
+            )
+        return report_outcome(data)
 
     async def _search_shipments(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, SearchShipmentsInput)
@@ -955,3 +1007,57 @@ def _start_of(day: date | None) -> datetime | None:
 
 def _most_common(values: Sequence[str]) -> str | None:
     return Counter(values).most_common(1)[0][0] if values else None
+
+
+# --- #600 Purser run_report
+
+
+def refused_outcome(report: Report, dropped: Sequence[Dropped]) -> ToolOutcome:
+    """Nothing ran: what was refused, and the report's own filters, groupings and sort columns."""
+    entry: JsonValue = json.loads(offered_catalogue({report.key: report}))[0]
+    items: list[JsonValue] = [{"key": d.key, "reason": d.reason} for d in dropped]
+    return ToolOutcome(
+        ToolStatus.ERROR,
+        data={"dropped": items, "report": entry},
+        message=copy.PURSER["report_refused"],
+    )
+
+
+def report_outcome(data: ReportData) -> ToolOutcome:
+    """A report's first page as the model reads it: rows without ids, money as exact strings, and
+    the linked records as citable references."""
+    dumped = data.model_dump(mode="json")
+    columns: list[JsonValue] = [
+        {"key": c["key"], "label": c["label"], "type": c["type"], "currency": c["currency"]}
+        for c in dumped["columns"]
+    ]
+    body: dict[str, JsonValue] = {
+        "report": dumped["key"],
+        "title": dumped["title"],
+        "as_of": dumped["as_of"],
+        "base_currency": dumped["base_currency"],
+        "filters": dumped["filters"],
+        "group_by": dumped["group_by"],
+        "sort": dumped["sort"],
+        "columns": columns,
+        "rows": [{"group": r["group"], "values": r["values"]} for r in dumped["rows"]],
+        "groups": dumped["groups"],
+        "totals": dumped["totals"],
+        "costs_visible": dumped["costs_visible"],
+        "amounts_visible": dumped["amounts_visible"],
+        "missing_rates": dumped["missing_rates"],
+        "notes": dumped["notes"],
+        "more": data.next_cursor is not None,
+    }
+    records: dict[tuple[str, uuid.UUID], RecordRef] = {}
+    for row in data.rows:
+        for column in data.columns:
+            link = row.links.get(column.key)
+            if column.link_type and link is not None:
+                cell = row.values.get(column.key)
+                ref = RecordRef(column.link_type, link, "" if cell is None else str(cell))
+                records.setdefault(ref.key, ref)
+    return ToolOutcome.ok(body, list(records.values()))
+
+
+# --- end #600
