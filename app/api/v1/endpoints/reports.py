@@ -56,13 +56,26 @@ async def get_report(
     ] = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=MAX_LIMIT)] = None,
+    groups_only: Annotated[
+        bool,
+        Query(
+            description="Every group's subtotals and the totals, no rows (for charts). Needs "
+            "group_by; cursor and limit are ignored."
+        ),
+    ] = False,  # --- #603
 ) -> ReportData:
     """Filters, grouping and sort are checked against the report as the caller sees it (422).
     Money is exact (string decimals) with its currency column; base-currency figures use the
     listed rates and stay empty while a rate is missing. Times are in the workspace's zone."""
     response.headers["Cache-Control"] = "no-store"
     return await service.data(
-        key, filters=filters, group_by=group_by, sort=sort, cursor=cursor, limit=limit
+        key,
+        filters=filters,
+        group_by=group_by,
+        sort=sort,
+        cursor=cursor,
+        limit=limit,
+        groups_only=groups_only,
     )
 
 

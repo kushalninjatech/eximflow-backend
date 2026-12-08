@@ -118,3 +118,8 @@ class SalesDimension(StrEnum):
 
 
 # --- end #299
+
+
+# --- #603 saved view state, groups only
+REPORT_MAX_GROUPS: Final = 1_000
+# --- end #603

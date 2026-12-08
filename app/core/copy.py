@@ -3789,6 +3789,13 @@ REPORTS: Final[dict[str, str]] = {
     "no": "No",
     "report": "Report",
     "workspace": "Workspace",
+    # --- #603 saved view state, groups only
+    "unknown_view_column": "These columns aren't in this report: {columns}.",
+    "group_by_required": "Choose a grouping to get group totals.",
+    "too_many_groups": (
+        "This grouping has more than {max} groups. Narrow the filters or choose another grouping."
+    ),
+    # --- end #603
 }
 
 REPORT_TITLES: Final[dict[str, str]] = {

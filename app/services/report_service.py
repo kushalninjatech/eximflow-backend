@@ -13,7 +13,7 @@ inventing base amounts. Export jobs use the same `prepare` / `stream` / `totals`
 from __future__ import annotations
 
 import builtins
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, tzinfo
 from decimal import Decimal
@@ -22,11 +22,17 @@ from typing import Any
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy
 from app.core.constants import TradeDirection
-from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
 from app.core.payment_constants import FxRateSource
 from app.core.permissions import Permission
 from app.core.record_constants import ExportFormat
-from app.core.report_constants import ColumnType, FilterType, ReportKey, Sensitivity
+from app.core.report_constants import (
+    REPORT_MAX_GROUPS,
+    ColumnType,
+    FilterType,
+    ReportKey,
+    Sensitivity,
+)
 from app.core.reports import (
     CATALOGUE,
     Column,
@@ -487,15 +493,27 @@ class ReportService:
         filters: Mapping[str, object],
         group_by: str | None,
         shared: bool,
+        sort: str | None = None,
+        columns: Sequence[str] | None = None,
     ) -> None:
-        """A saved view or view preference of a report: its filters and grouping must be ones
-        the report accepts — for every member when the view is shared (422 otherwise)."""
+        """A saved view or view preference of a report: its filters, grouping, sort and columns
+        must be ones the report accepts — for every member when the view is shared (422
+        otherwise)."""
         report = self._definition(key.value)
         terms = pack_terms(pack_for(await self._tenant()))
         if not available(report, terms):
             raise NotFoundError(copy.REPORTS["not_available"], context={"report": key.value})
         vis = Visibility(costs=False, amounts=False) if shared else self.visibility(report)
-        parse_request(visible(resolve(report, terms), vis), filters, group_by, None)
+        shown = visible(resolve(report, terms), vis)
+        parse_request(shown, filters, group_by, sort)
+        # --- #603 saved view state
+        unknown = [c for c in columns or () if shown.column(c) is None]
+        if unknown:
+            raise ValidationFailedError(
+                copy.REPORTS["unknown_view_column"].format(columns=", ".join(unknown)),
+                details={"field": "columns", "code": "unknown_column", "unknown": unknown},
+            )
+        # --- end #603
 
     async def _rates(self, request: ReportRequest, base: str, today: date) -> dict[str, ReportRate]:
         source_filter = request.parameter("rate_source")
@@ -527,29 +545,45 @@ class ReportService:
         sort: str | None,
         cursor: str | None,
         limit: int | None,
+        groups_only: bool = False,  # --- #603 every group's subtotals, no rows
     ) -> ReportData:
         prep = await self.prepare(
             key, filters=decode_filters(filters), group_by=group_by, sort=sort
         )
         request = prep.request
-        page = await self._reports.page(request, prep.sql, cursor=cursor, limit=limit)
-        keys: list[object] = []
-        if request.group is not None:
-            keys = list(dict.fromkeys(row.get(request.group.column) for row in page.rows))
-        totals = await self._reports.totals(
-            request, prep.sql, groups=keys if request.group is not None else None
-        )
-        by_key = {g.key: g for g in totals.groups}
-        groups = [
-            ReportGroupBlock(
-                key=group_key(k),
-                label=prep.group_label(by_key[k].label),
-                count=by_key[k].aggregate.count,
-                values=prep.values(by_key[k].aggregate),
+        # --- #603 groups only
+        if groups_only:
+            if request.group is None:
+                raise ValidationFailedError(
+                    copy.REPORTS["group_by_required"],
+                    details={"field": "group_by", "code": "group_by_required"},
+                )
+            totals = await self._reports.totals(request, prep.sql, groups=None)
+            if len(totals.groups) > REPORT_MAX_GROUPS:
+                raise ValidationFailedError(
+                    copy.REPORTS["too_many_groups"].format(max=REPORT_MAX_GROUPS),
+                    details={
+                        "field": "group_by",
+                        "code": "too_many_groups",
+                        "max": REPORT_MAX_GROUPS,
+                    },
+                )
+            page_rows: list[dict[str, Any]] = []
+            next_cursor: str | None = None
+            groups = [_group_block(prep, g) for g in totals.groups]
+        else:
+            page = await self._reports.page(request, prep.sql, cursor=cursor, limit=limit)
+            page_rows = list(page.rows)
+            next_cursor = page.next_cursor
+            keys: list[object] = []
+            if request.group is not None:
+                keys = list(dict.fromkeys(row.get(request.group.column) for row in page.rows))
+            totals = await self._reports.totals(
+                request, prep.sql, groups=keys if request.group is not None else None
             )
-            for k in keys
-            if k in by_key
-        ]
+            by_key = {g.key: g for g in totals.groups}
+            groups = [_group_block(prep, by_key[k]) for k in keys if k in by_key]
+        # --- end #603
         rates, missing = prep.rates_used(totals)
         notes = []
         if missing:
@@ -567,13 +601,13 @@ class ReportService:
             columns=[column_read(c, prep.base_currency) for c in prep.report.columns],
             costs_visible=prep.visibility.costs,
             amounts_visible=prep.visibility.amounts,
-            rows=[prep.row(r) for r in page.rows],
+            rows=[prep.row(r) for r in page_rows],
             groups=groups,
             totals=ReportTotalsRead(count=totals.total.count, values=prep.values(totals.total)),
             rates=rates,
             missing_rates=missing,
             notes=notes,
-            next_cursor=page.next_cursor,
+            next_cursor=next_cursor,
         )
 
     # ---------------------------------------------------------------- for export jobs
@@ -610,6 +644,20 @@ class ReportService:
 
     # --- end #99
 
+
+# --- #603 groups only
+
+
+def _group_block(prep: PreparedReport, group: Any) -> ReportGroupBlock:
+    return ReportGroupBlock(
+        key=group_key(group.key),
+        label=prep.group_label(group.label),
+        count=group.aggregate.count,
+        values=prep.values(group.aggregate),
+    )
+
+
+# --- end #603
 
 # --- #299 sales report
 
