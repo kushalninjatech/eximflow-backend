@@ -6,12 +6,14 @@ from __future__ import annotations
 import pytest
 
 from app.ai.reports.planner import (
+    TASK,
     Alternative,
     CheckedQuery,
     Dropped,
     convert,
     unsupported,
 )
+from app.clients.llm.fake import ScriptItem
 from app.core.ai_assist_constants import ReportQuestionStatus
 from app.core.report_constants import FilterType, ReportKey
 from app.core.reports import Report
@@ -24,6 +26,7 @@ from evals.suites.report_questions.metrics import (
 from evals.suites.report_questions.runner import (
     build_router,
     run_questions,
+    score,
     scripted_providers,
 )
 from evals.synth.report_questions import (
@@ -32,8 +35,6 @@ from evals.synth.report_questions import (
     generate,
     offered_for,
 )
-
-TASK = "report_query_plan"
 
 
 def test_golden_set_is_deterministic_and_sized() -> None:
@@ -172,13 +173,16 @@ def test_scoring_rules() -> None:
         "a": ["b", "z"],
         "g": True,
     }
-    # unsupported: only UNSUPPORTED is refused
+    # unsupported: only UNSUPPORTED is refused (scored by the runner on a real question)
+    refusal = next(q for q in generate() if q.unsupported and q.closest is not None)
     for status, refused in (
         (ReportQuestionStatus.ANSWERED, False),
         (ReportQuestionStatus.FAILED, False),
         (ReportQuestionStatus.UNSUPPORTED, True),
     ):
-        assert (status is ReportQuestionStatus.UNSUPPORTED) == refused
+        got = score(refusal, _checked(status=status))
+        assert got.refused is refused
+        assert not got.exact
     assert unsupported("none").report_key is None
     # the metrics, with exact values
     report = ReportQuestionsReport(
@@ -219,9 +223,9 @@ def test_scoring_rules() -> None:
 
 
 async def _run(
-    qs: tuple[ReportQuestion, ...], overrides: dict[str, object] | None = None
+    qs: tuple[ReportQuestion, ...], overrides: dict[str, ScriptItem] | None = None
 ) -> tuple[ReportQuestionsReport, int]:
-    providers = scripted_providers(qs, overrides=overrides)  # type: ignore[arg-type]
+    providers = scripted_providers(qs, overrides=overrides)
     report = await run_questions(qs, build_router(dict(providers)))
     calls = sum(1 for p in providers.values() for c in p.calls if c.request.task == TASK)
     return report, calls
@@ -242,7 +246,16 @@ async def test_a_wrong_or_invalid_answer_is_counted() -> None:
     answerable = [q for q in qs if q.expected and q.world is World.IN]
     wrong, invalid = answerable[0], answerable[1]
     other = "lc" if wrong.expected[0].report_key != "lc" else "sales"
-    overrides: dict[str, object] = {
+    refusal = next(q for q in qs if q.unsupported)
+    overrides: dict[str, ScriptItem] = {
+        refusal.id: {
+            "report_key": "lc",
+            "filters": [],
+            "group_by": None,
+            "sort": None,
+            "explanation": "x",
+            "alternatives": [],
+        },
         wrong.id: {
             "report_key": other,
             "filters": [],
@@ -260,5 +273,8 @@ async def test_a_wrong_or_invalid_answer_is_counted() -> None:
     assert not by_id[invalid.id].exact
     assert by_id[invalid.id].status is ReportQuestionStatus.FAILED
     assert sum(1 for r in report.answerable if not r.exact) == 2
+    answered_refusal = next(r for r in report.results if r.id == refusal.id)
+    assert answered_refusal.status is ReportQuestionStatus.ANSWERED
+    assert not answered_refusal.refused
     assert report.exact_report_query == pytest.approx(253 / 255)
-    assert report.unsupported_refused == 1.0
+    assert report.unsupported_refused == pytest.approx(44 / 45)

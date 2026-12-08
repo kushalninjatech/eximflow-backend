@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 
 from app.ai.prompts.registry import get_prompt_registry
-from app.ai.reports.planner import TASK, CheckedQuery, ReportQueryPlanner, convert
+from app.ai.reports.planner import CheckedQuery, ReportQueryPlanner, convert
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import get_router_config
 from app.ai.router.recording import InMemoryRecorder
@@ -145,4 +145,4 @@ async def run_questions(
     return ReportQuestionsReport(results=list(results))
 
 
-__all__ = ["TASK", "build_router", "oracle_responder", "run_questions", "scripted_providers"]
+__all__ = ["build_router", "oracle_responder", "run_questions", "scripted_providers"]
