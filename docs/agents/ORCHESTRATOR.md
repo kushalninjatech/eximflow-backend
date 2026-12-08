@@ -427,7 +427,7 @@ The owner said "go with 0.50 for the desk budget, and do whatever is good based 
 - **Owner questions:** a signed Tally bridge installer needs paid code signing; until then the screen has no download link.
 - **Queue:** FE #10 (Clerk sign-in; risk:high, held), FE #78, FE #138's doc lines (done here), FE #47 (desks UI: map key/title/deadline), FE report-ask and draft screens now that their routes are in the contract; backend #600–#605 and #611 need specs.
 
-## 7j. Frontend V1 batch and backend specs (session s12, 2026-12-08 16:33 → ~17:45 IST)
+## 7j. Frontend V1 batch and backend specs (session s12, 2026-12-08 16:33 → 17:55 IST)
 
 Ran alone on both repos. Six frontend tickets specced (one fresh Opus agent each), built by `model:` label, blind Opus review on each non-mechanical one, fix round via SendMessage, e2e run by the orchestrator one at a time (`--workers=1`, `E2E_PORT=3110`), merged one by one after `check` + `smoke`. Backend #612 (s11 notes) auto-merged after CI.
 - **Backend `dev`** = `7551127b` (s11 notes only; no code merged this session). Alembic head still **0597**, 901 operations.
@@ -436,7 +436,9 @@ Ran alone on both repos. Six frontend tickets specced (one fresh Opus agent each
   - FE #55 (#203): Reports "Ask in words" on `POST /reports/ask`. Highlights split to FE #202 (after backend #107).
   - FE #78 (#204): cost-sheet incentives from the pack's dated rates; unverified rates count only after a confirm sent with the save.
   - FE #47 (#206): desks overview, mode switch, Next steps on shipment/invoice/enquiry. `key/title/deadline` → `code`/`id` (`<desk>:<key>`)/`due_at`.
-  - FE #10 (#210) and FE #54 (#211): see the end of this section for their merge state.
+  - FE #10 (#210): Clerk sign-up, sign-in, invitations, reset (Opus build, risk:high).
+  - FE #54 (#211): Draft with AI on quotation, party, contact (composer deferred to FE #209).
+- **Frontend `dev`** = `76abd50` after #211. Every PR test-merged `origin/dev` locally before merging; none needed a pushed merge.
 - **Owner decisions (FE #10, 2026-12-08):** sign-up methods email+password + Google; public sign-up; password reset inside our `/reset` page. No Clerk keys needed for the PR; the live check stays with backend #43 (`pk_test_`/`sk_test_` + `@clerk/testing`, which only the owner adds). Clerk dashboard settings to apply when keys exist are in PR #210's body.
 - **What the reviews caught (all fixed before merge):**
   - FE #10: `safeNext` open redirect (`/\evil.com`), now auto-followed by the new continuation effect; a retry after a failed org activation created a second workspace; signed-in people on dead/other-account invite links were sent home silently (orchestrator: AC4 wins over the spec's Decision 6).
