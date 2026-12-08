@@ -4584,3 +4584,53 @@ def get_ai_draft_service(
 
 
 # --- end #94
+
+
+# --- #99 report questions
+from app.ai.reports.planner import ReportQueryPlanner  # noqa: E402
+from app.repositories.report_question import ReportQuestionRunRepository  # noqa: E402
+from app.services.report_question_service import ReportQuestionService  # noqa: E402
+
+
+def get_report_question_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportQuestionService:
+    return ReportQuestionService(
+        ctx,
+        current.user_id,
+        reports,
+        ReportQuestionRunRepository(db),
+        ReportQueryPlanner(router),
+    )
+
+
+# --- end #99
+
+
+# --- #67 desks overview and next steps
+from app.services.desk_overview_service import DeskOverviewService  # noqa: E402
+from app.services.next_steps_service import NextStepsService  # noqa: E402
+
+
+def get_desk_overview_service(
+    db: AsyncSession = DB,
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> DeskOverviewService:
+    """Desks overview (ADR 0211): flat reads on the request's transaction."""
+    return DeskOverviewService(DeskRepositories.on(db), ApprovalRepository(db), features)
+
+
+def get_next_steps_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> NextStepsService:
+    """Next steps on a record: deterministic, no model (ADR 0211)."""
+    return NextStepsService(ctx, DeskRepositories.on(db), features)
+
+
+# --- end #67

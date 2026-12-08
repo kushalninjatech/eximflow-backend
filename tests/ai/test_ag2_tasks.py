@@ -46,7 +46,6 @@ STUB_OWNERS = {
     "form_draft_text": "#94",
     "form_draft_vision": "#94",
     "hs_suggest": "#94",
-    "report_query_plan": "#99",
 }
 
 
@@ -105,8 +104,11 @@ def test_ac2_prompts_and_schemas_resolve() -> None:
         assert model.model_config.get("extra") == "forbid"
         assert "agent" not in prompt.body.lower(), name
         assert "agent" not in prompt.description.lower(), name
-        assert f"<!-- v1 stub from #588; replaced by {STUB_OWNERS[name]} -->" in prompt.body, name
-        assert prompt.body.lstrip().startswith("<!-- v1 stub from #588"), name
+        if name in STUB_OWNERS:
+            assert f"<!-- v1 stub from #588; replaced by {STUB_OWNERS[name]} -->" in prompt.body, (
+                name
+            )
+            assert prompt.body.lstrip().startswith("<!-- v1 stub from #588"), name
 
 
 VALID_FORM_DRAFT = {

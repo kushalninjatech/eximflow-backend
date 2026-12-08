@@ -739,3 +739,22 @@ from app.models.report_question_run import ReportQuestionRun  # noqa: E402
 
 __all__ += ["AIDraft", "ReportQuestionRun"]
 # --- end #64
+
+# --- #108 AG3 wave base (ADR 0463)
+from app.models.owner_channel import (  # noqa: E402
+    ApprovalActionToken,
+    MemberChannelPref,
+    UserChannel,
+)
+from app.models.translation import TranslationGlossaryEntry  # noqa: E402
+from app.models.voice_note import VoiceNote, VoiceNoteProposal  # noqa: E402
+
+__all__ += [
+    "ApprovalActionToken",
+    "MemberChannelPref",
+    "TranslationGlossaryEntry",
+    "UserChannel",
+    "VoiceNote",
+    "VoiceNoteProposal",
+]
+# --- end #108

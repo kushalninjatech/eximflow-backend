@@ -381,6 +381,7 @@ Rules added by this plan:
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts (ADR 0123) | HOM-04 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
+| `POST /reports/ask {question}` | A question answered as a catalogue report with its filters (no data, no SQL; ADR 0456) | RPT-01, RPT-02 | AG2 | main |
 | `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/dashboards` CRUD · `POST /dashboards/{id}/restore` | Saved dashboards: sets of report widgets, personal or team, one team default (ADR 0392) | RPT-01, RPT-15 | C7 | main |
@@ -420,6 +421,7 @@ Rules added by this plan:
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
+| `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | new |
 | `POST /ai/drafts` · `GET /ai/drafts/kinds` · `POST /ai/drafts/{draft_id}/outcome` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | Intake (webhook-driven, no new routes) | Inbox classification and linking | INB-06 | AI | main |
 | `GET /inbox/threads/{id}/analysis` · `POST /inbox/threads/{id}/draft-reply` | Smart inbox card; reply drafted by AI into Approvals | INB-06 | AI | main |
@@ -433,6 +435,8 @@ Rules added by this plan:
 | `GET /ai/settings` · `PUT /ai/settings` | Workspace AI limits (ADR 0210 §5.2–5.3): daily cap on automatic outward actions, anomaly hold, "done automatically" digest schedule, monthly budget per desk case; owners and admins change them | AI-06 | AI | main |
 | `GET /desk-cases` · `GET …/{id}` · `POST …/{id}/pause` · `POST …/{id}/resume` · `POST …/{id}/wake` | Desk cases (ADR 0211): a desk's open items on a record; pause, resume, look now (wake needs the desk's AI switch) | AI-10, AI-11 | AI | main |
 | `GET /desk-cases/{id}/turns` | A desk case's turns: trigger, plan, candidates, choice and why, results | AI-10, AI-11 | AI | main |
+| `GET /desks` · `GET /desks/{desk}/turns` | Desks overview (ADR 0211): each desk's mode, cases by state, spend this month, approval accuracy; a desk's turns | AI-10, AI-11 | AI | main |
+| `GET /shipments/{id}/next-steps` · `GET /invoices/{id}/next-steps` · `GET /orders/requirements/{id}/next-steps` | Next steps on a record: the desks' deterministic open items (no model call; the manual twin with AI off) | AI-10 | AI | main |
 | `POST /inspections/{id}/read-coa` | A supplier's certificate of analysis read by AI into the quality check, evidence on every value, results wait for a person (manual twin: results typed in `PATCH /inspections/{id}`) | QC-01, QC-02 | AI | main |
 
 ---

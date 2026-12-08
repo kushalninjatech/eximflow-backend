@@ -8674,3 +8674,49 @@ AI_DRAFT_MISSING: Final[dict[str, str]] = {
     "tax_id_invalid": "Tax id is not valid for the country",
 }
 # --- end #94
+
+
+# --- #99 report questions
+REPORT_QUESTIONS: Final[dict[str, str]] = {
+    "failed": "We couldn't match your question to a report. Open the report and set its filters yourself.",
+    "no_report": "No report is open to your role here. Open the report and set its filters yourself.",
+}
+# --- end #99
+
+
+# --- #108 AG3 wave base (ADR 0463): voice notes, translation, phone-approval risk flags
+AI_FEATURE_NAMES.update({"voice_notes": "Voice notes", "translation": "Translation"})
+AI_FEATURE_DESCRIPTIONS.update(
+    {
+        "voice_notes": (
+            "Turns voice notes into text and suggests tasks, notes and replies for you to confirm."
+        ),
+        "translation": (
+            "Drafts messages in the recipient's language, with an English back-translation for "
+            "you to check."
+        ),
+    }
+)
+AI_FEATURE_MANUAL.update(
+    {
+        "voice_notes": "Type the note yourself.",
+        "translation": (
+            "Use a message template written in their language, or write the message yourself."
+        ),
+    }
+)
+SCAN_FINDING_LABELS.update(
+    {
+        "voice_origin": "Drafted from a voice note: check what was understood",
+        "translated": "Translated automatically: check the English back-translation",
+    }
+)
+# --- end #108
+
+
+# --- #67 desks overview and next steps
+DESK_OVERVIEW: Final[dict[str, str]] = {
+    "not_available": "Not available yet.",
+    "record_not_found": "We couldn't find that record.",
+    "desk_not_found": "There's no desk by that name.",
+}

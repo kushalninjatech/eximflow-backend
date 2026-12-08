@@ -45,6 +45,42 @@ async def _export(
     return body, zipfile.ZipFile(io.BytesIO(data))
 
 
+async def _approval_token(ws: Workspace) -> str:
+    """A pending approval with a phone button token (#108): returns the stored token hash."""
+    token_hash = uuid.uuid4().hex * 2
+    async with tenant_session(ctx_of(ws), ws.sessions) as s:
+        membership = (
+            await s.execute(text("SELECT id FROM memberships ORDER BY created_at LIMIT 1"))
+        ).scalar_one()
+        approval = uuid.uuid4()
+        await s.execute(
+            text(
+                "INSERT INTO approvals (id, tenant_id, automation, action_type, summary,"
+                " recipient_contact_ids, recipient_class, first_contact, payload, reasoning,"
+                " risk_flags, scan_findings, inbound_excerpts, route, route_reason, status,"
+                " version) VALUES (:id, :t, 'manual', 'send_message', 'Synthetic follow-up',"
+                " CAST('{}' AS uuid[]), 'customer', false, CAST(:payload AS jsonb),"
+                " CAST('{}' AS jsonb), CAST('{}' AS varchar[]), CAST('[]' AS jsonb),"
+                " CAST('{}' AS text[]), 'require_approval', 'no_policy', 'pending', 1)"
+            ),
+            {
+                "id": approval,
+                "t": ws.tenant_id,
+                "payload": json.dumps({"subject": "Hello", "body": "Synthetic"}),
+            },
+        )
+        await s.execute(
+            text(
+                "INSERT INTO approval_action_tokens (id, tenant_id, approval_id,"
+                " approval_version, membership_id, action, token_hash, expires_at)"
+                " VALUES (gen_random_uuid(), :t, :a, 1, :m, 'approve', :h,"
+                " now() + interval '15 minutes')"
+            ),
+            {"t": ws.tenant_id, "a": approval, "m": membership, "h": token_hash},
+        )
+    return token_hash
+
+
 async def test_export_contains_every_record_of_the_workspace_and_nothing_else(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -54,6 +90,7 @@ async def test_export_contains_every_record_of_the_workspace_and_nothing_else(
 ) -> None:
     mine = await seed(client, ws, vectors, storage)
     await seed(client, other_ws, vectors, storage)
+    token_hash = await _approval_token(ws)
     body, archive = await _export(client, ws, storage, vectors)
 
     assert body["status"] == "ready"
@@ -78,6 +115,11 @@ async def test_export_contains_every_record_of_the_workspace_and_nothing_else(
     # Bank details are exported decrypted for their owner (ADR 0067).
     fields = archive.read("tables/document_fields.jsonl").decode()
     assert "DE00 1234 5678 9012" in fields
+    # Phone approval tokens are exported without their hash: EXPORT_OMITS writes null (#108).
+    tokens = archive.read("tables/approval_action_tokens.jsonl").decode().splitlines()
+    assert len(tokens) == 1
+    assert json.loads(tokens[0])["token_hash"] is None
+    assert all(token_hash.encode() not in archive.read(name) for name in names)
     members = json.loads(archive.read("members.json"))
     assert [m["email"] for m in members] == [
         m["email"] for m in members if "example.test" in m["email"]

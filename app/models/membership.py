@@ -30,6 +30,16 @@ class Membership(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, B
             "(approval_limit_amount IS NULL) = (approval_limit_currency IS NULL)",
             name="approval_limit_has_currency",
         ),
+        # --- #108 AG3 wave base
+        CheckConstraint(
+            "(phone_approval_limit_amount IS NULL) = (phone_approval_limit_currency IS NULL)",
+            name="phone_approval_limit_has_currency",
+        ),
+        CheckConstraint(
+            "phone_approval_limit_amount IS NULL OR phone_approval_limit_amount >= 0",
+            name="phone_approval_limit_non_negative",
+        ),
+        # --- end #108
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -51,3 +61,10 @@ class Membership(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, B
     # --- #37 getting started
     # When this member dismissed their getting-started checklist; NULL = showing.
     getting_started_dismissed_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    # --- #108 AG3 wave base (ADR 0463)
+    # The most this member may approve with a phone button; NULL = no amount may be approved by
+    # button (anything with an amount steps up to the app).
+    phone_approval_limit_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    phone_approval_limit_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    # --- end #108

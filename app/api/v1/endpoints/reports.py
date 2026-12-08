@@ -64,3 +64,35 @@ async def get_report(
     return await service.data(
         key, filters=filters, group_by=group_by, sort=sort, cursor=cursor, limit=limit
     )
+
+
+# --- #99 report questions
+from app.api.deps import get_report_question_service, require, require_ai  # noqa: E402
+from app.core.ai_features import AIFeature  # noqa: E402
+from app.core.permissions import Permission  # noqa: E402
+from app.schemas.report_question import ReportAskCreate, ReportAskRead  # noqa: E402
+from app.services.report_question_service import ReportQuestionService  # noqa: E402
+
+
+@router.post(
+    "/ask",
+    response_model=ReportAskRead,
+    operation_id="ask_report_question",
+    summary="Answer a question with a report and its filters",
+    openapi_extra=screens("RPT-01", "RPT-02"),
+    dependencies=[
+        Depends(require(Permission.TRADE_READ)),
+        Depends(require_ai(AIFeature.REPORT_QUESTIONS)),
+    ],
+)
+async def ask_report_question(
+    body: ReportAskCreate,
+    service: Annotated[ReportQuestionService, Depends(get_report_question_service)],
+) -> ReportAskRead:
+    """The report, filters, grouping and sort that answer a question, checked against the report
+    as the caller sees it. No report data and no SQL: open the query in the report viewer. A model
+    failure is a 200 with `status: "failed"` and the way to do it by hand."""
+    return await service.ask(body)
+
+
+# --- end #99

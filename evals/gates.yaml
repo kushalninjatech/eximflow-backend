@@ -13,8 +13,6 @@
 version: 1
 
 planned_features:
-  - translation
-  - voice_notes
   - compliance_assist
   - regulatory_watch
   - external_agents
