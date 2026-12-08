@@ -33,7 +33,7 @@ Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_
 - Sonnet passed first time on a small ticket once the brief's "Lessons from review" existed; feed every recurring review finding into the matching `docs/lessons/<area>.md` (one-line rule + one-line why).
 - Agents stop correctly when a ticket is wrong (#23): amend the ticket in a comment (scope, which tests may change and how), then resume the same agent.
 - Orchestrator misses so far: not running all of `tests/scripts` and `make lint` on review (both now standard).
-- Frontend types must be regenerated from the fresh `dev-contract` right before merging a frontend PR (the backend moves underneath).
+- Frontend types must be regenerated from the fresh `dev-contract` right before merging a frontend PR (the backend moves underneath). Since FE #138 the frontend commits the contract: `pnpm contract:sync <path to dev-contract/openapi.json>` copies it to `contracts/openapi.json` and regenerates the client; CI runs `pnpm api:check`. Bump the operation-count pin in `tests/unit/api/ops.test.ts` with it.
 
 ## 3b. Policies learned (batch 2, 2026-12-03)
 
@@ -377,3 +377,52 @@ Ran alone on both repos. Opened the s9 follow-ups, specced six V1 tickets (one O
 - **Follow-ups noted, not ticketed:** a desk-runtime shadow ticket (needed by #80–#83 AC5); #28's event-outbox gap; #345's ICES scheme codes 06/20/47/73/99 missing from the pack, port code `INMUNUB` (7 chars), the ICEGATE port list licence; #34's desk-case budget default (column 5 vs ADR 0210's USD 0.50; an owner should confirm); whether raising a demoted policy clears `demoted_at` (#30).
 - **Queue:** V1 tickets unblocked by this session but needing a re-spec first: #67, #94, #99, #108 (after #64/#588), FE #10 (after #28), FE #21/#23/#24/#26/#29/#30/#31/#78/#138 (after FE #8; re-check each one's other blockers).
 - **Cost (from agent completion notices; `agent_usage.py` found no transcripts for this session):** about 19 Opus runs (6 specs, 5 builds, 8 reviews) ≈ 2.9M tokens, 6 Sonnet builds ≈ 0.9M, 3 Haiku builds ≈ 0.27M. The account hit the weekly Opus limit once at ~15:28. After the account switch, every stopped agent resumed with SendMessage and lost no work. CI was the bottleneck: train 3 took ~3.5 h over three tail runs.
+
+## 7i. Next V1 batch (session s11, 2026-12-08 13:50 → ~16:00 IST)
+
+The owner said "go with 0.50 for the desk budget, and do whatever is good based on research". The orchestrator decided engineering choices itself and recorded them on the issues.
+- **Backend `dev`** = `1f4e8037`, Alembic head **0597** (chain 0590 → 0593 → 0597). After the merges, on `dev`: 20109 hermetic tests pass, and the contract has 901 operations (`dev-contract` refreshed).
+- **Merged, backend:**
+  - **PR #606:** the desk-case AI budget defaults to USD 0.50, the owner's decision. Migration 0593 moves rows still on 5 that nobody saved.
+  - **The train** (#607–#610):
+    - #67: desks overview and next steps.
+    - #108: the AG3 base (0597, ADR 0463). Tenant exports omit `approval_action_tokens.token_hash`.
+    - #99: `POST /reports/ask`.
+    - #94: Draft with AI (quotation, party and contact). `narrow_choices` now narrows `list[Annotated[str]]` and keeps list limits.
+- **Merged, frontend:**
+  - #138 (PR #191): contract snapshot and `api:check`.
+  - #21 (#192): reports on the real API.
+  - #30 (#193): master lists.
+  - #31 (#194): support and access requests.
+  - #24 (#195): sign-in policy.
+  - #29 (#196): onboarding.
+  - #26 (#197): consistency view.
+  - #23 (#198): Tally.
+  - Contract sync to 901 operations (#199).
+- **What the reviews caught** (blind Opus; all fixed before merge):
+  - #94: the person's filled currency, customer and tax country were overridden by model offers in the resolvers.
+  - FE #21: `q`/`rate_source` sent to reports that don't define them, which got a 422.
+  - FE #29: typed lanes said "saved" but nothing stored them. The screen now says they are a guide; storage is E06.
+  - FE #26: `role: lc` rows, and decided findings in the mock.
+  - FE #23: the tile counted "needs a look" as "failed".
+- **Orchestrator decisions (on the issues):**
+  - #94: option A for `narrow_choices`.
+  - FE #26: the mock follows the backend column order. Archived templates move to backend #611.
+  - New English keys in frontend PRs get their ar/es/fr translations in the same PR (separate commit): `check:catalogues` requires it.
+  - FE smoke baseline: `/reports/[key]` saved views 422 is a known failure until backend #603.
+- **New tickets:**
+  - #600 (Purser `run_report`) and #601 (report-question evals), both split from #99.
+  - #602 (desk cases not limited to the member's entities).
+  - #603 (saved report views contract).
+  - #604 (Draft with AI message kind and vision) and #605 (`form_drafts` evals), both split from #94.
+  - #611 (`include_archived` on document templates).
+- **Notes posted:** #124/#125/#127/#130/#131 (AG3 ADR is 0463, not 0267); FE #11 (the access button now lives in #31).
+- **Not ticketed yet:**
+  - FE follow-up for Sync now (after backend #29).
+  - FE follow-up for archived templates (after #611).
+  - FE follow-up for master-list `in_use` (after backend #47).
+  - Cleanup of obsolete `settings.security` keys.
+  - 429 missing from the support/access OpenAPI.
+  - Desk-runtime shadow ticket.
+- **Owner questions:** a signed Tally bridge installer needs paid code signing; until then the screen has no download link.
+- **Queue:** FE #10 (Clerk sign-in; risk:high, held), FE #78, FE #138's doc lines (done here), FE #47 (desks UI: map key/title/deadline), FE report-ask and draft screens now that their routes are in the contract; backend #600–#605 and #611 need specs.
