@@ -205,3 +205,18 @@ def test_annotated_str_items_in_a_list_narrow_to_the_offered_ids() -> None:
     with pytest.raises(ValidationError, match="too_long"):  # the list's own limit still applies
         narrowed.model_validate({"missing": ["c"] * 4})
     assert Gaps.model_validate({"missing": ["anything"]})  # the base schema is unchanged
+
+
+def test_an_optional_list_keeps_its_own_limit_when_narrowed() -> None:
+    class Tags(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        tags: list[str] | None = Field(default=None, max_length=2)
+
+    narrowed = narrow_choices(Tags, {"tags": ["a", "b"]})
+    assert narrowed.model_validate({"tags": ["a", "b"]}).tags == ["a", "b"]
+    assert narrowed.model_validate({"tags": None}).tags is None
+    with pytest.raises(ValidationError, match="literal_error"):
+        narrowed.model_validate({"tags": ["c"]})
+    with pytest.raises(ValidationError, match="too_long"):
+        narrowed.model_validate({"tags": ["a", "b", "a"]})

@@ -196,7 +196,7 @@ class AIDraftService:
         if not result.ok or result.output is None:
             raise _code(UnprocessableError, "draft_failed", "draft_failed")
         reading = checks.read(spec, result.output, blocks)
-        matches = await self._match_products(spec, reading, loaded.catalogue)
+        matches = await self._match_products(spec, reading, loaded.catalogue, data.current)
         current = data.current
         async with tenant_session(self._ctx, self._sessions) as s:
             offers, gaps = await self._assemble(spec, reading, matches, loaded, current, s)
@@ -291,6 +291,7 @@ class AIDraftService:
                 if req.source_message_id is not None:
                     found = await repo.message(req.source_message_id)
                     if found is not None:
+                        await access.require(SubjectType.MESSAGE_THREAD, found.thread_id)
                         out.message = found
                 notes = "\n".join(p for p in (req.notes or "", *req.lines) if p).strip()
                 if notes:
@@ -386,15 +387,22 @@ class AIDraftService:
     # ------------------------------------------------------------ resolvers (code only)
 
     async def _match_products(
-        self, spec: KindSpec, reading: checks.Reading, catalogue: Sequence[CatalogueItem]
+        self,
+        spec: KindSpec,
+        reading: checks.Reading,
+        catalogue: Sequence[CatalogueItem],
+        current: dict[str, JsonValue] | None,
     ) -> dict[str, _Product]:
-        """`lines.N.product` text -> a catalogue product (exact SKU/name, else semantic)."""
+        """`lines.N.product` text -> a catalogue product (exact SKU/name, else semantic). A line
+        whose product the person already picked is not matched."""
         if Resolver.CATALOGUE not in spec.resolvers:
             return {}
         out: dict[str, _Product] = {}
         by_id = {p.id: p for p in catalogue}
         for path, offer in reading.offers.items():
             if generic(path) != "lines.*.product":
+                continue
+            if checks.is_filled(current, f"lines.{path.split('.')[1]}.product_id"):
                 continue
             exact = exact_match(offer.value, catalogue)
             if exact is not None:
@@ -445,7 +453,8 @@ class AIDraftService:
                     reasoning=offer.reasoning,
                     display=offer.value,
                 )
-                gaps.append(Gap(f"lines.{n}.product_id", "no_catalogue_match"))
+                if not checks.is_filled(current, f"lines.{n}.product_id"):
+                    gaps.append(Gap(f"lines.{n}.product_id", "no_catalogue_match"))
                 continue
             conf = round(min(offer.confidence, match.score), 4)
             offers[f"lines.{n}.product_id"] = Offer(
@@ -463,17 +472,19 @@ class AIDraftService:
                 offer.evidence,
                 display=match.item.name,
             )
+        # What the person typed wins: filled paths are dropped before any resolver reads them.
+        offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.TAX_IDS in spec.resolvers:
             gaps.extend(checks.check_tax_ids(offers, current, spec.list_limits["tax_ids"]))
         if Resolver.QUOTATION_PARTIES in spec.resolvers:
             self._parties(loaded, offers)
+            offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.PRICE_LIST in spec.resolvers:
             gaps.extend(await self._prices(offers, current, s))
         for o in offers.values():
             if generic(o.path) == "lines.*.quantity":
                 n = o.path.split(".")[1]
-                unit = offers.get(f"lines.{n}.unit")
-                unit_value = unit.value if unit else checks.lookup(current, f"lines.{n}.unit")
+                unit_value = checks.prefer_current(current, offers, f"lines.{n}.unit")
                 if isinstance(unit_value, str) and unit_value:
                     o.display = f"{o.value} {unit_value}"
         return [o for o in offers.values() if not checks.is_filled(current, o.path)], gaps
@@ -511,8 +522,7 @@ class AIDraftService:
             return []
 
         def value(path: str) -> JsonValue:
-            o = offers.get(path)
-            return o.value if o else checks.lookup(current, path)
+            return checks.prefer_current(current, offers, path)
 
         currency = value("currency")
         incoterm_raw = value("incoterm")

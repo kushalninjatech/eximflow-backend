@@ -43,14 +43,16 @@ from app.core import clock
 from app.core.ai_usage import Meter
 from app.core.config import get_settings
 from app.core.constants import ActorType, Role
+from app.core.exceptions import PermissionDeniedError
 from app.core.ids import new_id
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.db.vectors import VectorRepository
 from app.models.ai_draft import AIDraft
 from app.models.ai_usage import AIUsageEvent
 from app.models.audit import DomainEvent
-from app.models.message import Message, MessageThread
+from app.models.message import Message, MessageKey, MessageThread
 from app.models.orders import Quotation
 from app.models.party import Contact, Party
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
@@ -60,6 +62,7 @@ from app.schemas.party import ContactCreate, PartyCreate
 from app.services.ai_run_service import AIRunService
 from app.services.document_render_service import DocumentRenderService
 from app.services.product_index_service import ProductHit, ProductIndexService
+from app.services.subject_access import SubjectAccess
 from tests.integration.ai_usage.support import new_key, record, set_allowance
 from tests.integration.conftest import Workspace
 from tests.integration.orders_support import SO, Master, master, requirement
@@ -176,6 +179,15 @@ async def inbox_message(
             body_text_key=key,
         )
         s.add(message)
+        s.add(
+            MessageKey(
+                tenant_id=ws.tenant_id,
+                provider="gmail",
+                provider_message_id=message.provider_message_id,
+                message_id=message.id,
+                message_created_at=message.created_at,
+            )
+        )
         await s.flush()
         return message.id
 
@@ -937,3 +949,118 @@ async def test_ac8_source_and_model_errors(
     fake_llm.push(TASK, "not json", "still not json")
     problem(await draft(client, ws, text), 422, "draft_failed")
     assert await drafts_of(ws) == []
+
+
+# ---------------------------------------------------------------- review round: the person's values win
+
+
+def _line_output(ref: str, *extra: dict[str, Any]) -> dict[str, Any]:
+    return output(
+        fld("lines.0.product", "Acetone 99.5% (synthetic)", "Acetone 99.5% (synthetic)", ref),
+        fld("lines.0.quantity", "20000", "20000 KGM", ref),
+        fld("lines.0.unit", "KGM", "20000 KGM", ref),
+        *extra,
+    )
+
+
+async def test_filled_currency_decides_the_price_list(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, m: Master
+) -> None:
+    await eur_price_list(client, ws, m.acetone, "812.5000")
+    usd = await price_list(
+        client, ws, name="US 2027", currency="USD", incoterm="CIF", valid_to="2099-12-31"
+    )
+    await save_lines(
+        client, ws, usd, [{"product_id": m.acetone, "unit_price": "900"}], activate=True
+    )
+    text = "Please quote CIF in USD: 20000 KGM Acetone 99.5% (synthetic)."
+    fake_llm.push(TASK, _line_output("text", fld("currency", "USD", "in USD", "text")))
+    current = {"customer_id": m.customer, "currency": "EUR", "incoterm": "CIF", "lines": []}
+    r = await draft(client, ws, {"kind": "quotation", "source": {"text": text}, "current": current})
+    assert r.status_code == 200, r.text
+    fields = by_path(r.json())
+    assert "currency" not in fields
+    assert Decimal(fields["lines.0.unit_price"]["value"]) == Decimal("812.5")
+    assert fields["lines.0.unit_price"]["display"].startswith("EUR ")
+
+
+async def test_the_persons_customer_decides_the_buyer_price(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider, m: Master
+) -> None:
+    for buyer, price in ((m.customer, "700"), (m.customer2, "650")):
+        pl = await price_list(
+            client,
+            ws,
+            name=f"Buyer {price}",
+            currency="EUR",
+            incoterm="CIF",
+            valid_to="2099-12-31",
+            buyer_ids=[buyer],
+        )
+        await save_lines(
+            client, ws, pl, [{"product_id": m.acetone, "unit_price": price}], activate=True
+        )
+    req = await requirement(client, ws, m.customer2)  # the enquiry names customer Y
+    text = "20000 KGM Acetone 99.5% (synthetic)"
+    fake_llm.push(TASK, _line_output("text"))
+    current = {"customer_id": m.customer, "currency": "EUR", "incoterm": "CIF", "lines": []}
+    r = await draft(
+        client,
+        ws,
+        {
+            "kind": "quotation",
+            "subject": {"type": "requirement", "id": req["id"]},
+            "source": {"text": text},
+            "current": current,
+        },
+    )
+    assert r.status_code == 200, r.text
+    fields = by_path(r.json())
+    assert "customer_id" not in fields  # the person chose X
+    assert Decimal(fields["lines.0.unit_price"]["value"]) == Decimal("700")
+
+
+async def test_filled_country_is_used_for_the_tax_id_check(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider
+) -> None:
+    text = f"Rheinfeld Chemie GmbH, Germany, VAT {VALID_VAT}"
+    fake_llm.push(
+        TASK,
+        output(
+            fld("country", "DE", "Germany", "text"),
+            fld("tax_ids.0.type", "VAT", f"VAT {VALID_VAT}", "text"),
+            fld("tax_ids.0.value", VALID_VAT, f"VAT {VALID_VAT}", "text"),
+        ),
+    )
+    current = {"roles": ["customer"], "country": "FR"}
+    r = await draft(client, ws, {"kind": "party", "source": {"text": text}, "current": current})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert "country" not in by_path(got)
+    gaps = missing_of(got)
+    assert gaps["tax_ids.0.value"] == gaps["tax_ids.0.type"] == "tax_id_invalid"
+
+
+async def test_the_enquirys_message_needs_thread_access(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    storage: FakeStorage,
+    fake_llm: FakeLLMProvider,
+    m: Master,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mid = await inbox_message(ws, storage, "20000 KGM Acetone, unit price USD 1.00")
+    req = await requirement(client, ws, m.customer, source_message_id=str(mid))
+    original = SubjectAccess.require
+
+    async def no_threads(self: Any, subject_type: SubjectType, *a: Any, **kw: Any) -> Any:
+        if subject_type is SubjectType.MESSAGE_THREAD:
+            raise PermissionDeniedError("no thread access")
+        return await original(self, subject_type, *a, **kw)
+
+    monkeypatch.setattr(SubjectAccess, "require", no_threads)
+    r = await draft(
+        client, ws, {"kind": "quotation", "subject": {"type": "requirement", "id": req["id"]}}
+    )
+    assert r.status_code == 403, r.text
+    assert fake_llm.calls == []

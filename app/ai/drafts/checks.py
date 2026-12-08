@@ -214,6 +214,16 @@ def is_filled(current: Mapping[str, JsonValue] | None, path: str) -> bool:
     return True
 
 
+def prefer_current(
+    current: Mapping[str, JsonValue] | None, offers: Mapping[str, Offer], path: str
+) -> JsonValue:
+    """The person's value when they filled the path, else the offered one (or None)."""
+    if is_filled(current, path):
+        return lookup(current, path)
+    o = offers.get(path)
+    return o.value if o is not None else None
+
+
 def read(spec: KindSpec, draft: FormDraft, blocks: Sequence[SourceBlock]) -> Reading:
     """Evidence and parsing checks on the model's output (read paths)."""
     out = Reading()
@@ -258,14 +268,13 @@ def check_tax_ids(
     """Each drafted tax id checked by the country's pack: INVALID drops both paths; otherwise the
     offered value and type are the pack's normalised ones. Mutates `offers`."""
     gaps: list[Gap] = []
-    country_offer = offers.get("country")
-    country = country_offer.value if country_offer else lookup(current, "country")
+    country = prefer_current(current, offers, "country")
     for n in range(limit):
         tp, vp = f"tax_ids.{n}.type", f"tax_ids.{n}.value"
         if tp not in offers and vp not in offers:
             continue
-        type_code = offers[tp].value if tp in offers else lookup(current, tp)
-        raw = offers[vp].value if vp in offers else lookup(current, vp)
+        type_code = prefer_current(current, offers, tp)
+        raw = prefer_current(current, offers, vp)
         if not isinstance(type_code, str) or not isinstance(raw, str):
             continue
         result = assess_tax_id(country if isinstance(country, str) else None, type_code, raw)

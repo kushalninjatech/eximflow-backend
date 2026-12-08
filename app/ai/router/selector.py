@@ -102,7 +102,12 @@ def _narrow(
             annotation = _replace(field.annotation, str, Literal[leaves[0]], name)
             # String constraints (max_length, pattern) do not apply to a Literal; a container's
             # own limits (a list's max_length) stay.
-            if typing.get_origin(field.annotation) not in (list, set, frozenset, tuple):
+            if typing.get_origin(_without_none(field.annotation)) not in (
+                list,
+                set,
+                frozenset,
+                tuple,
+            ):
                 info.metadata = []
         else:
             inner = _nested_model(field.annotation, name)
@@ -110,6 +115,15 @@ def _narrow(
         info.annotation = annotation
         overrides[name] = (annotation, info)
     return create_model(model.__name__, __base__=model, __module__=model.__module__, **overrides)
+
+
+def _without_none(annotation: Any) -> Any:
+    """`X | None` -> `X` (unchanged when it isn't an optional of one type)."""
+    if typing.get_origin(annotation) in (Union, types.UnionType):
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        if len(args) == 1:
+            return args[0]
+    return annotation
 
 
 def _nested_model(annotation: Any, name: str) -> type[BaseModel]:

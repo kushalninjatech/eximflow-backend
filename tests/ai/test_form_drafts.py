@@ -254,3 +254,17 @@ def test_reader_keeps_the_instruction_outside_the_data_blocks() -> None:
     # Without an instruction nothing is added.
     plain = reader.build_messages(data, nonce="n1")[0]
     assert len(plain.parts) == len(msg.parts) - 1
+
+
+def test_tax_ids_are_checked_against_the_persons_country_and_type() -> None:
+    # The person chose FR; the model read DE: the DE number is checked as a French VAT id.
+    offers = {
+        "country": offer("country", "DE"),
+        "tax_ids.0.value": offer("tax_ids.0.value", "DE 123456788"),
+    }
+    gaps = checks.check_tax_ids(offers, {"country": "FR", "tax_ids": [{"type": "VAT"}]}, 5)
+    assert [(g.path, g.reason) for g in gaps] == [("tax_ids.0.value", "tax_id_invalid")]
+    # With the person's DE the same number passes.
+    offers = {"tax_ids.0.value": offer("tax_ids.0.value", "DE 123456788")}
+    assert checks.check_tax_ids(offers, {"country": "DE", "tax_ids": [{"type": "VAT"}]}, 5) == []
+    assert offers["tax_ids.0.value"].value == "DE123456788"
