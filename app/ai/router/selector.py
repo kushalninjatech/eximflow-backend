@@ -13,7 +13,7 @@ fails validation: the router retries once, falls back, and ends `needs_review` w
 
 Paths are dotted field names; a step may cross a nested model directly, inside `list[...]` /
 `tuple[..., ...]`, or inside `X | None`. The leaf must be a `str` field (also `str | None`,
-`list[str]`). Narrowed models are cached per (schema, choices).
+`list[str]`, `list[Annotated[str, ...]]`). Narrowed models are cached per (schema, choices).
 """
 
 from __future__ import annotations
@@ -100,8 +100,10 @@ def _narrow(
             if len(leaves) > 1:
                 raise ChoiceError(f"{model.__name__}.{name}: narrowed twice")
             annotation = _replace(field.annotation, str, Literal[leaves[0]], name)
-            # String constraints (max_length, pattern) do not apply to a Literal.
-            info.metadata = []
+            # String constraints (max_length, pattern) do not apply to a Literal; a container's
+            # own limits (a list's max_length) stay.
+            if typing.get_origin(field.annotation) not in (list, set, frozenset, tuple):
+                info.metadata = []
         else:
             inner = _nested_model(field.annotation, name)
             annotation = _replace(field.annotation, inner, _narrow(inner, deeper), name)
@@ -133,6 +135,10 @@ def _replace(annotation: Any, old: Any, new: Any, name: str) -> Any:
     if annotation is old:
         return new
     origin = typing.get_origin(annotation)
+    if origin is typing.Annotated and typing.get_args(annotation)[0] is old:
+        # e.g. `list[Annotated[str, StringConstraints(...)]]`: the item's string limits do not
+        # apply to a Literal, as at the top level (`info.metadata = []`).
+        return new
     args = typing.get_args(annotation)
     if origin in (Union, types.UnionType):
         replaced = tuple(_replace(a, old, new, name) if a is not type(None) else a for a in args)
