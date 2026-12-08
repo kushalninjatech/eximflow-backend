@@ -50,7 +50,9 @@ def page(number: int, *lines: str) -> SourceBlock:
     )
 
 
-def field(path: str, value: str | None, quote: str, ref: str = "msg:1", **kw: Any) -> dict[str, Any]:
+def field(
+    path: str, value: str | None, quote: str, ref: str = "msg:1", **kw: Any
+) -> dict[str, Any]:
     return {
         "path": path,
         "value": value,
@@ -70,7 +72,8 @@ def offer(path: str, value: str) -> Offer:
 def test_kinds_and_paths() -> None:
     assert set(KINDS) == {DraftKind.QUOTATION, DraftKind.PARTY, DraftKind.CONTACT}
     paths = QUOTATION.read_paths()
-    assert "lines.0.product" in paths and "lines.19.unit" in paths
+    assert "lines.0.product" in paths
+    assert "lines.19.unit" in paths
     assert "lines.20.unit" not in paths
     # The model can never name a price, an id or a bank field.
     for banned in ("unit_price", "price", "product_id", "customer_id", "iban", "bank"):
@@ -93,12 +96,15 @@ def test_quotes_are_found_in_message_text_and_on_page_words() -> None:
     assert checks.quote_found("please quote cif hamburg", MSG.text)
     assert not checks.quote_found("quote FOB Hamburg", MSG.text)
     ev = checks.locate("CIF Hamburg", "msg:1", None, [MSG])
-    assert ev is not None and ev.kind == "message" and ev.message_id == MSG.message_id
+    assert ev is not None
+    assert ev.kind == "message"
+    assert ev.message_id == MSG.message_id
     p1, p2 = page(1, "Request for quotation"), page(2, "Gross weight 12,450 KGS", "Thanks")
     found = checks.locate("12,450 KGS", "doc:9", 1, [p1, p2])
     assert found is not None
     assert (found.kind, found.page) == ("document", 2)
-    assert found.bbox is not None and len(found.bbox) == 4
+    assert found.bbox is not None
+    assert len(found.bbox) == 4
     # No fuzzy matching: 12,460 is not 12,450.
     assert checks.locate("12,460 KGS", "doc:9", 2, [p1, p2]) is None
     # A quote is only checked against the block it names.
@@ -188,7 +194,8 @@ def test_ac3_checks_move_to_missing() -> None:
     assert [o.path for o in kept] == ["legal_name"]
     assert [(g.path, g.reason) for g in invalid] == [("website", "invalid_value")]
     kept, invalid = checks.merge_and_validate(ContactCreate, {}, [offer("name", "Anna Weber")])
-    assert [o.path for o in kept] == ["name"] and invalid == []  # "reachable" is a root rule
+    assert [o.path for o in kept] == ["name"]
+    assert invalid == []
     kept, invalid = checks.merge_and_validate(
         QUOTATION.create_schema,
         {"lines": []},
@@ -231,14 +238,18 @@ def test_reader_keeps_the_instruction_outside_the_data_blocks() -> None:
     data = draft_input("quotation", [MSG, page(1, "Sorbitol")])
     msg = reader.build_messages(data, nonce="n1", instruction="Use the EU price list")[0]
     texts = [p.text for p in msg.parts if isinstance(p, TextPart)]
-    assert texts[0].startswith("Trusted context") and "kind: quotation" in texts[0]
+    assert texts[0].startswith("Trusted context")
+    assert "kind: quotation" in texts[0]
     blocks = [t for t in texts if t.startswith(OPEN_TAG)]
     assert len(blocks) == 2
-    assert 'source="msg:1"' in blocks[0] and 'source="doc:9"' in blocks[1]
+    assert 'source="msg:1"' in blocks[0]
+    assert 'source="doc:9"' in blocks[1]
     assert blocks[1].split("\n")[1] == "[page 1]"
     trusted = texts[-2]
-    assert trusted.startswith(INSTRUCTION_HEADER) and "Use the EU price list" in trusted
-    assert CLOSE_TAG not in trusted and "Use the EU price list" not in "".join(blocks)
+    assert trusted.startswith(INSTRUCTION_HEADER)
+    assert "Use the EU price list" in trusted
+    assert CLOSE_TAG not in trusted
+    assert "Use the EU price list" not in "".join(blocks)
     assert texts[-1] == FormDraftReader.instruction
     # Without an instruction nothing is added.
     plain = reader.build_messages(data, nonce="n1")[0]

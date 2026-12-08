@@ -81,6 +81,45 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
 
 ## Draft with AI
 
+#94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
+kinds `quotation`, `party`, `contact`; #96 and #97 add kinds to `app/ai/drafts/kinds.py`).
+
+1. **Fill blanks only.** A path already non-empty in the request's `current` is never offered and
+   never listed as missing; `current` only decides what to skip and is never sent to the model.
+2. **Read paths vs. form paths.** Each kind declares what the model may read (`read_paths`, list
+   items enumerated: 20 quotation lines, 5 tax ids, 5 e-mail domains) and the form paths code fills.
+   The call's output type is `narrow_choices(FormDraft, {fields.path, missing: read paths;
+   fields.evidence.source_ref: the offered source refs})`, so the model cannot name a price, an
+   id, a bank field or another source. `narrow_choices` now narrows `list[Annotated[str, …]]`
+   items too (a container keeps its own limits).
+3. **Evidence.** A model value is kept only when one of its quotes is found verbatim in the
+   source block it names: page words with `find_evidence` (page and box) for documents,
+   whitespace- and case-normalised containment for message and pasted text; else `missing`
+   `evidence_not_found`. Values code resolves carry a `record` evidence item. Every offered field
+   has at least one evidence item (`FormDraftField.evidence` `min_length=1`).
+4. **Parsing and checks by code.** Strings are parsed with `field_normalizers` (decimal, ISO date,
+   currency, ISO-2 country, upper-case codes), phones keep `+` and digits and must be E.164;
+   tax ids are checked by the country pack (`INVALID` → `tax_id_invalid`, else the pack's
+   normalised value). `current` + offered values are validated by the kind's create schema; an
+   error on an offered path (or its parent) moves it to `invalid_value`, errors on paths nobody
+   offered are the person's to finish.
+5. **Code resolves money and references.** `customer_id` / `requirement_id` only from `current`
+   or a `requirement` subject; `product_id` only from an exact catalogue match or a semantic match
+   at `SEMANTIC_MIN_SCORE` (else `no_catalogue_match`, the quoted text stays the description);
+   `unit_price` only from `PriceListService.lookup` with `price_source = price_list` and its
+   `source_ref` (else `no_list_price`). Cost sheets are not used in v1.
+6. **Sources.** Exactly one: `source.message_id` (thread access), `source.document_id` (document
+   access, 403 `costs_hidden`; 409 `document_not_ready`, 422 `document_no_text`), `source.text`,
+   else the `requirement` subject's message and notes, else the `document` subject; otherwise 422
+   `draft_source_required`. v1 is text-only (`form_draft_text`, prompt v2); scans and the
+   `message` kind are a follow-up. The model call runs outside any transaction.
+7. **Log, meter, outcome.** A successful draft writes one `ai_drafts` row (`offered`), one
+   `ai_drafts` usage record when at least one field is offered, and event `ai_draft.offered`; no
+   audit entry (no business record changes). Router `DEFERRED` → 503 `draft_deferred`, any other
+   failure → 422 `draft_failed`, with no row. The outcome is not AI-gated, only the draft's own
+   user may record it once (`draft_already_decided`), with unique, disjoint paths not exceeding
+   `fields_offered`; event `ai_draft.decided`.
+
 ## Questions answered as reports
 
 ## Consequences
