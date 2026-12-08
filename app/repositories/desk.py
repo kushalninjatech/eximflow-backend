@@ -10,11 +10,12 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import any_, case, func, literal, select, update
+from sqlalchemy import String, and_, any_, case, cast, func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB, array, distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.core.approval_constants import ApprovalRoute, ApprovalStatus
 from app.core.constants import TimerStatus
 from app.core.desk_constants import (
     DESK_CASE_SUBJECT,
@@ -23,6 +24,7 @@ from app.core.desk_constants import (
     DeskLinkRole,
     TurnStatus,
 )
+from app.core.shipment_constants import OPEN_TASK_STATUSES
 from app.db.after_commit import after_commit
 from app.models.approval import Approval
 from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
@@ -31,6 +33,25 @@ from app.models.task import Task
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.base import BaseRepository
+
+
+@dataclass(frozen=True)
+class DeskCounts:
+    """One desk's cases by bucket and its spend (`GET /desks`), from one grouped query."""
+
+    desk: str
+    open_cases: int
+    paused_cases: int
+    waiting_for_you: int
+    scheduled: int
+    done_7d: int
+    cases_over_budget: int
+    spent_usd_month: Decimal
+    last_turn_at: datetime | None
+
+    @property
+    def in_progress(self) -> int:
+        return self.open_cases - self.waiting_for_you - self.scheduled
 
 
 class DeskCaseRepository(BaseRepository[DeskCase]):
@@ -132,6 +153,74 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
     def after_commit(self, callback: Callable[[], Awaitable[None]]) -> None:
         """Run once this transaction has committed (enqueue a turn only for a stored wake)."""
         after_commit(self.db, callback)
+
+    # --- #67 desks overview and next steps
+
+    async def overview(
+        self,
+        *,
+        subject_types: Collection[str],
+        now: datetime,
+        month_start: datetime,
+        week_ago: datetime,
+    ) -> dict[str, DeskCounts]:
+        """Per desk, over cases of these record kinds: counts by bucket, spend this month and the
+        newest turn, in one grouped query whatever the number of cases."""
+        spend = (
+            select(DeskTurn.case_id.label("case_id"), func.sum(DeskTurn.cost_usd).label("spent"))
+            .where(DeskTurn.created_at >= month_start)
+            .group_by(DeskTurn.case_id)
+            .subquery()
+        )
+        approval_ids = select(Approval.desk_case_id).where(
+            Approval.desk_case_id.is_not(None),
+            Approval.status == ApprovalStatus.PENDING.value,
+            Approval.route == ApprovalRoute.REQUIRE_APPROVAL.value,
+        )
+        task_case_ids = select(func.split_part(Task.dedupe_key, ":", 2)).where(
+            Task.dedupe_key.like("desk:%"),
+            Task.status.in_([s.value for s in OPEN_TASK_STATUSES]),
+        )
+        waiting = DeskCase.id.in_(approval_ids) | cast(DeskCase.id, String).in_(task_case_ids)
+        active = DeskCase.status == DeskCaseStatus.ACTIVE.value
+        spent = func.coalesce(spend.c.spent, 0)
+
+        def count_where(*conditions: Any) -> Any:
+            return func.count(case((and_(*conditions), 1)))
+
+        stmt = (
+            select(
+                DeskCase.desk,
+                count_where(active),
+                count_where(DeskCase.status == DeskCaseStatus.PAUSED.value),
+                count_where(active, waiting),
+                count_where(active, ~waiting, DeskCase.next_wake_at > now),
+                count_where(
+                    DeskCase.status == DeskCaseStatus.CLOSED.value, DeskCase.closed_at >= week_ago
+                ),
+                count_where(active, spent >= DeskCase.budget_usd_month),
+                func.coalesce(func.sum(spent), 0),
+                func.max(DeskCase.last_turn_at),
+            )
+            .select_from(DeskCase)
+            .outerjoin(spend, spend.c.case_id == DeskCase.id)
+            .where(DeskCase.subject_type.in_(list(subject_types)))
+            .group_by(DeskCase.desk)
+        )
+        return {
+            row[0]: DeskCounts(
+                desk=row[0],
+                open_cases=int(row[1]),
+                paused_cases=int(row[2]),
+                waiting_for_you=int(row[3]),
+                scheduled=int(row[4]),
+                done_7d=int(row[5]),
+                cases_over_budget=int(row[6]),
+                spent_usd_month=Decimal(row[7]),
+                last_turn_at=row[8],
+            )
+            for row in (await self.db.execute(stmt)).all()
+        }
 
 
 class DeskCaseLinkRepository(BaseRepository[DeskCaseLink]):
@@ -337,6 +426,30 @@ class DeskTurnRepository(BaseRepository[DeskTurn]):
             if case_id is not None:
                 out[case_id].append(row)
         return out
+
+    # --- #67 desks overview and next steps
+
+    async def page_for_desk(
+        self,
+        desk: str,
+        subject_types: Collection[str],
+        *,
+        cursor: str | None,
+        limit: int | None,
+    ) -> tuple[builtins.list[DeskTurn], str | None]:
+        """A desk's turns on cases of these record kinds, newest first."""
+        stmt = (
+            select(DeskTurn)
+            .join(DeskCase, DeskCase.id == DeskTurn.case_id)
+            .where(DeskTurn.desk == desk, DeskCase.subject_type.in_(list(subject_types)))
+        )
+        return await self.page(
+            stmt,
+            sort=[DeskTurn.created_at, DeskTurn.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
 
 
 class DeskWakeRepository:

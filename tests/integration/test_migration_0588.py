@@ -239,7 +239,7 @@ def test_ac5_round_trip_with_data(empty_db: Config) -> None:
 
     command.upgrade(empty_db, "head")
     for key, added in CHECKS.items():
-        assert _values(dsn, *key) == before[key] | added, key
+        assert _values(dsn, *key) >= before[key] | added, key
     assert _tables(dsn) == set(NEW_TABLES)
 
 

@@ -22,6 +22,7 @@ GLOBAL_TABLES = {
     "webhook_events",
     # Sign-up screening log (ADR 0120): a refused workspace has no tenant.
     "signup_screenings",
+    "user_channels",  # --- #108 owner WhatsApp links, global per user (ADR 0463)
 }
 REFERENCE_PREFIXES = (
     "countries",

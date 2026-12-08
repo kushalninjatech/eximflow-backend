@@ -434,6 +434,8 @@ Rules added by this plan:
 | `GET /ai/settings` · `PUT /ai/settings` | Workspace AI limits (ADR 0210 §5.2–5.3): daily cap on automatic outward actions, anomaly hold, "done automatically" digest schedule, monthly budget per desk case; owners and admins change them | AI-06 | AI | main |
 | `GET /desk-cases` · `GET …/{id}` · `POST …/{id}/pause` · `POST …/{id}/resume` · `POST …/{id}/wake` | Desk cases (ADR 0211): a desk's open items on a record; pause, resume, look now (wake needs the desk's AI switch) | AI-10, AI-11 | AI | main |
 | `GET /desk-cases/{id}/turns` | A desk case's turns: trigger, plan, candidates, choice and why, results | AI-10, AI-11 | AI | main |
+| `GET /desks` · `GET /desks/{desk}/turns` | Desks overview (ADR 0211): each desk's mode, cases by state, spend this month, approval accuracy; a desk's turns | AI-10, AI-11 | AI | main |
+| `GET /shipments/{id}/next-steps` · `GET /invoices/{id}/next-steps` · `GET /orders/requirements/{id}/next-steps` | Next steps on a record: the desks' deterministic open items (no model call; the manual twin with AI off) | AI-10 | AI | main |
 | `POST /inspections/{id}/read-coa` | A supplier's certificate of analysis read by AI into the quality check, evidence on every value, results wait for a person (manual twin: results typed in `PATCH /inspections/{id}`) | QC-01, QC-02 | AI | main |
 
 ---

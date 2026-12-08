@@ -45,6 +45,8 @@ EXPORT_SKIPS = frozenset({TenantDataRequest.__tablename__})
 EXPORT_OMITS: dict[str, frozenset[str]] = {
     "webhook_subscriptions": frozenset({"secret", "previous_secret"}),
     "api_keys": frozenset({"secret_hash"}),
+    # --- #108 phone approval buttons: the hash of a one-time token never leaves (ADR 0463)
+    "approval_action_tokens": frozenset({"token_hash"}),
 }
 # Documents that are only placeholders, with no file of record.
 _NOT_RECORDS = (DocumentStatus.NOT_STARTED, DocumentStatus.REQUESTED, DocumentStatus.DRAFT)

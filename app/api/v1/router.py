@@ -507,3 +507,11 @@ from app.api.v1.endpoints import ai_settings  # noqa: E402
 
 api_router.include_router(ai_settings.router)
 # --- end #34
+
+# --- #67 desks overview and next steps
+from app.api.v1.endpoints import desks as desks_overview  # noqa: E402
+from app.api.v1.endpoints import next_steps  # noqa: E402
+
+api_router.include_router(desks_overview.router)
+api_router.include_router(next_steps.router)
+# --- end #67
