@@ -59,7 +59,7 @@ async def test_ac1_get_returns_defaults_and_creates_row_once(
         "anomaly_hold": True,
         "digest": "daily",
     }
-    assert body["desk_case_budget_usd"] == "5.0000"
+    assert body["desk_case_budget_usd"] == "0.5000"
     assert body["version"] == 1
     assert body["updated_by"] is None
     assert body["updated_at"]
@@ -106,7 +106,7 @@ async def test_ac2_put_saves_audits_and_emits_event(
     assert audit[0].changes == {
         "daily_auto_cap": {"from": 100, "to": 40},
         "digest": {"from": "daily", "to": "weekly"},
-        "desk_case_budget_usd": {"from": "5.0000", "to": "8.0000"},
+        "desk_case_budget_usd": {"from": "0.5000", "to": "8.0000"},
     }
     assert audit[0].summary == "AI limits changed"
     assert events[0].payload == {

@@ -19,11 +19,13 @@ from app.core.autonomy_gates import (
     MAX_WORKSPACE_DAILY_CAP,
     MIN_WORKSPACE_DAILY_CAP,
 )
+from app.core.desk_constants import DEFAULT_CASE_BUDGET_USD
 from app.db.base import Base, TenantMixin, TimestampMixin, UUIDPrimaryKeyMixin, VersionMixin
 
 DIGEST_SCHEDULES = ("off", "daily", "twice_daily", "weekly")
 DEFAULT_DIGEST = "daily"
-DEFAULT_DESK_CASE_BUDGET_USD = Decimal("5")
+# ADR 0210 §8.2: USD 0.50 a desk case a month (owner decision 2026-12-08, migration 0593).
+DEFAULT_DESK_CASE_BUDGET_USD = DEFAULT_CASE_BUDGET_USD
 
 
 class AIWorkspaceSettings(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
