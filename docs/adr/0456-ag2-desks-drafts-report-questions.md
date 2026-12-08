@@ -83,6 +83,43 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
 
 ## Questions answered as reports
 
+`POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
+a catalogue report key, filters, group-by, sort, a one-line explanation, a confidence and up to
+three alternatives. It returns no report data and runs no report SQL; the member opens, edits or
+saves the query in the existing viewer. The path follows the frontend (`/reports/ask`), not the
+plan's `/ai/report-questions`. Decisions:
+
+1. **No `GET /reports/{key}/schema` route.** `GET /reports` already publishes each report's
+   filters, group-bys and sortable columns, narrowed to the caller's role and pack.
+2. **The planner is offered only what the caller can use**: reports that pass `may_open` and
+   `available`, each as `visible(resolve(report, terms), visibility)` (`ReportService.
+   question_context`). `report_key` and `alternatives[].report_key` are narrowed per call with
+   `narrow_choices`, so a key that was not offered fails validation in the router. With nothing
+   offered the answer is `unsupported` and the model is not called.
+3. **Id-typed filters (party, product, shipment, user) are never offered**: the model cannot know
+   record ids. Names go through the report's `q` text filter. Resolving names to ids is out of
+   scope.
+4. **The question goes to the model as an untrusted data block**, although the member typed it.
+   The catalogue and today's date are trusted text built by code.
+5. **Items are refused one by one.** Each filter, the group-by and the sort is validated alone with
+   the report's own `parse_filters` / `parse_group` / `parse_sort`; a refused item is dropped and
+   listed in `dropped` with a reason code (`not_offered`, `duplicate`, `invalid_filter`,
+   `unknown_filter`, `unknown_group`, `unknown_sort`, `not_a_number_filter`). The rest stands.
+   Numbers are always refused: no catalogue filter takes one, and `60` arrives from the model as
+   `60.0`, so money is never compared as a float (booleans are checked before numbers). The
+   report's `default_filters` are not applied; the viewer applies them when it runs the query.
+6. **Confidence comes from the validator**: `1.0` when everything the model proposed was kept and
+   there are no alternatives, `0.75` with alternatives and nothing dropped, `0.5` when anything
+   was dropped, `0.0` for `unsupported` and `failed`. Stored as `numeric(5,4)` (NULL for
+   `failed`), returned as a JSON number.
+7. **A model failure is a 200 with `status: "failed"`**, so the log row survives and the screen
+   shows the manual way. `ai_run_id` is set when the router returns a run.
+8. **No audit row, no event, no `Idempotency-Key`, no `If-Match`.** `report_question_runs` is an
+   AI usage log like `ai_runs`; nothing in the business records changes.
+9. **Permission**: `trade:read`, checked before `require_ai(AIFeature.REPORT_QUESTIONS)`. There is
+   no shadow mode: off or shadow answers 409 `ai_feature_disabled`. The manual twin (`GET
+   /reports/{key}?filters=...`) keeps working with the switch off.
+
 ## Consequences
 
 - No desk is registered and no route exists after this ticket; the AI switches screen lists six

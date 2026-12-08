@@ -8608,6 +8608,14 @@ AI_RUN_TASK_SUMMARIES["report_query_plan"] = "Matched a question to a report"
 # --- end #588
 
 
+# --- #99 report questions
+REPORT_QUESTIONS: Final[dict[str, str]] = {
+    "failed": "We couldn't match your question to a report. Open the report and set its filters yourself.",
+    "no_report": "No report is open to your role here. Open the report and set its filters yourself.",
+}
+# --- end #99
+
+
 # --- #108 AG3 wave base (ADR 0463): voice notes, translation, phone-approval risk flags
 AI_FEATURE_NAMES.update({"voice_notes": "Voice notes", "translation": "Translation"})
 AI_FEATURE_DESCRIPTIONS.update(
