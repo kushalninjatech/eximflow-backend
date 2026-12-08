@@ -86,13 +86,23 @@ rows on the AI switches screen: no service, route, worker or vendor adapter is a
 
 ## Owner channel
 
+(Filled in by #124.)
+
 ## Phone approvals
+
+(Filled in by #125.)
 
 ## Voice notes
 
+(Filled in by #127.)
+
 ## Purser on WhatsApp
 
+(Filled in by #130.)
+
 ## Translation
+
+(Filled in by #131.)
 
 ## Consequences
 
@@ -100,8 +110,11 @@ rows on the AI switches screen: no service, route, worker or vendor adapter is a
 - #124, #125, #127, #130 and #131 build on these names; changing a table, column or enum value
   needs the orchestrator. Each appends its decisions to the section above that names it.
 - #124 adds `user_channels` (a phone number is personal data) to data-rights export and erasure
-  and to the retention map; a party merge that re-points `party_id` must cover
-  `voice_notes.party_id` (RESTRICT).
+  and to the retention map. Party merge already covers `voice_notes.party_id` (RESTRICT): it
+  finds every foreign key into `parties` from the schema (`app/repositories/party_merge.py`,
+  `party_references`).
+- Workspace exports omit `approval_action_tokens.token_hash` (`EXPORT_OMITS` in
+  `app/repositories/data_rights.py`), as they omit `api_keys.secret_hash`.
 - #125 resolves the tenant from `user_channels.active_tenant_id` (or the button payload) before
   reading `approval_action_tokens`, which are under RLS.
 
