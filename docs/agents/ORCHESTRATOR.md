@@ -426,3 +426,32 @@ The owner said "go with 0.50 for the desk budget, and do whatever is good based 
   - Desk-runtime shadow ticket.
 - **Owner questions:** a signed Tally bridge installer needs paid code signing; until then the screen has no download link.
 - **Queue:** FE #10 (Clerk sign-in; risk:high, held), FE #78, FE #138's doc lines (done here), FE #47 (desks UI: map key/title/deadline), FE report-ask and draft screens now that their routes are in the contract; backend #600–#605 and #611 need specs.
+
+## 7j. Frontend V1 batch and backend specs (session s12, 2026-12-08 16:33 → ~17:45 IST)
+
+Ran alone on both repos. Six frontend tickets specced (one fresh Opus agent each), built by `model:` label, blind Opus review on each non-mechanical one, fix round via SendMessage, e2e run by the orchestrator one at a time (`--workers=1`, `E2E_PORT=3110`), merged one by one after `check` + `smoke`. Backend #612 (s11 notes) auto-merged after CI.
+- **Backend `dev`** = `7551127b` (s11 notes only; no code merged this session). Alembic head still **0597**, 901 operations.
+- **Merged, frontend:**
+  - FE #189 (PR #201): `submit_lc_application` in `NEVER_AUTOMATIC`; Haiku build, orchestrator-checked, no review (mechanical).
+  - FE #55 (#203): Reports "Ask in words" on `POST /reports/ask`. Highlights split to FE #202 (after backend #107).
+  - FE #78 (#204): cost-sheet incentives from the pack's dated rates; unverified rates count only after a confirm sent with the save.
+  - FE #47 (#206): desks overview, mode switch, Next steps on shipment/invoice/enquiry. `key/title/deadline` → `code`/`id` (`<desk>:<key>`)/`due_at`.
+  - FE #10 (#210) and FE #54 (#211): see the end of this section for their merge state.
+- **Owner decisions (FE #10, 2026-12-08):** sign-up methods email+password + Google; public sign-up; password reset inside our `/reset` page. No Clerk keys needed for the PR; the live check stays with backend #43 (`pk_test_`/`sk_test_` + `@clerk/testing`, which only the owner adds). Clerk dashboard settings to apply when keys exist are in PR #210's body.
+- **What the reviews caught (all fixed before merge):**
+  - FE #10: `safeNext` open redirect (`/\evil.com`), now auto-followed by the new continuation effect; a retry after a failed org activation created a second workspace; signed-in people on dead/other-account invite links were sent home silently (orchestrator: AC4 wins over the spec's Decision 6).
+  - FE #54: tracked drafts survived a quotation switch and were reported against the new body; drafts open/in flight at unmount never got an outcome.
+  - FE #78: "you confirmed this rate" shown while the next save would drop the confirm.
+  - FE #47: two tests that couldn't fail (`[data-ai-mark]` never rendered; rollback indistinguishable from refetch).
+- **Orchestrator decisions (on the issues):** FE #189 pins `NEVER_AUTOMATIC` against a test-local list (exposing it in OpenAPI is a nice-to-have); FE #55 scoped to Ask only; FE #54 scoped to the three merged kinds; FE #10 AC4 over Decision 6.
+- **Backend specs (agent-ready, one Opus spec agent each via a workflow, ~1.0M tokens):**
+  - #600 `run_report` Purser tool (sonnet, M, no migration).
+  - #601 report-question evals (sonnet, M). #605 `form_drafts` evals (sonnet, M). Both edit `evals/nightly.py` SUITES and `tests/evals/test_nightly.py` lines 102/130: stack #605 after #601 and keep both names (form_drafts sorts first).
+  - #602 desk cases limited to the member's entities (**opus, risk:high, migration**: `desk_cases.entity_id` + backfill + trigger).
+  - #603 saved views contract (sonnet, M, **migration**: `saved_views.sort/columns/display`; `groups_only` on `GET /reports/{key}`).
+  - #604 Draft with AI message kind + vision (opus, M, no migration). Production `OCR_PROVIDER=none` sends every scan to vision (≤ USD 1.00/draft) — revisit before launch.
+  - #611 `include_archived` on document templates (sonnet, S).
+- **New tickets:** backend #613 (Purser tools ignore entity limits; risk:high). Frontend #202 (report highlights, after #107), #205 (Approvals J/K e2e fails on dev: All shows 18, expects 17), #207 (saved views after #603), #208 (archived templates after #611), #209 (composer drafts after #604).
+- **Notes posted:** FE #22 (desk-case scope already done by FE #46; re-scope), backend #107, #152 (`run_report` → MCP read scope), #96/#97 (prompt versions, eval samples, FE ticket per kind), #264/#281 (apply view sort/columns), #600/#603/#604/#611 (their FE follow-ups).
+- **Not ticketed:** expose `NEVER_AUTOMATIC` in OpenAPI; FE `PURSER_TOOLS` needs `run_report` after #600 (fold into the next contract sync); stored cost-sheet incentives are untyped in the contract; the incentive preview never returns `fx_missing`; desks need a `shadow_supported` flag; `form_drafts` switch shows under "Other" on Settings › AI; API_PLAN.md line 424 is a stale duplicate drafts row.
+- **Queue:** build the backend specs: a migration train #602 → #603 (reserve ids above 0597), singles #600, #611, #604, then #601 → #605 stacked. Then FE #205, the follow-ups as their blockers land, and backend #613 (spec first).

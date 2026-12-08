@@ -443,3 +443,15 @@ Four of six frontend builders hit `check:catalogues` and the ar/es/fr parity tes
 
 ### The smoke baseline is a contract too (2026-12-08, s11)
 FE #21 made `/reports/[key]` load on the real API, so the page now reached saved views, which answer 422 (backend #603). The `smoke` job failed on this "new" failure. Record known failures in `docs/build/smoke-baseline.json` with a `_` note naming the ticket, and shrink entries the PR fixes.
+
+### `git -C <repo> worktree add <relative path>` resolves against the repo (2026-12-08, s12)
+`git -C eximflow-frontend worktree add eximflow-frontend-wt/t-189 …` created the worktree *inside* the frontend checkout. The builder worked there; the orchestrator's later `cd` to the intended path failed. Always pass an absolute worktree path. `git worktree move` fixes it after the fact. Related zsh gotcha: `set -- $var` does not word-split in zsh; use `${p%%:*}`/`${p#*:}` to split pairs.
+
+### "Don't run Playwright" is not "don't write the e2e" (2026-12-08, s12)
+FE #54's builder skipped the ticket's e2e spec because the dispatch said not to run Playwright. Say both: write the spec, don't run it. Untested specs failed 4/4 on first run (a dialog filter matched the drawer too; the button lives in an overflow menu on phone). When no other Playwright run is active, letting the builder run exactly its own spec (`--workers=1`, fixed port) saves a round trip.
+
+### Read Playwright's summary, not the exit code (2026-12-08, s12)
+`playwright test … | tail` exits 0 even when tests fail (the pipe's status wins). Grep the summary for `failed`. Before blaming a PR, run the failing test on a plain `origin/dev` checkout: FE #47's "Approvals J/K" failure was already on dev (FE #205).
+
+### Sibling frontend PRs append to the same lists (2026-12-08, s12)
+FE #54 and #55 each added an AI feature row to `lib/api/me/mock.ts`; the second to merge conflicted. Resolve keep-both, then run the full vitest suite (count assertions). Before merging each queued PR, test-merge `origin/dev` locally (`check:catalogues`, typecheck, the ticket's vitest); if clean, merge the PR as is, without pushing the merge (saves a CI run).
