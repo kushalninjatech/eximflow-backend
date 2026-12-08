@@ -428,3 +428,18 @@ FE #8 was built against `openapi.json` generated in the train 3 tail worktree (a
 
 ### `ORDER BY created_at` ties inside one transaction (2026-12-07, s10)
 `tests/integration/tracking/test_exceptions_api.py` read three approvals `ORDER BY created_at` and asserted their order. All three are inserted in one transaction, so `created_at` (the transaction's `now()`) ties, and the order is arbitrary. It passed locally and on train 2, then failed twice on train 3's tail. Assert such lists without order, or order by a real key. A failed-only rerun (`gh run rerun --failed`) didn't help, because the failure was stable for that tree.
+
+### A CI shard can hang once; a later stacked run covers the train (2026-12-08, s11)
+Train s11's tail run (#609) had shard 2 hit the 45-minute job timeout and show "cancelled". The other 11 shards passed in 13–25 minutes, and the next stacked branch (#94 on top of #99) passed every shard, shard 2 in 15 minutes. The cancelled job's log was gone (BlobNotFound). When a later stacked branch contains the whole train and is green on the same head, treat that run as the train's CI and merge in order. If the same shard hangs twice, find the test: `PYTEST_SHARD_TOTAL=12 PYTEST_SHARD_INDEX=k` locally with the Docker gate.
+
+### Resolvers must read the person's value before the model's (2026-12-08, s11)
+#94's draft service resolved prices, tax ids and catalogue matches from `value()`, which looked at model offers before the person's filled fields. Offers on filled paths were dropped only after the resolvers ran, so a filled EUR currency got a USD list price. Rule: drop offers on filled paths before any resolver runs, and test each resolver with a filled field that disagrees with the source.
+
+### Don't label unsaved input as saved (2026-12-08, s11)
+FE #29's lanes step said "Lanes saved" but no route stores lanes. Reviewers: for every "saved" toast, find the request that persists it. If there is none, change the wording, add a note, and record the missing storage.
+
+### Frontend tickets: translations ride in the same PR (2026-12-08, s11)
+Four of six frontend builders hit `check:catalogues` and the ar/es/fr parity tests after appending English keys. Tickets that said "other locales are translation tickets only" contradicted the whole-suite gate. Specs should allow ar/es/fr key additions (separate commit, real translations) for every new English key.
+
+### The smoke baseline is a contract too (2026-12-08, s11)
+FE #21 made `/reports/[key]` load on the real API, so the page now reached saved views, which answer 422 (backend #603). The `smoke` job failed on this "new" failure. Record known failures in `docs/build/smoke-baseline.json` with a `_` note naming the ticket, and shrink entries the PR fixes.
