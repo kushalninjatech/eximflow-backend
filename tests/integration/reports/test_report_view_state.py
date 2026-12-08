@@ -94,13 +94,19 @@ async def test_cost_columns_only_in_personal_views_of_roles_that_see_costs(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     h = ws.headers()
-    for field, value in (("sort", "unit_cost"), ("columns", ["order_ref", "supplier"])):
+    for field, value, code in (
+        ("sort", "unit_cost", "unknown_sort"),
+        ("columns", ["order_ref", "supplier"], "unknown_column"),
+    ):
         body = {"page": PAGE, "name": "Costs", field: value}
         team = await client.post(SAVED, json={**body, "scope": "team"}, headers=h)
         assert team.status_code == 422, (field, team.text)
+        assert team.json()["details"]["code"] == code
         assert (await client.post(SAVED, json=body, headers=h)).status_code == 201
         viewer = await ws.add_member(Role.VIEWER)
-        assert (await client.post(SAVED, json=body, headers=viewer)).status_code == 422
+        denied = await client.post(SAVED, json=body, headers=viewer)
+        assert denied.status_code == 422
+        assert denied.json()["details"]["code"] == code
         refused = await client.post(
             SAVED, json={"page": PAGE, "name": "T", "scope": "team", **STATE}, headers=viewer
         )

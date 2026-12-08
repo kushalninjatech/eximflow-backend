@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import uuid
+
 import httpx
 import pytest
 
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
+from tests.integration.platform_access.support import create_role, member_with_role
 from tests.integration.reports.support import REPORTS, book_data, ok
 
 pytestmark = pytest.mark.asyncio
+AMOUNTS = {"outstanding", "bucket_current", "bucket_1_30", "outstanding_base", "base_rate"}
 
 
 async def report(
@@ -77,16 +81,26 @@ async def test_groups_only_refuses_too_many_groups(
 async def test_groups_only_keeps_report_permissions(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    # A custom role without trade:read can't open any report: 403 with and without groups_only.
+    role = await create_role(
+        client,
+        ws,
+        name=f"Tenant only {uuid.uuid4().hex[:6]}",
+        permissions=["tenant:read"],
+        hidden_fields=[],
+    )
+    member = await member_with_role(client, ws, role)
+    for params in ({"group_by": "customer"}, {"group_by": "customer", "groups_only": "true"}):
+        denied = await client.get(f"{REPORTS}/order-book", params=params, headers=member)
+        assert denied.status_code == 403, denied.text
+    # A viewer opens the ageing report but sees no receivable amounts, also in groups_only.
     viewer = await ws.add_member(Role.VIEWER)
-    r = await client.get(
-        f"{REPORTS}/receivables-ageing",
-        params={"group_by": "customer", "groups_only": "true"},
-        headers=viewer,
-    )
-    plain = await client.get(
-        f"{REPORTS}/receivables-ageing", params={"group_by": "customer"}, headers=viewer
-    )
-    assert r.status_code == plain.status_code
+    data = await report(client, viewer, "receivables-ageing", group_by="customer", groups_only=True)
+    assert data["amounts_visible"] is False
+    assert data["rows"] == []
+    assert data["totals"]["values"] == {}
+    for g in data["groups"]:
+        assert not AMOUNTS & set(g["values"])
     missing = await client.get(
         f"{REPORTS}/nope-report", params={"groups_only": "true"}, headers=ws.headers()
     )
