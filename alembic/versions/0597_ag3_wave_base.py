@@ -1,7 +1,7 @@
 """AG3 wave base: owner channel, approval tokens, voice notes and translation tables and switches
 
 Revision ID: 0597
-Revises: 0590
+Revises: 0593
 Create Date: 2026-12-08
 
 Written by hand (#108, ADR 0463).
@@ -32,7 +32,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import global_table_sql, tenant_rls_sql
 
 revision: str = "0597"
-down_revision: str | None = "0590"
+down_revision: str | None = "0593"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

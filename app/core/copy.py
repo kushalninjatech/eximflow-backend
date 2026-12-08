@@ -8636,3 +8636,11 @@ SCAN_FINDING_LABELS.update(
     }
 )
 # --- end #108
+
+
+# --- #67 desks overview and next steps
+DESK_OVERVIEW: Final[dict[str, str]] = {
+    "not_available": "Not available yet.",
+    "record_not_found": "We couldn't find that record.",
+    "desk_not_found": "There's no desk by that name.",
+}
