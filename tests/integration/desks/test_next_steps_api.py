@@ -166,9 +166,9 @@ async def test_ac6_tenant_and_permission(
 
 
 async def test_next_steps_on_an_archived_record_still_reads(
-    client: httpx.AsyncClient, ws: Workspace, probe: ProbeDesk
+    client: httpx.AsyncClient, ws: Workspace, registered: ProbeDesk
 ) -> None:
-    probe.plan = one_task()
+    registered.plan = one_task()
     shipment = await create_shipment(ws)
     async with tenant_session(system(ws), ws.sessions) as s:
         await s.execute(
