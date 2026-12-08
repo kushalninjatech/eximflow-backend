@@ -4533,3 +4533,28 @@ def get_ai_settings_service(
 
 
 # --- end #34
+
+
+# --- #99 report questions
+from app.ai.reports.planner import ReportQueryPlanner  # noqa: E402
+from app.repositories.report_question import ReportQuestionRunRepository  # noqa: E402
+from app.services.report_question_service import ReportQuestionService  # noqa: E402
+
+
+def get_report_question_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportQuestionService:
+    return ReportQuestionService(
+        ctx,
+        current.user_id,
+        reports,
+        ReportQuestionRunRepository(db),
+        ReportQueryPlanner(router),
+    )
+
+
+# --- end #99

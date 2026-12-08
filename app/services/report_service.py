@@ -589,6 +589,27 @@ class ReportService:
     ) -> AsyncIterator[builtins.list[dict[str, Any]]]:
         return self._reports.stream(prep.request, prep.sql, batch=batch, max_rows=max_rows)
 
+    # --- #99 report questions
+    async def question_context(self) -> QuestionContext:
+        """The reports to offer a question, with today's date and the workspace's settings. No
+        rates and no report SQL: only the tenant row is read."""
+        tenant = await self._tenant()
+        terms = pack_terms(pack_for(tenant))
+        offered = {
+            r.key: visible(resolve(r, terms), self.visibility(r))
+            for r in CATALOGUE.values()
+            if may_open(r, self._permissions) and available(r, terms)
+        }
+        return QuestionContext(
+            reports=offered,
+            today=tenant_today(tenant),
+            time_zone=tenant.timezone if tenant is not None else "UTC",
+            base_currency=self._base(tenant),
+            fiscal_year_start_month=tenant.fiscal_year_start_month if tenant is not None else 1,
+        )
+
+    # --- end #99
+
 
 # --- #299 sales report
 
@@ -602,3 +623,20 @@ def _dimension(prep: PreparedReport) -> str | None:
 
 
 # --- end #299
+
+
+# --- #99 report questions
+@dataclass(frozen=True, slots=True)
+class QuestionContext:
+    """What a question about the reports is answered against: the reports this caller may open in
+    this workspace (resolved for its pack, narrowed to what the caller sees) and the workspace's
+    date, zone, base currency and fiscal year."""
+
+    reports: Mapping[ReportKey, Report]
+    today: date
+    time_zone: str
+    base_currency: str
+    fiscal_year_start_month: int
+
+
+# --- end #99

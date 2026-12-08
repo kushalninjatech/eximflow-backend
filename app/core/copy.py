@@ -8606,3 +8606,11 @@ AI_RUN_TASK_SUMMARIES["form_draft_vision"] = "Drafted a form from a document"
 AI_RUN_TASK_SUMMARIES["hs_suggest"] = "Suggested tariff codes"
 AI_RUN_TASK_SUMMARIES["report_query_plan"] = "Matched a question to a report"
 # --- end #588
+
+
+# --- #99 report questions
+REPORT_QUESTIONS: Final[dict[str, str]] = {
+    "failed": "We couldn't match your question to a report. Open the report and set its filters yourself.",
+    "no_report": "No report is open to your role here. Open the report and set its filters yourself.",
+}
+# --- end #99
