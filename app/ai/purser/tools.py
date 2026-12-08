@@ -21,10 +21,12 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
 
 from app.ai.readers.base import UntrustedText, wrap_untrusted
+from app.ai.schemas.report_query import ReportFilterValue
 from app.clients.llm.base import ToolSpec
 from app.clients.llm.schema import strict_json_schema
 from app.core.permissions import Permission
 from app.core.purser_constants import MemoryKind, MemoryScope, ToolKind, ToolStatus
+from app.core.report_constants import ReportKey
 from app.core.shipment_constants import RiskLevel, ShipmentPhase
 
 Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -111,6 +113,18 @@ class QueryMetricsInput(ToolInput):
         if self.period_from and self.period_to and self.period_to < self.period_from:
             raise ValueError("period_to is before period_from")
         return self
+
+
+ReportPart = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class RunReportInput(ToolInput):
+    report_key: ReportKey
+    filters: list[ReportFilterValue] = Field(default_factory=list, max_length=30)
+    group_by: ReportPart | None = None
+    sort: ReportPart | None = Field(
+        default=None, description='A sortable column; "-" prefix for descending.'
+    )
 
 
 class SearchMessagesInput(ToolInput):
@@ -248,6 +262,19 @@ TOOLS: tuple[ToolDefinition, ...] = (
         "Run one of a fixed set of analytics (counts and totals). Pick a metric; optional period "
         "and customer filters.",
         QueryMetricsInput,
+    ),
+    ToolDefinition(
+        "run_report",
+        ToolKind.READ,
+        Permission.TRADE_READ,
+        "Run one of the workspace's reports (order book, shipment register, pending documents, "
+        "receivables ageing, realisation, incentives, export register, letters of credit, sales) "
+        "and read up to 25 rows with totals. Filters are key/value pairs using the report's own "
+        'filter keys and option codes; date ranges are [from, to] ISO dates ("" for an open '
+        "end); put names in the text filter q, never ids. If something doesn't fit the report, "
+        "nothing runs and the answer lists the report's filters, groupings and sortable "
+        "columns: try again with those.",
+        RunReportInput,
     ),
     ToolDefinition(
         "get_receivables",

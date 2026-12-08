@@ -159,6 +159,24 @@ plan's `/ai/report-questions`. Decisions:
    no shadow mode: off or shadow answers 409 `ai_feature_disabled`. The manual twin (`GET
    /reports/{key}?filters=...`) keeps working with the switch off.
 
+**Purser's `run_report` tool (#600).** Purser's own planner call fills the tool input; there is no
+second model call. Decisions:
+
+10. **The tool takes a query, not a question**: `{report_key, filters, group_by, sort}`, checked
+    with the same `convert` as `POST /reports/ask` and run with `ReportService.data` (first page,
+    25 rows, totals over all matching rows). No `report_question_runs` row; Purser's `ai_runs`
+    already log the turn. It is not gated by the `report_questions` switch.
+11. **All or nothing.** If `convert` drops anything, the report does not run: the model reads the
+    result, and nobody would see a silently narrower answer. The tool returns `error` with the
+    dropped items and the report's own offered catalogue entry so it can retry. A report the
+    caller can't use is `not_available` with the offered keys.
+12. **Rows go out without ids; linked records go out as citable records** (`shipment`,
+    `sales_order`, `invoice`, `letter_of_credit`, deduplicated, labelled with the cell text), so an
+    answer may cite a row but never prints a bare id. Money stays exact strings.
+13. **Kind `READ`, permission `trade:read`**: report cells are the company's own records.
+14. **Entity scope**: Purser's tool context carries no `entity_scope`, so the tool opens its session
+    with the actor's `entity_ids` (ADR 0130 section 3). Other Purser tools are fixed by #613.
+
 ## Consequences
 
 - No desk is registered and no route exists after this ticket; the AI switches screen lists six

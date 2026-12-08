@@ -33,6 +33,7 @@ READS = {
     "list_cutoffs",
     "get_party",
     "query_metrics",
+    "run_report",
     "get_tracking",
     "search_documents",
     "search_messages",

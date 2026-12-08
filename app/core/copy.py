@@ -8720,3 +8720,17 @@ DESK_OVERVIEW: Final[dict[str, str]] = {
     "record_not_found": "We couldn't find that record.",
     "desk_not_found": "There's no desk by that name.",
 }
+
+
+# --- #600 Purser run_report
+PURSER_TOOL_LABELS["run_report"] = "a report"
+PURSER.update(
+    {
+        "report_not_offered": "That report isn't available to you in this workspace.",
+        "report_refused": (
+            "Not run: some filters, the grouping or the sort don't fit this report. Its own "
+            "filters, groupings and sortable columns are listed here."
+        ),
+    }
+)
+# --- end #600

@@ -42,6 +42,7 @@ from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import PartyRepository
 from app.repositories.product import ProductRepository
+from app.repositories.reports import ReportRepository
 from app.repositories.rule_pack import (
     DocRequirementRuleRepository,
     DocumentDependencyRepository,
@@ -466,6 +467,7 @@ class PurserToolRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    reports: ReportRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PurserToolRepositories:
@@ -485,6 +487,7 @@ class PurserToolRepositories:
             tenants=TenantRepository(session),
             audit=AuditRepository(session),
             events=EventRepository(session),
+            reports=ReportRepository(session),
         )
 
 
