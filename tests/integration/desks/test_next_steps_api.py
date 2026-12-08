@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.ai.desks.registry import desks
 from app.ai.desks.runtime import DeskRuntime
@@ -163,3 +163,16 @@ async def test_ac6_tenant_and_permission(
     assert r.status_code == 403
     r = await client.get(f"{API}/shipments/{mine.id}/next-steps", headers=ops)
     assert r.status_code == 200, r.text
+
+
+async def test_next_steps_on_an_archived_record_still_reads(
+    client: httpx.AsyncClient, ws: Workspace, probe: ProbeDesk
+) -> None:
+    probe.plan = one_task()
+    shipment = await create_shipment(ws)
+    async with tenant_session(system(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET archived_at = now() WHERE id = :id"), {"id": shipment.id}
+        )
+    body = await steps(client, ws, f"shipments/{shipment.id}")
+    assert [i["key"] for i in body["items"]] == ["booking"]

@@ -134,6 +134,7 @@ async def test_ac1_overview_counts(
     # An approval that does not count: decided, and one that needs no person.
     other = await add_case(ws, last_turn_at=now - timedelta(hours=5))
     await add_approval(ws, status="approved", case_id=other, decided=True)
+    await add_approval(ws, status="pending", case_id=other, route="auto_with_undo")
     # Waiting on an open desk task (the case a real shipment opened).
     shipment = await create_shipment(ws)
     tasked = await case_of(ws, shipment.id)
