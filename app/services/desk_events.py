@@ -68,6 +68,8 @@ async def open_case(
             desk=desk.key.value,
             subject_type=desk.subject_type.value,
             subject_id=subject_id,
+            # The record's entity (ADR 0130); None lets the database fill the default.
+            entity_id=await repos.cases.entity_of(desk.subject_type.value, subject_id),
             status=DeskCaseStatus.ACTIVE.value,
             open_items=[],
             version=1,

@@ -3,7 +3,8 @@
 A case is the durable state of one desk on one record: its open items as last planned, when it
 next wakes and its budget. A turn is one short run of the desk, appended to `desk_turns` (monthly
 partitions) and never changed afterwards. No model context lives anywhere: every turn re-plans
-from Postgres.
+from Postgres. A case belongs to the legal entity of its record (ADR 0130), so members limited to
+some entities see only those entities' cases.
 """
 
 from __future__ import annotations
@@ -45,13 +46,16 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 COST = Numeric(18, 8)
 # Subject types of linked records: any record kind that writes domain events.
 SUBJECT_TYPE_FORMAT = "subject_type ~ '^[a-z][a-z_]{1,39}$'"
 
 
-class DeskCase(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
+class DeskCase(
+    EntityScopedMixin, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base
+):
     __tablename__ = "desk_cases"
     __table_args__ = (
         # One case per desk and record.
