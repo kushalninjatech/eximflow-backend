@@ -124,7 +124,7 @@ async def test_ac3_report_not_in_the_pack_is_not_available(
 
 
 async def test_ac4_cost_hidden_role_sees_no_cost_columns(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, data_calls: list[dict[str, Any]]
 ) -> None:
     await seed_demo(client, ws)
     role = await create_role(client, ws, SALES_NO_COSTS)
@@ -145,9 +145,13 @@ async def test_ac4_cost_hidden_role_sees_no_cost_columns(
     assert not cost_columns & {c["key"] for c in cols}
     assert out.data["costs_visible"] is False
 
+    data_calls.clear()
     refused = await run(await box(ws, hidden), {"report_key": "order-book", "group_by": "supplier"})
     assert refused.status is ToolStatus.ERROR
     assert refused.data["dropped"] == [{"key": "group_by", "reason": "unknown_group"}]
+    assert data_calls == []
+    control = await run(await box(ws), {"report_key": "order-book", "group_by": "supplier"})
+    assert control.status is ToolStatus.OK, control.message
 
 
 async def test_ac5_tenant_b_sees_none_of_tenant_as_rows(
@@ -155,6 +159,7 @@ async def test_ac5_tenant_b_sees_none_of_tenant_as_rows(
 ) -> None:
     demo = await seed_demo(client, ws)
     mine = await run(await box(ws), {"report_key": SHIPMENTS})
+    assert mine.status is ToolStatus.OK, mine.message
     assert RecordRef("shipment", demo.delayed, "EXP-0377") in mine.records
     out = await run(await box(other_ws), {"report_key": SHIPMENTS})
     assert out.status is ToolStatus.OK, out.message

@@ -1054,7 +1054,8 @@ def report_outcome(data: ReportData) -> ToolOutcome:
         for column in data.columns:
             link = row.links.get(column.key)
             if column.link_type and link is not None:
-                ref = RecordRef(column.link_type, link, str(row.values.get(column.key)))
+                cell = row.values.get(column.key)
+                ref = RecordRef(column.link_type, link, "" if cell is None else str(cell))
                 records.setdefault(ref.key, ref)
     return ToolOutcome.ok(body, list(records.values()))
 
