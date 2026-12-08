@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, StringConstraints
 
@@ -22,6 +22,7 @@ from app.core.desk_constants import (
     TurnStatus,
     TurnTrigger,
 )
+from app.schemas.automation import MeasuredRate
 from app.schemas.common import Decimal4, StrictModel
 from app.schemas.pagination import Page
 
@@ -216,3 +217,50 @@ class DeskWakeRead(BaseModel):
     case_id: uuid.UUID
     # When the case's next turn is due (now, unless an earlier wake was already pending).
     wake_at: datetime
+
+
+# --- #67 desks overview and next steps
+
+
+class DeskSummaryRead(BaseModel):
+    """One desk on the overview: its mode, its cases by bucket, spend and accuracy."""
+
+    key: DeskKey
+    name: str
+    # The AI switch that governs the desk.
+    feature_key: str
+    # False until the desk is built: it reads as off whatever its switch says.
+    available: bool
+    mode: Literal["off", "shadow", "on"]
+    mode_label: str
+    # Active cases; they split into waiting_for_you + scheduled + in_progress.
+    open_cases: int
+    paused_cases: int
+    waiting_for_you: int
+    scheduled: int
+    in_progress: int
+    # Cases closed in the last 7 days.
+    done_7d: int
+    cases_over_budget: int
+    spent_usd_month: Decimal
+    last_turn_at: datetime | None
+    # Share of people's decisions on the desk's approvals that approved as-is (last 90 days).
+    accuracy: MeasuredRate | None
+    jobs: list[str]
+    action_types: list[str]
+
+
+class NextStepItemRead(DeskPlanItemRead):
+    desk: DeskKey
+    desk_name: str
+
+
+class NextStepsRead(BaseModel):
+    """The desks' open items on one record, computed from its facts: no model is called."""
+
+    subject_type: str
+    subject_id: uuid.UUID
+    items: list[NextStepItemRead]
+    # True when a desk's AI is planning this record now (an active case, its switch on).
+    ai_planning: bool
+    generated_at: datetime

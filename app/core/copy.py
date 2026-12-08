@@ -8606,3 +8606,11 @@ AI_RUN_TASK_SUMMARIES["form_draft_vision"] = "Drafted a form from a document"
 AI_RUN_TASK_SUMMARIES["hs_suggest"] = "Suggested tariff codes"
 AI_RUN_TASK_SUMMARIES["report_query_plan"] = "Matched a question to a report"
 # --- end #588
+
+
+# --- #67 desks overview and next steps
+DESK_OVERVIEW: Final[dict[str, str]] = {
+    "not_available": "Not available yet.",
+    "record_not_found": "We couldn't find that record.",
+    "desk_not_found": "There's no desk by that name.",
+}
