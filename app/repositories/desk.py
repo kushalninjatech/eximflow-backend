@@ -25,7 +25,9 @@ from app.core.desk_constants import (
     TurnStatus,
 )
 from app.core.shipment_constants import OPEN_TASK_STATUSES
+from app.core.subjects import SubjectType
 from app.db.after_commit import after_commit
+from app.db.entities import EntityScopedMixin
 from app.models.approval import Approval
 from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.models.outbox import Timer
@@ -33,6 +35,7 @@ from app.models.task import Task
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.base import BaseRepository
+from app.repositories.subjects import KINDS
 
 
 @dataclass(frozen=True)
@@ -69,12 +72,37 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
     async def for_record(
         self, desk: str, subject_type: str, subject_id: uuid.UUID
     ) -> DeskCase | None:
-        stmt = select(DeskCase).where(
-            DeskCase.desk == desk,
-            DeskCase.subject_type == subject_type,
-            DeskCase.subject_id == subject_id,
+        # Across entities: callers already checked the record (next steps) or must find the
+        # case whatever the writer's entity scope (opening, ADR 0130).
+        stmt = (
+            select(DeskCase)
+            .where(
+                DeskCase.desk == desk,
+                DeskCase.subject_type == subject_type,
+                DeskCase.subject_id == subject_id,
+            )
+            .execution_options(entity_scope=False)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def entity_of(self, subject_type: str, subject_id: uuid.UUID) -> uuid.UUID | None:
+        """The legal entity of the record a case is opened on, whatever the writer's entity
+        scope; None for a kind without entities or a missing record (the database then fills the
+        caller's chosen entity, else the workspace default)."""
+        try:
+            kind = KINDS[SubjectType(subject_type)]
+        except (ValueError, KeyError):
+            return None
+        model = kind.model
+        if not issubclass(model, EntityScopedMixin):
+            return None
+        stmt = (
+            select(model.entity_id)
+            .where(kind.id == subject_id)
+            .execution_options(entity_scope=False)
+        )
+        found: uuid.UUID | None = (await self.db.execute(stmt)).scalar_one_or_none()
+        return found
 
     async def open_once(self, row: DeskCase) -> tuple[DeskCase, bool]:
         """Create the case once per desk and record; concurrent openers find the same row.
@@ -87,6 +115,7 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
                 desk=row.desk,
                 subject_type=row.subject_type,
                 subject_id=row.subject_id,
+                entity_id=row.entity_id,
                 status=row.status,
                 open_items=row.open_items,
                 version=row.version,
@@ -119,6 +148,8 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
                 DeskCase.desk.in_(list(desks)),
             )
             .order_by(DeskCase.id)
+            # A change wakes every linked case, whatever the writer's entity scope (ADR 0130).
+            .execution_options(entity_scope=False)
         )
         return list((await self.db.execute(stmt)).scalars().unique())
 
