@@ -64,6 +64,11 @@ class AIFeature(StrEnum):
     FORM_DRAFTS = "form_drafts"
     # Questions answered as reports (POST /reports/ask, ADR 0456).
     REPORT_QUESTIONS = "report_questions"
+    # Voice notes and calls into records: transcripts and proposed tasks, notes and replies
+    # (ADR 0210 §7, ADR 0463).
+    VOICE_NOTES = "voice_notes"
+    # Multilingual drafts with an English back-translation (ADR 0463).
+    TRANSLATION = "translation"
 
 
 class AIMode(StrEnum):
@@ -94,7 +99,8 @@ SHADOW_FEATURES: Final = frozenset(
         AIFeature.FREIGHT_QUOTES,
         AIFeature.LIVE_TRACKING,
         AIFeature.COLLECTIONS,
-        # The four desks join when their shadow runs exist (desk `ShadowJob`s, ADR 0456).
+        # The four desks join when their shadow runs exist (desk `ShadowJob`s, ADR 0456);
+        # voice_notes and translation join with their ShadowJobs (#127, #131).
     }
 )
 
