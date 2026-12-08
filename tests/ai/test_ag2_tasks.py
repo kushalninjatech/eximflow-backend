@@ -66,7 +66,7 @@ def test_ac1_eight_tasks_as_planned() -> None:
         assert spec.tier.value == tier, name
         assert spec.feature is AIFeature(feature), name
         assert spec.mode == "structured", name
-        assert spec.prompt_version == "v1", name
+        assert spec.prompt_version == ("v2" if name == "form_draft_text" else "v1"), name
         assert spec.output_schema == schema, name
         assert spec.effort == effort, name
         assert spec.max_tokens == max_tokens, name

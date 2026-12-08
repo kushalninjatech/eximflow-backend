@@ -4535,6 +4535,57 @@ def get_ai_settings_service(
 # --- end #34
 
 
+# --- #94 Draft with AI
+from app.ai.readers.form_draft import FormDraftReader  # noqa: E402
+from app.services.ai_draft_service import AIDraftService  # noqa: E402
+
+
+def get_ai_draft_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    sessions: SessionMaker = Depends(get_session_factory),
+    storage: ObjectStorage = Depends(get_object_storage),
+    router: ModelRouter = Depends(get_ai_router),
+    products: ProductIndexService = Depends(get_product_index),
+    current: CurrentUser = Depends(get_current_user),
+) -> AIDraftService:
+    """Opens its own short transactions: none is held across the model call."""
+
+    async def price_lists(s: AsyncSession) -> PriceListService:
+        # As `get_price_list_service`, on the draft's own session (only `lookup` is used).
+        tenant = await TenantRepository(s).get(ctx.tenant_id)
+        numbering = NumberingService(
+            ctx,
+            NumberingRepository(s),
+            AuditRepository(s),
+            fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
+        )
+        return PriceListService(
+            ctx,
+            PriceListRepository(s),
+            ProductUnitRepository(s),
+            CatalogReferenceRepository(s),
+            AuditRepository(s),
+            EventRepository(s),
+            numbering,
+            permissions=current.permissions,
+        )
+
+    return AIDraftService(
+        ctx,
+        sessions,
+        storage=storage,
+        reader=FormDraftReader(router),
+        products=products,
+        price_lists=price_lists,
+        permissions=current.permissions,
+        policy=current.policy,
+        user_id=current.user_id,
+    )
+
+
+# --- end #94
+
+
 # --- #99 report questions
 from app.ai.reports.planner import ReportQueryPlanner  # noqa: E402
 from app.repositories.report_question import ReportQuestionRunRepository  # noqa: E402

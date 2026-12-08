@@ -1,0 +1,124 @@
+"""Draft with AI offers (`ai_drafts`) and what a draft reads from other modules (#94)."""
+
+from __future__ import annotations
+
+import builtins
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.ai_draft import AIDraft
+from app.models.document import Document, DocumentPage
+from app.models.message import Message
+from app.models.orders import Requirement, RequirementLine
+from app.models.party import Party
+from app.repositories.base import BaseRepository
+
+
+class AIDraftRepository(BaseRepository[AIDraft]):
+    model = AIDraft
+
+    async def mine(self, draft_id: uuid.UUID, user_id: uuid.UUID) -> AIDraft | None:
+        """The caller's own draft, locked (another user's draft is not found)."""
+        stmt = (
+            select(AIDraft)
+            .where(AIDraft.id == draft_id, AIDraft.user_id == user_id)
+            .with_for_update()
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+@dataclass(frozen=True, slots=True)
+class MessageFacts:
+    id: uuid.UUID
+    thread_id: uuid.UUID
+    channel: str
+    subject: str | None
+    preview: str
+    body_text_key: str | None
+    from_name: str | None
+    from_address: str | None
+    sent_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentFacts:
+    id: uuid.UUID
+    render_status: str
+    filename: str
+
+
+@dataclass(frozen=True, slots=True)
+class RequirementFacts:
+    id: uuid.UUID
+    ref: str
+    customer_id: uuid.UUID | None
+    source_message_id: uuid.UUID | None
+    notes: str | None
+    lines: tuple[str, ...]
+
+
+class DraftSourceRepository:
+    """Reads for building a draft's source (RLS scopes every query to the tenant)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def message(self, message_id: uuid.UUID) -> MessageFacts | None:
+        m = (
+            await self.db.execute(select(Message).where(Message.id == message_id))
+        ).scalar_one_or_none()
+        if m is None:
+            return None
+        return MessageFacts(
+            m.id,
+            m.thread_id,
+            m.channel,
+            m.subject,
+            m.preview,
+            m.body_text_key,
+            m.from_name,
+            m.from_address,
+            m.sent_at or m.created_at,
+        )
+
+    async def document(self, document_id: uuid.UUID) -> DocumentFacts | None:
+        d = await self.db.get(Document, document_id)
+        if d is None:
+            return None
+        return DocumentFacts(d.id, d.render_status, d.original_filename)
+
+    async def page_words(self, document_id: uuid.UUID) -> builtins.list[tuple[int, Any]]:
+        stmt = (
+            select(DocumentPage.page_number, DocumentPage.words)
+            .where(DocumentPage.document_id == document_id)
+            .order_by(DocumentPage.page_number)
+        )
+        return [(row[0], row[1]) for row in (await self.db.execute(stmt)).all()]
+
+    async def requirement(self, requirement_id: uuid.UUID) -> RequirementFacts | None:
+        req = await self.db.get(Requirement, requirement_id)
+        if req is None:
+            return None
+        stmt = (
+            select(RequirementLine)
+            .where(RequirementLine.requirement_id == req.id)
+            .order_by(RequirementLine.line_no)
+        )
+        lines = []
+        for ln in (await self.db.execute(stmt)).scalars():
+            bits = [ln.description, ln.grade or "", ln.specs or "", ln.packing or ""]
+            if ln.quantity is not None and ln.unit:
+                bits.append(f"{ln.quantity} {ln.unit}")
+            lines.append(" ".join(b for b in bits if b))
+        return RequirementFacts(
+            req.id, req.ref, req.customer_id, req.source_message_id, req.notes, tuple(lines)
+        )
+
+    async def party_name(self, party_id: uuid.UUID) -> str | None:
+        p = await self.db.get(Party, party_id)
+        return None if p is None else (p.display_name or p.legal_name)

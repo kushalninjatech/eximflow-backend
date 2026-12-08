@@ -34,7 +34,7 @@ class FormDraftField(_Strict):
     )
     value: Annotated[str, StringConstraints(min_length=1, max_length=2000)] | None = None
     confidence: Probability
-    evidence: list[DraftEvidence] = Field(max_length=5)
+    evidence: list[DraftEvidence] = Field(min_length=1, max_length=5)
     reasoning: Annotated[str, StringConstraints(max_length=300)] | None = None
 
 
