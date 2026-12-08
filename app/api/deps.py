@@ -4536,11 +4536,15 @@ def get_ai_settings_service(
 
 
 # --- #94 Draft with AI
-from app.ai.readers.form_draft import FormDraftReader  # noqa: E402
+from typing import Annotated  # noqa: E402
+
+from app.ai.readers.form_draft import FormDraftReader, FormDraftVisionReader  # noqa: E402
 from app.services.ai_draft_service import AIDraftService  # noqa: E402
 
 
 def get_ai_draft_service(
+    # #604: resolved lazily (string annotation), `get_ai_draft_ocr` is defined in its own block.
+    ocr: Annotated[OcrEngine | None, Depends(get_ai_draft_ocr)],
     ctx: TenantContext = Depends(get_tenant_context),
     sessions: SessionMaker = Depends(get_session_factory),
     storage: ObjectStorage = Depends(get_object_storage),
@@ -4580,6 +4584,9 @@ def get_ai_draft_service(
         permissions=current.permissions,
         policy=current.policy,
         user_id=current.user_id,
+        ocr=ocr,
+        vision_reader=FormDraftVisionReader(router),
+        ocr_languages=get_settings().ocr_languages,
     )
 
 
@@ -4634,3 +4641,12 @@ def get_next_steps_service(
 
 
 # --- end #67
+
+
+# --- #604 Draft with AI part 1b
+def get_ai_draft_ocr() -> OcrEngine | None:
+    """The OCR port for scanned draft sources (None when switched off); overridden in tests."""
+    return get_ocr()
+
+
+# --- end #604

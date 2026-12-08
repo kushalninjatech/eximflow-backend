@@ -6,6 +6,10 @@ evidence. The output type is `FormDraft` narrowed per call to the kind's read pa
 offered source refs, so the model cannot name any other field or source. The form kind is trusted
 context; the person's typed instruction is trusted too, so it goes as its own text part after the
 data blocks (context values are limited to short safe tokens) and never into the system prompt.
+
+#604: the `message` kind adds the composer's channel (`email` | `whatsapp`) to the trusted
+context. `FormDraftVisionReader` (task `form_draft_vision`) reads a scan's page images, one
+nonce-delimited image block per page, when the document has no words and OCR found none.
 """
 
 from __future__ import annotations
@@ -14,7 +18,14 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from app.ai.drafts.checks import SourceBlock
-from app.ai.readers.base import Reader, ReaderInput, UntrustedText, content_ref, defang
+from app.ai.readers.base import (
+    Reader,
+    ReaderInput,
+    UntrustedImage,
+    UntrustedText,
+    content_ref,
+    defang,
+)
 from app.ai.router.router import RouterResult, RunContext
 from app.ai.router.selector import narrow_choices
 from app.ai.schemas.form_draft import FormDraft
@@ -22,9 +33,16 @@ from app.clients.llm.base import LLMMessage, TextPart
 from app.core.tenancy import TenantContext
 
 INSTRUCTION_HEADER = "Trusted instruction from the person filling in the form (not source data):"
+MAX_VISION_PAGES = 10
 
 
-def draft_input(kind: str, blocks: Sequence[SourceBlock]) -> ReaderInput:
+def _context(kind: str, channel: str | None) -> dict[str, str]:
+    return {"kind": kind} if channel is None else {"kind": kind, "channel": channel}
+
+
+def draft_input(
+    kind: str, blocks: Sequence[SourceBlock], *, channel: str | None = None
+) -> ReaderInput:
     """One untrusted block per source (a document page per block, headed with its number)."""
     items = [
         UntrustedText(
@@ -34,7 +52,17 @@ def draft_input(kind: str, blocks: Sequence[SourceBlock]) -> ReaderInput:
         )
         for b in blocks
     ]
-    return ReaderInput(items=items, context={"kind": kind})
+    return ReaderInput(items=items, context=_context(kind, channel))
+
+
+def vision_input(document_id: str, pages: Sequence[tuple[int, bytes]], *, kind: str) -> ReaderInput:
+    """One untrusted image block per page PNG, in page order, at most `MAX_VISION_PAGES`."""
+    ordered = sorted(pages, key=lambda p: p[0])[:MAX_VISION_PAGES]
+    items = [
+        UntrustedImage(png, "image/png", source=f"doc:{document_id}", ref=f"doc:{document_id}#p{n}")
+        for n, png in ordered
+    ]
+    return ReaderInput(items=items, context=_context(kind, None))
 
 
 def output_type_for(read_paths: Sequence[str], source_refs: Sequence[str]) -> type[FormDraft]:
@@ -85,3 +113,12 @@ class FormDraftReader(Reader[FormDraft]):
                 input_refs={f"item_{i}": content_ref(item) for i, item in enumerate(data.items)},
             ),
         )
+
+
+class FormDraftVisionReader(FormDraftReader):
+    """The same draft from a scan's page images (the document has no words; #604)."""
+
+    task: ClassVar[str] = "form_draft_vision"
+    instruction: ClassVar[str] = (
+        "Read the page image(s) above (the first is page 1) and return the JSON object."
+    )

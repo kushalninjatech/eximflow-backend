@@ -9,6 +9,8 @@ A kind names the form the draft fills and splits its paths in two:
   by code from records (`customer_id`, `product_id`, `unit_price` …), never from the model.
 
 List paths are written with `*` (`lines.*.quantity`) and enumerated up to the kind's limit.
+A `generated` kind (`message`, #604) has paths the model **writes** from the source rather than
+reads; code still checks each one's quotes and the facts it states (`checks.check_generated`).
 Pure: no database, no router.
 """
 
@@ -22,6 +24,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from app.core import copy
+from app.schemas.messaging import MessageCreate
 from app.schemas.orders import QuotationCreate
 from app.schemas.party import ContactCreate, PartyCreate
 
@@ -30,6 +33,7 @@ class DraftKind(StrEnum):
     QUOTATION = "quotation"
     PARTY = "party"
     CONTACT = "contact"
+    MESSAGE = "message"
 
 
 class Parser(StrEnum):
@@ -45,6 +49,7 @@ class Parser(StrEnum):
     PHONE = "phone"
     DOMAIN = "domain"
     URL = "url"
+    MULTILINE = "multiline"  # keeps line breaks (a message text)
 
 
 class Resolver(StrEnum):
@@ -76,6 +81,8 @@ class KindSpec:
     form_fields: tuple[tuple[str, str], ...]
     list_limits: Mapping[str, int] = field(default_factory=dict)
     resolvers: tuple[Resolver, ...] = ()
+    # The values are written by the model (a message), not read from the source (#604).
+    generated: bool = False
 
     def read_paths(self) -> list[str]:
         out: list[str] = []
@@ -222,7 +229,19 @@ CONTACT = KindSpec(
     ),
 )
 
-KINDS: dict[DraftKind, KindSpec] = {s.kind: s for s in (QUOTATION, PARTY, CONTACT)}
+MESSAGE = KindSpec(
+    kind=DraftKind.MESSAGE,
+    label="kind_message",
+    create_schema=MessageCreate,
+    read_fields=(
+        ReadField("subject", "subject", hint="the email subject line"),
+        ReadField("body", "body", Parser.MULTILINE, hint="the message text"),
+    ),
+    form_fields=(("subject", "subject"), ("body", "body")),
+    generated=True,
+)
+
+KINDS: dict[DraftKind, KindSpec] = {s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE)}
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

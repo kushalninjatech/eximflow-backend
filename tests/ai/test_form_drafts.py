@@ -70,7 +70,12 @@ def offer(path: str, value: str) -> Offer:
 
 
 def test_kinds_and_paths() -> None:
-    assert set(KINDS) == {DraftKind.QUOTATION, DraftKind.PARTY, DraftKind.CONTACT}
+    assert set(KINDS) == {
+        DraftKind.QUOTATION,
+        DraftKind.PARTY,
+        DraftKind.CONTACT,
+        DraftKind.MESSAGE,
+    }
     paths = QUOTATION.read_paths()
     assert "lines.0.product" in paths
     assert "lines.19.unit" in paths

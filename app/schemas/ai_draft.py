@@ -70,6 +70,8 @@ class DraftEvidenceRead(BaseModel):
     bbox: tuple[float, float, float, float] | None = None
     quote: str | None = None
     source_label: str
+    # False only for a value read by the vision model from a page image (#604): check it.
+    verified: bool = True
 
 
 class DraftFieldRead(BaseModel):
@@ -92,6 +94,7 @@ class DraftMissingRead(BaseModel):
         "no_catalogue_match",
         "no_list_price",
         "tax_id_invalid",
+        "unsupported_fact",
     ]
 
 

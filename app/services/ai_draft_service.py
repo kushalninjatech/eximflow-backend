@@ -14,6 +14,12 @@ pasted text, or the enquiry the quotation is for). The service:
    second short transaction. Nothing is written to the record itself: the person saves the form.
 
 `outcome` records what the person did with the draft (not gated by the AI switch).
+
+#604 adds the `message` kind (the composer's subject and text, written by the model and checked
+by `checks.check_generated`; the channel is trusted context, WhatsApp has no subject) and scans:
+a document with no words is OCR'd page by page (verified evidence with boxes), and when OCR is
+off or finds nothing a vision model reads the page images (`verified=False`, confidence capped).
+A message is never drafted from a scan. The event says which `source_mode` ran.
 """
 
 from __future__ import annotations
@@ -23,19 +29,31 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 
 from pydantic import JsonValue
 
 from app.ai.drafts import checks
 from app.ai.drafts.checks import Evidence, Gap, Offer, SourceBlock
 from app.ai.drafts.kinds import KINDS, DraftKind, KindSpec, Resolver, generic, spec_for
-from app.ai.readers.form_draft import FormDraftReader, draft_input, output_type_for
+from app.ai.readers.form_draft import (
+    MAX_VISION_PAGES,
+    FormDraftReader,
+    FormDraftVisionReader,
+    draft_input,
+    output_type_for,
+    vision_input,
+)
+from app.ai.router.router import RouterResult
+from app.ai.schemas.form_draft import FormDraft
 from app.clients.embeddings.base import EmbeddingError
+from app.clients.ocr.base import OcrEngine, OcrError, OcrUnavailableError
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy
 from app.core.ai_assist_constants import AIDraftStatus
 from app.core.constants import AIRunStatus
+from app.core.evidence import WordBox
 from app.core.exceptions import (
     AppError,
     ConflictError,
@@ -87,6 +105,8 @@ SUBJECTS = frozenset(
     {SubjectType.REQUIREMENT, SubjectType.DOCUMENT, SubjectType.PARTY, SubjectType.QUOTATION}
 )
 PriceListFactory = Callable[[DbSession], Awaitable[PriceListService]]
+MAX_SCAN_PAGES = MAX_VISION_PAGES
+SourceMode = Literal["text", "ocr", "vision"]
 
 
 def kinds() -> list[AIDraftKindRead]:
@@ -104,9 +124,19 @@ def kinds() -> list[AIDraftKindRead]:
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class _Scan:
+    """A rendered document with no words on any page: its page images to OCR or read."""
+
+    document_id: uuid.UUID
+    filename: str
+    pages: tuple[tuple[int, str], ...]  # (page number, image key)
+
+
 @dataclass(slots=True)
 class _Loaded:
     blocks: list[SourceBlock] = field(default_factory=list)
+    scan: _Scan | None = None
     message: MessageFacts | None = None  # body read from storage outside the transaction
     message_extra: list[SourceBlock] = field(default_factory=list)
     requirement: RequirementFacts | None = None
@@ -142,6 +172,32 @@ def _decimal(value: JsonValue) -> Decimal | None:
         return None
 
 
+def _page_block(
+    doc_id: uuid.UUID, filename: str, number: int, words: Sequence[WordBox]
+) -> SourceBlock | None:
+    """A document page as a source block (None when it has no words)."""
+    lines: dict[int, list[str]] = {}
+    for w in words:
+        lines.setdefault(w.line, []).append(w.text)
+    text = "\n".join(" ".join(ws) for _, ws in sorted(lines.items()))
+    if not text.strip():
+        return None
+    return SourceBlock(
+        f"doc:{doc_id}",
+        "document",
+        text,
+        copy.AI_DRAFTS["source_document"].format(filename=filename, page=number),
+        page=number,
+        words=tuple(words),
+        document_id=str(doc_id),
+    )
+
+
+def _channel(current: dict[str, JsonValue] | None) -> str:
+    """The composer's channel (trusted): WhatsApp, else email."""
+    return "whatsapp" if checks.lookup(current, "channel") == "whatsapp" else "email"
+
+
 def _message_label(m: MessageFacts) -> str:
     channel = copy.AI_DRAFTS["channel_whatsapp" if m.channel == "whatsapp" else "channel_email"]
     sender = m.from_name or m.from_address or copy.AI_DRAFTS["unknown_sender"]
@@ -162,6 +218,9 @@ class AIDraftService:
         permissions: frozenset[Permission],
         policy: AccessPolicy | None,
         user_id: uuid.UUID,
+        ocr: OcrEngine | None = None,
+        vision_reader: FormDraftVisionReader | None = None,
+        ocr_languages: str = "eng",
     ) -> None:
         self._ctx = ctx
         self._sessions = sessions
@@ -172,6 +231,9 @@ class AIDraftService:
         self._permissions = permissions
         self._policy = policy
         self._user_id = user_id
+        self._ocr = ocr
+        self._vision_reader = vision_reader
+        self._ocr_languages = ocr_languages
 
     def _access(self, s: DbSession) -> SubjectAccess:
         return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
@@ -180,24 +242,59 @@ class AIDraftService:
 
     async def create(self, data: AIDraftCreate) -> AIDraftRead:
         spec = spec_for(data.kind)
+        current = data.current
+        channel = _channel(current) if spec.kind is DraftKind.MESSAGE else None
+        # A WhatsApp message has no subject: not asked for, not offered, not missing.
+        skip = frozenset({"subject"}) if channel == "whatsapp" else frozenset()
+        read_paths = [p for p in spec.read_paths() if p not in skip]
         loaded = await self._load(data, spec)
         blocks = await self._blocks(loaded)
-        read_paths = spec.read_paths()
-        result = await self._reader.draft(
-            self._ctx,
-            draft_input(spec.kind.value, blocks),
-            output_type=output_type_for(read_paths, [b.ref for b in blocks]),
-            instruction=data.instruction,
-            workflow=WORKFLOW,
-            node=spec.kind.value,
-        )
+        mode: SourceMode = "text"
+        images: list[tuple[int, bytes]] = []
+        if loaded.scan is not None:
+            images = await self._page_images(loaded.scan)
+            blocks = await self._ocr_blocks(loaded.scan, images)
+            mode = "ocr" if blocks else "vision"
+        result: RouterResult[FormDraft]
+        if mode == "vision":
+            scan = loaded.scan
+            if scan is None or self._vision_reader is None:  # pragma: no cover - wired in deps
+                raise _code(UnprocessableError, "document_no_text", "document_no_text")
+            ref = f"doc:{scan.document_id}"
+            result = await self._vision_reader.draft(
+                self._ctx,
+                vision_input(str(scan.document_id), images, kind=spec.kind.value),
+                output_type=output_type_for(read_paths, [ref]),
+                instruction=data.instruction,
+                workflow=WORKFLOW,
+                node=spec.kind.value,
+            )
+        else:
+            result = await self._reader.draft(
+                self._ctx,
+                draft_input(spec.kind.value, blocks, channel=channel),
+                output_type=output_type_for(read_paths, [b.ref for b in blocks]),
+                instruction=data.instruction,
+                workflow=WORKFLOW,
+                node=spec.kind.value,
+            )
         if result.status is AIRunStatus.DEFERRED:
             raise _code(UpstreamUnavailableError, "draft_deferred", "draft_deferred")
         if not result.ok or result.output is None:
             raise _code(UnprocessableError, "draft_failed", "draft_failed")
-        reading = checks.read(spec, result.output, blocks)
-        matches = await self._match_products(spec, reading, loaded.catalogue, data.current)
-        current = data.current
+        if mode == "vision" and loaded.scan is not None:
+            reading = self._read_vision(spec, result.output, loaded.scan, images, skip)
+        else:
+            reading = checks.read(spec, result.output, blocks, skip=skip)
+        if spec.generated:
+            # What the person typed wins, before any check reads the offers (lesson s11).
+            reading.offers = {
+                p: o
+                for p, o in reading.offers.items()
+                if not checks.is_filled(current, spec.form_path(p))
+            }
+            reading.gaps.extend(checks.check_generated(reading.offers, blocks, data.instruction))
+        matches = await self._match_products(spec, reading, loaded.catalogue, current)
         async with tenant_session(self._ctx, self._sessions) as s:
             offers, gaps = await self._assemble(spec, reading, matches, loaded, current, s)
             kept, invalid = checks.merge_and_validate(spec.create_schema, current, offers)
@@ -236,6 +333,7 @@ class AIDraftService:
                     "fields_offered": len(kept),
                     "missing": len(missing),
                     "ai_run_id": str(result.run.id),
+                    "source_mode": mode,
                 },
             )
         return AIDraftRead(
@@ -259,7 +357,8 @@ class AIDraftService:
             repo = DraftSourceRepository(s)
             subject = data.subject
             if subject is not None:
-                if subject.type not in SUBJECTS:
+                # The composer works from any record; the form kinds from their own subjects.
+                if spec.kind is not DraftKind.MESSAGE and subject.type not in SUBJECTS:
                     raise _code(
                         UnprocessableError, "subject_unsupported", "draft_subject_unsupported"
                     )
@@ -281,7 +380,7 @@ class AIDraftService:
             if source is not None and source.message_id is not None:
                 await self._load_message(access, repo, source.message_id, out)
             elif source is not None and source.document_id is not None:
-                out.blocks = await self._document(access, repo, source.document_id)
+                await self._document(access, repo, source.document_id, spec, out)
             elif source is not None and source.text is not None:
                 out.blocks = [
                     SourceBlock("text", "text", source.text, copy.AI_DRAFTS["source_text"])
@@ -304,8 +403,8 @@ class AIDraftService:
                         )
                     )
             elif subject is not None and subject.type is SubjectType.DOCUMENT:
-                out.blocks = await self._document(access, repo, subject.id)
-        if not out.blocks and out.message is None and not out.message_extra:
+                await self._document(access, repo, subject.id, spec, out)
+        if not out.blocks and out.message is None and not out.message_extra and out.scan is None:
             raise _code(UnprocessableError, "source_required", "draft_source_required")
         return out
 
@@ -327,39 +426,92 @@ class AIDraftService:
         out.message = found
 
     async def _document(
-        self, access: SubjectAccess, repo: DraftSourceRepository, document_id: uuid.UUID
-    ) -> list[SourceBlock]:
-        """One block per page with words (copy of `buyer_po_service._pages`)."""
+        self,
+        access: SubjectAccess,
+        repo: DraftSourceRepository,
+        document_id: uuid.UUID,
+        spec: KindSpec,
+        out: _Loaded,
+    ) -> None:
+        """One block per page with words (copy of `buyer_po_service._pages`). A document with no
+        words on any page is a scan (`out.scan`) for the form kinds; a message is never drafted
+        from one (#604)."""
         await access.require(SubjectType.DOCUMENT, document_id)
         doc = await repo.document(document_id)
         if doc is None:  # pragma: no cover - checked by access
             raise NotFoundError(copy.RECORDS["subject_not_found"])
         if doc.render_status != "ready":
             raise _code(ConflictError, "document_not_ready", "document_not_ready")
-        blocks: list[SourceBlock] = []
-        for number, raw in await repo.page_words(doc.id):
-            words = words_from_json(raw or [])
-            lines: dict[int, list[str]] = {}
-            for w in words:
-                lines.setdefault(w.line, []).append(w.text)
-            text = "\n".join(" ".join(ws) for _, ws in sorted(lines.items()))
-            if text.strip():
-                blocks.append(
-                    SourceBlock(
-                        f"doc:{doc.id}",
-                        "document",
-                        text,
-                        copy.AI_DRAFTS["source_document"].format(
-                            filename=doc.filename, page=number
-                        ),
-                        page=number,
-                        words=tuple(words),
-                        document_id=str(doc.id),
-                    )
-                )
-        if not blocks:
+        pages = await repo.pages(doc.id)
+        for number, raw, _ in pages:
+            block = _page_block(doc.id, doc.filename, number, words_from_json(raw or []))
+            if block is not None:
+                out.blocks.append(block)
+        if out.blocks:
+            return
+        if spec.generated:
             raise _code(UnprocessableError, "document_no_text", "document_no_text")
+        out.scan = _Scan(
+            doc.id,
+            doc.filename,
+            tuple((number, key) for number, _, key in pages[:MAX_SCAN_PAGES] if key),
+        )
+
+    async def _page_images(self, scan: _Scan) -> list[tuple[int, bytes]]:
+        """The scan's page PNGs from storage (outside any transaction); 422 when none loads."""
+        images: list[tuple[int, bytes]] = []
+        for number, key in scan.pages:
+            with contextlib.suppress(NotFoundError):
+                images.append((number, await self._storage.get(self._ctx, key)))
+        if not images:
+            raise _code(UnprocessableError, "document_no_text", "document_no_text")
+        return images
+
+    async def _ocr_blocks(
+        self, scan: _Scan, images: Sequence[tuple[int, bytes]]
+    ) -> list[SourceBlock]:
+        """OCR words per page as normal document blocks (verified quotes with boxes). Nothing is
+        saved to `document_pages`. Copy of `lc_read_service._page_texts`'s loop."""
+        blocks: list[SourceBlock] = []
+        ocr = self._ocr
+        for number, png in images:
+            if ocr is None:
+                break
+            try:
+                page = await ocr.recognize(png, languages=self._ocr_languages)
+            except OcrUnavailableError:
+                ocr = None  # not again for every page
+                continue
+            except OcrError:
+                continue
+            block = _page_block(scan.document_id, scan.filename, number, page.word_boxes)
+            if block is not None:
+                blocks.append(block)
         return blocks
+
+    @staticmethod
+    def _read_vision(
+        spec: KindSpec,
+        output: FormDraft,
+        scan: _Scan,
+        images: Sequence[tuple[int, bytes]],
+        skip: frozenset[str],
+    ) -> checks.Reading:
+        sent = sorted(n for n, _ in images)[:MAX_VISION_PAGES]
+        labels = {
+            n: copy.AI_DRAFTS["source_document_image"].format(filename=scan.filename, page=n)
+            for n in sent
+        }
+        return checks.read_vision(
+            spec,
+            output,
+            document_id=str(scan.document_id),
+            labels=labels,
+            skip=skip,
+            unpaged_label=copy.AI_DRAFTS["source_document_image_unpaged"].format(
+                filename=scan.filename
+            ),
+        )
 
     async def _blocks(self, loaded: _Loaded) -> list[SourceBlock]:
         """The message body from storage (outside any transaction), then the other blocks."""
@@ -628,6 +780,7 @@ class AIDraftService:
                     bbox=e.bbox,
                     quote=e.quote,
                     source_label=e.source_label,
+                    verified=e.verified,
                 )
                 for e in o.evidence
             ],

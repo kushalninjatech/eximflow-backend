@@ -111,14 +111,36 @@ kinds `quotation`, `party`, `contact`; #96 and #97 add kinds to `app/ai/drafts/k
 6. **Sources.** Exactly one: `source.message_id` (thread access), `source.document_id` (document
    access, 403 `costs_hidden`; 409 `document_not_ready`, 422 `document_no_text`), `source.text`,
    else the `requirement` subject's message and notes, else the `document` subject; otherwise 422
-   `draft_source_required`. v1 is text-only (`form_draft_text`, prompt v2); scans and the
-   `message` kind are a follow-up. The model call runs outside any transaction.
+   `draft_source_required`. #94 was text-only; scans and the `message` kind follow in 8–10.
+   The model call runs outside any transaction.
 7. **Log, meter, outcome.** A successful draft writes one `ai_drafts` row (`offered`), one
    `ai_drafts` usage record when at least one field is offered, and event `ai_draft.offered`; no
    audit entry (no business record changes). Router `DEFERRED` → 503 `draft_deferred`, any other
    failure → 422 `draft_failed`, with no row. The outcome is not AI-gated, only the draft's own
    user may record it once (`draft_already_decided`), with unique, disjoint paths not exceeding
    `fields_offered`; event `ai_draft.decided`.
+8. **The `message` kind (#604).** The composer (MSG-01, INB-04) drafts `subject` (email only) and
+   `body` (`Parser.MULTILINE`: line breaks kept), validated by `MessageCreate`. Any subject type
+   is accepted (access-checked, stored on the row only); the form kinds keep their own. The
+   kind is `generated`: the model writes the text (prompt `form_draft_text` v3), citing the
+   source quotes it relies on (still checked verbatim). `current.channel` is trusted context;
+   for `whatsapp` the path `subject` is skipped (out of the narrowed output, `fields` and
+   `missing`). `checks.check_generated` then drops a value with bank details (`invalid_value`)
+   or with a number, link or e-mail address in neither the source nor the person's instruction
+   (`unsupported_fact`), so a hallucinated or injected price, date or link never reaches the
+   composer. Sending stays the person's act on the send routes.
+9. **Scans (#604).** A document with no words on any page: the `message` kind answers 422
+   `document_no_text` at once. A form kind runs OCR on pages 1–10 (page PNGs loaded outside any
+   transaction; words used as normal document blocks with boxes and `verified` evidence, never
+   saved to `document_pages`). When OCR is off or finds no words, `form_draft_vision` (prompt v2)
+   reads up to 10 page images; `checks.read_vision` keeps a value only when its quote contains
+   it, and offers it with `verified=false`, no box, the page when it was sent, and confidence
+   capped at 0.6. No page image → 422 `document_no_text`. The rest of the pipeline (catalogue,
+   price list, tax ids, create schema, fill blanks only) is unchanged. `evidence[].verified`
+   defaults to `true`.
+10. **`source_mode`.** Event `ai_draft.offered` carries `source_mode`: `text` (messages, pasted
+   text, enquiries, documents with words), `ocr` or `vision`. `run.prompt_version` is the version
+   of the task that ran.
 
 ## Questions answered as reports
 

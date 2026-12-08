@@ -8676,6 +8676,16 @@ AI_DRAFT_MISSING: Final[dict[str, str]] = {
 # --- end #94
 
 
+# --- #604 Draft with AI part 1b
+AI_DRAFTS["kind_message"] = "Message"
+AI_DRAFTS["source_document_image"] = "{filename}, page {page} (image)"
+AI_DRAFTS["source_document_image_unpaged"] = "{filename} (image)"
+AI_DRAFT_FIELDS["subject"] = "Subject"
+AI_DRAFT_FIELDS["body"] = "Message text"
+AI_DRAFT_MISSING["unsupported_fact"] = "Mentions a figure or link that isn't in the source"
+# --- end #604
+
+
 # --- #99 report questions
 REPORT_QUESTIONS: Final[dict[str, str]] = {
     "failed": "We couldn't match your question to a report. Open the report and set its filters yourself.",
