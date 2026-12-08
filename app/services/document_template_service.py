@@ -85,11 +85,13 @@ class DocumentTemplateService:
         self,
         *,
         document_type_code: ComposeDocType | None = None,
+        include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> DocumentTemplatePage:
         rows, next_cursor = await self._r.templates.search(
             document_type_code=document_type_code.value if document_type_code else None,
+            include_archived=include_archived,
             cursor=cursor,
             limit=limit,
         )
