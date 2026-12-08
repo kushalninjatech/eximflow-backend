@@ -182,11 +182,14 @@ def test_backfill_constraints_and_round_trip(empty_db: Config) -> None:
     on_shipment = _case(dsn, TENANT_A, "shipment", shipment)
     unknown_a = _case(dsn, TENANT_A, "shipment", uuid.uuid4())
     unknown_b = _case(dsn, TENANT_B, "invoice", uuid.uuid4())
+    # A case naming workspace A's shipment from workspace B takes B's default, never A's entity.
+    foreign_b = _case(dsn, TENANT_B, "shipment", shipment)
 
     command.upgrade(empty_db, REVISION)
     assert _entity_of(dsn, TENANT_A, on_shipment) == other
     assert _entity_of(dsn, TENANT_A, unknown_a) == _default(dsn, TENANT_A) != other
     assert _entity_of(dsn, TENANT_B, unknown_b) == _default(dsn, TENANT_B)
+    assert _entity_of(dsn, TENANT_B, foreign_b) == _default(dsn, TENANT_B)
     assert _shape(dsn) == {"nullable": ["NO"], "fk": ["r"], "index": True, "trigger": True}
     # The trigger fills a new row without an entity with the workspace default.
     fresh = _case(dsn, TENANT_A, "requirement", uuid.uuid4())
@@ -202,7 +205,7 @@ def test_backfill_constraints_and_round_trip(empty_db: Config) -> None:
     command.downgrade(empty_db, PARENT)
     assert _shape(dsn) == {"nullable": [], "fk": [], "index": False, "trigger": False}
     assert _count(dsn, TENANT_A) == 3
-    assert _count(dsn, TENANT_B) == 1
+    assert _count(dsn, TENANT_B) == 2
 
     command.upgrade(empty_db, "head")
     assert _entity_of(dsn, TENANT_A, on_shipment) == other

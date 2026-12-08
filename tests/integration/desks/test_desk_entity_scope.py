@@ -16,8 +16,11 @@ from sqlalchemy import select
 
 from app.core import clock
 from app.core.constants import Role
+from app.db.entities import set_entity_scope
 from app.db.session import tenant_session
 from app.models.desk import DeskCase, DeskCaseLink
+from app.repositories.desk import DeskRepositories
+from app.services.desk_events import open_case
 from tests.desk_support import ProbeDesk
 from tests.integration.conftest import Workspace
 from tests.integration.desks.support import case_of, system, wakes
@@ -142,6 +145,29 @@ async def test_a_case_takes_its_records_entity(
     # A case on a record that doesn't exist (no entity to take) gets the workspace default.
     orphan = await add_case(ws)
     assert str((await _case_row(ws, orphan)).entity_id) == setup.a
+
+
+async def test_open_case_takes_the_records_entity_without_a_chosen_entity(
+    client: httpx.AsyncClient, ws: Workspace, probe: ProbeDesk
+) -> None:
+    """No desk registered, so creating the shipment opens nothing; the case is then opened from
+    a system session with no chosen entity, where the trigger alone would store the default."""
+    setup = await _setup(client, ws)
+    shipment_id = uuid.UUID(await _shipment(client, ws, setup.b))
+    assert await case_of(ws, shipment_id) is None
+    async with tenant_session(system(ws), ws.sessions) as s:
+        case, created = await open_case(
+            DeskRepositories.on(s), system(ws), probe, shipment_id, now=clock.now()
+        )
+    assert created
+    assert str((await _case_row(ws, case.id)).entity_id) == setup.b
+    # The lookup sees across entities: a session limited to A still finds B's record.
+    async with tenant_session(system(ws), ws.sessions) as s:
+        set_entity_scope(s.sync_session, [uuid.UUID(setup.a)])
+        cases = DeskRepositories.on(s).cases
+        assert str(await cases.entity_of("shipment", shipment_id)) == setup.b
+        assert await cases.entity_of("shipment", uuid.uuid4()) is None
+        assert await cases.entity_of("not_a_kind", shipment_id) is None
 
 
 async def test_a_member_limited_to_one_entity_sees_only_its_cases_counts_and_turns(

@@ -73,7 +73,8 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
         self, desk: str, subject_type: str, subject_id: uuid.UUID
     ) -> DeskCase | None:
         # Across entities: callers already checked the record (next steps) or must find the
-        # case whatever the writer's entity scope (opening, ADR 0130).
+        # case whatever the writer's entity scope (opening, ADR 0130). Safe only while desks open
+        # cases on entity-scoped kinds (a desk on e.g. `party` must revisit this, #602 note).
         stmt = (
             select(DeskCase)
             .where(
