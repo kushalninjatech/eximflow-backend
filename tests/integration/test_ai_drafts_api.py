@@ -418,7 +418,7 @@ async def test_ac1_kind_drafts(
                 assert len(e["bbox"]) == 4
                 assert e["source_label"] == "RFQ.pdf, page 1"
     validates(schema, current, got)
-    assert got["run"]["prompt_version"] == "v2"
+    assert got["run"]["prompt_version"] == "v3"
     assert got["run"]["model"]
     fields = by_path(got)
     if kind == "quotation":
