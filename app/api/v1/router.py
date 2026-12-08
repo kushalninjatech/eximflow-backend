@@ -507,3 +507,10 @@ from app.api.v1.endpoints import ai_settings  # noqa: E402
 
 api_router.include_router(ai_settings.router)
 # --- end #34
+
+
+# --- #94 Draft with AI
+from app.api.v1.endpoints import ai_drafts  # noqa: E402
+
+api_router.include_router(ai_drafts.router)
+# --- end #94

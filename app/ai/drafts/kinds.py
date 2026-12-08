@@ -1,0 +1,229 @@
+"""The "Draft with AI" kinds (ADR 0456 "Draft with AI"; #94, extended by #96 and #97).
+
+A kind names the form the draft fills and splits its paths in two:
+
+- **read paths**: what the model may read from the source, as strings with a verbatim quote. The
+  per-call output schema is narrowed to exactly these (`narrow_choices`), so the model cannot
+  name a price, an id or a bank field at all;
+- **form paths**: what the editor receives. Most are read paths as they are; the rest are filled
+  by code from records (`customer_id`, `product_id`, `unit_price` …), never from the model.
+
+List paths are written with `*` (`lines.*.quantity`) and enumerated up to the kind's limit.
+Pure: no database, no router.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from pydantic import BaseModel
+
+from app.core import copy
+from app.schemas.orders import QuotationCreate
+from app.schemas.party import ContactCreate, PartyCreate
+
+
+class DraftKind(StrEnum):
+    QUOTATION = "quotation"
+    PARTY = "party"
+    CONTACT = "contact"
+
+
+class Parser(StrEnum):
+    """How code turns the model's string into the form's value (`checks.parse_value`)."""
+
+    TEXT = "text"
+    DECIMAL = "decimal"
+    DATE = "date"
+    CURRENCY = "currency"
+    COUNTRY = "country"
+    UPPER = "upper"
+    EMAIL = "email"
+    PHONE = "phone"
+    DOMAIN = "domain"
+    URL = "url"
+
+
+class Resolver(StrEnum):
+    """Form values code fills from records (the service runs them)."""
+
+    QUOTATION_PARTIES = "quotation_parties"  # customer_id / requirement_id
+    CATALOGUE = "catalogue"  # lines.N.product -> product_id + description
+    PRICE_LIST = "price_list"  # lines.N.unit_price / price_source / price_source_ref
+    TAX_IDS = "tax_ids"  # tax_ids.N checked by the country pack
+
+
+@dataclass(frozen=True, slots=True)
+class ReadField:
+    pattern: str  # "currency", "lines.*.quantity"
+    label: str  # key in copy.AI_DRAFT_FIELDS
+    parser: Parser = Parser.TEXT
+    # The form path the value lands on when it differs (`lines.*.product` -> description).
+    form: str | None = None
+    hint: str = ""  # what the path means, for the prompt
+
+
+@dataclass(frozen=True, slots=True)
+class KindSpec:
+    kind: DraftKind
+    label: str  # key in copy.AI_DRAFTS
+    create_schema: type[BaseModel]
+    read_fields: tuple[ReadField, ...]
+    # Form paths (with `*`) and their label keys, in form order.
+    form_fields: tuple[tuple[str, str], ...]
+    list_limits: Mapping[str, int] = field(default_factory=dict)
+    resolvers: tuple[Resolver, ...] = ()
+
+    def read_paths(self) -> list[str]:
+        out: list[str] = []
+        for f in self.read_fields:
+            out.extend(expand(f.pattern, self.list_limits))
+        return out
+
+    def read_field(self, path: str) -> ReadField | None:
+        pattern = generic(path)
+        return next((f for f in self.read_fields if f.pattern == pattern), None)
+
+    def form_path(self, read_path: str) -> str:
+        """The form path a read path fills (same index)."""
+        f = self.read_field(read_path)
+        if f is None or f.form is None:
+            return read_path
+        return _with_indices(f.form, _indices(read_path))
+
+    def form_label(self, path: str) -> str:
+        pattern = generic(path)
+        key = next((k for p, k in self.form_fields if p == pattern), None)
+        if key is None:
+            f = self.read_field(path)
+            key = f.label if f else pattern.rsplit(".", 1)[-1]
+        return copy.AI_DRAFT_FIELDS.get(key, key)
+
+
+_INDEX = re.compile(r"(?<=\.)\d+(?=\.|$)")
+
+
+def generic(path: str) -> str:
+    """`lines.3.quantity` -> `lines.*.quantity`."""
+    return _INDEX.sub("*", path)
+
+
+def _indices(path: str) -> list[str]:
+    return _INDEX.findall(path)
+
+
+def _with_indices(pattern: str, indices: list[str]) -> str:
+    it = iter(indices)
+    return ".".join(next(it, "0") if part == "*" else part for part in pattern.split("."))
+
+
+def expand(pattern: str, limits: Mapping[str, int]) -> list[str]:
+    """Every concrete path of a pattern (`lines.*.unit` -> `lines.0.unit` … `lines.19.unit`)."""
+    if "*" not in pattern:
+        return [pattern]
+    head, _, rest = pattern.partition(".*")
+    out = []
+    for n in range(limits.get(head, 0)):
+        out.append(f"{head}.{n}{rest}")
+    return out
+
+
+MAX_QUOTATION_LINES = 20
+MAX_TAX_IDS = 5
+MAX_EMAIL_DOMAINS = 5
+
+QUOTATION = KindSpec(
+    kind=DraftKind.QUOTATION,
+    label="kind_quotation",
+    create_schema=QuotationCreate,
+    read_fields=(
+        ReadField("currency", "currency", Parser.CURRENCY, hint="the currency asked for"),
+        ReadField("incoterm", "incoterm", Parser.UPPER, hint="the Incoterms 2020 code"),
+        ReadField("incoterm_place", "incoterm_place", hint="the named place of the Incoterm"),
+        ReadField("valid_until", "valid_until", Parser.DATE, hint="until when the offer is wanted"),
+        ReadField("payment_terms", "payment_terms", hint="the payment terms asked for"),
+        ReadField(
+            "lines.*.product",
+            "description",
+            form="lines.*.description",
+            hint="the product as the buyer names it (name, grade, SKU)",
+        ),
+        ReadField("lines.*.quantity", "quantity", Parser.DECIMAL, hint="the quantity, a number"),
+        ReadField("lines.*.unit", "unit", Parser.UPPER, hint="the unit code of the quantity"),
+        ReadField("lines.*.packing", "packing", hint="the packing asked for"),
+    ),
+    form_fields=(
+        ("customer_id", "customer_id"),
+        ("requirement_id", "requirement_id"),
+        ("currency", "currency"),
+        ("incoterm", "incoterm"),
+        ("incoterm_place", "incoterm_place"),
+        ("valid_until", "valid_until"),
+        ("payment_terms", "payment_terms"),
+        ("lines.*.product_id", "product_id"),
+        ("lines.*.description", "description"),
+        ("lines.*.quantity", "quantity"),
+        ("lines.*.unit", "unit"),
+        ("lines.*.packing", "packing"),
+        ("lines.*.unit_price", "unit_price"),
+        ("lines.*.price_source", "price_source"),
+        ("lines.*.price_source_ref", "price_source_ref"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_LINES},
+    resolvers=(Resolver.QUOTATION_PARTIES, Resolver.CATALOGUE, Resolver.PRICE_LIST),
+)
+
+PARTY = KindSpec(
+    kind=DraftKind.PARTY,
+    label="kind_party",
+    create_schema=PartyCreate,
+    read_fields=(
+        ReadField("legal_name", "legal_name", hint="the registered company name"),
+        ReadField("display_name", "display_name", hint="a shorter trading name"),
+        ReadField("country", "country", Parser.COUNTRY, hint="ISO 3166 two-letter country code"),
+        ReadField("website", "website", Parser.URL, hint="the company website"),
+        ReadField("tax_ids.*.type", "tax_id_type", Parser.UPPER, hint="tax id type, e.g. VAT"),
+        ReadField("tax_ids.*.value", "tax_id_value", hint="the tax id as printed"),
+        ReadField("email_domains.*", "email_domain", Parser.DOMAIN, hint="an email domain"),
+    ),
+    form_fields=(
+        ("legal_name", "legal_name"),
+        ("display_name", "display_name"),
+        ("country", "country"),
+        ("website", "website"),
+        ("tax_ids.*.type", "tax_id_type"),
+        ("tax_ids.*.value", "tax_id_value"),
+        ("email_domains.*", "email_domain"),
+    ),
+    list_limits={"tax_ids": MAX_TAX_IDS, "email_domains": MAX_EMAIL_DOMAINS},
+    resolvers=(Resolver.TAX_IDS,),
+)
+
+CONTACT = KindSpec(
+    kind=DraftKind.CONTACT,
+    label="kind_contact",
+    create_schema=ContactCreate,
+    read_fields=(
+        ReadField("name", "name", hint="the person's full name"),
+        ReadField("title", "title", hint="the person's job title"),
+        ReadField("email", "email", Parser.EMAIL, hint="the person's email address"),
+        ReadField("phone", "phone", Parser.PHONE, hint="phone number with country code"),
+        ReadField("whatsapp", "whatsapp", Parser.PHONE, hint="WhatsApp number with country code"),
+    ),
+    form_fields=(
+        ("name", "name"),
+        ("title", "title"),
+        ("email", "email"),
+        ("phone", "phone"),
+        ("whatsapp", "whatsapp"),
+    ),
+)
+
+KINDS: dict[DraftKind, KindSpec] = {s.kind: s for s in (QUOTATION, PARTY, CONTACT)}
+
+
+def spec_for(kind: DraftKind) -> KindSpec:
+    return KINDS[kind]

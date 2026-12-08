@@ -1,0 +1,377 @@
+"""Checks on a "Draft with AI" reading (ADR 0456 "Draft with AI"; #94). Pure: no DB, no router.
+
+What the model returns is a proposal. Code keeps a value only when:
+
+1. one of its quotes is found verbatim in the source block it names (page words with
+   `find_evidence` for documents, which also gives the box; normalised containment for message and
+   pasted text) — else `evidence_not_found`;
+2. it parses into the form's type (`field_normalizers`, phone and e-mail rules) — else
+   `invalid_value`;
+3. for tax ids, the country pack does not call it invalid — else `tax_id_invalid`;
+4. the form's create schema accepts it next to what the person already typed — else
+   `invalid_value`. Errors on paths nobody offered (a required field still empty) are ignored:
+   the person finishes the form.
+
+A path the person already filled is never offered (`is_filled`).
+"""
+
+from __future__ import annotations
+
+import copy as _copy
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Literal, cast
+
+from pydantic import BaseModel, JsonValue, ValidationError
+
+from app.ai.drafts.kinds import KindSpec, Parser, expand, generic
+from app.ai.schemas.form_draft import FormDraft, FormDraftField
+from app.core.document_constants import FieldDataType, FieldNormalizer
+from app.core.evidence import WordBox, find_evidence
+from app.core.field_normalizers import NormalizationError, normalize
+from app.packs.tax_id_check import assess_tax_id
+
+EvidenceKind = Literal["message", "document", "text", "record"]
+MissingReason = Literal[
+    "not_stated",
+    "evidence_not_found",
+    "invalid_value",
+    "no_catalogue_match",
+    "no_list_price",
+    "tax_id_invalid",
+]
+MAX_VALIDATION_PASSES = 5
+
+
+@dataclass(frozen=True, slots=True)
+class SourceBlock:
+    """One untrusted block the model saw. `ref` is the `source_ref` the model must copy."""
+
+    ref: str
+    kind: Literal["message", "document", "text"]
+    text: str
+    label: str
+    page: int | None = None
+    words: Sequence[WordBox] = ()
+    message_id: str | None = None
+    document_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    kind: EvidenceKind
+    source_label: str
+    message_id: str | None = None
+    document_id: str | None = None
+    record_type: str | None = None
+    record_id: str | None = None
+    page: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    quote: str | None = None
+
+
+@dataclass(slots=True)
+class Offer:
+    path: str
+    value: str
+    confidence: float
+    evidence: list[Evidence]
+    reasoning: str | None = None
+    display: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    path: str
+    reason: MissingReason
+
+
+@dataclass(slots=True)
+class Reading:
+    """Verified, parsed model values keyed by read path, and the gaps found so far."""
+
+    offers: dict[str, Offer] = field(default_factory=dict)
+    gaps: list[Gap] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- evidence
+
+
+def quote_found(quote: str, text: str) -> bool:
+    """A quoted span occurs in the source text (whitespace and case normalised)."""
+    needle = " ".join(quote.split()).casefold()
+    return bool(needle) and needle in " ".join(text.split()).casefold()
+
+
+def locate(
+    quote: str, ref: str, page: int | None, blocks: Sequence[SourceBlock]
+) -> Evidence | None:
+    """Where the quote is in the block named `ref` (the named page first), or None."""
+    named = [b for b in blocks if b.ref == ref]
+    named.sort(key=lambda b: (b.page != page, b.page or 0))
+    for b in named:
+        if b.kind == "document":
+            match = find_evidence(quote, list(b.words))
+            if match is None:
+                continue
+            box = match.bbox
+            return Evidence(
+                kind="document",
+                source_label=b.label,
+                document_id=b.document_id,
+                page=b.page,
+                bbox=(box.x0, box.y0, box.x1, box.y1),
+                quote=quote,
+            )
+        if quote_found(quote, b.text):
+            return Evidence(kind=b.kind, source_label=b.label, message_id=b.message_id, quote=quote)
+    return None
+
+
+def verify(f: FormDraftField, blocks: Sequence[SourceBlock]) -> list[Evidence]:
+    """The model's evidence items whose quote is found; empty when none is."""
+    out: list[Evidence] = []
+    for item in f.evidence:
+        found = locate(item.quote, item.source_ref, item.page, blocks)
+        if found is not None and found not in out:
+            out.append(found)
+    return out
+
+
+# ---------------------------------------------------------------- parsing
+
+_E164 = re.compile(r"^\+[1-9]\d{6,14}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+_DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_NORMALIZERS: dict[Parser, FieldNormalizer] = {
+    Parser.DECIMAL: FieldNormalizer.DECIMAL,
+    Parser.DATE: FieldNormalizer.ISO_DATE,
+    Parser.CURRENCY: FieldNormalizer.CURRENCY,
+    Parser.COUNTRY: FieldNormalizer.COUNTRY_TO_ISO2,
+}
+
+
+def clean_phone(raw: str) -> str | None:
+    """Only `+` and digits; E.164 or nothing."""
+    kept = "".join(ch for ch in raw if ch == "+" or ch.isdigit())
+    return kept if _E164.match(kept) else None
+
+
+def parse_value(parser: Parser, raw: str) -> str | None:
+    """The form's string for a model value, or None when it doesn't parse."""
+    text = " ".join(raw.split())
+    if not text:
+        return None
+    match parser:
+        case Parser.TEXT | Parser.URL:
+            return text
+        case Parser.UPPER:
+            return text.upper()
+        case Parser.EMAIL:
+            low = text.lower()
+            return low if _EMAIL.match(low) and len(low) <= 320 else None
+        case Parser.PHONE:
+            return clean_phone(text)
+        case Parser.DOMAIN:
+            low = text.lower().lstrip("@")
+            return low if _DOMAIN.match(low) else None
+    try:
+        value = normalize(_NORMALIZERS[parser], FieldDataType.TEXT, text)
+    except NormalizationError:
+        return None
+    return value if isinstance(value, str) and value else None
+
+
+# ---------------------------------------------------------------- the reading
+
+
+def _segments(path: str) -> list[str]:
+    return path.split(".")
+
+
+def lookup(data: Mapping[str, JsonValue] | None, path: str) -> JsonValue:
+    node: JsonValue = cast(JsonValue, dict(data or {}))
+    for part in _segments(path):
+        if isinstance(node, dict):
+            node = node.get(part)
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            return None
+    return node
+
+
+def is_filled(current: Mapping[str, JsonValue] | None, path: str) -> bool:
+    """The person already has a value here (never overwritten)."""
+    value = lookup(current, path)
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list | dict):
+        return bool(value)
+    return True
+
+
+def read(spec: KindSpec, draft: FormDraft, blocks: Sequence[SourceBlock]) -> Reading:
+    """Evidence and parsing checks on the model's output (read paths)."""
+    out = Reading()
+    allowed = set(spec.read_paths())
+    seen: set[str] = set()
+    for f in draft.fields:
+        if f.path not in allowed or f.path in seen:
+            continue
+        seen.add(f.path)
+        rf = spec.read_field(f.path)
+        if rf is None:  # pragma: no cover - allowed paths all have a field
+            continue
+        if f.value is None:
+            out.gaps.append(Gap(f.path, "not_stated"))
+            continue
+        evidence = verify(f, blocks)
+        if not evidence:
+            out.gaps.append(Gap(f.path, "evidence_not_found"))
+            continue
+        value = parse_value(rf.parser, f.value)
+        if value is None:
+            out.gaps.append(Gap(f.path, "invalid_value"))
+            continue
+        out.offers[f.path] = Offer(
+            f.path, value, round(f.confidence, 4), evidence, reasoning=f.reasoning
+        )
+    stated = set(draft.missing)
+    for path in draft.missing:
+        if path in allowed and path not in seen:
+            seen.add(path)
+            out.gaps.append(Gap(path, "not_stated"))
+    # Scalar read paths the model neither offered nor listed are not stated either.
+    for rf in spec.read_fields:
+        if "*" not in rf.pattern and rf.pattern not in seen and rf.pattern not in stated:
+            out.gaps.append(Gap(rf.pattern, "not_stated"))
+    return out
+
+
+def check_tax_ids(
+    offers: dict[str, Offer], current: Mapping[str, JsonValue] | None, limit: int
+) -> list[Gap]:
+    """Each drafted tax id checked by the country's pack: INVALID drops both paths; otherwise the
+    offered value and type are the pack's normalised ones. Mutates `offers`."""
+    gaps: list[Gap] = []
+    country_offer = offers.get("country")
+    country = country_offer.value if country_offer else lookup(current, "country")
+    for n in range(limit):
+        tp, vp = f"tax_ids.{n}.type", f"tax_ids.{n}.value"
+        if tp not in offers and vp not in offers:
+            continue
+        type_code = offers[tp].value if tp in offers else lookup(current, tp)
+        raw = offers[vp].value if vp in offers else lookup(current, vp)
+        if not isinstance(type_code, str) or not isinstance(raw, str):
+            continue
+        result = assess_tax_id(country if isinstance(country, str) else None, type_code, raw)
+        if not result.ok:
+            for p in (tp, vp):
+                if offers.pop(p, None) is not None:
+                    gaps.append(Gap(p, "tax_id_invalid"))
+            continue
+        if tp in offers:
+            offers[tp] = replace(offers[tp], value=result.type)
+        if vp in offers:
+            offers[vp] = replace(offers[vp], value=result.value, display=result.value)
+    return gaps
+
+
+# ---------------------------------------------------------------- the form's schema
+
+
+def _set(payload: dict[str, JsonValue], path: str, value: JsonValue) -> bool:
+    parts = _segments(path)
+    node: JsonValue = payload
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        nxt = None if last else parts[i + 1]
+        blank: JsonValue = None if last else ([] if nxt is not None and nxt.isdigit() else {})
+        if isinstance(node, dict):
+            if last:
+                node[part] = value
+                return True
+            if node.get(part) is None:
+                node[part] = _copy.copy(blank)
+            node = node[part]
+        elif isinstance(node, list) and part.isdigit():
+            index = int(part)
+            while len(node) <= index:
+                node.append(None if nxt is None else ([] if nxt.isdigit() else {}))
+            if last:
+                node[index] = value
+                return True
+            if node[index] is None:
+                node[index] = _copy.copy(blank)
+            node = node[index]
+        else:
+            return False
+    return False  # pragma: no cover - the loop always returns on the last part
+
+
+def _related(loc: str, path: str) -> bool:
+    """The error is on this path, on a parent of it, or inside it (segment-wise)."""
+    return loc == path or path.startswith(loc + ".") or loc.startswith(path + ".")
+
+
+def merge_and_validate(
+    schema: type[BaseModel], current: Mapping[str, JsonValue] | None, offers: Iterable[Offer]
+) -> tuple[list[Offer], list[Gap]]:
+    """`current` + the offered values validated by the create schema: an error located on an
+    offered path (or a parent of one) drops those offers to `invalid_value`; other errors are the
+    person's to fix and are ignored."""
+    kept = list(offers)
+    gaps: list[Gap] = []
+    for _ in range(MAX_VALIDATION_PASSES):
+        payload = _copy.deepcopy(dict(current or {}))
+        placed: list[Offer] = []
+        for o in kept:
+            if _set(payload, o.path, o.value):
+                placed.append(o)
+            else:
+                gaps.append(Gap(o.path, "invalid_value"))
+        kept = placed
+        try:
+            schema.model_validate(payload)
+            break
+        except ValidationError as exc:
+            locs = [".".join(str(x) for x in e["loc"]) for e in exc.errors()]
+        bad = {o.path for o in kept for loc in locs if loc and _related(loc, o.path)}
+        if not bad:
+            break
+        gaps.extend(Gap(p, "invalid_value") for p in sorted(bad))
+        kept = [o for o in kept if o.path not in bad]
+    return kept, gaps
+
+
+def form_paths(spec: KindSpec) -> list[str]:
+    """Every concrete form path of the kind (for checks and tests)."""
+    out: list[str] = []
+    for pattern, _ in spec.form_fields:
+        out.extend(expand(pattern, spec.list_limits))
+    return out
+
+
+__all__ = [
+    "Evidence",
+    "Gap",
+    "Offer",
+    "Reading",
+    "SourceBlock",
+    "check_tax_ids",
+    "clean_phone",
+    "form_paths",
+    "generic",
+    "is_filled",
+    "locate",
+    "lookup",
+    "merge_and_validate",
+    "parse_value",
+    "quote_found",
+    "read",
+    "verify",
+]

@@ -1,0 +1,666 @@
+"""Draft with AI (ADR 0456 "Draft with AI"; #94; screen AI-09).
+
+A person editing a form asks for a draft from a source (an inbox message, a document's page words,
+pasted text, or the enquiry the quotation is for). The service:
+
+1. checks access to the subject, the source and `current.customer_id`, and loads the source, in
+   one short transaction;
+2. calls the quarantined `FormDraftReader` outside any transaction, with the output schema
+   narrowed to the kind's read paths and the offered source refs;
+3. keeps a model value only when its quote is in the source and it parses (`app.ai.drafts.checks`);
+   resolves references, products and prices from records (never from the model); never offers a
+   path the person already filled; validates the whole form with the kind's create schema;
+4. writes the `ai_drafts` row, the `ai_drafts` meter record and event `ai_draft.offered` in a
+   second short transaction. Nothing is written to the record itself: the person saves the form.
+
+`outcome` records what the person did with the draft (not gated by the AI switch).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+
+from pydantic import JsonValue
+
+from app.ai.drafts import checks
+from app.ai.drafts.checks import Evidence, Gap, Offer, SourceBlock
+from app.ai.drafts.kinds import KINDS, DraftKind, KindSpec, Resolver, generic, spec_for
+from app.ai.readers.form_draft import FormDraftReader, draft_input, output_type_for
+from app.clients.embeddings.base import EmbeddingError
+from app.clients.storage.base import ObjectStorage
+from app.core import clock, copy
+from app.core.access_policy import AccessPolicy
+from app.core.ai_assist_constants import AIDraftStatus
+from app.core.constants import AIRunStatus
+from app.core.exceptions import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+    UpstreamUnavailableError,
+)
+from app.core.ids import new_id
+from app.core.logging import get_logger
+from app.core.order_constants import IncotermCode, PriceSource
+from app.core.permissions import Permission
+from app.core.subjects import SubjectType
+from app.core.tenancy import TenantContext
+from app.db.session import DbSession, SessionMaker, tenant_session
+from app.models.ai_draft import AIDraft
+from app.repositories.activity import EventRepository
+from app.repositories.ai_draft import (
+    AIDraftRepository,
+    DraftSourceRepository,
+    MessageFacts,
+    RequirementFacts,
+)
+from app.repositories.intake import CatalogueItem, IntakeRepositories
+from app.repositories.subjects import SubjectRepository
+from app.schemas.ai_draft import (
+    AIDraftCreate,
+    AIDraftKindRead,
+    AIDraftOutcome,
+    AIDraftRead,
+    DraftEvidenceRead,
+    DraftFieldRead,
+    DraftKindFieldRead,
+    DraftMissingRead,
+    DraftRunRead,
+)
+from app.schemas.price_list import PriceLookupQuery, PriceMatchRead
+from app.services.ai_usage_emitters import ai_draft
+from app.services.ai_usage_service import UsageMeter
+from app.services.document_render_service import words_from_json
+from app.services.price_list_service import PriceListService
+from app.services.product_index_service import ProductIndexService
+from app.services.requirement_analysis_service import SEMANTIC_MIN_SCORE, exact_match
+from app.services.subject_access import SubjectAccess
+
+log = get_logger(__name__)
+
+WORKFLOW = "ai_drafts"
+SUBJECTS = frozenset(
+    {SubjectType.REQUIREMENT, SubjectType.DOCUMENT, SubjectType.PARTY, SubjectType.QUOTATION}
+)
+PriceListFactory = Callable[[DbSession], Awaitable[PriceListService]]
+
+
+def kinds() -> list[AIDraftKindRead]:
+    """Every kind with its form paths (static)."""
+    return [
+        AIDraftKindRead(
+            kind=spec.kind,
+            label=copy.AI_DRAFTS[spec.label],
+            fields=[
+                DraftKindFieldRead(path=p, label=copy.AI_DRAFT_FIELDS[key])
+                for p, key in spec.form_fields
+            ],
+        )
+        for spec in KINDS.values()
+    ]
+
+
+@dataclass(slots=True)
+class _Loaded:
+    blocks: list[SourceBlock] = field(default_factory=list)
+    message: MessageFacts | None = None  # body read from storage outside the transaction
+    message_extra: list[SourceBlock] = field(default_factory=list)
+    requirement: RequirementFacts | None = None
+    customer: tuple[uuid.UUID, str] | None = None  # from the requirement subject
+    catalogue: list[CatalogueItem] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _Product:
+    item: CatalogueItem
+    score: float
+
+
+def _code(error: type[AppError], key: str, code: str) -> AppError:
+    return error(copy.AI_DRAFTS[key], details={"code": code})
+
+
+def _uuid(value: JsonValue) -> uuid.UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def _decimal(value: JsonValue) -> Decimal | None:
+    if value is None or isinstance(value, bool | list | dict):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _message_label(m: MessageFacts) -> str:
+    channel = copy.AI_DRAFTS["channel_whatsapp" if m.channel == "whatsapp" else "channel_email"]
+    sender = m.from_name or m.from_address or copy.AI_DRAFTS["unknown_sender"]
+    date = f"{m.sent_at.day} {m.sent_at:%b}"
+    return copy.AI_DRAFTS["source_message"].format(channel=channel, sender=sender, date=date)
+
+
+class AIDraftService:
+    def __init__(
+        self,
+        ctx: TenantContext,
+        sessions: SessionMaker,
+        *,
+        storage: ObjectStorage,
+        reader: FormDraftReader,
+        products: ProductIndexService | None,
+        price_lists: PriceListFactory,
+        permissions: frozenset[Permission],
+        policy: AccessPolicy | None,
+        user_id: uuid.UUID,
+    ) -> None:
+        self._ctx = ctx
+        self._sessions = sessions
+        self._storage = storage
+        self._reader = reader
+        self._products = products
+        self._price_lists = price_lists
+        self._permissions = permissions
+        self._policy = policy
+        self._user_id = user_id
+
+    def _access(self, s: DbSession) -> SubjectAccess:
+        return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
+
+    # ------------------------------------------------------------ draft
+
+    async def create(self, data: AIDraftCreate) -> AIDraftRead:
+        spec = spec_for(data.kind)
+        loaded = await self._load(data, spec)
+        blocks = await self._blocks(loaded)
+        read_paths = spec.read_paths()
+        result = await self._reader.draft(
+            self._ctx,
+            draft_input(spec.kind.value, blocks),
+            output_type=output_type_for(read_paths, [b.ref for b in blocks]),
+            instruction=data.instruction,
+            workflow=WORKFLOW,
+            node=spec.kind.value,
+        )
+        if result.status is AIRunStatus.DEFERRED:
+            raise _code(UpstreamUnavailableError, "draft_deferred", "draft_deferred")
+        if not result.ok or result.output is None:
+            raise _code(UnprocessableError, "draft_failed", "draft_failed")
+        reading = checks.read(spec, result.output, blocks)
+        matches = await self._match_products(spec, reading, loaded.catalogue)
+        current = data.current
+        async with tenant_session(self._ctx, self._sessions) as s:
+            offers, gaps = await self._assemble(spec, reading, matches, loaded, current, s)
+            kept, invalid = checks.merge_and_validate(spec.create_schema, current, offers)
+            missing = self._missing(spec, [*gaps, *invalid], kept, current)
+            draft_id = new_id()
+            subject_type = data.subject.type.value if data.subject else None
+            subject_id = data.subject.id if data.subject else None
+            await AIDraftRepository(s).add(
+                AIDraft(
+                    id=draft_id,
+                    tenant_id=self._ctx.tenant_id,
+                    user_id=self._user_id,
+                    kind=spec.kind.value,
+                    subject_type=subject_type,
+                    subject_id=subject_id,
+                    ai_run_id=result.run.id,
+                    status=AIDraftStatus.OFFERED.value,
+                    fields_offered=len(kept),
+                )
+            )
+            if kept:
+                await ai_draft(
+                    UsageMeter.on(self._ctx, s),
+                    draft_id=draft_id,
+                    subject_type=subject_type,
+                    subject_id=subject_id,
+                    ai_run_ids=[result.run.id],
+                )
+            await EventRepository(s).append(
+                self._ctx,
+                type="ai_draft.offered",
+                subject_type="ai_draft",
+                subject_id=draft_id,
+                payload={
+                    "kind": spec.kind.value,
+                    "fields_offered": len(kept),
+                    "missing": len(missing),
+                    "ai_run_id": str(result.run.id),
+                },
+            )
+        return AIDraftRead(
+            draft_id=draft_id,
+            kind=spec.kind,
+            fields=[self._field(spec, o) for o in kept],
+            missing=missing,
+            run=DraftRunRead(
+                id=result.run.id,
+                model=result.model or "unknown",
+                prompt_version=result.prompt_version,
+            ),
+        )
+
+    # ------------------------------------------------------------ source and access
+
+    async def _load(self, data: AIDraftCreate, spec: KindSpec) -> _Loaded:
+        out = _Loaded()
+        async with tenant_session(self._ctx, self._sessions) as s:
+            access = self._access(s)
+            repo = DraftSourceRepository(s)
+            subject = data.subject
+            if subject is not None:
+                if subject.type not in SUBJECTS:
+                    raise _code(
+                        UnprocessableError, "subject_unsupported", "draft_subject_unsupported"
+                    )
+                await access.require(subject.type, subject.id)
+                if subject.type is SubjectType.REQUIREMENT:
+                    out.requirement = await repo.requirement(subject.id)
+                    if out.requirement is None:  # pragma: no cover - checked by access
+                        raise NotFoundError(copy.RECORDS["subject_not_found"])
+            customer_id = _uuid(checks.lookup(data.current, "customer_id"))
+            if spec.kind is DraftKind.QUOTATION:
+                if customer_id is not None:
+                    await access.require(SubjectType.PARTY, customer_id)
+                req = out.requirement
+                if req is not None and req.customer_id is not None:
+                    name = await repo.party_name(req.customer_id)
+                    out.customer = (req.customer_id, name or "")
+                out.catalogue = await IntakeRepositories(s).lookup.catalogue()
+            source = data.source
+            if source is not None and source.message_id is not None:
+                await self._load_message(access, repo, source.message_id, out)
+            elif source is not None and source.document_id is not None:
+                out.blocks = await self._document(access, repo, source.document_id)
+            elif source is not None and source.text is not None:
+                out.blocks = [
+                    SourceBlock("text", "text", source.text, copy.AI_DRAFTS["source_text"])
+                ]
+            elif out.requirement is not None:
+                req = out.requirement
+                if req.source_message_id is not None:
+                    found = await repo.message(req.source_message_id)
+                    if found is not None:
+                        out.message = found
+                notes = "\n".join(p for p in (req.notes or "", *req.lines) if p).strip()
+                if notes:
+                    out.message_extra.append(
+                        SourceBlock(
+                            "manual",
+                            "text",
+                            notes,
+                            copy.AI_DRAFTS["source_enquiry_notes"].format(ref=req.ref),
+                        )
+                    )
+            elif subject is not None and subject.type is SubjectType.DOCUMENT:
+                out.blocks = await self._document(access, repo, subject.id)
+        if not out.blocks and out.message is None and not out.message_extra:
+            raise _code(UnprocessableError, "source_required", "draft_source_required")
+        return out
+
+    async def _load_message(
+        self,
+        access: SubjectAccess,
+        repo: DraftSourceRepository,
+        message_id: uuid.UUID,
+        out: _Loaded,
+    ) -> None:
+        found = await repo.message(message_id)
+        if found is None:
+            raise NotFoundError(
+                copy.AI_DRAFTS["message_not_found"],
+                details={"code": "message_not_found"},
+                context={"message_id": str(message_id)},
+            )
+        await access.require(SubjectType.MESSAGE_THREAD, found.thread_id)
+        out.message = found
+
+    async def _document(
+        self, access: SubjectAccess, repo: DraftSourceRepository, document_id: uuid.UUID
+    ) -> list[SourceBlock]:
+        """One block per page with words (copy of `buyer_po_service._pages`)."""
+        await access.require(SubjectType.DOCUMENT, document_id)
+        doc = await repo.document(document_id)
+        if doc is None:  # pragma: no cover - checked by access
+            raise NotFoundError(copy.RECORDS["subject_not_found"])
+        if doc.render_status != "ready":
+            raise _code(ConflictError, "document_not_ready", "document_not_ready")
+        blocks: list[SourceBlock] = []
+        for number, raw in await repo.page_words(doc.id):
+            words = words_from_json(raw or [])
+            lines: dict[int, list[str]] = {}
+            for w in words:
+                lines.setdefault(w.line, []).append(w.text)
+            text = "\n".join(" ".join(ws) for _, ws in sorted(lines.items()))
+            if text.strip():
+                blocks.append(
+                    SourceBlock(
+                        f"doc:{doc.id}",
+                        "document",
+                        text,
+                        copy.AI_DRAFTS["source_document"].format(
+                            filename=doc.filename, page=number
+                        ),
+                        page=number,
+                        words=tuple(words),
+                        document_id=str(doc.id),
+                    )
+                )
+        if not blocks:
+            raise _code(UnprocessableError, "document_no_text", "document_no_text")
+        return blocks
+
+    async def _blocks(self, loaded: _Loaded) -> list[SourceBlock]:
+        """The message body from storage (outside any transaction), then the other blocks."""
+        blocks = list(loaded.blocks)
+        m = loaded.message
+        if m is not None:
+            body = m.preview
+            if m.body_text_key:
+                with contextlib.suppress(NotFoundError):
+                    raw = await self._storage.get(self._ctx, m.body_text_key)
+                    body = raw.decode("utf-8", "replace")
+            subject = f"Subject: {m.subject}\n\n" if m.subject else ""
+            blocks.append(
+                SourceBlock(
+                    f"msg:{m.id}",
+                    "message",
+                    subject + body,
+                    _message_label(m),
+                    message_id=str(m.id),
+                )
+            )
+        blocks.extend(loaded.message_extra)
+        return blocks
+
+    # ------------------------------------------------------------ resolvers (code only)
+
+    async def _match_products(
+        self, spec: KindSpec, reading: checks.Reading, catalogue: Sequence[CatalogueItem]
+    ) -> dict[str, _Product]:
+        """`lines.N.product` text -> a catalogue product (exact SKU/name, else semantic)."""
+        if Resolver.CATALOGUE not in spec.resolvers:
+            return {}
+        out: dict[str, _Product] = {}
+        by_id = {p.id: p for p in catalogue}
+        for path, offer in reading.offers.items():
+            if generic(path) != "lines.*.product":
+                continue
+            exact = exact_match(offer.value, catalogue)
+            if exact is not None:
+                out[path] = _Product(exact, 1.0)
+                continue
+            hits = []
+            if self._products is not None:
+                try:
+                    hits = await self._products.search(self._ctx, offer.value)
+                except EmbeddingError:
+                    log.warning("product_search_unavailable")
+            live = [h for h in hits if h.product_id in by_id]
+            if live and live[0].score >= SEMANTIC_MIN_SCORE:
+                out[path] = _Product(by_id[live[0].product_id], round(live[0].score, 4))
+        return out
+
+    async def _assemble(
+        self,
+        spec: KindSpec,
+        reading: checks.Reading,
+        matches: dict[str, _Product],
+        loaded: _Loaded,
+        current: dict[str, JsonValue] | None,
+        s: DbSession,
+    ) -> tuple[list[Offer], list[Gap]]:
+        """Read values on their form paths plus what code resolves from records."""
+        offers: dict[str, Offer] = {}
+        gaps = list(reading.gaps)
+        for path, offer in reading.offers.items():
+            if generic(path) != "lines.*.product":
+                offers[spec.form_path(path)] = Offer(
+                    spec.form_path(path),
+                    offer.value,
+                    offer.confidence,
+                    offer.evidence,
+                    reasoning=offer.reasoning,
+                    display=offer.display or offer.value,
+                )
+                continue
+            n = path.split(".")[1]
+            match = matches.get(path)
+            if match is None:
+                offers[f"lines.{n}.description"] = Offer(
+                    f"lines.{n}.description",
+                    offer.value,
+                    offer.confidence,
+                    offer.evidence,
+                    reasoning=offer.reasoning,
+                    display=offer.value,
+                )
+                gaps.append(Gap(f"lines.{n}.product_id", "no_catalogue_match"))
+                continue
+            conf = round(min(offer.confidence, match.score), 4)
+            offers[f"lines.{n}.product_id"] = Offer(
+                f"lines.{n}.product_id",
+                str(match.item.id),
+                conf,
+                offer.evidence,
+                reasoning=offer.reasoning,
+                display=match.item.name,
+            )
+            offers[f"lines.{n}.description"] = Offer(
+                f"lines.{n}.description",
+                match.item.name,
+                conf,
+                offer.evidence,
+                display=match.item.name,
+            )
+        if Resolver.TAX_IDS in spec.resolvers:
+            gaps.extend(checks.check_tax_ids(offers, current, spec.list_limits["tax_ids"]))
+        if Resolver.QUOTATION_PARTIES in spec.resolvers:
+            self._parties(loaded, offers)
+        if Resolver.PRICE_LIST in spec.resolvers:
+            gaps.extend(await self._prices(offers, current, s))
+        for o in offers.values():
+            if generic(o.path) == "lines.*.quantity":
+                n = o.path.split(".")[1]
+                unit = offers.get(f"lines.{n}.unit")
+                unit_value = unit.value if unit else checks.lookup(current, f"lines.{n}.unit")
+                if isinstance(unit_value, str) and unit_value:
+                    o.display = f"{o.value} {unit_value}"
+        return [o for o in offers.values() if not checks.is_filled(current, o.path)], gaps
+
+    @staticmethod
+    def _parties(loaded: _Loaded, offers: dict[str, Offer]) -> None:
+        req = loaded.requirement
+        if req is None:
+            return
+        evidence = [
+            Evidence(
+                kind="record",
+                source_label=copy.AI_DRAFTS["source_enquiry"].format(ref=req.ref),
+                record_type="requirement",
+                record_id=str(req.id),
+            )
+        ]
+        offers["requirement_id"] = Offer(
+            "requirement_id", str(req.id), 1.0, evidence, display=req.ref
+        )
+        if loaded.customer is not None:
+            cid, name = loaded.customer
+            offers["customer_id"] = Offer(
+                "customer_id", str(cid), 1.0, evidence, display=name or None
+            )
+
+    async def _prices(
+        self, offers: dict[str, Offer], current: dict[str, JsonValue] | None, s: DbSession
+    ) -> list[Gap]:
+        """`unit_price` only from the price list that applies (never from the source)."""
+        lines = sorted(
+            {int(p.split(".")[1]) for p in offers if p.startswith("lines.")},
+        )
+        if not lines:
+            return []
+
+        def value(path: str) -> JsonValue:
+            o = offers.get(path)
+            return o.value if o else checks.lookup(current, path)
+
+        currency = value("currency")
+        incoterm_raw = value("incoterm")
+        incoterm = (
+            IncotermCode(incoterm_raw)
+            if isinstance(incoterm_raw, str) and incoterm_raw in IncotermCode
+            else None
+        )
+        buyer = _uuid(value("customer_id"))
+        service = await self._price_lists(s)
+        gaps: list[Gap] = []
+        for n in lines:
+            price_path = f"lines.{n}.unit_price"
+            if checks.is_filled(current, price_path):
+                continue
+            product_id = _uuid(value(f"lines.{n}.product_id"))
+            if product_id is None:
+                gaps.append(Gap(price_path, "no_list_price"))
+                continue
+            unit = value(f"lines.{n}.unit")
+            try:
+                found = await service.lookup(
+                    PriceLookupQuery(
+                        product_id=product_id,
+                        buyer_id=buyer,
+                        quantity=_decimal(value(f"lines.{n}.quantity")),
+                        unit=unit if isinstance(unit, str) and unit else None,
+                        currency=currency if isinstance(currency, str) and currency else None,
+                        incoterm=incoterm,
+                    )
+                )
+            except AppError:
+                found = None
+            if found is None or found.match is None:
+                gaps.append(Gap(price_path, "no_list_price"))
+                continue
+            self._price_offers(offers, n, found.match)
+        return gaps
+
+    @staticmethod
+    def _price_offers(offers: dict[str, Offer], n: int, match: PriceMatchRead) -> None:
+        product = offers.get(f"lines.{n}.product_id")
+        conf = product.confidence if product else 1.0
+        evidence = [
+            Evidence(
+                kind="record",
+                source_label=copy.AI_DRAFTS["source_price_list"].format(
+                    ref=match.price_list_ref, name=match.price_list_name
+                ),
+                record_type="price_list",
+                record_id=str(match.price_list_id),
+            )
+        ]
+        price = match.unit_price_per_asked_unit or match.unit_price
+        for name, val, display in (
+            ("unit_price", str(price), f"{match.currency} {price.normalize():f}"),
+            (
+                "price_source",
+                PriceSource.PRICE_LIST.value,
+                copy.AI_DRAFTS["price_source_price_list"],
+            ),
+            ("price_source_ref", match.source_ref, None),
+        ):
+            path = f"lines.{n}.{name}"
+            offers[path] = Offer(path, val, conf, list(evidence), display=display)
+
+    # ------------------------------------------------------------ response
+
+    @staticmethod
+    def _missing(
+        spec: KindSpec,
+        gaps: Sequence[Gap],
+        kept: Sequence[Offer],
+        current: dict[str, JsonValue] | None,
+    ) -> list[DraftMissingRead]:
+        offered = {o.path for o in kept}
+        seen: set[str] = set()
+        out: list[DraftMissingRead] = []
+        for g in gaps:
+            path = spec.form_path(g.path)
+            if path in offered or path in seen or checks.is_filled(current, path):
+                continue
+            seen.add(path)
+            out.append(DraftMissingRead(path=path, label=spec.form_label(path), reason=g.reason))
+        return out
+
+    @staticmethod
+    def _field(spec: KindSpec, o: Offer) -> DraftFieldRead:
+        return DraftFieldRead(
+            path=o.path,
+            label=spec.form_label(o.path),
+            value=o.value,
+            display=o.display,
+            confidence=o.confidence,
+            evidence=[
+                DraftEvidenceRead(
+                    kind=e.kind,
+                    message_id=uuid.UUID(e.message_id) if e.message_id else None,
+                    document_id=uuid.UUID(e.document_id) if e.document_id else None,
+                    record_type=e.record_type,
+                    record_id=uuid.UUID(e.record_id) if e.record_id else None,
+                    page=e.page,
+                    bbox=e.bbox,
+                    quote=e.quote,
+                    source_label=e.source_label,
+                )
+                for e in o.evidence
+            ],
+            reasoning=o.reasoning,
+        )
+
+    # ------------------------------------------------------------ outcome
+
+    async def outcome(self, draft_id: uuid.UUID, data: AIDraftOutcome) -> None:
+        async with tenant_session(self._ctx, self._sessions) as s:
+            row = await AIDraftRepository(s).mine(draft_id, self._user_id)
+            if row is None:
+                raise NotFoundError(
+                    copy.AI_DRAFTS["not_found"],
+                    details={"code": "ai_draft_not_found"},
+                    context={"draft_id": str(draft_id)},
+                )
+            if row.status != AIDraftStatus.OFFERED.value:
+                raise _code(ConflictError, "already_decided", "draft_already_decided")
+            kept, changed = data.kept, data.changed
+            valid = (
+                len(set(kept)) == len(kept)
+                and len(set(changed)) == len(changed)
+                and not set(kept) & set(changed)
+                and len(kept) + len(changed) <= row.fields_offered
+                and (data.status == "saved" or not (kept or changed))
+            )
+            if not valid:
+                raise _code(UnprocessableError, "outcome_invalid", "draft_outcome_invalid")
+            row.status = data.status
+            row.fields_kept = len(kept)
+            row.fields_changed = len(changed)
+            row.decided_at = clock.now()
+            await AIDraftRepository(s).flush()
+            await EventRepository(s).append(
+                self._ctx,
+                type="ai_draft.decided",
+                subject_type="ai_draft",
+                subject_id=row.id,
+                payload={
+                    "kind": row.kind,
+                    "status": data.status,
+                    "kept": len(kept),
+                    "changed": len(changed),
+                },
+            )
