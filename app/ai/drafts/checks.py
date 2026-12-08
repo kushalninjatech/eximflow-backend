@@ -366,12 +366,21 @@ _EMAIL_IN_TEXT = re.compile(r"[^@\s<>()\[\]\"',;:]+@[^@\s<>()\[\]\"',;:]+\.[A-Za
 _URL_TRAIL = ".,;:)!?"
 
 
-def stated_facts(text: str) -> list[str]:
-    """The numbers (commas removed), links and e-mail addresses (lower-cased) a text states."""
-    out = [n.replace(",", "") for n in _NUMBER.findall(text)]
-    out.extend(u.lower().rstrip(_URL_TRAIL) for u in _URL.findall(text))
+def stated_numbers(text: str) -> list[str]:
+    """The whole numbers a text states, commas removed (`1,200` -> `1200`; `70%` -> `70`)."""
+    return [n.replace(",", "") for n in _NUMBER.findall(text)]
+
+
+def stated_links(text: str) -> list[str]:
+    """The links and e-mail addresses a text states, lower-cased, trailing punctuation stripped."""
+    out = [u.lower().rstrip(_URL_TRAIL) for u in _URL.findall(text)]
     out.extend(e.lower().rstrip(_URL_TRAIL) for e in _EMAIL_IN_TEXT.findall(text))
     return [f for f in out if f]
+
+
+def stated_facts(text: str) -> list[str]:
+    """The numbers, links and e-mail addresses a text states."""
+    return [*stated_numbers(text), *stated_links(text)]
 
 
 def check_generated(
@@ -382,19 +391,21 @@ def check_generated(
     (`unsupported_fact`): a hallucinated or injected price, quantity, date or link never reaches
     the composer. Mutates `offers`."""
     known = "\n".join([*(b.text for b in blocks), instruction or ""]).casefold()
-    known_numbers = known.replace(",", "")
+    # Numbers compare whole ("7" is not "70%", "2" is not "20 MT"); links and addresses by
+    # containment in the known text.
+    known_numbers = set(stated_numbers(known))
     gaps: list[Gap] = []
     for path, offer in list(offers.items()):
         if has_bank_details(offer.value):
             del offers[path]
             gaps.append(Gap(path, "invalid_value"))
             continue
-        for fact in stated_facts(offer.value):
-            pool = known_numbers if fact[0].isdigit() else known
-            if fact.casefold() not in pool:
-                del offers[path]
-                gaps.append(Gap(path, "unsupported_fact"))
-                break
+        supported = all(n in known_numbers for n in stated_numbers(offer.value)) and all(
+            link in known for link in stated_links(offer.value)
+        )
+        if not supported:
+            del offers[path]
+            gaps.append(Gap(path, "unsupported_fact"))
     return gaps
 
 
@@ -522,5 +533,7 @@ __all__ = [
     "read",
     "read_vision",
     "stated_facts",
+    "stated_links",
+    "stated_numbers",
     "verify",
 ]

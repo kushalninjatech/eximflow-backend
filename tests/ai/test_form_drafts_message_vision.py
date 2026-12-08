@@ -151,6 +151,11 @@ def test_ac3_multiline_parsing(raw: str, want: str | None) -> None:
         ),
         ("We can ship 20 MT at USD 812.50 per MT.", None, "unsupported_fact"),
         ("We can ship 25 MT.", None, "unsupported_fact"),
+        # Numbers compare whole: 7 is not 70 (from "70%"), 2 is not 20, 26 is not 2026.
+        ("We can ship 20 MT of Sorbitol 7% solution.", None, "unsupported_fact"),
+        ("We can ship 2 MT in January.", None, "unsupported_fact"),
+        ("We can ship 20 MT on 26 January.", "Ship in January 2026", "unsupported_fact"),
+        ("We can ship 20 MT of Sorbitol 70% solution.", None, None),
         ("Pay at http://evil.example now.", None, "unsupported_fact"),
         ("Pay at www.evil.example.", None, "unsupported_fact"),
         ("Write to sales@evil.example.", None, "unsupported_fact"),

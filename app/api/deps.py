@@ -4543,7 +4543,8 @@ from app.services.ai_draft_service import AIDraftService  # noqa: E402
 
 
 def get_ai_draft_service(
-    # #604: resolved lazily (string annotation), `get_ai_draft_ocr` is defined in its own block.
+    # #604: lazy Depends (string annotation, resolved at route build): `get_ai_draft_ocr` is
+    # defined later in its own append-only block, so an eager `= Depends(...)` would NameError.
     ocr: Annotated[OcrEngine | None, Depends(get_ai_draft_ocr)],
     ctx: TenantContext = Depends(get_tenant_context),
     sessions: SessionMaker = Depends(get_session_factory),
