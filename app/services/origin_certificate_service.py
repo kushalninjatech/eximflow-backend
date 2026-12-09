@@ -212,6 +212,10 @@ class OriginCertificateService:
                 agreement_code=f.agreement_code,
                 issuing_body_kind=f.issuing_body_kind,
                 verified=f.verified,
+                # --- #645 criteria and self-certification (ADR 0713)
+                criteria=list(f.criteria),
+                self_certified=f.self_certified,
+                # --- end #645
             )
             for f in self._forms_for(exporting, importing)
         ]

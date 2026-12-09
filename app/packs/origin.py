@@ -46,6 +46,15 @@ class OriginFormSpec:
     agreement_code: str | None
     issuing_body_kind: str
     verified: bool
+    # --- #645 form layouts (defaults keep every older spec as it was; checked in _check_layout)
+    boxes: tuple[FormBox, ...] = ()
+    criteria: tuple[str, ...] = ()
+    criterion_for_rule: tuple[tuple[str, str], ...] = ()
+    declaration: str | None = None
+    self_certified: bool = False
+    sources: tuple[str, ...] = ()
+    verify: str | None = None
+    # --- end #645
 
     def __post_init__(self) -> None:
         if not _CODE.match(self.code):
@@ -58,6 +67,7 @@ class OriginFormSpec:
             raise ValueError("a preferential origin form names its trade agreement")
         if self.kind is OriginKind.NON_PREFERENTIAL and self.agreement_code is not None:
             raise ValueError("a non-preferential origin form has no trade agreement")
+        _check_layout(self)  # --- #645
 
 
 class OriginForms(Protocol):
@@ -121,3 +131,89 @@ def find_form(
         ),
         None,
     )
+
+
+# --- #645 form layouts: what a pack's form prints, box by box, and the criteria it accepts
+# (ADR 0713). Generic only: the keys name what a box carries, never a country's form. The spec's
+# new fields sit at the end of `OriginFormSpec` (marked #645); `_check_layout` validates them.
+ORIGIN_BOX_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "exporter",
+        "consignee",
+        "producer",
+        "importer",
+        "transport",
+        "route",
+        "departure_date",
+        "port_of_loading",
+        "port_of_discharge",
+        "official_use",
+        "remarks",
+        "item_no",
+        "marks",
+        "packages_description",
+        "hs_code",
+        "origin_criterion",
+        "quantity_gross_weight",
+        "fob_value",
+        "invoice_number_date",
+        "origin_country",
+        "importing_country",
+        "exporter_declaration",
+        "certification",
+        "third_party_invoicing",
+        "back_to_back",
+        "cumulation",
+    }
+)
+_CRITERION_MAX: Final = 10
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FormBox:
+    """One numbered box of a form: its number and label as the form prints them, and what it
+    carries (`key`, one of `ORIGIN_BOX_KEYS`). `None` prints the box empty, for the exporter to
+    fill by hand or the issuing body to complete."""
+
+    no: str
+    label: str
+    key: str | None = None
+
+    def __post_init__(self) -> None:
+        if not (1 <= len(self.no) <= 6) or not self.no.strip() or self.no != self.no.strip():
+            raise ValueError(f"box number {self.no!r} must be 1-6 characters")
+        if not self.label.strip() or len(self.label) > 300:
+            raise ValueError("a box has a label of 1-300 characters")
+        if self.key is not None and self.key not in ORIGIN_BOX_KEYS:
+            raise ValueError(f"box key {self.key!r} is not one of ORIGIN_BOX_KEYS")
+
+
+def _check_layout(spec: OriginFormSpec) -> None:
+    """The layout rules: unique box numbers, known keys, criteria of 1-10 characters, every
+    mapped rule pointing at one of the form's criteria, and a source behind any layout."""
+    numbers = [b.no for b in spec.boxes]
+    if len(numbers) != len(set(numbers)):
+        raise ValueError(f"origin form {spec.code}: box numbers must be unique")
+    for box in spec.boxes:
+        if box.key is not None and box.key not in ORIGIN_BOX_KEYS:
+            raise ValueError(f"origin form {spec.code}: box key {box.key!r} is not known")
+    for code in spec.criteria:
+        if not code.strip() or len(code) > _CRITERION_MAX:
+            raise ValueError(f"origin form {spec.code}: criterion {code!r} is 1-10 characters")
+    if len(spec.criteria) != len(set(spec.criteria)):
+        raise ValueError(f"origin form {spec.code}: criteria are unique")
+    rules = [rule for rule, _ in spec.criterion_for_rule]
+    if len(rules) != len(set(rules)):
+        raise ValueError(f"origin form {spec.code}: a rule maps to one criterion")
+    for rule, code in spec.criterion_for_rule:
+        if code not in spec.criteria:
+            raise ValueError(
+                f"origin form {spec.code}: rule {rule!r} maps to {code!r}, not a criterion"
+            )
+    if spec.declaration is not None and not spec.declaration.strip():
+        raise ValueError(f"origin form {spec.code}: a declaration is not blank")
+    if (spec.boxes or spec.criteria) and not spec.sources:
+        raise ValueError(f"origin form {spec.code}: boxes or criteria cite a source")
+
+
+# --- end #645
