@@ -93,29 +93,34 @@ class LCBankModule:
     async def _plan(self) -> list[Story] | None:
         """Five unlinked shipments with a value: a, b and the collection prefer shipments whose
         documents are due, c either, d one not yet shipped. None when the workspace has too few."""
+        # The list rows are slim (no `lc_id`, no sales order): a pick reads the full shipment.
         free = [
-            s
-            for _, s in sorted((await self.ctx.refs.shipments()).items())
-            if s["status"] == "open" and s.get("lc_id") is None
+            s for _, s in sorted((await self.ctx.refs.shipments()).items()) if s["status"] == "open"
         ]
-        # Shipments that came from a sales order first: the LC links both.
-        free.sort(key=lambda s: s.get("sales_order_id") is None)
-        if len(free) < 5:
-            return None
         used: set[str] = set()
+        # A rerun picks the same shipments: those already carrying one of our LCs stay free.
+        prefix = f"SYN/{self.ctx.ws.key[:3].upper()}/LC/"
+        ours = {
+            str(lc["id"])
+            for lc in await self._pages("letters-of-credit")
+            if str(lc["lc_number"]).startswith(prefix)
+        }
 
-        def pick(phases: tuple[str, ...]) -> dict[str, Any]:
-            for ship in free:
-                if ship["id"] not in used and ship["phase"] in phases:
-                    used.add(ship["id"])
-                    return ship
-            for ship in free:
-                if ship["id"] not in used:
-                    used.add(ship["id"])
-                    return ship
-            raise RuntimeError("unreachable: five candidates exist")
+        async def pick(phases: tuple[str, ...]) -> dict[str, Any] | None:
+            for wanted in (phases, None):
+                for row in free:
+                    if row["id"] in used or (wanted and row["phase"] not in wanted):
+                        continue
+                    used.add(row["id"])
+                    ship: dict[str, Any] = await self.api.get(f"shipments/{row['id']}")
+                    if str(ship.get("lc_id")) in ours | {"None"} and ship.get("sales_order_id"):
+                        return ship
+            return None
 
-        ships = [pick(LATE), pick(LATE), pick(LATE), pick(EARLY), pick(LATE)]
+        picked = [await pick(p) for p in (LATE, LATE, LATE, EARLY, LATE)]
+        if any(ship is None for ship in picked):
+            return None
+        ships: list[dict[str, Any]] = [ship for ship in picked if ship is not None]
         for ship in ships:
             if not (ship.get("value_amount") and ship.get("value_currency")):
                 lines = await self.api.get(f"shipments/{ship['id']}/lines")
