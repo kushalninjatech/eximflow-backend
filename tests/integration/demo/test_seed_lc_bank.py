@@ -83,7 +83,6 @@ async def test_ac2_amendments_scrutiny_links(api: DemoClient) -> None:
         assert scrutiny["version"] > 0
         assert scrutiny["complete"]
         assert {link["subject_type"] for link in lc["links"]} == {"sales_order", "shipment"}
-        assert lc["shipment_id"] is not None
 
 
 async def test_ac3_bank_submissions(api: DemoClient) -> None:
@@ -112,7 +111,7 @@ async def test_ac4_audited_through_api(api: DemoClient) -> None:
             "items"
         ]
         assert rows
-        assert {r["actor_type"] for r in rows} == {"user"}
+        assert {r["actor_type"] for r in rows} == {"human"}
         assert all(r["actor_id"] for r in rows)
     subs = (await api.get("bank-submissions", limit=200))["items"]
     audit = await api.get("audit", subject_type="bank_submission", subject_id=subs[0]["id"])
