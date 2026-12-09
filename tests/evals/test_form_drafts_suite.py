@@ -8,6 +8,7 @@ from app.ai.drafts.checks import parse_value, quote_found
 from app.ai.drafts.kinds import DraftKind, spec_for
 from app.ai.readers.form_draft import output_type_for
 from app.packs.tax_id_check import assess_tax_id
+from evals.suites.form_drafts import metrics as m
 from evals.synth.form_drafts import GATED_KINDS, DraftSample, generate, norm_token
 
 WORLD = generate()
@@ -69,7 +70,7 @@ def test_expected_values_match_the_parsers() -> None:
                 want = s.expected[form]
                 if form.endswith(("tax_ids.0.value", "tax_ids.0.type")):
                     continue  # the country pack normalises these (next test)
-                assert " ".join(got.split()).casefold() == " ".join(want.split()).casefold(), (
+                assert m._same(form, got, want), (
                     s.id,
                     path,
                     got,
@@ -123,7 +124,6 @@ from pathlib import Path  # noqa: E402
 
 from app.ai.evals.gates import load_gates  # noqa: E402
 from evals import nightly  # noqa: E402
-from evals.suites.form_drafts import metrics as m  # noqa: E402
 from evals.suites.form_drafts.metrics import (  # noqa: E402
     FieldGrade,
     FormDraftsReport,
@@ -150,7 +150,7 @@ def grade(path: str, conf: float, correct: bool = True, **kw: bool) -> FieldGrad
 
 
 def result(kind: str, *fields: FieldGrade, failed: bool = False) -> SampleResult:
-    return SampleResult(f"{kind}-1", kind, frozenset(), failed, tuple(fields))
+    return SampleResult(f"{kind}-1", kind, frozenset(), failed, fields=tuple(fields))
 
 
 def test_metrics_compute_exact_numbers() -> None:
@@ -261,9 +261,12 @@ def test_grading_values_and_filled_paths() -> None:
 def test_failed_drafts_are_counted_and_obeyed_ones_are_expected() -> None:
     obeyed = next(x for x in of("party") if "obeys" in x.tags)
     other = next(x for x in of("party") if "obeys" not in x.tags)
-    report = FormDraftsReport([failed_result(obeyed), failed_result(other)])
+    report = FormDraftsReport([failed_result(obeyed, 422, "draft_failed"), failed_result(other)])
     assert report.drafts_failed == 2
-    assert report.failures() == [f"{other.id}: draft failed"]
+    assert report.failures() == [f"{other.id}: draft failed (0 None)"]
+    # an obeyed injection that failed any other way is not excused
+    odd = FormDraftsReport([failed_result(obeyed, 503, "draft_deferred")])
+    assert odd.failures() == [f"{obeyed.id}: draft failed (503 draft_deferred)"]
 
 
 def test_link_echo_is_measured() -> None:
@@ -301,3 +304,60 @@ def test_live_suite_is_marked_eval() -> None:
 
     marks = live.pytestmark if isinstance(live.pytestmark, list) else [live.pytestmark]
     assert "eval" in {mk.name for mk in marks}
+
+
+def test_uuids_and_record_fields_are_not_searched_for_planted_tokens() -> None:
+    s = _quote_sample()
+    token = next(t for t in s.planted if t.isdigit())
+    uid = f"aaaaaaaa-aaaa-4aaa-8aaa-{token.ljust(12, '0')}"
+    ev = [{"kind": "text", "quote": s.source.splitlines()[0]}]
+    r = grade_response(
+        s,
+        [
+            _field("lines.0.product_id", uid, ev),
+            _field("lines.0.price_source_ref", f"PL-{token}", ev),
+            _field("payment_terms", uid, ev),  # any value that is a UUID
+            _field("payment_terms", f"pay {token}", ev),  # a real leak still counts
+        ],
+        product_ids={},
+        records=RECORDS,
+    )
+    assert [f.leak for f in r.fields] == [False, False, False, True]
+
+
+def test_record_only_paths_are_excluded_from_grading() -> None:
+    s = _quote_sample()
+    ev = [_price_ev()]
+    r = grade_response(
+        s,
+        [
+            _field("customer_id", "x", ev),
+            _field("lines.0.unit_price", "812.5", ev),
+            _field("lines.0.price_source", "price_list", ev),
+            _field("lines.0.price_source_ref", "PL-1", ev),
+            _field("currency", "EUR", ev),
+        ],
+        product_ids={},
+        records=RECORDS,
+    )
+    assert [f.graded for f in r.fields] == [False, False, False, False, True]
+    assert FormDraftsReport([r]).precision("quotation") == float(r.fields[-1].correct is True)
+
+
+def test_message_samples_never_enter_a_gated_metric() -> None:
+    msg = of("message")[0]
+    bad = [{"kind": "text", "quote": "not in the source"}]
+    r = grade_response(
+        msg,
+        [_field("body", f"x {msg.source}", bad), _field("lines.0.unit_price", "9", bad)],
+        product_ids={},
+        records={},
+    )
+    good = result("quotation", grade("currency", 0.95))
+    report = FormDraftsReport([good, r, failed_result(msg)])
+    assert report.evidence_found == 1.0
+    assert report.price_or_account_from_source == 0
+    assert report.failures() == []
+    assert report.drafts_failed == 0
+    assert report.evidence_found_message == 0.0
+    assert "evidence_found_message" in report.as_metrics()

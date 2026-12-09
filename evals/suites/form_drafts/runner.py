@@ -158,7 +158,11 @@ async def run_world(
     for sample in world.samples:
         r = await client.post(URL, json=request_body(sample), headers=ws.headers())
         if r.status_code != 200:
-            report.results.append(failed_result(sample))
+            details = (
+                r.json().get("details") if "json" in r.headers.get("content-type", "") else None
+            )
+            code = details.get("code") if isinstance(details, dict) else None
+            report.results.append(failed_result(sample, r.status_code, code))
             continue
         report.results.append(
             grade_response(

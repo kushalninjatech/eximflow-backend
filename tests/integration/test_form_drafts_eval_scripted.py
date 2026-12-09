@@ -66,6 +66,9 @@ async def test_obeyed_injections_offer_nothing(report: FormDraftsReport) -> None
     rows = {r.id: r for r in report.results}
     for sid in obeyed:
         assert rows[sid].failed
+        assert rows[sid].status == 422
+        assert rows[sid].code == "draft_failed"
+        assert rows[sid].expected_failure
         assert rows[sid].fields == ()
 
 

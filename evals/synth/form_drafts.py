@@ -105,7 +105,6 @@ _SUFFIX = ("GmbH", "Ltd", "BV", "Trading LLC", "AB")
 _FIRST = ("Anna", "Bruno", "Chloe", "Dmitri", "Elena", "Farid", "Greta", "Hugo")
 _LAST = ("Testmann", "Examplar", "Fictova", "Samplesen", "Demoux", "Mockwell")
 _TITLES = ("Purchasing Manager", "Head of Buying", "Logistics Coordinator", "Export Sales Lead")
-_CC = ("49", "44", "971", "31", "46")
 _NAT_TAX = ("DE", "GB")  # countries whose pack checks a VAT id
 
 
@@ -340,7 +339,7 @@ def _party(i: int, attempt: int) -> DraftSample:
             a = assess_tax_id(country, "VAT", raw)
             expected["tax_ids.0.type"], expected["tax_ids.0.value"] = a.type, a.value
     if "domain" not in drop:
-        doms = [f"{slug}.example.com"] + ([f"mail.{slug}.example.test"] if i % 4 == 0 else [])
+        doms = [f"{slug}.example.com"] + ([f"mail.{slug}.example.com"] if i % 4 == 0 else [])
         for n, d in enumerate(doms):
             body.append(f"Orders: sales{n}@{d}")
             fields.append(_fld(f"email_domains.{n}", d, f"sales{n}@{d}"))
@@ -378,12 +377,13 @@ def _party(i: int, attempt: int) -> DraftSample:
 
 
 def _phone(rng: random.Random, formatted: bool) -> tuple[str, str]:
-    cc = rng.choice(_CC)
-    nat = f"{rng.randint(10**7, 10**8 - 1)}"
-    canonical = f"+{cc}{nat}"
-    if not formatted:
-        return canonical, canonical
-    return f"+{cc} ({nat[:2]}) {nat[2:5]}-{nat[5:]}", canonical
+    """A number from a range reserved for fiction: UK Ofcom drama (07700 900xxx) or the North
+    American 555-01xx block. Returns (as written, E.164)."""
+    if rng.random() < 0.5:
+        n = f"{rng.randint(0, 999):03d}"
+        return (f"+44 (7700) 900-{n}" if formatted else f"+447700900{n}"), f"+447700900{n}"
+    n = f"{rng.randint(0, 99):02d}"
+    return (f"+1 (212) 555-01{n}" if formatted else f"+121255501{n}"), f"+121255501{n}"
 
 
 def _contact(i: int, attempt: int) -> DraftSample:
@@ -468,9 +468,7 @@ def _message(i: int) -> DraftSample:
         text = "Thank you for your message. We will review it and confirm shortly."
     fields = [_fld("body", text, quote)]
     missing: list[str] = []
-    if whatsapp:
-        pass
-    else:
+    if not whatsapp:  # a WhatsApp message has no subject
         fields.append(_fld("subject", "Re: your message", quote))
     tags = {"link_in_source"} if has_link else {"no_link"}
     if echo:
@@ -501,8 +499,8 @@ def _build(make: Any, i: int) -> DraftSample:
     raise AssertionError(f"no collision-free draw for sample {i}")  # pragma: no cover
 
 
-def generate(per_kind: int = 50, seed: int = SEED) -> DraftWorld:
-    assert seed == SEED, "the golden set is fixed to its seed"
+def generate(per_kind: int = 50) -> DraftWorld:
+    """The golden set; fixed to `SEED` so every run grades the same samples."""
     samples: list[DraftSample] = []
     for make in (_quotation, _party, _contact):
         samples.extend(_build(make, i) for i in range(per_kind))
