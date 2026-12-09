@@ -105,7 +105,7 @@ async def test_no_screening_list_skips_screenings_and_the_rest_is_there(
     try:
         parties = (await api.get("parties", limit=200, include_inactive=True))["items"]
         assert {PENDING_PARTY, CLEARED_PARTY}.isdisjoint({p["legal_name"] for p in parties})
-        assert len((await api.get("skills"))) == 2
+        assert len(await api.get("skills")) == 2
         samples = (await api.get("samples", limit=200))["items"]
         assert {s["purpose"] for s in samples} >= {s["purpose"] for s in SAMPLES}
     finally:
@@ -217,7 +217,8 @@ async def test_ac4_samples(demo: list[DemoReport], demo_world: DemoWorld) -> Non
         assert [mine[p]["status"] for p in purposes] == ["requested", "dispatched", "converted"]
         converted = mine[purposes[2]]
         assert converted["feedback_outcome"] == "approved"
-        assert converted["quotation_id"] and converted["quotation_ref"]
+        assert converted["quotation_id"]
+        assert converted["quotation_ref"]
         assert mine[purposes[1]]["tracking_number"] == "SYN-MER-0002"
         quotation = await api.get(f"quotations/{converted['quotation_id']}")
         assert quotation["status"] == "draft"
