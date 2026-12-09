@@ -7,6 +7,7 @@ import io
 import json
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -16,8 +17,10 @@ from sqlalchemy import text
 
 from app.api import ratelimits
 from app.clients.ratelimit.fake import MemoryRateLimiter
+from app.core import clock
 from app.core.config import get_settings
 from app.core.constants import ActorType, Role
+from app.core.order_constants import LEAD_RATE_BURST_WINDOW_S
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.services.lead_intake_service import sign
@@ -262,9 +265,15 @@ async def test_ac2_over_the_rate_is_a_429_and_wrong_signatures_count(
     source = await _source(client, ws)
     other = await _source(client, ws)
     bad = "sha256=" + "0" * 64
-    for _ in range(10):  # the burst: 10 in 10 seconds
-        _problem(await _post_lead(client, source, signature=bad), 401)
-    r = await _post_lead(client, source)
+    # The limiter counts in fixed 10-second windows: with the clock running, a slow burst could
+    # straddle two windows and never reach the limit (it did under parallel load, #719). The burst
+    # runs at the start of one window.
+    now = int(clock.now().timestamp())
+    window_start = datetime.fromtimestamp(now - now % LEAD_RATE_BURST_WINDOW_S, UTC)
+    with clock.frozen_at(window_start):
+        for _ in range(10):  # the burst: 10 in 10 seconds
+            _problem(await _post_lead(client, source, signature=bad), 401)
+        r = await _post_lead(client, source)
     _problem(r, 429)
     assert int(r.headers["Retry-After"]) >= 1
     assert await _lead_enquiries(client, ws) == []

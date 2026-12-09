@@ -128,7 +128,13 @@ async def memberships(
 async def membership_audit(sessions: SessionMaker, tenant_id: uuid.UUID) -> list[AuditLog]:
     ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
     async with tenant_session(ctx, sessions) as s:
-        stmt = select(AuditLog).where(AuditLog.subject_type == "membership")
+        # In the order they were written: without ORDER BY the partitioned table may return
+        # them in any order (#719).
+        stmt = (
+            select(AuditLog)
+            .where(AuditLog.subject_type == "membership")
+            .order_by(AuditLog.created_at, AuditLog.id)
+        )
         return list((await s.execute(stmt)).scalars())
 
 
