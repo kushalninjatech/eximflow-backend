@@ -692,7 +692,9 @@ class AIDraftService:
         if Resolver.PRICE_LIST in spec.resolvers:
             gaps.extend(await self._prices(offers, current, s))
         if Resolver.QUOTED_PRICE in spec.resolvers:
-            gaps.extend(await self._prices(offers, current, s, quotation=loaded.order))
+            gaps.extend(
+                await self._prices(offers, current, s, quotation=loaded.order, with_source=False)
+            )
         if Resolver.COST_PRICE in spec.resolvers:
             gaps.extend(self._cost_prices(loaded, offers, current))
         for o in offers.values():
@@ -901,11 +903,11 @@ class AIDraftService:
         s: DbSession,
         *,
         quotation: OrderFacts | None = None,
+        with_source: bool = True,
     ) -> list[Gap]:
         """`unit_price` only from the price list that applies (never from the source). With
         `quotation` (a sales order draft, #96) the quotation's own line price comes first and
         only `unit_price` is offered (an order line has no price source)."""
-        order_kind = quotation is not None
         lines = sorted(
             {int(p.split(".")[1]) for p in offers if p.startswith("lines.")},
         )
@@ -965,7 +967,7 @@ class AIDraftService:
             if found is None or found.match is None:
                 gaps.append(Gap(price_path, "no_list_price"))
                 continue
-            self._price_offers(offers, n, found.match, with_source=not order_kind)
+            self._price_offers(offers, n, found.match, with_source=with_source)
         return gaps
 
     @staticmethod

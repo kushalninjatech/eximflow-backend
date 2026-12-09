@@ -269,6 +269,7 @@ async def test_sales_order_party_subject_and_price_list_fallback() -> None:
     assert Decimal(r.by["lines.0.unit_price"].value) == Decimal("905")
     assert is_record(r.by["lines.0.unit_price"], "price_list")
     assert "lines.0.price_source" not in r.by  # an order line has no price source
+    assert not [p for p in r.missing if "price_source" in p]
     # The model's USD stands without a quotation.
     assert r.by["currency"].value == "USD"
     # No quotation, no list price: missing no_list_price, never the text's 1.10.
@@ -399,9 +400,9 @@ def test_ac3_no_price_from_text(price: Decimal, junk: str, iban: str) -> None:
         fld("bank_account", iban, f"IBAN {iban}"),
         fld("lines.0.product_id", str(ACETONE), "Acetone 99.5%"),
     ]
-    for kind, own, order in (
-        (DraftKind.SALES_ORDER, so_fields()[:1], quotation()),
-        (DraftKind.PURCHASE_ORDER, po_fields()[:1], sales_order()),
+    for kind, order in (
+        (DraftKind.SALES_ORDER, quotation()),
+        (DraftKind.PURCHASE_ORDER, sales_order()),
     ):
         spec = KINDS[kind]
         # The narrowed output refuses each of them outright.
@@ -412,7 +413,7 @@ def test_ac3_no_price_from_text(price: Decimal, junk: str, iban: str) -> None:
         # And a model that names them anyway never gets a value kept.
         reading = checks.read(
             spec,
-            FormDraft.model_validate({"fields": [*forbidden, *own[:0]], "missing": []}),
+            FormDraft.model_validate({"fields": forbidden, "missing": []}),
             [block(text)],
         )
         assert reading.offers == {}

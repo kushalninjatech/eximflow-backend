@@ -172,6 +172,9 @@ offer), validated by `SalesOrderCreate` / `PurchaseOrderCreate`:
 15. **New missing reasons** (append-only): `supplier_required`, `no_cost_price`. The golden set
     gains 50 samples per kind (`FD-S-`, `FD-O-`), both gated; the run has no subjects, so ids
     and prices are graded only for leaks.
+16. **Party subject role.** A `party` subject is used as the buyer or supplier without checking
+    the party's role (customer or supplier); the person reviews the draft and the create schema
+    does not constrain it.
 
 ## Questions answered as reports
 
