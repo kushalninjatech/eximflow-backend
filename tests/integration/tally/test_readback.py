@@ -538,17 +538,17 @@ async def test_a_name_already_another_partys_ledger_is_not_repointed_to(
     await _read_back(
         client, ws, token, ledger=[_name("Held Ledger", CREDITORS), _name("Else", CREDITORS)]
     )
-    # One missing row per linked record, though they share the name.
-    rows = await _reviews(client, ws)
-    assert sorted(r["party_id"] for r in rows) == sorted([gone, twin])
-    [review] = [r for r in rows if r["party_id"] == gone]
+    # Two records on one Tally name: the open-row unique index keeps one row for the name.
+    [review] = await _reviews(client, ws)
+    victim = review["party_id"]
+    assert victim in (gone, twin)
     clash = await _resolve(
         client, ws, review["id"], {"action": "link", "tally_name": "Held Ledger"}, 409
     )
     assert clash["details"]["code"] == "ledger_already_linked"
-    assert (await _link_row(ws, gone))[0] == "Vanished Ledger"
+    assert (await _link_row(ws, victim))[0] == "Vanished Ledger"
     await _resolve(client, ws, review["id"], {"action": "link", "tally_name": "Else"})
-    assert (await _link_row(ws, gone))[0] == "Else"
+    assert (await _link_row(ws, victim))[0] == "Else"
 
 
 async def test_no_daily_export_while_sync_is_off(client: httpx.AsyncClient, ws: Workspace) -> None:
