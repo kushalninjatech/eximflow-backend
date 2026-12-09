@@ -497,6 +497,15 @@ async def get_current_user(
         await record_auth_failure(request, limiter)
         raise
     request.state.current_user = current
+    # --- #714 platform holds (ADR 0704): a held workspace's members reach only the routes that
+    # explain the hold; checked before any permission check.
+    if current.workspace_hold is not None:
+        from app.core.platform_ops_constants import HOLD_ALLOWED_ROUTES
+        from app.services.workspace_hold_service import hold_refusal
+
+        route_name = getattr(request.scope.get("route"), "name", None)
+        if route_name not in HOLD_ALLOWED_ROUTES:
+            raise hold_refusal(current.workspace_hold)
     return current
 
 
@@ -4753,3 +4762,16 @@ def get_alert_feed_service(
 
 
 # --- end #651
+
+
+# --- #714 platform holds (ADR 0704)
+from app.services.workspace_hold_service import WorkspaceHoldService  # noqa: E402
+
+
+def get_workspace_hold_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> WorkspaceHoldService:
+    return WorkspaceHoldService(sessions)
+
+
+# --- end #714

@@ -81,3 +81,32 @@ class ProposalStatus(StrEnum):
     APPLIED = "applied"
     REJECTED = "rejected"
     SUPERSEDED = "superseded"
+
+
+# --- #714 platform holds (ADR 0704)
+from app.core.data_rights_constants import DataRightsTimer  # noqa: E402
+
+
+class PlatformHold(StrEnum):
+    """EximFlow has put the workspace on hold (`tenants.platform_hold`; null = no hold)."""
+
+    PENDING_APPROVAL = "pending_approval"
+    SUSPENDED = "suspended"
+    DECLINED = "declined"
+
+
+# The 403 `details.code` on every tenant route while a hold is on.
+HOLD_ERROR_CODES: Final[dict[PlatformHold, str]] = {
+    hold: f"workspace_{hold.value}" for hold in PlatformHold
+}
+# Routes (by FastAPI route name) a held workspace's members may still call: the app needs them to
+# render the hold screen.
+HOLD_ALLOWED_ROUTES: Final[frozenset[str]] = frozenset({"me", "get_workspace_access"})
+# Timer kinds that still fire while a workspace is on hold: the data-rights purge, so a declined
+# sign-up is deleted on schedule (`DataRightsTimer.PURGE`).
+HOLD_EXEMPT_TIMER_KINDS: Final[frozenset[str]] = frozenset({DataRightsTimer.PURGE.value})
+HOLD_REASON_MAX: Final = 500
+WORKSPACE_ALREADY_HELD_CODE: Final = "workspace_already_held"
+WORKSPACE_NOT_HELD_CODE: Final = "workspace_not_held"
+WORKSPACE_NOT_FOUND_CODE: Final = "workspace_not_found"
+# --- end #714

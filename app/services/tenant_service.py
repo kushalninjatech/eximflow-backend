@@ -92,6 +92,7 @@ class TenantService:
             timezone=user.timezone,
             language=user.locale,
             has_signature=membership is not None and membership.signature_key is not None,
+            workspace_hold=current.workspace_hold,  # --- #714 platform holds
         )
 
     async def get(self) -> TenantRead:
