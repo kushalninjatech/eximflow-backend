@@ -8,34 +8,48 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 from app.packs.in_ import programmes, remittance, tariff
+from app.packs.tariff import RateAdjustment
 
-OFFICIAL = (".gov.in", ".nic.in")
+# Publishers of the instruments themselves: DGFT, the Gazette of India, PIB.
+PUBLISHERS = ("content.dgft.gov.in", "egazette.gov.in", "pib.gov.in")
+# Government mirrors of a DGFT PDF where DGFT has no copy online (APEDA, Department of Commerce).
+MIRRORS = ("apeda.gov.in",)
 
 
-def _official(url: str) -> bool:
-    host = urlparse(url).hostname or ""
-    return url.startswith("https://") and host.endswith(OFFICIAL)
+def _host(url: str) -> str:
+    assert url.startswith("https://"), url
+    return urlparse(url).hostname or ""
 
 
-def test_money_sources_are_official() -> None:
-    replaced = (
-        tariff.NOTIFICATION_60_2025,
+def _halving() -> RateAdjustment:
+    (adjustment,) = (a for a in tariff.DATA.adjustments if a.factor == Decimal("0.5"))
+    return adjustment
+
+
+def test_replaced_sources_come_from_the_publisher() -> None:
+    for url in (
         tariff.CORRIGENDUM_60_2025,
         tariff.NOTIFICATION_66_2025,
-        tariff.CORRIGENDUM_66_2025,
-        tariff.NOTIFICATION_74_2025,
         tariff.NOTIFICATION_10_2025_CHANGES,
         tariff.NOTIFICATION_15_2026_CHANGES,
         programmes.ROSCTL_2026,
-    )
-    for url in replaced:
-        assert _official(url), url
-    (adjustment,) = (a for a in tariff.DATA.adjustments if a.programme == "RODTEP")
-    assert _official(adjustment.source)
+    ):
+        assert _host(url) in PUBLISHERS, url
+    # The 50% limit cites the gazetted corrigendum, not a mirror.
+    assert _host(_halving().source) == "egazette.gov.in"
     assert programmes.ROSCTL_2026 in programmes.ROSCTL.sources
     # Still unverified, with what is open said in the note.
     assert programmes.ROSCTL.verified is False
     assert programmes.ROSCTL.verify
+
+
+def test_sources_without_a_publisher_copy_are_government_mirrors() -> None:
+    for url in (
+        tariff.NOTIFICATION_60_2025,
+        tariff.CORRIGENDUM_66_2025,
+        tariff.NOTIFICATION_74_2025,
+    ):
+        assert _host(url) in MIRRORS, url
 
 
 def test_rodtep_half_rate_ends_when_the_rates_were_restored() -> None:
@@ -50,6 +64,8 @@ def test_rodtep_half_rate_ends_when_the_rates_were_restored() -> None:
     assert first.rate_pct == last.rate_pct == Decimal("0.35")
     assert restored.rate_pct == Decimal("0.7")
     assert restored.verified is True
+    (last_verified,) = rate("29141100", date(2026, 3, 31))
+    assert (last_verified.rate_pct, last_verified.verified) == (Decimal("0.7"), True)
     # Caps halve with the rate inside the window, not after it.
     (lldpe_in,) = rate("39011010", date(2026, 3, 22))
     (lldpe_after,) = rate("39011010", date(2026, 3, 23))
@@ -62,7 +78,7 @@ def test_chapters_1_to_24_keep_the_full_rate_inside_the_window() -> None:
 
 
 def test_the_half_rate_limit_stays_unverified() -> None:
-    (adjustment,) = (a for a in tariff.DATA.adjustments if a.programme == "RODTEP")
+    adjustment = _halving()
     assert adjustment.verified is False
     assert (adjustment.valid_from, adjustment.valid_to) == (date(2026, 2, 23), date(2026, 3, 22))
     assert adjustment.factor == Decimal("0.5")
@@ -82,7 +98,7 @@ def test_rice_lines_renumbered_from_2025_05_01() -> None:
         (first,) = rate(new, date(2025, 5, 1))
         assert first.rate_pct == Decimal("0.9")
         assert first.cap_amount is None
-        assert _official(first.sources[0])
+        assert _host(first.sources[0]) in PUBLISHERS
 
 
 def test_other_sample_lines_keep_their_2024_rates() -> None:
@@ -103,3 +119,17 @@ def test_irm_ad_codes_are_up_to_seven_letters_or_digits() -> None:
         assert not pattern.fullmatch(code), code
     assert pattern.fullmatch("12345678901234")
     assert not pattern.fullmatch("1234567890123")
+
+
+def test_full_rates_from_april_2026_await_confirmation() -> None:
+    """Notification 74/2025-26 is ambiguous ("as applicable on March 31, 2026" vs "in force as on
+    01.03.2026"): from 01.04.2026 the full rate is shown but not costed automatically."""
+    (april,) = tariff.DATA.incentive_rates("29141100", date(2026, 4, 1))
+    assert (april.rate_pct, april.verified) == (Decimal("0.7"), False)
+    assert april.valid_from == date(2026, 4, 1)
+    assert tariff.DATA.costing_rates("29141100", date(2026, 4, 1)) == ()
+    (march,) = tariff.DATA.costing_rates("29141100", date(2026, 3, 31))
+    assert march.rate_pct == Decimal("0.7")
+    # Chapters 1-24 were never halved, so they stay verified.
+    (shrimp,) = tariff.DATA.costing_rates("03061720", date(2026, 12, 1))
+    assert shrimp.verified

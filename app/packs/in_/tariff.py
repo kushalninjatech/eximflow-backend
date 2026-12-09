@@ -23,8 +23,11 @@ with its corrigendum of the same date, restored the rates and caps applicable on
 effect from March 23, 2026", so the limit runs 23.02.2026 to 22.03.2026 (texts read 2026-12-09; a
 customs broker signs off).
 TODO(verify): Notification No. 74/2025-26 dated 31.03.2026 continues the rates "as applicable on
-March 31, 2026" (the restored rates, carried here) but its "Effect" paragraph says "in force as on
-01.03.2026", inside the 50% window; a customs broker confirms which applies from 01.04.2026.
+March 31, 2026" (the restored rates) but its "Effect" paragraph says "in force as on 01.03.2026",
+inside the 50% window; a customs broker confirms which applies from 01.04.2026. Until then the
+full rates from 01.04.2026 outside chapters 1-24 are shown unverified (a factor-1 adjustment), so
+costing asks for a confirmation; 23.03.2026 to 31.03.2026 stays verified (Notification 66 as
+corrected).
 """
 
 from __future__ import annotations
@@ -161,8 +164,22 @@ DATA = TariffData(
             valid_to=date(2026, 3, 22),
             excluded_chapters=frozenset(range(1, 25)),
             note="Limited to 50% of the notified rate and cap from 23.02.2026 to 22.03.2026 (DGFT "
-            "Notification 60/2025-26, restored by Notification 66/2025-26 as corrected).",
-            source=NOTIFICATION_60_2025,
+            "Notification 60/2025-26 and its corrigendum S.O. 1124(E), restored by Notification "
+            "66/2025-26 as corrected).",
+            # Primary: the gazetted corrigendum (S.O. 1124(E)); Notification 66 (DGFT copy) is in
+            # DATA.sources; Notification 60 itself only on the APEDA mirror.
+            source=CORRIGENDUM_60_2025,
+            verified=False,
+        ),
+        RateAdjustment(
+            programme="RODTEP",
+            factor=Decimal(1),
+            valid_from=date(2026, 4, 1),
+            excluded_chapters=frozenset(range(1, 25)),
+            note="Full notified rate and cap from 01.04.2026, awaiting confirmation: Notification "
+            '74/2025-26 says both "as applicable on March 31, 2026" and "in force as on '
+            '01.03.2026" (when the 50% limit applied).',
+            source=NOTIFICATION_74_2025,
             verified=False,
         ),
     ),

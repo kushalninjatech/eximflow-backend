@@ -3795,13 +3795,14 @@ items:
   - id: IN-RODTEP-RATES-APRIL-2026
     country: IN
     topic: RoDTEP rates continued from 01.04.2026
-    assumed: From 01.04.2026 RoDTEP runs at the full (restored) rates and caps, as the body of Notification 74/2025-26 says ("as applicable on March 31, 2026"), not the halved rates in force on 01.03.2026.
+    assumed: From 01.04.2026 RoDTEP runs at the full (restored) rates and caps, as the body of Notification 74/2025-26 says ("as applicable on March 31, 2026"), not the halved rates in force on 01.03.2026; until confirmed, those rates outside chapters 1-24 are shown unverified and costing asks for a confirmation.
     used_in: Incentive rates (product classification, cost sheets) for exports from 01.04.2026.
     why: If the "Effect" paragraph governs, every rate outside chapters 1-24 is overstated by half from 01.04.2026.
     source: "DGFT Notification 74/2025-26 dated 31.03.2026 (APEDA mirror of the DGFT PDF, https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_74.pdf; no DGFT copy found), read 2026-12-09: the body says \"The rates and value caps as notified in Appendix 4R and Appendix 4RE, as applicable on March 31, 2026, shall continue unchanged\" but the \"Effect of this notification\" says \"at the rates and value caps in force as on 01.03.2026\" (inside the 50% window of Notification 60/2025-26). A customs broker confirms which applies."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/tariff.py, text: "Notification No. 74/2025-26 dated 31.03.2026"}
+      - {data: "tariff:IN:adjustment:RODTEP:2026-04-01"}
   # --- end #347
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
