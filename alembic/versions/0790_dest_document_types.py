@@ -45,13 +45,13 @@ VALUES
    ARRAY['document.date', 'goods.description', 'goods.hs_code']::varchar[], '_global',
    'The producing installation''s data on the emissions embedded in CBAM goods, for the EU '
    'importer''s CBAM declaration',
-   362, true),
+   363, true),
   ('UFLPA_TRACE', 'UFLPA supply-chain tracing evidence', 'regulatory', 'supplier', false,
    ARRAY['export', 'import']::varchar[],
    ARRAY['document.date', 'goods.description']::varchar[], '_global',
    'Supply-chain tracing documents showing where the goods and their inputs were made, to rebut '
    'the UFLPA forced-labour presumption at US entry',
-   363, true)
+   364, true)
 ON CONFLICT (code) DO NOTHING
 """
 
