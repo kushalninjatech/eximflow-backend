@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Iterable
 
 import pytest
 
-from app.core.url_guard import UnsafeUrlError, check_outbound_url
+from app.core.url_guard import UnsafeUrlError, check_outbound_url, resolve_outbound_url
 
 PARTNER = "https://partner.example.com/mcp"
 
@@ -111,3 +112,110 @@ def test_ac3_ip_literal_is_not_resolved() -> None:
         raise AssertionError("an IP literal needs no lookup")
 
     assert check_outbound_url("https://93.184.216.34/", resolve=resolve)
+
+
+# Disguised loopback, metadata and internal hosts that a validator sees without DNS (security
+# review of #138). Each is refused with and without a resolver, and the resolver is never asked.
+DISGUISED = [
+    ("https://2130706433/", "invalid"),
+    ("https://0x7f.1/", "invalid"),
+    ("https://0x7f000001/", "invalid"),
+    ("https://017700000001/", "invalid"),
+    ("https://127.1/", "invalid"),
+    ("https://10.1/", "invalid"),
+    ("https://partner.example.123/", "invalid"),
+    ("https://\u24dbocalhost/", "private"),
+    ("https://localhost\u3002/", "private"),
+    ("https://LOCALHOST\uff0e/", "private"),
+    ("https://metadata/", "private"),
+    ("https://metadata./", "private"),
+    ("https://intranet/", "private"),
+    ("https://metadata.google.internal./", "private"),
+    ("https://[::ffff:127.0.0.1]/", "private"),
+    ("https://[::ffff:169.254.169.254]/", "private"),
+    ("https://[::1]/", "private"),
+    ("https://0.0.0.0/", "private"),
+    ("https://169.254.169.254/latest/meta-data/", "private"),
+    ("https://good.com@127.0.0.1/", "credentials"),
+    ("https://a..example.com/", "invalid"),
+    ("https://-bad.example.com/", "invalid"),
+]
+
+
+@pytest.mark.parametrize(("url", "code"), DISGUISED)
+def test_ac3_refuses_disguised_hosts(url: str, code: str) -> None:
+    with pytest.raises(UnsafeUrlError) as caught:
+        check_outbound_url(url)
+    assert caught.value.code == code
+
+    def resolve(host: str) -> Iterable[str]:
+        raise AssertionError(f"{host} must be refused before any lookup")
+
+    with pytest.raises(UnsafeUrlError) as caught:
+        resolve_outbound_url(url, resolver=resolve)
+    assert caught.value.code == code
+
+
+def test_ac3_idna_host_is_normalised_before_lookup() -> None:
+    hosts: list[str] = []
+
+    def resolve(host: str) -> Iterable[str]:
+        hosts.append(host)
+        return ["93.184.216.34"]
+
+    url = "https://B\u00fccher.Example\u3002/mcp"
+    assert check_outbound_url(url) == url
+    assert resolve_outbound_url(url, resolver=resolve)[0] == url
+    assert hosts == ["xn--bcher-kva.example"]
+
+
+def test_ac3_resolve_returns_the_addresses_it_checked() -> None:
+    calls: list[str] = []
+
+    def resolve(host: str) -> Iterable[str]:
+        calls.append(host)
+        return ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"]
+
+    url, addresses = resolve_outbound_url(f"  {PARTNER}  ", resolver=resolve)
+    assert url == PARTNER
+    # Each address once, in the resolver's order; the name was resolved exactly once.
+    assert addresses == (
+        ipaddress.ip_address("93.184.216.34"),
+        ipaddress.ip_address("2606:2800:220:1:248:1893:25c8:1946"),
+    )
+    assert calls == ["partner.example.com"]
+
+
+def test_ac3_resolve_an_ip_literal_returns_it_without_lookup() -> None:
+    def resolve(host: str) -> Iterable[str]:
+        raise AssertionError("an IP literal needs no lookup")
+
+    assert resolve_outbound_url("https://93.184.216.34:8443/a2a", resolver=resolve) == (
+        "https://93.184.216.34:8443/a2a",
+        (ipaddress.ip_address("93.184.216.34"),),
+    )
+
+
+@pytest.mark.parametrize(
+    ("addresses", "code"),
+    [
+        (["10.0.0.5"], "private"),
+        (["93.184.216.34", "127.0.0.1"], "private"),
+        (["::ffff:127.0.0.1"], "private"),
+        (["0.0.0.0"], "private"),  # noqa: S104 - an address the resolver returned
+        (["garbage"], "private"),
+        ([], "unresolved"),
+    ],
+)
+def test_ac3_resolve_refuses_unsafe_answers(addresses: list[str], code: str) -> None:
+    with pytest.raises(UnsafeUrlError) as caught:
+        resolve_outbound_url(PARTNER, resolver=lambda host: addresses)
+    assert caught.value.code == code
+
+
+def test_ac3_resolve_allow_private_for_development() -> None:
+    url, addresses = resolve_outbound_url(
+        "http://localhost:8080/mcp", resolver=lambda host: ["127.0.0.1"], allow_private=True
+    )
+    assert url == "http://localhost:8080/mcp"
+    assert addresses == (ipaddress.ip_address("127.0.0.1"),)
