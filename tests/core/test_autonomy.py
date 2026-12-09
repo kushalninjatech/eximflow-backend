@@ -96,6 +96,10 @@ def test_never_automatic_set_is_exactly_the_brief() -> None:
         # Submitting an LC application commits the credit line (ADR 0397, #349).
         "submit_lc_application",
         "accept_lc_discrepancies",  # Waiving discrepant LC documents commits payment (#350).
+        # A booking request commits freight; confirming a party's AI system address decides who
+        # we exchange data with (ADR 0268, #138).
+        "submit_booking_request",
+        "verify_agent_endpoint",
     }
 
 
