@@ -449,8 +449,8 @@ def _customs_reading(
     d.add("Currency", "invoice.currency", m.currency)
     d.add("Invoice total", "invoice.amount", f"{m.currency} {money(m.total_amount)}")
     d.add("Terms of delivery", "incoterm", m.incoterm)
-    d.add("FOB value", "customs.value", f"{m.currency} {money(m.total_amount)}")
-    d.add("FOB (INR)", "customs.value_local", lakh(m.total_amount * c.exchange_rate))
+    d.add("Invoice value", "customs.value", f"{m.currency} {money(m.total_amount)}")
+    d.add("Invoice value (INR)", "customs.value_local", lakh(m.total_amount * c.exchange_rate))
     d.add("Exchange rate", "customs.exchange_rate", str(c.exchange_rate))
     d.add("Exporter", "shipper.name", m.shipper.name)
     d.add("IEC", "shipper.customs_id", c.iec)
@@ -485,7 +485,7 @@ def _customs_reading(
             money(ln.amount),
             claim.scheme_code,
             lakh(claim.duty_remission_amount),
-            lakh(claim.drawback_amount),
+            lakh(claim.drawback_amount) if claim.scheme_code == "19" else "",
             claim.drawback_serial_no,
         ]
         for ln, claim in zip(m.lines, c.claims, strict=True)

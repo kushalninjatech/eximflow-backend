@@ -258,29 +258,33 @@ def make_export_customs(seed: int, lines: tuple[Line, ...]) -> ExportCustoms:
     )
     body = rng.choice(_GST_STATES) + pan + str(rng.randint(1, 9)) + "Z"
     gstin = body + luhn_check_char(body, ALNUM36)
-    claims = tuple(
-        LineClaim(
-            scheme_code=rng.choice(("19", "60")),
-            duty_remission_amount=(Decimal(rng.randint(50000, 400000)) / 100).quantize(
-                Decimal("0.01")
-            ),
-            drawback_amount=(Decimal(rng.randint(30000, 250000)) / 100).quantize(Decimal("0.01")),
-            drawback_serial_no=f"{rng.randint(100, 9999):04d}{rng.choice('ABC')}",
+    exchange_rate = (
+        Decimal(rng.randint(8000, 9400)) / 100
+        if rng.random() < 0.5
+        else Decimal(rng.randint(80000, 94000)) / 1000
+    ).quantize(Decimal("0.001") if rng.random() < 0.5 else Decimal("0.01"))
+    cents = Decimal("0.01")
+    claims = []
+    for ln in lines:
+        scheme = rng.choice(("19", "60"))
+        inr = ln.amount * exchange_rate  # a small rate of the item's INR value, never above it
+        remission = (inr * Decimal(rng.randint(5, 40)) / 1000).quantize(cents)  # 0.5-4.0 %
+        drawback = (inr * Decimal(rng.randint(2, 20)) / 1000).quantize(cents)  # 0.2-2.0 %
+        serial = f"{rng.randint(100, 9999):04d}{rng.choice('ABC')}"
+        # Scheme 60 is RoDTEP only: no drawback amount or serial number.
+        claims.append(
+            LineClaim(scheme, remission, drawback, serial)
+            if scheme == "19"
+            else LineClaim(scheme, remission, Decimal("0.00"), "")
         )
-        for _ in lines
-    )
     return ExportCustoms(
         iec=pan,
         gstin=gstin,
         ad_code=f"0{rng.randint(10, 99)}{rng.randint(0, 10**11 - 1):011d}",
-        exchange_rate=(
-            Decimal(rng.randint(8000, 9400)) / 100
-            if rng.random() < 0.5
-            else Decimal(rng.randint(80000, 94000)) / 1000
-        ).quantize(Decimal("0.001") if rng.random() < 0.5 else Decimal("0.01")),
+        exchange_rate=exchange_rate,
         export_tax_basis=rng.choice(("LUT", "IGST PAID")),
         shipping_bill_number=f"{rng.randint(1000000, 9999999)}",
-        claims=claims,
+        claims=tuple(claims),
     )
 
 

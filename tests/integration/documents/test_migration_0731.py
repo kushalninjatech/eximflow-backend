@@ -3,7 +3,7 @@ declaration are read in full.
 
 Reference data only: the 14 new canonical fields hold the agreed attributes, both document types
 expect the shared list (as the extraction service's registry sees it), downgrade restores both
-lists and removes the new keys (a key a `document_fields` row uses stays), upgrade is idempotent,
+lists and removes the new keys (a key a `document_fields` row uses stays), the upgrade statements are re-runnable (ON CONFLICT DO NOTHING),
 and Document reading stores the new keys for review with evidence.
 """
 
@@ -29,6 +29,7 @@ from app.core.tenancy import TenantContext
 from app.repositories.document import document_scope
 from app.services.extraction_service import load_registry
 from evals.suites.extraction.runner import ScriptedProviders
+from evals.synth.documents import lakh
 from evals.synth.generate import generate_shipment
 from evals.synth.master import make_master
 from tests.integration.conftest import Workspace
@@ -91,15 +92,7 @@ EXPECTED = [
     "line.description", "line.hs_code", "line.quantity", "line.amount", "line.scheme_code",
     "line.duty_remission_amount", "line.drawback_amount", "line.drawback_serial_no",
 ]  # fmt: skip
-BEFORE = {
-    "CUSTOMS_CHECKLIST": [
-        "customs.declaration_number", "invoice.number", "invoice.amount", "invoice.currency",
-        "goods.hs_code", "goods.packages_count", "goods.gross_weight_kg",
-    ],
-    "EXPORT_DECL": [
-        "customs.declaration_number", "invoice.number", "goods.description", "goods.hs_code",
-    ],
-}  # fmt: skip
+TYPES = ("CUSTOMS_CHECKLIST", "EXPORT_DECL")
 
 FIELD_SQL = (
     "SELECT key, label, data_type, normalizer, master_source, field_group, is_row_field,"
@@ -127,7 +120,7 @@ async def test_expected_fields_both_types(ws: Workspace) -> None:
     ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
     async with document_scope(ws.sessions)(ctx) as repos:
         registry = await load_registry(repos)
-    for code in BEFORE:
+    for code in TYPES:
         assert [f.key for f in registry.fields_for(code)] == EXPECTED, code
         assert list(registry.types[code].expected_fields) == EXPECTED
 
@@ -162,24 +155,24 @@ def _present(url: str) -> set[str]:
 
 
 def test_downgrade_restores_lists(empty_db: Config) -> None:
+    """`empty_db` is a database of its own (never the shared test DB), so it may round-trip."""
     url = _url(empty_db)
     assert PARENT is not None
-    command.upgrade(empty_db, REVISION)
-    assert _lists(url) == {"CUSTOMS_CHECKLIST": EXPECTED, "EXPORT_DECL": EXPECTED}
-    assert _present(url) == set(NEW_FIELDS)
-
-    command.downgrade(empty_db, PARENT)
-    assert _lists(url) == BEFORE
+    command.upgrade(empty_db, PARENT)
+    before = _lists(url)  # what the parent leaves, read from the database
+    assert set(before) == set(TYPES)
     assert _present(url) == set()
 
     command.upgrade(empty_db, REVISION)
+    assert _lists(url) == {"CUSTOMS_CHECKLIST": EXPECTED, "EXPORT_DECL": EXPECTED}
+    assert _present(url) == set(NEW_FIELDS)
+
+    command.downgrade(empty_db, PARENT)
+    assert _lists(url) == before
+    assert _present(url) == set()
+
     command.upgrade(empty_db, "head")
     assert _lists(url) == {"CUSTOMS_CHECKLIST": EXPECTED, "EXPORT_DECL": EXPECTED}
-    # Idempotent: running the upgrade statements again changes nothing.
-    command.downgrade(empty_db, PARENT)
-    command.upgrade(empty_db, REVISION)
-    assert _present(url) == set(NEW_FIELDS)
-    command.upgrade(empty_db, "head")
 
 
 TENANT = "000000000000000000000000000007a1"
@@ -206,6 +199,8 @@ SEED_FIELD = (
 def test_downgrade_keeps_used_keys(empty_db: Config) -> None:
     url = _url(empty_db)
     assert PARENT is not None
+    command.upgrade(empty_db, PARENT)
+    before = _lists(url)
     command.upgrade(empty_db, REVISION)
     superuser = make_url(url).set(username="postgres", password="postgres")
     admin = superuser.render_as_string(hide_password=False)
@@ -214,7 +209,7 @@ def test_downgrade_keeps_used_keys(empty_db: Config) -> None:
     asyncio.run(_run(admin, SEED_FIELD, t=TENANT, d=DOCUMENT))
 
     command.downgrade(empty_db, PARENT)  # still succeeds
-    assert _lists(url) == BEFORE
+    assert _lists(url) == before
     assert _present(url) == {"shipper.customs_id"}  # the used key stays, the rest go
 
     command.upgrade(empty_db, REVISION)
@@ -271,7 +266,7 @@ async def test_checklist_fields_are_read_for_review(
     assert master is not None
     assert iec["value"] == master.iec
     assert rate["normalized"] == format(master.exchange_rate.normalize(), "f")
-    assert len(remission) == 2
+    assert [f["value"] for f in remission] == [lakh(c.duty_remission_amount) for c in master.claims]
     for f in (iec, rate, *remission):
         assert f["status"] == "needs_review"  # no threshold rows: a person confirms
         assert f["evidence"]

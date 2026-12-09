@@ -148,3 +148,24 @@ async def test_quotes_in_text(kind: str) -> None:
         for t in doc.truth():
             assert t.value in t.quote
             assert any(find_evidence(t.quote, words) for words in pages), (kind, t.key, t.quote)  # type: ignore[arg-type]
+
+
+def test_claims_are_small_shares_and_scheme_60_has_no_drawback() -> None:
+    seen = set()
+    for m in _masters():
+        c = m.customs
+        if c is None:
+            continue
+        for ln, claim in zip(m.lines, c.claims, strict=True):
+            inr = ln.amount * c.exchange_rate
+            assert 0 < claim.duty_remission_amount < inr
+            assert claim.drawback_amount < inr
+            seen.add(claim.scheme_code)
+            if claim.scheme_code == "60":
+                assert claim.drawback_amount == 0
+                assert claim.drawback_serial_no == ""
+        keys = [t.key for t in build(m, "EXPORT_DECL", random.Random(1)).truth()]
+        n60 = sum(1 for claim in c.claims if claim.scheme_code == "60")
+        assert keys.count("line.drawback_amount") == len(c.claims) - n60
+        assert keys.count("line.drawback_serial_no") == len(c.claims) - n60
+    assert seen == {"19", "60"}
