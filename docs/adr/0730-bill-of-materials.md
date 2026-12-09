@@ -33,9 +33,10 @@ and stays separate.
    exists (428 without it, 412 when stale). The first `PUT` accepts a missing `If-Match`; one sent
    when no BOM is active is stale (412). The parent product row is locked for a write, and the
    unique indexes are the backstop (a lost race answers 412).
-   A save also takes a transaction-scoped advisory lock per workspace (`bom:<tenant_id>`) before
-   the cycle walk, so two concurrent saves that would close a cycle together (`A {B}` and
-   `B {A}`) run one after the other and the second is refused with `bom_cycle`.
+   A save first takes a transaction-scoped advisory lock per workspace (`bom:<tenant_id>`),
+   before any row lock (the lines' foreign keys share-lock component products), so two
+   concurrent saves that would close a cycle together (`A {B}` and `B {A}`) run one after the
+   other and the second is refused with `bom_cycle`.
 6. **Permissions:** read `master:read`, write `master:write`, like products.
 7. **Audit and events:** subject `product` (the parent). `PUT` → audit `update` + event
    `product.bom_revised` `{product_id, bom_id, revision, previous_bom_id}`; `DELETE` → audit
