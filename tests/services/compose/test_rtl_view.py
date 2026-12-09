@@ -49,6 +49,10 @@ ENGLISH_SNAPSHOT = {
     # --- #274 (new type: no earlier output to keep)
     "CLP": "bf7f8325e04468f25a88912adee65ea7b777ffc91d2b9cf959f44f8544e94373",
     "LABELS": "eac0ad34f1d9236e90b3ca9984b055639eeffa4d7b2ebbe4cf5660f5b5f858df",
+    "CUSTOMS_INV": "e9876616e5a7563a4d69ddfdc1759d1e4a9040deb8cd53a55aa2c5cf40e2b98d",
+    "SLI": "21d30a83030edd2d243f039a1f959380e6eae550240d9ef94a93127dda86a3a8",
+    "NON_HAZ": "fd72114e9f52acec40a465e5b374ca21e84eae5100d5757e31c62cab6c192698",
+    "NWPD": "c93d7fb54d88e9185c54645ae11abb9106a8ec37278927ad2653e80bbcd1cb68",
 }
 
 
