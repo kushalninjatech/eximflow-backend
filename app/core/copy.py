@@ -8953,3 +8953,10 @@ GOV_FILE_EVENTS: Final[dict[str, str]] = {
     "gov_file.imported": "Government response file imported",
 }
 # --- end #339
+
+# --- #168 platform operators (ADR 0269): the `/ops/v1` refusals
+OPS: Final[dict[str, str]] = {
+    "operator_only": "This area is for EximFlow staff only.",
+    "step_up_required": "Confirm it's you with your second factor to continue.",
+}
+# --- end #168

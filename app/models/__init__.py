@@ -792,3 +792,24 @@ from app.models.gov_file import GovFileRun  # noqa: E402
 
 __all__ += ["GovFileRun"]
 # --- end #339
+# --- #168 platform operators (ADR 0269)
+from app.models.platform_ops import (  # noqa: E402
+    OpsAudit,
+    PackChangeProposal,
+    PackUpdate,
+    PlatformOperator,
+    PublishedAIMetric,
+    RegSnapshot,
+    RegSource,
+)
+
+__all__ += [
+    "OpsAudit",
+    "PackChangeProposal",
+    "PackUpdate",
+    "PlatformOperator",
+    "PublishedAIMetric",
+    "RegSnapshot",
+    "RegSource",
+]
+# --- end #168
