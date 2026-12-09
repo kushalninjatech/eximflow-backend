@@ -1,0 +1,37 @@
+{# --- #678 wood packaging declaration (ADR 0710): no wood packaging, or wood treated and marked
+   to ISPM 15. The statement follows the shipment's packing material. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{% if wood_packaging.statement == "ispm15_treated" %}{{ t.nwpd.heading_ispm15 }}{% else %}{{ t.nwpd.heading_no_wood }}{% endif %}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.transport.booking_no }}</th><td>{{ transport.booking_number }}</td><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td></tr>
+  <tr><th>{{ t.parties.shipper }}</th><td>{{ m.f("seller.name", seller.name) }}</td><th>{{ t.parties.consignee }}</th><td>{{ m.block("consignee.text", consignee.lines) }}</td></tr>
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th>{{ t.transport.pod }}</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }}{% endif %}</td></tr>{% endif %}
+</table>
+<p>{{ m.f("goods.description", goods.description) }}</p>
+<table class="grid">
+  <tr><th>#</th><th>{{ t.goods.description }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
+  {% for l in lines %}
+  <tr><td>{{ l.no }}</td><td>{{ l.description }}</td><td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.gross_weight }}</td><td>{{ l.weight_unit }}</td></tr>
+  {% endfor %}
+</table>
+{% if containers %}
+<table class="grid" style="margin-top:3mm">
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th></tr>
+  {% for c in containers %}<tr><td>{{ c.number }}</td><td>{{ c.size_type }}</td><td>{{ c.seals }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% if wood_packaging.statement == "ispm15_treated" %}
+<p class="declaration">{{ t.nwpd.statement_ispm15 }}</p>
+<table class="meta">
+  <tr><th>{{ t.nwpd.treatment }}</th><td>{{ wood_packaging.treatment }}</td></tr>
+  <tr><th>{{ t.nwpd.mark_country }}</th><td>{{ wood_packaging.mark_country }}</td></tr>
+  <tr><th>{{ t.nwpd.mark_producer }}</th><td>{{ wood_packaging.mark_producer }}</td></tr>
+</table>
+{% else %}
+<p class="declaration">{{ t.nwpd.statement_no_wood }}</p>
+{% endif %}
+{{ m.signature(seller, signatory) }}
+{% endblock %}

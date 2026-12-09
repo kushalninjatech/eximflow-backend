@@ -114,6 +114,14 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.COA: "certificate_of_analysis",
     ComposeDocType.CLP: "container_load_plan",  # --- #274
     ComposeDocType.LABELS: "package_labels",  # --- #324
+    # --- #646 customs invoice and SLI
+    ComposeDocType.CUSTOMS_INV: "customs_invoice",
+    ComposeDocType.SLI: "shipper_letter_of_instruction",
+    # --- end #646
+    # --- #678 shipper declarations
+    ComposeDocType.NON_HAZ: "non_hazardous_declaration",
+    ComposeDocType.NWPD: "wood_packaging_declaration",
+    # --- end #678 shipper declarations
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
