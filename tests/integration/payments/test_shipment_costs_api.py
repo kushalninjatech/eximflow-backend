@@ -524,7 +524,7 @@ async def test_goods_bills_of_the_purchase_orders_behind_the_lines_are_apportion
     second = one(await costs(client, w.s2, ws.headers()), "product_cost")
     assert first["actual"] == {"amount": "600.0000", "currency": "USD"}
     assert second["actual"] == {"amount": "400.0000", "currency": "USD"}
-    assert first["description"].startswith("Goods (PO-")
+    assert first["description"].startswith("Goods (PO/")
     assert (first["source_ref"], first["vendor_bill_id"]) == (made["ref"], made["id"])
     assert first["id"] == made["lines"][0]["id"]
     assert first["costed"] is not None  # same currency as the sheet: one row to compare
