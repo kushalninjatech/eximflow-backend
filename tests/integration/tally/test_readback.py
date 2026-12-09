@@ -12,7 +12,7 @@ import pytest
 
 from app.core.constants import Role
 from tests.integration.conftest import Workspace
-from tests.integration.payments.support import API, customer, invoice, post, sales_order
+from tests.integration.payments.support import API, FX, customer, invoice, post, sales_order
 from tests.integration.tally.support import (
     BRIDGE,
     TALLY,
@@ -148,6 +148,8 @@ async def _has_link(ws: Workspace, party_id: str) -> bool:
 
 async def test_guid_rename_follows_the_ledger(client: httpx.AsyncClient, ws: Workspace) -> None:
     token = await ready(client, ws)
+    rate = {"base": "USD", "quote": "INR", "rate_date": "2026-11-19", "rate": "84.25"}
+    await post(client, FX, {**rate, "source": "reference"}, ws.headers())
     cust = await customer(client, ws)
     so = await sales_order(client, ws, cust)
     await invoice(client, ws, so["id"], issue_date="2026-11-20")

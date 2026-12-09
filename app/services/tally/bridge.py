@@ -282,12 +282,13 @@ class TallyBridgeService:
         settings = await self._r.settings.current()
         company = settings.company_name if settings and settings.company_name else None
         await self.expire_leases()
-        now = clock.now()
         # --- #675 tally read-back: names are re-read once a day while sync is on (an open export
-        # is reused, so asking on every poll is harmless).
-        if mapping is not None and _masters_due(settings, now):
+        # is reused, so asking on every poll is harmless). Before `now` is taken, so the export
+        # just queued is already due when candidates are claimed.
+        if mapping is not None and _masters_due(settings, clock.now()):
             await self._engine.ensure_export()
         # --- end #675
+        now = clock.now()
         size = min(limit or self._settings.max_items, self._settings.max_items)
         kinds = None if mapping is not None else [SyncKind.EXPORT_MASTERS.value]
         candidates = await self._r.items.claim_candidates(

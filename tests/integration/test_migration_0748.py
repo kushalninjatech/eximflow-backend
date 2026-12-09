@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -140,7 +141,7 @@ def _review(dsn: str, tenant: uuid.UUID, **overrides: Any) -> None:
         dsn,
         "INSERT INTO tally_master_reviews (id, tenant_id, kind, reason, tally_name, candidates,"
         " status, resolved_at) VALUES (gen_random_uuid(), :t, :kind, :reason, :name,"
-        " CAST('[]' AS jsonb), :status, CAST(:resolved AS timestamptz))",
+        " CAST('[]' AS jsonb), :status, :resolved)",
         tenant,
         t=tenant,
         **values,
@@ -213,12 +214,12 @@ def test_round_trip(empty_db: Config) -> None:
     with pytest.raises(DBAPIError):  # one open row per kind, reason and name
         _review(dsn, TENANT_A)
     # Closed rows are not held to it, and the same name in another workspace is free.
-    _review(dsn, TENANT_A, status="ignored", resolved="2026-12-10T00:00:00Z")
+    _review(dsn, TENANT_A, status="ignored", resolved=datetime(2026, 12, 10, tzinfo=UTC))
     _review(dsn, TENANT_B)
     with pytest.raises(DBAPIError):  # only ledgers and stock items
         _review(dsn, TENANT_A, kind="group", name="G")
     with pytest.raises(DBAPIError):  # open rows have no resolution time...
-        _review(dsn, TENANT_A, name="N1", resolved="2026-12-10T00:00:00Z")
+        _review(dsn, TENANT_A, name="N1", resolved=datetime(2026, 12, 10, tzinfo=UTC))
     with pytest.raises(DBAPIError):  # ...closed rows have one
         _review(dsn, TENANT_A, name="N2", status="linked")
     with pytest.raises(DBAPIError):
