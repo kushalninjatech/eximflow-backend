@@ -26,7 +26,8 @@ slug=$(git rev-parse --abbrev-ref HEAD | tr '/' '-')
 gate="gate/${slug}-${sha:0:7}-$(date +%s)"
 commit=$(git commit-tree "HEAD^{tree}" -p HEAD -m "gate: ${args}")
 
-git push -q origin "${commit}:refs/heads/${gate}"
+# GitHub answers every new branch with a "create a pull request" hint on stderr: drop that, keep real errors.
+git push -q origin "${commit}:refs/heads/${gate}" 2> >(grep -v '^remote:' >&2)
 trap 'git push -q origin --delete "$gate" >/dev/null 2>&1 || true' EXIT
 
 id=""
