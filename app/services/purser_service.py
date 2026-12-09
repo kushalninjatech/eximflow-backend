@@ -108,7 +108,11 @@ class _Prepared:
 
 def human_ctx(user: CurrentUser) -> TenantContext:
     return TenantContext(
-        tenant_id=user.tenant_id, actor_type=ActorType.HUMAN, actor_id=user.user_id
+        tenant_id=user.tenant_id,
+        actor_type=ActorType.HUMAN,
+        actor_id=user.user_id,
+        entity_id=user.entity_id,
+        entity_scope=user.entity_ids,
     )
 
 

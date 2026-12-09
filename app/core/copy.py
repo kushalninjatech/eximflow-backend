@@ -8751,3 +8751,15 @@ PURSER.update(
     }
 )
 # --- end #600
+
+
+# --- #613 Purser entity scope
+PURSER_NOT_AVAILABLE.update(
+    {
+        "approvals_all_entities": (
+            "Pending approvals are counted across every legal entity, so this figure isn't "
+            "available to members limited to some entities."
+        ),
+    }
+)
+# --- end #613
