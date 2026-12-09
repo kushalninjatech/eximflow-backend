@@ -221,6 +221,8 @@ class ShipmentFacts:
     destination_country: str | None
     lc_id: uuid.UUID | None
     status: str
+    # The legal entity the shipment belongs to (ADR 0130).
+    entity_id: uuid.UUID | None = None
 
 
 class CustomsLookupRepository:
@@ -238,6 +240,7 @@ class CustomsLookupRepository:
             Shipment.destination_country,
             Shipment.lc_id,
             Shipment.status,
+            Shipment.entity_id,
         ).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))
         row = (await self.db.execute(stmt)).one_or_none()
         return ShipmentFacts(*row) if row is not None else None
