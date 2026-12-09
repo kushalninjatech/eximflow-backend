@@ -9132,7 +9132,6 @@ DOCUMENT_TYPES.update({"CUSTOMS_INV": "Customs invoice", "SLI": "Shipper's lette
 # --- end #646
 
 
-
 # --- #702 checklist correction note
 CUSTOMS["correction_note_summary"] = "Corrections to the customs checklist v{version} for {ref}"
 CUSTOMS["correction_note_greeting"] = "Dear {name},"
