@@ -13,10 +13,15 @@ RoDTEP rates. A verified sample of Appendix 4R "RoDTEP Schedule for DTA Exports 
 TODO(verify): DGFT re-aligned the schedule with the Customs Tariff from 01.05.2025 (Notification
 No. 10/2025-26) and from 01.05.2026 (Notification No. 15 dated 30.04.2026); confirm these items and
 rates against the current Appendix 4R and load the full schedule.
-TODO(verify): Notification No. 60/2025-26 dated 23.02.2026 (corrigendum 24.02.2026) limits RoDTEP
-to 50% of the notified rates and caps for items outside ITC-HS chapters 1-24 (reported by EY's
-tax alert of 25.02.2026; the effective date assumed here is the notification date). Confirm
-against the DGFT notification.
+TODO(verify): Notification No. 60/2025-26 dated 23.02.2026 limited RoDTEP "with immediate effect"
+to 50% of the notified rates and value caps; its corrigendum of 24.02.2026 (S.O. 1124(E)) kept
+ITC-HS chapters 01 to 24 at the full rate. Notification No. 66/2025-26 dated 23.03.2026, as read
+with its corrigendum of the same date, restored the rates and caps applicable on 22.02.2026 "with
+effect from March 23, 2026", so the limit runs 23.02.2026 to 22.03.2026 (texts read 2026-12-09; a
+customs broker signs off).
+TODO(verify): Notification No. 74/2025-26 dated 31.03.2026 continues the rates "as applicable on
+March 31, 2026" (the restored rates, carried here) but its "Effect" paragraph says "in force as on
+01.03.2026", inside the 50% window; a customs broker confirms which applies from 01.04.2026.
 """
 
 from __future__ import annotations
@@ -28,9 +33,22 @@ from app.packs.tariff import ExportPolicy, IncentiveRate, RateAdjustment, Tariff
 
 FTP_2_01 = "https://content.dgft.gov.in/Website/Chapter_2_Revised_FTP_v1.2.2.pdf"
 APPENDIX_4R_2024 = "https://content.dgft.gov.in/Website/Appendix+4R+wef+10th+October+2024.pdf"
+# DGFT has no published copy of Notification 60 found; this is the APEDA (Department of Commerce)
+# mirror of the DGFT PDF.
 NOTIFICATION_60_2025 = (
-    "https://www.ey.com/en_in/technical/alerts-hub/2026/02/"
-    "dgft-restricts-rodtep-benefits-to-50pc-of-notified-rates-and-value-caps-on-exported-products"
+    "https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_60.pdf"
+)
+CORRIGENDUM_60_2025 = "https://egazette.gov.in/WriteReadData/2026/270629.pdf"
+NOTIFICATION_66_2025 = (
+    "https://content.dgft.gov.in/Website/dgftprod/1ffbd2bf-78ce-4d6e-8a59-5c0d16fdb1d0/"
+    "Notification%2066%20English_0001.pdf"
+)
+# The corrigendum to Notification 66 (page 2), APEDA mirror; no DGFT copy found.
+CORRIGENDUM_66_2025 = (
+    "https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_66.pdf"
+)
+NOTIFICATION_74_2025 = (
+    "https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_74.pdf"
 )
 _FROM = date(2024, 10, 10)
 
@@ -102,8 +120,10 @@ DATA = TariffData(
             programme="RODTEP",
             factor=Decimal("0.5"),
             valid_from=date(2026, 2, 23),
+            valid_to=date(2026, 3, 22),
             excluded_chapters=frozenset(range(1, 25)),
-            note="Limited to 50% of the notified rate and cap (DGFT Notification 60/2025-26).",
+            note="Limited to 50% of the notified rate and cap from 23.02.2026 to 22.03.2026 (DGFT "
+            "Notification 60/2025-26, restored by Notification 66/2025-26 as corrected).",
             source=NOTIFICATION_60_2025,
             verified=False,
         ),
@@ -112,5 +132,13 @@ DATA = TariffData(
         "Rates are a % of the FOB value; a cap limits the amount per unit of quantity.",
         "Export policy: confirm restricted, prohibited and STE items in ITC(HS) Schedule 2.",
     ),
-    sources=(FTP_2_01, APPENDIX_4R_2024, NOTIFICATION_60_2025),
+    sources=(
+        FTP_2_01,
+        APPENDIX_4R_2024,
+        NOTIFICATION_60_2025,
+        CORRIGENDUM_60_2025,
+        NOTIFICATION_66_2025,
+        CORRIGENDUM_66_2025,
+        NOTIFICATION_74_2025,
+    ),
 )

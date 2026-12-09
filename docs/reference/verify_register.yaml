@@ -176,10 +176,10 @@ items:
   - id: IN-RODTEP-50-PERCENT
     country: IN
     topic: RoDTEP limited to 50% outside chapters 1-24
-    assumed: From 23-02-2026 RoDTEP is 50% of the notified rate and cap outside chapters 1-24 (from EY's alert, not the notification).
+    assumed: From 23-02-2026 to 22-03-2026 RoDTEP is 50% of the notified rate and cap outside chapters 1-24; the rates and caps of 22-02-2026 apply again from 23-03-2026.
     used_in: Incentive rates (shown marked unverified, never used by automatic costing).
     why: Costing would overstate the incentive by half if the limit is real, or understate it if not.
-    source: DGFT Notification 60/2025-26 dated 23.02.2026 and its corrigendum.
+    source: "DGFT Notification 60/2025-26 dated 23.02.2026 (APEDA mirror of the DGFT PDF, https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_60.pdf; no DGFT copy found), read 2026-12-09: confirms \"With immediate effect, the applicable RoDTEP rates for all HS Lines as notified in Appendix 4R and Appendix 4RE shall be limited to 50% of the existing rates and, where applicable, 50% of the notified value caps\". Corrigendum of 24.02.2026, S.O. 1124(E), Gazette of India CG-DL-E-03032026-270629 (https://egazette.gov.in/WriteReadData/2026/270629.pdf), read 2026-12-09: confirms the cut \"would not be applicable to the export falling under ITC HS Chapter 01 to 24\". Notification 66/2025-26 dated 23.03.2026 (https://content.dgft.gov.in/Website/dgftprod/1ffbd2bf-78ce-4d6e-8a59-5c0d16fdb1d0/Notification%2066%20English_0001.pdf) supersedes both, and its corrigendum of 23.03.2026 (page 2 of https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_66.pdf, APEDA mirror) reads para 2 as \"restored with effect from March 23, 2026 to March 31, 2026\", read 2026-12-09: contradicts the open-ended limit, so it now ends 22.03.2026 (orchestrator-approved correction). A customs broker signs off."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/tariff.py, text: "Notification No. 60/2025-26"}
@@ -3790,6 +3790,18 @@ items:
     anchors:
       - {path: app/packs/in_/facts.py, text: "the IRP 30-day reporting limit"}
   # --- end #346
+  # --- #347 IN money sources
+  - id: IN-RODTEP-RATES-APRIL-2026
+    country: IN
+    topic: RoDTEP rates continued from 01.04.2026
+    assumed: From 01.04.2026 RoDTEP runs at the full (restored) rates and caps, as the body of Notification 74/2025-26 says ("as applicable on March 31, 2026"), not the halved rates in force on 01.03.2026.
+    used_in: Incentive rates (product classification, cost sheets) for exports from 01.04.2026.
+    why: If the "Effect" paragraph governs, every rate outside chapters 1-24 is overstated by half from 01.04.2026.
+    source: "DGFT Notification 74/2025-26 dated 31.03.2026 (APEDA mirror of the DGFT PDF, https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_74.pdf; no DGFT copy found), read 2026-12-09: the body says \"The rates and value caps as notified in Appendix 4R and Appendix 4RE, as applicable on March 31, 2026, shall continue unchanged\" but the \"Effect of this notification\" says \"at the rates and value caps in force as on 01.03.2026\" (inside the 50% window of Notification 60/2025-26). A customs broker confirms which applies."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/tariff.py, text: "Notification No. 74/2025-26 dated 31.03.2026"}
+  # --- end #347
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
