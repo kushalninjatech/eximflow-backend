@@ -206,30 +206,37 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    refused) the others are not tried. There is at most one escalation per `run` call and the
    escalation run never escalates. The escalation output is returned when it is valid; else the
    low-cost output when it was valid; else the escalation result. `cost_usd`, `usage`,
-   `latency_ms` and `attempts` of the returned result cover both runs.
+   `latency_ms` and `attempts` of the returned result cover both runs. The worst case of one
+   escalated call is the low-cost ceiling plus the escalation ceiling (`hs_suggest`: 0.05 + 0.30 =
+   0.35 USD); each run is separately checked against its own ceiling and the tenant's daily budget.
 4. **The floor** is the model's own confidence, a fixed number per task. The router has no tenant
    database, and ADR 0048's per-tenant, per-field-type auto-accept thresholds still decide
    acceptance downstream, unchanged. Callers may pass `required` keys (`Reader.read(...,
    required=)`); nobody does yet, callers adopt it when replay data shows what to require.
 5. **Recording.** Two `ai_runs` rows, no migration: the low-cost row (`tier=fast`) ends with
-   `reason=escalated:<reason>` when it succeeded; the escalation row (`tier=frontier`) carries
+   `reason=escalated:<reason>` only when it succeeded (a valid but weak or empty answer); a
+   `deferred` or `needs_review` low-cost row keeps its own reason (`providers_unavailable`,
+   `no_valid_output`, ...) and is linked only from the escalation row. The escalation row (`tier=frontier`) carries
    `input_refs.escalated_from` (the low-cost run id) and `input_refs.escalation_reason`. Metric
    `eximflow.ai.escalations` (`{run}`, attributes `task`, `reason`) counts one per escalation run.
 6. **Tasks moved** (tier `fast`, `gemini-3.5-flash-lite`, then `gpt-6-luna`, then
    `claude-haiku-5-5`; ceiling old -> new; the escalation keeps the old frontier ceiling):
    `hs_suggest` 0.30 -> 0.05 (escalate below 0.6, any weak, `suggestion` required). The two vision
-   tasks are **not switched yet** (decided: `form_draft_vision` 1.00 -> 0.15, `document_fields_vision`
-   2.00 -> 0.20, both 0.7 / 2 weak). For `form_draft_vision`: its live recording was rejected by Google (HTTP 400, "the specified
-   schema produces a constraint that has too many states for serving": the narrowed `FormDraft`
-   schema is too complex for Gemini's constrained decoding). It stays on the frontier tier until
-   the Google adapter sends a schema Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
+   tasks are **not switched yet** (decided: `form_draft_vision` 1.00 -> 0.15,
+   `document_fields_vision` 2.00 -> 0.20, both 0.7 / 2 weak). For `form_draft_vision`, the live
+   recording was rejected by Google (HTTP 400, "the specified schema produces a constraint that
+   has too many states for serving": the narrowed `FormDraft` schema is too complex for Gemini's
+   constrained decoding). It stays on the frontier tier until the Google adapter sends a schema
+   Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
    `gpt-6.2-astra`), `purser_planner` and `purser_chat` (tool use, Claude only), and every other
    task.
 7. **Gates.** `form_draft_vision`: the recorded gate in `evals/suites/low_cost/` (60 synthetic
    scans, answers recorded from the primary, graded offline against the `form_drafts` bars of
    `evals/gates.yaml`; a model, prompt or sample change fails the replay test until re-recorded).
-   The replay test is skipped while the task has no `escalation` block and runs as soon as the
-   switch lands together with a passing `recorded/form_draft_vision.json`.
+   `evals/` is outside `testpaths`, so the normal suite runs the replay through
+   `tests/evals/test_low_cost_replay.py`: it is skipped while `form_draft_vision` has no
+   `escalation` block, and once the switch lands it fails unless a recording matching today's
+   model, prompt and samples meets the bars (a missing recording fails, it is not skipped).
    `hs_suggest`: gated by #97 (`hs_suggestions`, `top3_accuracy >= 0.9`) before its caller ships;
    its switch is inert until then. `document_fields_vision`: the `document_reading` nightly (#63);
    its values are never auto-accepted without calibrated tenant thresholds.

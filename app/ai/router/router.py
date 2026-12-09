@@ -465,7 +465,11 @@ class ModelRouter:
         if gate is not None:
             return self._result(state, AIRunStatus.DEFERRED, None, reason=gate[0], retry=gate[1])
 
-        candidates = state.candidate_ids or self._config.candidates(state.task_name)
+        candidates = (
+            state.candidate_ids
+            if state.candidate_ids is not None
+            else self._config.candidates(state.task_name)
+        )
         winner: StructuredResponse[T] | None = None
         blocked: dict[str, int] = {}
         for index, model_id in enumerate(candidates):
@@ -1529,7 +1533,8 @@ class ModelRouter:
             state.skip(model_id, spec.provider, purpose, "no_image_support")
             return "no_image_support"
         estimate = self._estimate(state, spec, system, messages)
-        if estimate > (state.ceiling or state.task.cost_ceiling_usd):
+        ceiling = state.task.cost_ceiling_usd if state.ceiling is None else state.ceiling
+        if estimate > ceiling:
             state.skip(model_id, spec.provider, purpose, Reason.OVER_COST_CEILING)
             return Reason.OVER_COST_CEILING
         if not await self._affordable(state, model_id, system, messages):

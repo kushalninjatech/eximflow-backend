@@ -308,6 +308,30 @@ def _reading() -> DocumentReading:
     )
 
 
+def test_document_reading_cells_are_counted_per_row() -> None:
+    def cell(key: str, c: float) -> dict[str, Any]:
+        return {"key": key, "value": "v", "quote": "q", "page": 1, "confidence": c}
+
+    reading = DocumentReading.model_validate(
+        {
+            "fields": [cell("invoice.number", 0.9)],
+            "rows": [
+                {"table": "line", "row": 0, "cells": [cell("line.qty", 0.95)]},
+                {"table": "line", "row": 1, "cells": [cell("line.qty", 0.3)]},
+            ],
+            "contains_instructions_to_ai": False,
+        }
+    )
+    assert answered(reading) == {
+        "invoice.number": 0.9,
+        "line.0.line.qty": 0.95,
+        "line.1.line.qty": 0.3,
+    }
+    strict = ESC.model_copy(update={"max_weak": 0})
+    assert decide(strict, reading) == "low_confidence"  # the weak row is not hidden by the good one
+    assert decide(ESC.model_copy(update={"max_weak": 1}), reading) is None
+
+
 @pytest.mark.parametrize(
     ("output", "spec_", "required", "answers", "reason"),
     [
@@ -340,14 +364,14 @@ def _reading() -> DocumentReading:
             _reading(),
             ESC.model_copy(update={"max_weak": 0}),
             (),
-            {"invoice.number": 0.9, "line.qty": 0.4, "line.desc": 0.95},
+            {"invoice.number": 0.9, "line.0.line.qty": 0.4, "line.0.line.desc": 0.95},
             "low_confidence",
         ),
         (
             _reading(),
             ESC.model_copy(update={"max_weak": 1}),
             (),
-            {"invoice.number": 0.9, "line.qty": 0.4, "line.desc": 0.95},
+            {"invoice.number": 0.9, "line.0.line.qty": 0.4, "line.0.line.desc": 0.95},
             None,
         ),
         (
@@ -489,6 +513,31 @@ async def test_rate_limited_low_cost_run_does_not_escalate(
     assert second.reason == Reason.RATE_LIMITED
     assert second.escalation is None
     assert len(h.recorder.runs) == 2
+
+
+async def test_budget_exhausted_does_not_escalate(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
+    h = make_harness(cfg(), daily_budget=Decimal("0.00000001"))
+    h.g.push(TASK, WEAK)
+    result = await run(h, tenant_a)
+    assert result.status is AIRunStatus.DEFERRED
+    assert result.reason == Reason.BUDGET_EXHAUSTED
+    assert result.escalation is None
+    assert len(h.recorder.runs) == 1
+    assert all(not p.calls for p in h.providers.values())
+
+
+async def test_budget_store_unavailable_does_not_escalate(
+    make_harness: MakeHarness, tenant_a: TenantContext
+) -> None:
+    h = make_harness(cfg())
+    h.store.healthy = False
+    result = await run(h, tenant_a)
+    assert result.status is AIRunStatus.DEFERRED
+    assert result.reason == Reason.BUDGET_STORE_UNAVAILABLE
+    assert result.escalation is None
+    assert len(h.recorder.runs) == 1
 
 
 async def test_cost_is_the_sum_of_both_runs(

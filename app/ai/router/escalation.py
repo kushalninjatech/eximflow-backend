@@ -38,9 +38,10 @@ def answered(output: BaseModel) -> dict[str, float]:
     elif isinstance(output, DocumentReading):
         for fr in output.fields:
             _best(found, fr.key, fr.confidence)
+        # Cells are counted per row: a weak cell in one row is not hidden by a good one in another.
         for row in output.rows:
             for cell in row.cells:
-                _best(found, cell.key, cell.confidence)
+                _best(found, f"{row.table}.{row.row}.{cell.key}", cell.confidence)
     elif isinstance(output, HsSuggestions):
         if output.suggestions:
             found[SUGGESTION_KEY] = max(s.confidence for s in output.suggestions)
