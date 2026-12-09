@@ -76,22 +76,32 @@ rule 2): like payments out (ADR 0122), it records what finance did.
     expired) is re-armed, and the handler ignores any wake-up whose date no longer matches the
     contract's. The handler now also expires a `rolled_over` contract.
 12. **Undo** (`DELETE /fx-contracts/{id}/utilisations/{uid}?reason=`, `If-Match`) on a
-    `booked`-to-`utilised` contract (not `cancelled` or `expired`) deletes the utilisation row and
-    restores balance, utilised amount and total gain or loss; the status is the one the remaining
-    history gives (last rollover: `rolled_over`; last utilisation: `partly_utilised` or
-    `utilised`; none: `booked`), which is what it was before that utilisation when it was the
-    latest. The reason goes in the audit entry. Record only: no approval, no outbox.
+    `booked`-to-`utilised` or `expired` contract (not `cancelled`; the ticket does not forbid
+    `expired`, and mistakes happen) deletes the utilisation row and restores balance, utilised
+    amount and total gain or loss; the status is the one the remaining history gives (last
+    rollover: `rolled_over`; last utilisation: `partly_utilised` or `utilised`; none: `booked`),
+    which is what it was before that utilisation when it was the latest; an `expired` contract
+    stays `expired`. After a rollover the balance returns under the new rate and maturity (the
+    contract is not moved back). The reason goes in the audit entry. Record only: no approval, no
+    outbox.
 13. **Events** `fx_contract.utilised`, `.rolled_over`, `.utilisation_undone`: reference, status
     and the utilisation id, never amounts.
 14. **Realised FX (ADR 0123)** keeps measuring receipts against the invoices' booked rates; the
     forward gain or loss is a **separate** figure and never changes those numbers.
-    `GET /payments/realised-fx` gains `forward_gain_loss` on each group and on the report: the
-    summed gain or loss of utilisations linked to the receipts of that group, counting only
-    contracts quoted in the workspace's base currency (amounts of different currencies are never
-    added). A receipt allocated to several groups (invoices, customers) shares its forward figure
-    pro rata to the amounts its lines cover, rounded to 4 places with the remainder on the last
-    line. `GET /payments/{id}` gains `forward_utilisations` (`fx_contract_id`, `ref`, `amount`,
+    `GET /payments/realised-fx` gains `forward_gain_loss` on each group and on the report.
+    **Groups** are allocation-based: the summed gain or loss of utilisations linked to the
+    receipts of that group, counting only contracts quoted in the workspace's base currency
+    (amounts of different currencies are never added). A receipt's figure is spread over ALL its
+    live allocations pro rata to the amounts they cover, rounded to 4 places (the remainder on the
+    last line when the report shows every allocation), so a report filtered to one customer shows
+    only that customer's share. The **report total** is every forward gain or loss in the period,
+    independent of allocations and filters: utilisations on receipts by the receipt's value date,
+    and utilisations without a receipt by `utilised_on`; groups need not add up to it.
+    `GET /payments/{id}` gains `forward_utilisations` (`fx_contract_id`, `ref`, `amount`,
     `rate` = the spot rate recorded, `gain_loss`).
+15. **Expiry after a rollover**: the maturity task is keyed `fx_contract:<id>:maturity`; when that
+    task was finished and the contract expires again, the new task is keyed with the maturity
+    date appended, so finance always has an open task for the latest maturity.
 
 ## Consequences
 

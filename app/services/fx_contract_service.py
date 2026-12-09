@@ -37,7 +37,7 @@ from app.core.http import ensure_version
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.permissions import Permission
-from app.core.shipment_constants import TaskSource, TaskStatus
+from app.core.shipment_constants import OPEN_TASK_STATUSES, TaskSource, TaskStatus
 from app.core.tenancy import TenantContext
 from app.models.fx_contract import FxContract, FxContractRollover, FxContractUtilisation
 from app.models.task import Task
@@ -494,13 +494,16 @@ class FxContractService:
         expected_version: int,
     ) -> FxContractRead:
         """Takes a utilisation back (a mistake): balance, utilised amount, total gain or loss and
-        status return to what they were before it. The status is the one the remaining history
-        gives: the last rollover makes it `rolled_over`, the last utilisation `partly_utilised` or
-        `utilised`, none `booked`."""
+        status return to what they were before it (after a rollover, under the new rate and
+        maturity). The status is the one the remaining history gives: the last rollover makes it
+        `rolled_over`, the last utilisation `partly_utilised` or `utilised`, none `booked`; an
+        `expired` contract stays expired. A cancelled one is refused."""
         contract = await self._writable(contract_id)
+        was_expired = contract.status == FxContractStatus.EXPIRED.value
         if FxContractStatus(contract.status) not in {
             *USABLE_STATUSES,
             FxContractStatus.UTILISED,
+            FxContractStatus.EXPIRED,
         }:
             raise _closed(contract)
         ensure_version(expected_version, contract.version)
@@ -516,11 +519,13 @@ class FxContractService:
         contract.gain_loss = contract.gain_loss - gain_loss
         utilisations = (await self._r.contracts.utilisations([contract.id]))[contract.id]
         rollovers = (await self._r.contracts.rollovers([contract.id]))[contract.id]
-        contract.status = _status_from_history(contract, utilisations, rollovers).value
+        if not was_expired:
+            # An expired contract stays expired (the balance is just larger again).
+            contract.status = _status_from_history(contract, utilisations, rollovers).value
         contract.version += 1
         contract.updated_by = self._ctx.actor_id
         await self._r.contracts.flush()
-        if FxContractStatus(contract.status) in USABLE_STATUSES:
+        if not was_expired and FxContractStatus(contract.status) in USABLE_STATUSES:
             # Balance is back: a maturity that already passed expires it again.
             await self._schedule_maturity(contract)
         changes = changes_between(before, _snapshot(contract))
@@ -732,6 +737,10 @@ async def handle_fx_contract_maturity(ctx: TenantContext, uow: UnitOfWork, job: 
     )
     tasks = uow.repo(TaskRepository)
     task = await tasks.get_by_dedupe_key(key)
+    if task is not None and TaskStatus(task.status) not in OPEN_TASK_STATUSES:
+        # An earlier maturity's task was finished (a rollover since): this maturity gets its own.
+        key = f"{key}:{contract.maturity_date.isoformat()}"
+        task = await tasks.get_by_dedupe_key(key)
     if task is None:
         title = copy.FX_CONTRACTS["matured_task"].format(ref=contract.ref)
         task = await tasks.add(

@@ -10,11 +10,11 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from app.models.fx_contract import FxContract, FxContractRollover, FxContractUtilisation
 from app.models.party import Party
-from app.models.payments import PaymentReceived
+from app.models.payments import PaymentAllocation, PaymentReceived
 from app.repositories.base import BaseRepository
 
 
@@ -169,3 +169,42 @@ class FxContractRepository(BaseRepository[FxContract]):
             .group_by(FxContractUtilisation.payment_id)
         )
         return {r[0]: Decimal(r[1]) for r in (await self.db.execute(stmt)).all() if r[0]}
+
+    async def live_allocated_by_payment(
+        self, payment_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, Decimal]:
+        """What each receipt's live allocations cover in total, whatever a report filters on."""
+        if not payment_ids:
+            return {}
+        stmt = (
+            select(PaymentAllocation.payment_id, func.sum(PaymentAllocation.amount))
+            .where(
+                PaymentAllocation.payment_id.in_(payment_ids),
+                PaymentAllocation.reversed_at.is_(None),
+            )
+            .group_by(PaymentAllocation.payment_id)
+        )
+        return {r[0]: Decimal(r[1]) for r in (await self.db.execute(stmt)).all()}
+
+    async def forward_gain_in_window(self, start: date, end: date, quote: str) -> Decimal:
+        """Every forward gain or loss in the window, base-quoted contracts only: utilisations on
+        receipts by the receipt's value date, those without a receipt by `utilised_on`."""
+        stmt = (
+            select(func.coalesce(func.sum(FxContractUtilisation.gain_loss), 0))
+            .join(FxContract, FxContract.id == FxContractUtilisation.fx_contract_id)
+            .outerjoin(PaymentReceived, PaymentReceived.id == FxContractUtilisation.payment_id)
+            .where(
+                FxContract.quote == quote,
+                or_(
+                    and_(
+                        FxContractUtilisation.payment_id.is_not(None),
+                        PaymentReceived.value_date.between(start, end),
+                    ),
+                    and_(
+                        FxContractUtilisation.payment_id.is_(None),
+                        FxContractUtilisation.utilised_on.between(start, end),
+                    ),
+                ),
+            )
+        )
+        return Decimal((await self.db.execute(stmt)).scalar_one())

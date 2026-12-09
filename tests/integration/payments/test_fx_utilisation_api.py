@@ -21,6 +21,7 @@ from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.fx_contract import FxContractUtilisation
 from app.models.outbox import Timer
+from app.models.task import Task
 from app.services.timer_dispatch_service import TimerDispatchService
 from tests.integration.conftest import Workspace
 from tests.integration.money.support import REALISED_FX, fx_rate
@@ -395,7 +396,9 @@ async def test_ac6_forward_gain_loss_sits_beside_the_realised_figures(
 
     c = await book(client, ws)
     c = ok(await utilise(client, ws, c, "5000", "83.90", payment_id=p1["id"]))  # +1,750
-    ok(await utilise(client, ws, c, "4000", "84.60", payment_id=p2["id"]))  # -1,400
+    c = ok(await utilise(client, ws, c, "4000", "84.60", payment_id=p2["id"]))  # -1,400
+    # No receipt: counted in the total by its date, in no group.
+    ok(await utilise(client, ws, c, "1000", "84.00", utilised_on="2026-12-01"))  # +250
     # A contract quoted in another currency is never added to the workspace's base figure.
     c2 = await book(client, ws, quote="EUR")
     ok(await utilise(client, ws, c2, "1000", "0.90", payment_id=p1["id"]))
@@ -403,13 +406,22 @@ async def test_ac6_forward_gain_loss_sits_beside_the_realised_figures(
     by_payment = await report("payment")
     gains = {g["key"]: g["forward_gain_loss"] for g in by_payment["groups"]}
     assert gains == {p1["id"]: "1750.0000", p2["id"]: "-1400.0000"}
-    assert by_payment["forward_gain_loss"] == "350.0000"
+    # The total is every forward gain in the window; the groups are allocation-based.
+    assert by_payment["forward_gain_loss"] == "600.0000"
     by_invoice = await report("invoice")
     assert [g["forward_gain_loss"] for g in by_invoice["groups"]] == ["350.0000"]
     by_month = await report("month")
     assert [g["forward_gain_loss"] for g in by_month["groups"]] == ["350.0000"]
     plain = await report(None)
-    assert plain["forward_gain_loss"] == "350.0000"
+    assert plain["forward_gain_loss"] == "600.0000"
+    outside = ok(
+        await client.get(
+            REALISED_FX,
+            params={"date_from": "2026-11-01", "date_to": "2026-11-30"},
+            headers=ws.headers(),
+        )
+    )
+    assert outside["forward_gain_loss"] == "0.0000"
 
     # The realised figures are exactly what they were.
     assert by_payment["totals"] == before["totals"]
@@ -418,6 +430,101 @@ async def test_ac6_forward_gain_loss_sits_beside_the_realised_figures(
     ]
     inv_detail = ok(await client.get(f"{INVOICES}/{inv['id']}", headers=ws.headers()))
     assert inv_detail["realised_fx"]["totals"]["count"] == 2
+
+
+async def test_a_receipt_split_over_two_customers_shares_its_forward_gain(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await fx_rate(client, ws, "USD", "INR", "83.10", "2026-12-01", source="bank")
+    cust_a, cust_b = await customer(client, ws), await customer(client, ws)
+    inv_a = await invoice(
+        client,
+        ws,
+        (await sales_order(client, ws, cust_a))["id"],
+        amount="6000.00",
+        issue_date="2026-12-01",
+    )
+    inv_b = await invoice(
+        client,
+        ws,
+        (await sales_order(client, ws, cust_b))["id"],
+        amount="4000.00",
+        issue_date="2026-12-01",
+    )
+    p = await payment(client, ws, "10000.00", value_date="2026-12-01")
+    lines = [
+        {"invoice_id": inv_a["id"], "amount": "6000.00", "bank_charges": "0"},
+        {"invoice_id": inv_b["id"], "amount": "4000.00", "bank_charges": "0"},
+    ]
+    ok(
+        await client.post(
+            f"{PAYMENTS}/{p['id']}/allocate", json={"lines": lines}, headers=ws.headers()
+        )
+    )
+    c = await book(client, ws)
+    ok(await utilise(client, ws, c, "10000", "83.90", payment_id=p["id"]))  # +3,500
+    window = {"date_from": "2026-12-01", "date_to": "2026-12-01", "group_by": "customer"}
+    both = ok(await client.get(REALISED_FX, params=window, headers=ws.headers()))
+    assert {g["key"]: g["forward_gain_loss"] for g in both["groups"]} == {
+        cust_a: "2100.0000",
+        cust_b: "1400.0000",
+    }
+    only_a = ok(
+        await client.get(
+            REALISED_FX, params={**window, "customer_id": cust_a}, headers=ws.headers()
+        )
+    )
+    assert {g["key"]: g["forward_gain_loss"] for g in only_a["groups"]} == {cust_a: "2100.0000"}
+    # The total does not depend on the filter.
+    assert only_a["forward_gain_loss"] == "3500.0000"
+
+
+# ---------------------------------------------------------------- expiry after a rollover
+
+
+async def test_a_second_expiry_after_a_rollover_opens_a_new_task(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    c = await book(client, ws)
+    service = TimerDispatchService(ws.sessions)
+
+    async def tasks() -> list[Task]:
+        async with tenant_session(ctx(ws), ws.sessions) as s:
+            rows = await s.execute(select(Task).where(Task.record_id == uuid.UUID(c["id"])))
+            return list(rows.scalars().all())
+
+    first = datetime(2027, 4, 1, 0, 5, tzinfo=UTC)
+    with clock.frozen_at(first):
+        assert (await service.fire_due(ctx(ws), now=first)).fired == 1
+    (task,) = await tasks()
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        row = await s.get(Task, task.id)
+        assert row is not None
+        row.status = "done"
+    expired = await get(client, ws, c)
+    assert expired["status"] == "expired"
+    ok(await rollover(client, ws, expired, "2027-06-30", "85"))
+    second = datetime(2027, 7, 1, 0, 5, tzinfo=UTC)
+    with clock.frozen_at(second):
+        assert (await service.fire_due(ctx(ws), now=second)).fired == 1
+    assert (await get(client, ws, c))["status"] == "expired"
+    rows = await tasks()
+    assert sorted(t.status for t in rows) == ["done", "open"]
+    assert len({t.dedupe_key for t in rows}) == 2
+
+
+async def test_undo_works_on_an_expired_contract_and_keeps_it_expired(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    c = ok(await utilise(client, ws, await book(client, ws), "40000"))
+    at = datetime(2027, 4, 1, 0, 5, tzinfo=UTC)
+    with clock.frozen_at(at):
+        assert (await TimerDispatchService(ws.sessions).fire_due(ctx(ws), now=at)).fired == 1
+    expired = await get(client, ws, c)
+    assert expired["status"] == "expired"
+    back = ok(await undo(client, ws, expired, c["utilisations"][0]["id"]))
+    assert back["status"] == "expired"
+    assert (back["balance_amount"], back["gain_loss"]) == ("100000.0000", "0.0000")
 
 
 # ---------------------------------------------------------------- AC7

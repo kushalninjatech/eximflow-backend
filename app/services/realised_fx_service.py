@@ -266,6 +266,9 @@ class RealisedFxService:
             )
         computed = await self._calc.compute(rows, base)
         forward = await self._forward_by_line(computed)
+        forward_total = await FxContractRepository(self._fx.db).forward_gain_in_window(
+            start, end, base
+        )
         groups = await self._groups(computed, group_by, forward) if group_by is not None else []
         return RealisedFxReport(
             base_currency=base,
@@ -278,7 +281,7 @@ class RealisedFxService:
             rates=sorted(computed.rates.values(), key=lambda r: (r.currency, r.rate_date)),
             missing_rates=sorted(computed.missing.values(), key=lambda m: (m.currency, m.on)),
             lines=computed.lines if lines else [],
-            forward_gain_loss=sum(forward, Decimal(0)),
+            forward_gain_loss=forward_total,
         )
 
     async def _groups(
@@ -320,33 +323,45 @@ class RealisedFxService:
     # --- #240 forward utilisation
     async def _forward_by_line(self, computed: Computed) -> builtins.list[Decimal]:
         """Each line's share of its receipt's forward gain or loss (ADR 0373), aligned with
-        `computed.lines`. Separate from the realised figures, so nothing is counted twice."""
-        gains = await FxContractRepository(self._fx.db).forward_gain_by_payment(
-            sorted({line.payment_id for line in computed.lines}, key=str), computed.base
+        `computed.lines`. Separate from the realised figures, so nothing is counted twice. A
+        receipt's gain is spread over ALL its live allocations, so a report filtered to one
+        customer shows only that customer's share."""
+        repo = FxContractRepository(self._fx.db)
+        ids = sorted({line.payment_id for line in computed.lines}, key=str)
+        gains = await repo.forward_gain_by_payment(ids, computed.base)
+        totals = await repo.live_allocated_by_payment([i for i in ids if gains.get(i)])
+        return split_forward_gain(
+            [(ln.payment_id, ln.amount) for ln in computed.lines], gains, totals
         )
-        return split_forward_gain([(ln.payment_id, ln.amount) for ln in computed.lines], gains)
 
 
 def split_forward_gain(
-    lines: Sequence[tuple[uuid.UUID, Decimal]], gains: dict[uuid.UUID, Decimal]
+    lines: Sequence[tuple[uuid.UUID, Decimal]],
+    gains: dict[uuid.UUID, Decimal],
+    totals: dict[uuid.UUID, Decimal],
 ) -> builtins.list[Decimal]:
-    """Spread each receipt's forward gain over its lines pro rata to the amounts they cover,
-    rounded to 4 places with the last line taking the remainder, so the shares add up exactly."""
+    """Spread each receipt's forward gain over its live allocations pro rata to the amounts they
+    cover (`totals`: all of them, not only the lines shown), rounded to 4 places. When the lines
+    shown are all of the receipt's allocations, the last takes the remainder so the shares add up
+    exactly."""
     out = [Decimal(0)] * len(lines)
     by_payment: dict[uuid.UUID, builtins.list[int]] = defaultdict(list)
     for i, (payment_id, _) in enumerate(lines):
         by_payment[payment_id].append(i)
     for payment_id, idx in by_payment.items():
         gain = gains.get(payment_id)
-        if not gain:
+        shown = sum((lines[i][1] for i in idx), Decimal(0))
+        total = totals.get(payment_id, shown)
+        if not gain or total <= 0:
             continue
-        total = sum((lines[i][1] for i in idx), Decimal(0))
+        complete = shown == total
         left = gain
-        for i in idx[:-1]:
+        for i in idx[:-1] if complete else idx:
             share = (gain * lines[i][1] / total).quantize(_CENT4, rounding=ROUND_HALF_UP)
             out[i] = share
             left -= share
-        out[idx[-1]] = left
+        if complete:
+            out[idx[-1]] = left
     return out
 
 

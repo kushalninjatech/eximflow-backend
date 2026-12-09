@@ -583,9 +583,26 @@ def test_the_forward_gain_is_spread_pro_rata_and_adds_up_exactly() -> None:
         (p2, Decimal("50")),
         (p3, Decimal("10")),
     ]
-    shares = split_forward_gain(lines, {p1: Decimal("1000.0001"), p2: Decimal("-7.5000")})
+    gains = {p1: Decimal("1000.0001"), p2: Decimal("-7.5000")}
+    totals = {p1: Decimal("500"), p2: Decimal("50")}
+    shares = split_forward_gain(lines, gains, totals)
     assert shares[3] == Decimal("-7.5000")
     assert shares[4] == 0  # no utilisation
     assert shares[0] == Decimal("200.0000")  # 1000.0001 x 100 / 500 = 200.00002
     assert sum(shares[:3], Decimal(0)) == Decimal("1000.0001")
-    assert split_forward_gain([], {}) == []
+    assert split_forward_gain([], {}, {}) == []
+    # A report showing only one of the receipt's allocations gets only that allocation's share.
+    only = split_forward_gain([(p1, Decimal("100"))], {p1: Decimal("1000.0001")}, totals)
+    assert only == [Decimal("200.0000")]
+
+
+async def test_undo_on_an_expired_contract_keeps_it_expired() -> None:
+    service, store = _setup()
+    cid = store.contract.id  # type: ignore[union-attr]
+    used = await service.utilise(cid, _utilise("40000"), expected_version=1)
+    store.contract.status = "expired"  # type: ignore[union-attr]
+    back = await service.undo_utilisation(
+        cid, used.utilisations[0].id, reason="Mistake", expected_version=2
+    )
+    assert back.status is FxContractStatus.EXPIRED
+    assert back.balance_amount == Decimal("100000")

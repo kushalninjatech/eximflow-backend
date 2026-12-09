@@ -200,8 +200,10 @@ class RealisedFxReport(BaseModel):
     missing_rates: list[MissingRate]
     # Only with `lines=true`.
     lines: list[RealisedFxLine] = Field(default_factory=list)
-    # The groups' forward gain or loss added up (#240); in the base currency, contracts quoted in
-    # another currency are left out.
+    # Every forward gain or loss in the period (#240), in the base currency: utilisations on
+    # receipts by the receipt's value date and those without a receipt by their own date,
+    # whatever the allocations or filters; contracts quoted in another currency are left out.
+    # The groups' figures are allocation-based and need not add up to it.
     forward_gain_loss: Decimal4 = Decimal(0)
 
 
