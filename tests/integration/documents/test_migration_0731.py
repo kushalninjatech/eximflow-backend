@@ -197,8 +197,9 @@ SEED_DOCUMENT = (
     " 'syn/0731.pdf', repeat('a', 64), 'application/pdf', 1, 'checklist.pdf', 'ready')"
 )
 SEED_FIELD = (
-    "INSERT INTO document_fields (tenant_id, document_id, field_key, row_index, value, status,"
-    " version) VALUES (:t, :d, 'shipper.customs_id', NULL, 'AAACS7421K', 'needs_review', 1)"
+    "INSERT INTO document_fields (id, tenant_id, document_id, field_key, row_index, value_text,"
+    " status, version) VALUES (gen_random_uuid(), :t, :d, 'shipper.customs_id', NULL,"
+    " 'AAACS7421K', 'needs_review', 1)"
 )
 
 
