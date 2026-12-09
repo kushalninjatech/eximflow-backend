@@ -8958,5 +8958,9 @@ GOV_FILE_EVENTS: Final[dict[str, str]] = {
 OPS: Final[dict[str, str]] = {
     "operator_only": "This area is for EximFlow staff only.",
     "step_up_required": "Confirm it's you with your second factor to continue.",
+    # Operator management (the command line in #168).
+    "no_such_user": "No such user: they must sign in once (Clerk creates the user)",
+    "already_operator": "This person is already a platform operator.",
+    "not_an_operator": "This person isn't a platform operator.",
 }
 # --- end #168

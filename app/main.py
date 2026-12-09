@@ -218,6 +218,12 @@ def create_app() -> FastAPI:
     app.add_middleware(LanguageMiddleware)
     # --- end #338
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    # --- #168 platform operators: `/ops/v1` at the app root, behind its router-level operator
+    # guard (ADR 0269).
+    from app.api.ops.v1.router import ops_router
+
+    app.include_router(ops_router, prefix="/ops/v1")
+    # --- end #168
     install_openapi(app)
 
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
