@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.validators.checksums import ALNUM36, luhn_check_char
 from app.validators.container import container_check_digit
 
 AS_OF = date(2026, 12, 1)
@@ -219,6 +220,71 @@ class LetterOfCredit:
 
 
 @dataclass(frozen=True)
+class LineClaim:
+    """One item's export scheme and what is claimed on it (India, INR)."""
+
+    scheme_code: str  # "19" (drawback and RoDTEP) or "60" (RoDTEP only)
+    duty_remission_amount: Decimal
+    drawback_amount: Decimal
+    drawback_serial_no: str
+
+
+@dataclass(frozen=True)
+class ExportCustoms:
+    """Invented Indian exporter ids and export-declaration figures (only IN-origin masters)."""
+
+    iec: str  # PAN format
+    gstin: str  # valid state code, the IEC's PAN, check character
+    ad_code: str  # 14 digits
+    exchange_rate: Decimal  # INR per invoice currency unit, 2-4 dp
+    export_tax_basis: str  # "LUT" or "IGST PAID"
+    shipping_bill_number: str  # 7 digits
+    claims: tuple[LineClaim, ...]  # one per master line
+
+
+_GST_STATES = ("24", "27", "29", "33", "07", "06")
+
+
+def make_export_customs(seed: int, lines: tuple[Line, ...]) -> ExportCustoms:
+    """Derived from the seed with its own generator, so the master's other values never move."""
+    rng = random.Random(seed * 104729 + 31)
+    letters = string.ascii_uppercase
+    pan = (
+        "".join(rng.choice(letters) for _ in range(3))
+        + rng.choice("CF")
+        + rng.choice(letters)
+        + f"{rng.randint(1, 9999):04d}"
+        + rng.choice(letters)
+    )
+    body = rng.choice(_GST_STATES) + pan + str(rng.randint(1, 9)) + "Z"
+    gstin = body + luhn_check_char(body, ALNUM36)
+    claims = tuple(
+        LineClaim(
+            scheme_code=rng.choice(("19", "60")),
+            duty_remission_amount=(Decimal(rng.randint(50000, 400000)) / 100).quantize(
+                Decimal("0.01")
+            ),
+            drawback_amount=(Decimal(rng.randint(30000, 250000)) / 100).quantize(Decimal("0.01")),
+            drawback_serial_no=f"{rng.randint(100, 9999):04d}{rng.choice('ABC')}",
+        )
+        for _ in lines
+    )
+    return ExportCustoms(
+        iec=pan,
+        gstin=gstin,
+        ad_code=f"0{rng.randint(10, 99)}{rng.randint(0, 10**11 - 1):011d}",
+        exchange_rate=(
+            Decimal(rng.randint(8000, 9400)) / 100
+            if rng.random() < 0.5
+            else Decimal(rng.randint(80000, 94000)) / 1000
+        ).quantize(Decimal("0.001") if rng.random() < 0.5 else Decimal("0.01")),
+        export_tax_basis=rng.choice(("LUT", "IGST PAID")),
+        shipping_bill_number=f"{rng.randint(1000000, 9999999)}",
+        claims=claims,
+    )
+
+
+@dataclass(frozen=True)
 class ShipmentMaster:
     """One shipment's truth: what every document should say."""
 
@@ -246,6 +312,7 @@ class ShipmentMaster:
     etd: date
     eta: date
     lc: LetterOfCredit | None = None
+    customs: ExportCustoms | None = None  # IN-origin only
     extra: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -358,4 +425,5 @@ def make_master(
         etd=etd,
         eta=eta,
         lc=lc,
+        customs=make_export_customs(seed, tuple(lines)) if pol.country == "IN" else None,
     )
