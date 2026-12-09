@@ -1,0 +1,65 @@
+name: test-durations
+
+# Refreshes tests/shard_durations.json (seconds per test file) that the CI shards are packed by.
+# Runs the same 12 shards as ci.yml, records per-file time, merges them into one artifact.
+# Download the `shard_durations` artifact and commit it over tests/shard_durations.json (a PR).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 0" # weekly, Sunday 03:00 UTC
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      EXIMFLOW_REQUIRE_DOCKER: "1"
+      PYTEST_SHARD_TOTAL: "12"
+      PYTEST_SHARD_INDEX: ${{ matrix.shard }}
+      PYTEST_DURATIONS_OUT: ${{ github.workspace }}/durations-${{ matrix.shard }}.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Tests (shard ${{ matrix.shard }}/12)
+        run: uv run pytest -q -p no:cacheprovider
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: durations-${{ matrix.shard }}
+          path: durations-${{ matrix.shard }}.json
+
+  merge:
+    needs: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: durations-*
+          path: parts
+          merge-multiple: true
+      - name: Merge
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          out = {}
+          for p in glob.glob("parts/durations-*.json"):
+              out.update(json.load(open(p)))
+          with open("shard_durations.json", "w") as f:
+              json.dump(dict(sorted(out.items())), f, indent=1)
+              f.write("\n")
+          print(len(out), "files,", round(sum(out.values()) / 60), "min total")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard_durations
+          path: shard_durations.json
