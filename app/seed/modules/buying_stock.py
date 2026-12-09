@@ -293,10 +293,12 @@ class BuyingStockModule:
                 self.u.finance,
             )
         if payment["status"] == "drafted":
-            await self.api.post(
+            await self.api.call(
+                "POST",
                 f"outgoing-payments/{payment['id']}/transitions",
                 {"to": "recorded"},
                 user=self.u.finance,
+                headers={"If-Match": f'W/"{payment["version"]}"'},
             )
 
     # ------------------------------------------------------------------ inspections
