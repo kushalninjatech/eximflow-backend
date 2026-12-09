@@ -882,3 +882,9 @@ from app.models.tally import TallyMasterReview, TallyStockItemLink  # noqa: E402
 
 __all__ += ["TallyMasterReview", "TallyStockItemLink"]
 # --- end #675
+
+# --- #35 holiday overrides
+from app.models.calendar import HolidayOverride  # noqa: E402
+
+__all__ += ["HolidayOverride"]
+# --- end #35

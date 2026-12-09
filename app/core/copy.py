@@ -9943,3 +9943,14 @@ TALLY.update(
     }
 )
 # --- end #675
+
+# --- #35 holiday overrides
+HOLIDAY_OVERRIDES: Final[dict[str, str]] = {
+    "not_found": "Holiday change not found.",
+    "country_unknown": "{country} is not a country code we know.",
+    "exists": "{day} already has a holiday change for {country}. Remove it first.",
+    "added": "Added a holiday on {day} for {country}",
+    "removed": "Made {day} a working day for {country}",
+    "archived": "Removed the holiday change on {day} for {country}",
+}
+# --- end #35

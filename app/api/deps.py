@@ -4983,3 +4983,19 @@ def get_insurance_declaration_service(
 
 
 # --- end #252
+
+# --- #35 holiday overrides
+from app.repositories.calendar import HolidayOverrideRepository  # noqa: E402
+from app.services.holiday_override_service import HolidayOverrideService  # noqa: E402
+
+
+def get_holiday_override_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> HolidayOverrideService:
+    return HolidayOverrideService(
+        ctx, HolidayOverrideRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #35
