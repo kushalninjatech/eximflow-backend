@@ -79,5 +79,136 @@ rules:
     conditions: {product_flags_any: [plant_origin]}
     note: Required for the plant products listed in Implementing Regulation (EU) 2019/2072 Annex XI.
     source_citation: Regulation (EU) 2016/2031 Art. 72
+  # --- #132 destination requirements (CBAM, EUDR, REACH only representative, GPSR); starter
+  # content tenants copy and edit. Every rule below is `to_verify` until a qualified person signs
+  # it off (ADR 0250 §9); the register entries are EU-DEST-* in docs/reference/verify_register.yaml.
+  # CBAM goods: Reg. (EU) 2023/956 Annex I (not amended by Reg. (EU) 2025/2083), read 2026-12-10
+  # via https://publications.europa.eu/resource/celex/32023R0956 (official OJ text). Chapter 72
+  # without 7202 2x/30/50/70/80/91/92/93/99 (ferro-alloys) and 7204 (scrap); 2507 00 80 (other
+  # kaolinic clays) only matches an 8-digit CN code.
+  # TODO(verify): CBAM goods, de minimis threshold and authorised-declarant rule (#132)
+  - rule_key: eu.dest.cbam.emissions
+    name: "CBAM goods: embedded-emissions data from the producer's installation"
+    document_type_code: CBAM_EMISSIONS
+    side: destination
+    provider: supplier
+    needed_by_stage: docs
+    level: conditional
+    conditions:
+      hs_prefixes: ["25070080", "2523", "2716", "2808", "2814", "283421", "3102", "31051-31055", "310590", "260112", "7201", "72021", "72024", "720260", "7203", "7205-7229", "7301-7311", "7318", "7326", "7601", "7603-7614", "7616", "280410"]
+    note: >-
+      CBAM definitive period from 1 January 2026. The EU importer (authorised CBAM declarant)
+      declares the emissions embedded in these goods each year; actual emissions come from the
+      operator of the producing installation, otherwise default values apply. Not needed when the
+      importer stays under the 50-tonne de minimis threshold for the year (not for electricity
+      or hydrogen).
+    source_citation: >-
+      Regulation (EU) 2023/956 Art. 6, 7 and Annex I (https://eur-lex.europa.eu/eli/reg/2023/956/oj),
+      as amended by Regulation (EU) 2025/2083 Art. 1(2) new Art. 2a and Annex VII
+      (https://eur-lex.europa.eu/eli/reg/2025/2083/oj); read 2026-12-10 via publications.europa.eu
+    effective_from: 2026-01-01
+    status: to_verify
+    verify: >-
+      A customs broker checks the CN list against Annex I (chapter 72 exclusions, 2507 00 80,
+      7302 "the following" items) and that producer data is what importers ask for in practice.
+  - rule_key: eu.dest.cbam.declarant
+    name: "CBAM goods: the EU importer holds the authorised CBAM declarant status"
+    requirement_kind: registration
+    registration_type: CBAM_AUTHORISED_DECLARANT
+    side: destination
+    provider: buyer
+    needed_by_stage: planning
+    level: conditional
+    conditions:
+      hs_prefixes: ["25070080", "2523", "2716", "2808", "2814", "283421", "3102", "31051-31055", "310590", "260112", "7201", "72021", "72024", "720260", "7203", "7205-7229", "7301-7311", "7318", "7326", "7601", "7603-7614", "7616", "280410"]
+    note: >-
+      Needed before the importer's CBAM goods exceed 50 tonnes net mass in a calendar year (the
+      single mass-based threshold, all CBAM CN codes together; electricity and hydrogen have no
+      threshold). An indirect customs representative always needs the status. The 50-tonne yearly
+      total per importer can't be checked from one shipment, so this stays conditional.
+    source_citation: >-
+      Regulation (EU) 2023/956 Art. 5(1) and 17 as amended, new Art. 2a(1), (2), (4) and Annex VII
+      point 1 inserted by Regulation (EU) 2025/2083 (https://eur-lex.europa.eu/eli/reg/2025/2083/oj);
+      read 2026-12-10 via publications.europa.eu
+    effective_from: 2026-01-01
+    status: to_verify
+    verify: >-
+      A customs broker confirms the 50-tonne threshold in Annex VII is still the one in force (the
+      Commission may amend it by delegated act each year under Art. 2a(3)).
+  # EUDR products: Reg. (EU) 2023/1115 Annex I, read 2026-12-10 via
+  # https://publications.europa.eu/resource/celex/32023R1115; "ex 49" printed products deleted by
+  # Reg. (EU) 2025/2650 Art. 1; application date 30 Dec 2026 (30 Jun 2027 for micro and small
+  # operators) set by Reg. (EU) 2025/2650 new Art. 38(2)-(3), read 2026-12-10 via
+  # https://publications.europa.eu/resource/celex/32025R2650. "ex" headings match whole headings.
+  # TODO(verify): EUDR product list and application dates (#132)
+  - rule_key: eu.dest.eudr.dds
+    name: "EUDR products: reference number of the due diligence statement"
+    requirement_kind: reference
+    reference_label: EUDR DDS reference
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    conditions:
+      hs_prefixes: ["010221", "010229", "0201", "0202", "020610", "020622", "020629", "160250", "4101", "4104", "4107", "1801-1806", "0901", "120710", "1511", "151321", "151329", "230660", "290545", "291570", "291590", "382311", "382312", "382319", "382370", "4001", "4005-4008", "4010-4013", "4015-4017", "1201", "120810", "1507", "2304", "4401-4421", "47", "48", "9401", "940330", "940340", "940350", "940360", "940391", "940610"]
+    note: >-
+      The person lodging the customs declaration for release for free circulation gives customs
+      the reference number of the due diligence statement. Applies from 30 December 2026 to large
+      and medium operators; micro and small operators established by 31 December 2024 from 30 June
+      2027. Annex I "ex" lines (cattle meat and hides, rubber articles, wooden seats, pulp and paper
+      other than bamboo-based or recovered) cover only part of the heading.
+    source_citation: >-
+      Regulation (EU) 2023/1115 Art. 4 and 26(4), Annex I (https://eur-lex.europa.eu/eli/reg/2023/1115/oj),
+      as amended by Regulation (EU) 2025/2650 Art. 1 points (25) and (26) (new Art. 38(2) and (3))
+      (https://eur-lex.europa.eu/eli/reg/2025/2650/oj); read 2026-12-10 via publications.europa.eu
+    effective_from: 2026-12-30
+    status: to_verify
+    verify: >-
+      A customs broker confirms the Annex I list and dates are unchanged after the Commission's
+      simplification review due 30 April 2026 (Reg. (EU) 2025/2650 new Art. 34(1a)).
+  # REACH: Reg. (EC) No 1907/2006 Art. 8, read 2026-12-10 in the OJ L 396 PDF via
+  # https://publications.europa.eu/resource/cellar/5a380587-970b-46c6-80b0-985dd1d4812d.0005.01/DOC_1
+  # TODO(verify): REACH only representative for a non-EU manufacturer (#132)
+  - rule_key: eu.dest.reach.only_representative
+    name: "Chemicals: only representative of the non-EU manufacturer"
+    requirement_kind: registration
+    registration_type: REACH_ONLY_REPRESENTATIVE
+    side: destination
+    provider: supplier
+    needed_by_stage: planning
+    level: conditional
+    conditions: {product_categories: [chemicals]}
+    note: >-
+      A non-EU manufacturer may appoint a person established in the EU as its only representative to
+      fulfil the importers' registration obligations; otherwise each EU importer registers.
+    source_citation: >-
+      Regulation (EC) No 1907/2006 (REACH) Art. 8(1) and (2) (https://eur-lex.europa.eu/eli/reg/2006/1907/oj);
+      read 2026-12-10 via publications.europa.eu
+    status: to_verify
+    verify: A lawyer confirms when buyers require an only representative rather than registering themselves.
+  # GPSR: Reg. (EU) 2023/988 Art. 16(1), applies from 13 December 2024 (Art. 52), read 2026-12-10
+  # via https://publications.europa.eu/resource/celex/32023R0988. Which product categories are
+  # consumer products is a starter choice.
+  # TODO(verify): GPSR responsible person and the consumer-product categories (#132)
+  - rule_key: eu.dest.gpsr.responsible_person
+    name: "Consumer products: economic operator established in the EU responsible for the product"
+    requirement_kind: registration
+    registration_type: GPSR_RESPONSIBLE_PERSON
+    side: destination
+    provider: buyer
+    needed_by_stage: planning
+    level: conditional
+    conditions: {product_categories: [textiles, ceramics, electronics]}
+    note: >-
+      A consumer product can't be placed on the EU market unless an economic operator established in
+      the EU is responsible for it; distance-sale offers show its name and contact details.
+    source_citation: >-
+      Regulation (EU) 2023/988 (GPSR) Art. 16(1), 19(b) and 52
+      (https://eur-lex.europa.eu/eli/reg/2023/988/oj); read 2026-12-10 via publications.europa.eu
+    effective_from: 2024-12-13
+    status: to_verify
+    verify: >-
+      A lawyer confirms the categories (textiles, ceramics, electronics) as consumer products for the
+      starter, and whether harmonised products fall under Art. 4 of Regulation (EU) 2019/1020 instead.
+  # --- end #132
 dependencies:
   - {document_type_code: ENS, depends_on_type_code: SI, kind: needs_data}

@@ -3977,6 +3977,88 @@ items:
       - {path: app/core/config.py, text: "the preset's window is 10 minutes"}
       - {path: docs/adr/0269-*.md, text: "the `strict_mfa` window"}
   # --- end #168
+  # --- #132 destination requirements (EU, GB, US starter rule packs)
+  - id: EU-DEST-CBAM
+    country: EU
+    topic: CBAM goods, embedded-emissions data and the authorised CBAM declarant
+    assumed: "Shipments to the EU of the CN codes in Annex I of Reg. (EU) 2023/956 need the producer's embedded-emissions data, and the EU importer needs the authorised CBAM declarant status before its CBAM goods exceed 50 tonnes net mass in a calendar year (no threshold for electricity and hydrogen); definitive period from 1 January 2026."
+    used_in: Starter rule pack EU (rules eu.dest.cbam.emissions and eu.dest.cbam.declarant), the shipment requirements list.
+    why: A wrong CN list misses CBAM goods or flags goods outside CBAM; a wrong threshold tells an importer it is exempt when it is not.
+    source: "Regulation (EU) 2023/956 Annex I (https://eur-lex.europa.eu/eli/reg/2023/956/oj) and Regulation (EU) 2025/2083 new Art. 2a and Annex VII point 1 (https://eur-lex.europa.eu/eli/reg/2025/2083/oj), read 2026-12-10 via https://publications.europa.eu/resource/celex/32023R0956 and .../32025R2083: threshold 50 tonnes net mass, all CN codes aggregated per importer and calendar year (Art. 2a(1)); Art. 2a applies from 1 January 2026; not to electricity or hydrogen (Art. 2a(4)); the Commission may amend the threshold yearly (Art. 2a(3)). The pack expresses chapter 72's exclusions as ranges and matches 2507 00 80 only as an 8-digit CN code."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/eu.yaml, text: "CBAM goods, de minimis threshold"}
+  - id: EU-DEST-EUDR
+    country: EU
+    topic: EUDR due diligence statement reference
+    assumed: "Shipments to the EU of the products in Annex I of Reg. (EU) 2023/1115 (ex 49 deleted) need the due diligence statement reference at release for free circulation from 30 December 2026 (large and medium operators); micro and small operators from 30 June 2027; 'ex' headings match whole headings."
+    used_in: Starter rule pack EU (rule eu.dest.eudr.dds), the shipment requirements list.
+    why: Without the reference customs can suspend or refuse release; a wrong date or product list asks for it too early or misses it.
+    source: "Regulation (EU) 2023/1115 Art. 26(4) and Annex I (https://eur-lex.europa.eu/eli/reg/2023/1115/oj) and Regulation (EU) 2025/2650 Art. 1 points (25)-(26) (https://eur-lex.europa.eu/eli/reg/2025/2650/oj), read 2026-12-10 via https://publications.europa.eu/resource/celex/32023R1115 and .../32025R2650. The simplification review due 30 April 2026 (new Art. 34(1a)) may have changed scope or dates; not checked."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/eu.yaml, text: "EUDR product list and application dates"}
+  - id: EU-DEST-REACH-OR
+    country: EU
+    topic: REACH only representative of a non-EU manufacturer
+    assumed: Chemicals shipped to the EU may need a REACH only representative appointed by the non-EU manufacturer (conditional; otherwise each EU importer registers).
+    used_in: Starter rule pack EU (rule eu.dest.reach.only_representative), the shipment requirements list.
+    why: An EU buyer may refuse substances that no importer or only representative has registered.
+    source: "Regulation (EC) No 1907/2006 Art. 8(1)-(2) (https://eur-lex.europa.eu/eli/reg/2006/1907/oj), read 2026-12-10 in the OJ L 396 PDF via publications.europa.eu (cellar 5a380587-970b-46c6-80b0-985dd1d4812d)."
+    expert: lawyer
+    anchors:
+      - {path: app/rules/starter/packs/eu.yaml, text: "REACH only representative for a non-EU manufacturer"}
+  - id: EU-DEST-GPSR
+    country: EU
+    topic: GPSR responsible person in the EU
+    assumed: Textiles, ceramics and electronics shipped to the EU are consumer products that need an economic operator established in the EU responsible for them (GPSR Art. 16(1), from 13 December 2024).
+    used_in: Starter rule pack EU (rule eu.dest.gpsr.responsible_person), the shipment requirements list.
+    why: The categories are a starter choice; industrial goods in them don't need a responsible person, and other consumer goods do.
+    source: "Regulation (EU) 2023/988 Art. 16(1), 19(b) and 52 (https://eur-lex.europa.eu/eli/reg/2023/988/oj), read 2026-12-10 via https://publications.europa.eu/resource/celex/32023R0988."
+    expert: lawyer
+    anchors:
+      - {path: app/rules/starter/packs/eu.yaml, text: "GPSR responsible person and the consumer-product categories"}
+  - id: GB-DEST-ENS
+    country: GB
+    topic: S&S GB entry summary declaration
+    assumed: Every import into Great Britain, including from the EU since 31 January 2025, needs an entry summary declaration lodged in S&S GB by or for the carrier before arrival; time limits per mode not loaded; Northern Ireland not told apart.
+    used_in: Starter rule pack GB (rule gb.dest.ens), the shipment requirements list.
+    why: Goods without an ENS can be held at the GB border; NI shipments follow ICS2 instead.
+    source: "HMRC, Making an entry summary declaration (https://www.gov.uk/guidance/making-an-entry-summary-declaration, last updated 5 November 2026), read 2026-12-10: the carrier is responsible; declare before the goods arrive; page history 31 January 2025 records the end of the temporary waiver for EU imports. No per-mode time limits on the page."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/gb.yaml, text: "S&S GB entry summary declaration"}
+  - id: US-DEST-ISF-REF
+    country: US
+    topic: Reference returned for an accepted importer security filing
+    assumed: The ISF importer records an "ISF transaction number" for each vessel shipment; filing no later than 24 hours before lading (19 CFR 149.2(b)).
+    used_in: Starter rule pack US (rule us.dest.isf.reference), the shipment requirements list.
+    why: 19 CFR 149 doesn't name the reference; a wrong label makes users record the wrong number.
+    source: "19 CFR 149.2 (https://www.govinfo.gov/content/pkg/CFR-2025-title19-vol2/xml/CFR-2025-title19-vol2-sec149-2.xml), read 2026-12-10; the ACE ISF reference name and format still to confirm with CBP's ACE documentation."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/us.yaml, text: "the reference an accepted ISF returns"}
+  - id: US-DEST-FDA-FOOD
+    country: US
+    topic: FDA prior notice and food facility registration
+    assumed: Food shipped to the US needs an FDA prior notice confirmed no less than 2 h (road), 4 h (rail, air) or 8 h (water) before arrival, with a PN confirmation number, and the producing facility registered with FDA (exemptions in 21 CFR 1.226 and the renewal cycle not loaded).
+    used_in: Starter rule pack US (rules us.dest.fda.prior_notice and us.dest.fda.facility_registration), the shipment requirements list.
+    why: Food without prior notice or from an unregistered facility is refused or held at the port.
+    source: "21 CFR 1.279 (https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol1/xml/CFR-2025-title21-vol1-sec1-279.xml) and 21 CFR 1.225 (https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol1/xml/CFR-2025-title21-vol1-sec1-225.xml), CFR edition of 1 April 2025, read 2026-12-10."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/us.yaml, text: "FDA prior notice time limits and food facility registration"}
+  - id: US-DEST-UFLPA
+    country: US
+    topic: UFLPA supply-chain tracing evidence
+    assumed: Any shipment to the US may need supply-chain tracing evidence to rebut the UFLPA presumption when an input may come from Xinjiang or a listed entity (conditional, every product).
+    used_in: Starter rule pack US (rule us.dest.uflpa), the shipment requirements list.
+    why: Goods under the presumption are denied entry; the rule is broad because the starter can't see the inputs' origin.
+    source: "Public Law 117-78 Sec. 3 (https://www.govinfo.gov/content/pkg/PLAW-117publ78/html/PLAW-117publ78.htm), read 2026-12-10; CBP's importer guidance under Sec. 2(d)(6) and the high-priority sectors not read."
+    expert: lawyer
+    anchors:
+      - {path: app/rules/starter/packs/us.yaml, text: "UFLPA tracing evidence CBP expects"}
+  # --- end #132
 
   # --- #520 IN proof of export: LUT consequence and IGST-paid refund
   - id: IN-IGST-EXPORT-EVIDENCE
