@@ -156,6 +156,7 @@ async def test_open_case_takes_the_records_entity_without_a_chosen_entity(
     a system session with no chosen entity, where the trigger alone would store the default."""
     setup = await _setup(client, ws)
     await turn_off(ws.sessions, ws.tenant_id, AIFeature.DOCUMENTATION_DESK)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.LOGISTICS_DESK)
     shipment_id = uuid.UUID(await _shipment(client, ws, setup.b))
     assert await case_of(ws, shipment_id) is None
     async with tenant_session(system(ws), ws.sessions) as s:

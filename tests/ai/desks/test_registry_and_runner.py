@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from app.ai.desks.registry import DeskRegistry, default_registry, desks
+from app.ai.desks.registry import DeskRegistry, default_registry
 from app.ai.desks.runner import MAX_RUNS, DeskTurnRunner, lock_key
 from app.ai.desks.runtime import TurnOutcome
 from app.clients.locks.base import LockStoreUnavailableError
@@ -24,7 +24,6 @@ CASE = uuid.uuid4()
 
 def test_ag1_registers_no_desk() -> None:
     assert {d.key for d in default_registry().all()} <= set(DeskKey)
-    assert desks.event_types() >= frozenset()
 
 
 def test_registry_lookups_and_override() -> None:
