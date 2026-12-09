@@ -93,9 +93,11 @@ async def test_features_default_on_except_the_drafting_assist(
         else:
             assert f["enabled"] is True, f
         assert f["manual"]
-        # The wording rule covers what people read, not machine keys (`external_agents`).
-        for label in ("name", "description", "manual"):
-            assert "agent" not in f[label].lower(), (f["key"], label)
+        # The wording rule covers what people read, not the machine key (`external_agents`):
+        # every other string field (labels, reasons, modes) is checked.
+        for field, value in f.items():
+            if field != "key" and isinstance(value, str):
+                assert "agent" not in value.lower(), (f["key"], field)
     viewer = await ws.add_member(Role.VIEWER)
     assert (await client.get(FEATURES, headers=viewer)).status_code == 200
 

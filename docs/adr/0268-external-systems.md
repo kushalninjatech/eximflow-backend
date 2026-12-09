@@ -69,6 +69,9 @@ service, client, outbox handler or applier is added here.
      connected-account id, **never a token**; `tools` is a JSON array of
      `{name, schema_hash, state}` (`approved`, `changed`, `not_allowed`, `write_never`), validated
      by #154; `status`; archived, not deleted.
+   - `partner_connections.party_id` and `party_agent_endpoints.party_id` are single-column
+     foreign keys, and foreign-key checks ignore RLS: #154 and #156 must confirm the party belongs
+     to the same workspace (load it through the tenant-scoped repository) before writing the id.
    - `party_agent_endpoints`: a party's AI system (`party_id`, RESTRICT); https `url` (one
      non-rejected endpoint per URL); `agent_card` with its SHA-256 `card_hash` (both or neither);
      `skills` ⊆ `request_quotation`, `shipment_status`, `document_request`;
@@ -81,14 +84,22 @@ service, client, outbox handler or applier is added here.
      deletes it); `connector_type` (`mcp_grant`, `partner`, `a2a`) and `connector_id` with no
      foreign key (the log outlives the connector); `tool`; `status` (`ok`, `denied`, `error`,
      `rate_limited`, `blocked`); `latency_ms` ≥ 0; `error_code`, so the log screen can say why.
-7. **Outbound URL guard** `app/core/url_guard.py::check_outbound_url` (pure; SSRF). https only
-   (http only with `allow_private`, development and tests); no userinfo; a valid port; never
-   localhost, `*.localhost`, `*.local`, `*.internal` or `metadata.google.internal`; an IP-literal
-   host must be public. It reuses `webhook_delivery.is_public_address` (ADR 0147). DNS resolution
-   is injected: validators call it without a resolver; clients call it with one at connect time,
-   and then every resolved address must be public and there must be at least one.
-   - **Pinning:** a client must connect to an address it checked, not resolve the name again
-     (DNS rebinding). That is #154's and #156's job (and #157's for carrier URLs it stores).
+7. **Outbound URL guard** `app/core/url_guard.py` (pure; SSRF). https only (http only with
+   `allow_private`, development and tests); no userinfo; a valid port. The host is normalised as
+   HTTP clients do (IDNA UTS-46 mapping, trailing dot dropped: `ⓛocalhost` and `localhost。` are
+   `localhost`), then refused when it is localhost, `*.localhost`, `*.local`, `*.internal`,
+   `metadata.google.internal`, a single label (`metadata`: search domains make it internal) or an
+   IPv4 shorthand (`127.1`, `2130706433`, `0x7f.1`, `017700000001`: any host whose last label is
+   numeric). An IP-literal host must be public. Address rules reuse
+   `webhook_delivery.is_public_address` (ADR 0147). DNS resolution is injected:
+   - validators call `check_outbound_url(url)` without a resolver;
+   - clients call `resolve_outbound_url(url, resolver=…)` at connect time. It resolves the
+     normalised host once, refuses no answer (`unresolved`) or any non-public answer (`private`),
+     and returns the URL with **the exact addresses it checked**.
+   - **Pinning:** a client must connect to one of the returned addresses, sending the original
+     host as `Host` and TLS SNI (and verifying the certificate for that name), and must never
+     resolve the name again (DNS rebinding). That is #154's and #156's job (and #157's for carrier
+     URLs it stores).
    - Every outbound URL stored in these tables passes the guard in the owning ticket's validators
      and clients; the DB CHECK only enforces `https://`.
 8. **Migration 0612** widens every CHECK other modules extend from its live values and removes
