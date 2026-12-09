@@ -35,6 +35,7 @@ from app.models.purser import PurserConversation, PurserMessage
 from app.models.shipment import Booking, Shipment
 from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
 from app.repositories.cost_documents import cost_bearing
@@ -539,6 +540,7 @@ class PurserStoreRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    ai_settings: AIWorkspaceSettingsRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PurserStoreRepositories:
@@ -554,6 +556,7 @@ class PurserStoreRepositories:
             tenants=TenantRepository(session),
             audit=AuditRepository(session),
             events=EventRepository(session),
+            ai_settings=AIWorkspaceSettingsRepository(session),
         )
 
 

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.ids import new_id
 from app.models.ai_workspace_settings import AIWorkspaceSettings
+from app.models.platform_access import CustomRole
 from app.repositories.base import BaseRepository
 
 
@@ -34,3 +36,10 @@ class AIWorkspaceSettingsRepository(BaseRepository[AIWorkspaceSettings]):
         row = await self.current(lock=True)
         assert row is not None
         return row
+
+    async def existing_custom_role_ids(self, ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        """Those of `ids` that are live (not archived) custom roles of this tenant (RLS)."""
+        if not ids:
+            return set()
+        stmt = select(CustomRole.id).where(CustomRole.id.in_(ids), CustomRole.archived_at.is_(None))
+        return set((await self.db.execute(stmt)).scalars().all())
