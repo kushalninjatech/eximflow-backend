@@ -23,6 +23,7 @@ from sqlalchemy import update
 from app.ai.purser.tools import TOOLS_BY_NAME, ToolOutcome
 from app.core.approval_constants import ActionType, AutomationKey, RecipientClass
 from app.core.constants import ActorType, Role
+from app.core.exceptions import BadRequestError
 from app.core.purser_constants import ToolStatus
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
@@ -598,3 +599,87 @@ async def test_dedupe_and_caps_see_every_entity(world: World) -> None:
         )
     assert counts == (1, 1)
     assert sum(days) == 1
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def test_a_proposers_entity_must_be_one_of_this_workspaces(
+    client: httpx.AsyncClient, world: World, other_ws: Workspace
+) -> None:
+    w, ws = world, world.ws
+    listed = ok(await client.get(ENTITIES, headers=other_ws.headers()))["items"]
+    foreign = uuid.UUID(next(e for e in listed if e["is_default"])["id"])
+    for entity in (foreign, uuid.uuid4()):
+        with pytest.raises(BadRequestError) as caught:
+            await propose(
+                ws,
+                proposal(
+                    w.recipient,
+                    subject_type="shipment",
+                    subject_id=w.s_a,
+                    dedupe_key=f"631:{entity}",
+                    entity_id=entity,
+                ),
+            )
+        assert (caught.value.details or {}).get("code") == "entity_not_found"
+    async with tenant_session(_system(ws), ws.sessions) as s:
+        found = await ApprovalRepositories.on(s).approvals.by_dedupe_key(f"631:{foreign}")
+    assert found is None
+
+
+async def test_another_entitys_automatic_action_cannot_be_reported_or_undone(
+    client: httpx.AsyncClient, world: World
+) -> None:
+    w, ws = world, world.ws
+    # B's approval ran on its own: an automatic action with its outbox item still undoable.
+    async with tenant_session(_system(ws), ws.sessions) as s:
+        repos = ApprovalRepositories.on(s)
+        policy = await repos.policies.get_or_create_locked(
+            tenant_id=ws.tenant_id,
+            automation=AutomationKey.FOLLOW_UPS.value,
+            action_type=ActionType.SEND_MESSAGE.value,
+            recipient_class=RecipientClass.REGULAR_FORWARDER.value,
+            actor_id=None,
+        )
+        item = await repos.outbox.enqueue(
+            tenant_id=ws.tenant_id,
+            kind="message.send",
+            payload={"approval_id": str(w.ap_b)},
+            idempotency_key=f"631:auto:{w.ap_b}",
+            now=datetime(2026, 12, 1, tzinfo=UTC),
+            not_before=datetime(2100, 1, 1, tzinfo=UTC),
+            approval_id=w.ap_b,
+        )
+        item_id = item.id
+        await s.execute(
+            update(Approval)
+            .where(Approval.id == w.ap_b)
+            .values(
+                autonomy_policy_id=policy.id,
+                recipient_class=RecipientClass.REGULAR_FORWARDER.value,
+                first_contact=False,
+                status="approved",
+                outbox_item_id=item_id,
+            )
+        )
+    outbox = f"{API}/outbox/{item_id}"
+    r = await client.post(
+        f"{outbox}/report-wrong", json={"reason_code": "wrong_recipient"}, headers=w.member_a
+    )
+    assert r.status_code == 404, r.text
+    r = await client.post(f"{outbox}/undo", headers=w.member_a)
+    assert r.status_code == 404, r.text
+    after = await _approval(ws, w.ap_b)
+    assert (after.status, after.reject_reason_code) == ("approved", None)
+    async with tenant_session(_system(ws), ws.sessions) as s:
+        still = await ApprovalRepositories.on(s).outbox.get(item_id)
+        assert still is not None
+        assert still.status == "pending"
+
+    # The member of B reports it as before.
+    r = await client.post(
+        f"{outbox}/report-wrong", json={"reason_code": "wrong_recipient"}, headers=w.member_b
+    )
+    assert r.status_code == 200, r.text
+    assert (await _approval(ws, w.ap_b)).reject_reason_code == "wrong_recipient"

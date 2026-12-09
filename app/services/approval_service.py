@@ -81,6 +81,7 @@ from app.models.party import Contact, Party
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.subjects import SubjectRepository, subject_entity
 from app.schemas.approval import (
     ApprovalPage,
@@ -489,6 +490,11 @@ class ApprovalService:
         proposer's, the desk case's, the subject's; else None (belongs to no entity). Every
         lookup ignores the caller's entity scope."""
         if data.entity_id is not None:
+            # Foreign-key checks bypass RLS: the entity must be one of this workspace's.
+            if await LegalEntityRepository(self._r.session).get_live(data.entity_id) is None:
+                raise BadRequestError(
+                    copy.ENTITIES["not_found"], details={"code": "entity_not_found"}
+                )
             return data.entity_id
         if data.desk_case_id is not None:
             found = await self._r.approvals.desk_case_entity(data.desk_case_id)
@@ -1457,6 +1463,9 @@ class ApprovalService:
         if item is None:
             raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         approval = await self._r.approvals.by_outbox_item(item.id)
+        if approval is None and item.approval_id is not None and self._ctx.entity_scope is not None:
+            # Its approval is about another entity's record (#631): not this member's to report.
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         if (
             approval is None
             or approval.autonomy_policy_id is None

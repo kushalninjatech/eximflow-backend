@@ -11,10 +11,10 @@ a party's bank details, a setting) and every member allowed to see approvals see
 `EntityScopedMixin` (no NOT NULL, no `set_entity_id()` trigger), so a workspace-level approval is
 never put in the default entity. The application fills it when an approval is proposed.
 
-The backfill runs in this order, each `UPDATE ... WHERE entity_id IS NULL` (first match wins):
-typed subjects (their table's entity); a discrepancy (its shipment's); a document (its shipment,
-else sales order, else purchase order, else quotation); a message thread (its shipment, else
-order); a desk case (the case's entity); untyped subjects of every other kind with an entity
+The backfill runs in the order `ApprovalService.propose` uses, each `UPDATE ... WHERE entity_id IS
+NULL` (first match wins): a desk case (the case's entity); typed subjects (their table's entity); a
+discrepancy (its shipment's); a document (its shipment, else sales order, else purchase order, else
+quotation); a message thread (its shipment, else order); untyped subjects of every other kind with an entity
 (frozen below as (subject_type, table) pairs); Purser's drafted quotations (the workspace default);
 everything else stays NULL.
 
@@ -100,11 +100,16 @@ def _first_link(alias: str, links: Sequence[tuple[str, str]]) -> str:
 
 
 def _statements() -> list[str]:
+    # A desk case's approval takes the case's entity first, as `ApprovalService.propose` does.
     out = [
+        f"UPDATE {TABLE} AS a SET entity_id = c.entity_id FROM desk_cases AS c "
+        "WHERE c.id = a.desk_case_id AND a.entity_id IS NULL"
+    ]
+    out.extend(
         f"UPDATE {TABLE} AS a SET entity_id = r.entity_id FROM {table} AS r "
         f"WHERE r.id = a.{column} AND a.entity_id IS NULL"
         for column, table in TYPED
-    ]
+    )
     out.append(
         f"UPDATE {TABLE} AS a SET entity_id = s.entity_id "
         "FROM discrepancies AS d JOIN shipments AS s ON s.id = d.shipment_id "
@@ -118,10 +123,6 @@ def _statements() -> list[str]:
         f"UPDATE {TABLE} AS a SET entity_id = {_first_link('t', THREAD_LINKS)} "
         "FROM message_threads AS t WHERE a.subject_type = 'message_thread' "
         "AND t.id = a.subject_id AND t.tenant_id = a.tenant_id AND a.entity_id IS NULL"
-    )
-    out.append(
-        f"UPDATE {TABLE} AS a SET entity_id = c.entity_id FROM desk_cases AS c "
-        "WHERE c.id = a.desk_case_id AND a.entity_id IS NULL"
     )
     out.extend(
         f"UPDATE {TABLE} AS a SET entity_id = r.entity_id FROM {table} AS r "

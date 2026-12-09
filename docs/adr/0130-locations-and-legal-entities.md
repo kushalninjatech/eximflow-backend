@@ -161,6 +161,6 @@ one). A location must be live and belong to the record's entity
 - **Approvals (#631).** `approvals.entity_id` (nullable, no trigger) is set when an approval is
   proposed: the proposer's entity, else its desk case's, else the entity of the record it is about
   (a document, discrepancy or conversation through its shipment or order); NULL means it belongs to
-  no entity and every member sees it, and a restricted member gets 404 on another entity's. Purser's
-  drafted quotation belongs to the drafter's chosen entity (a restricted member's home), else the
-  workspace default.
+  no entity and every member sees it (migration 0611 backfills in the same order), and a restricted
+  member gets 404 on another entity's. Purser's drafted quotation belongs to the drafter's chosen
+  entity (a restricted member's home), else the workspace default.
