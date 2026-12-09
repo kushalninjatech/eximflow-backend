@@ -41,7 +41,7 @@ class NoSemanticHits(ProductIndexService):
 
 
 @pytest.fixture
-def draft_app(app: FastAPI) -> FastAPI:
+def draft_app(app: FastAPI) -> FastAPI:  # noqa: F811 - the imported fixture
     storage = FakeStorage()
     app.dependency_overrides[get_object_storage] = lambda: storage
     app.dependency_overrides[get_product_index] = lambda: NoSemanticHits(
