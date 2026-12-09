@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import ClassVar, cast
+from typing import ClassVar, Literal, cast
 
 from sqlalchemy import (
     ColumnElement,
@@ -52,6 +52,9 @@ class ListFilters:
     sales_order_id: uuid.UUID | None = None
     # Archived drafts stay out of lists and board sums unless asked for (ADR 0089).
     include_archived: bool = False
+    # --- #653 enquiry owner: "none" = unassigned, a user id = that member. Honoured only by
+    # repositories whose model has `owner_user_id`.
+    owner: Literal["none"] | uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,9 @@ class _HeaderRepository[M: Header](BaseRepository[M]):
             clauses.append(self._col("requirement_id") == f.requirement_id)
         if f.sales_order_id is not None:
             clauses.append(self._col("sales_order_id") == f.sales_order_id)
+        if f.owner is not None and hasattr(m, "owner_user_id"):
+            owner_col = self._col("owner_user_id")
+            clauses.append(owner_col.is_(None) if f.owner == "none" else owner_col == f.owner)
         if f.q and f.q.strip():
             pattern = _like(f.q)
             line = self.line_model

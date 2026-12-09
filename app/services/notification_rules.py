@@ -761,3 +761,27 @@ async def autonomy_digest(rc: RuleContext, event: DomainEvent) -> list[Draft]:
 
 RULES["autonomy.digest_ready"] = autonomy_digest
 # --- end #589
+
+
+# --- #653 enquiry owner
+async def enquiry_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An enquiry's owner changed to someone else: the new owner is told (the producer drops the
+    actor and members who can't read enquiries). A cleared owner tells no one."""
+    payload = event.payload
+    recipient = _uuid(payload.get("to"))
+    if event.subject_id is None or recipient is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.ENQUIRY_ASSIGNED,
+            [recipient],
+            SubjectType.REQUIREMENT.value,
+            event.subject_id,
+            key=f"enquiry_assigned:{event.id}",
+            params={"record": str(payload.get("ref") or "")},
+        )
+    ]
+
+
+RULES["requirement.owner_changed"] = enquiry_assigned
+# --- end #653

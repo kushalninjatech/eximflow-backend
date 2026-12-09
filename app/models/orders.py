@@ -213,6 +213,8 @@ class Requirement(EntityScopedMixin, _Header, Base):
             name="destination_port_format",
         ),
         Index("ix_requirements_board", "tenant_id", "status", "created_at"),
+        # --- #653 enquiry owner
+        Index("ix_requirements_owner", "tenant_id", "owner_user_id"),
     )
 
     # Nullable: a message can carry an RFQ before intake links its sender to a party.
@@ -240,6 +242,10 @@ class Requirement(EntityScopedMixin, _Header, Base):
     )
     lead: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
     lead_duplicates: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # --- #653 enquiry owner: the member who handles it (NULL: unassigned).
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
 
 
 class RequirementLine(_Line, Base):

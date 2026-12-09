@@ -38,6 +38,8 @@ class NotificationKind(StrEnum):
     # owners and admins, in-app. The digest of what ran on its own (the digest ticket).
     AUTOMATION_DEMOTED = "automation_demoted"
     AUTONOMY_DIGEST = "autonomy_digest"
+    # --- #653 enquiry owner: an enquiry was given to you (in-app; email on by default).
+    ENQUIRY_ASSIGNED = "enquiry_assigned"
 
 
 class NotificationChannel(StrEnum):
@@ -175,3 +177,7 @@ PUSH_DISABLE_AFTER_FAILURES = 5
 # --- #589 autonomy digest: the owner's summary of what ran on its own (ADR 0459 part 2c).
 EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.AUTONOMY_DIGEST})
 # --- end #589
+
+# --- #653 enquiry owner: a person is waiting on the new owner, like a task assignee.
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.ENQUIRY_ASSIGNED})
+# --- end #653

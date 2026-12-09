@@ -117,6 +117,8 @@ async def list_requirements(
     show_empty: bool = False,
     cursor: str | None = None,
     limit: Limit = None,
+    # --- #653 enquiry owner: me | none | a member's id.
+    owner: Annotated[str | None, Query(pattern=r"^(me|none|[0-9a-fA-F-]{36})$")] = None,
     service: RequirementService = Depends(get_requirement_service),
 ) -> Page[RequirementRead] | Board[RequirementRead]:
     if group_by is not None:
@@ -125,11 +127,12 @@ async def list_requirements(
             statuses=status_,
             customer_id=customer_id,
             q=q,
+            owner=owner,
             show_empty=show_empty,
             per_group=_board_args(cursor, limit),
         )
     return await service.list(
-        statuses=status_, customer_id=customer_id, q=q, cursor=cursor, limit=limit
+        statuses=status_, customer_id=customer_id, q=q, cursor=cursor, limit=limit, owner=owner
     )
 
 
