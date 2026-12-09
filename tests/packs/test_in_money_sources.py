@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from app.packs.in_ import tariff
+from app.packs.in_ import programmes, tariff
 
 OFFICIAL = (".gov.in", ".nic.in")
 
@@ -24,11 +24,18 @@ def test_money_sources_are_official() -> None:
         tariff.NOTIFICATION_66_2025,
         tariff.CORRIGENDUM_66_2025,
         tariff.NOTIFICATION_74_2025,
+        tariff.NOTIFICATION_10_2025_CHANGES,
+        tariff.NOTIFICATION_15_2026_CHANGES,
+        programmes.ROSCTL_2026,
     )
     for url in replaced:
         assert _official(url), url
     (adjustment,) = (a for a in tariff.DATA.adjustments if a.programme == "RODTEP")
     assert _official(adjustment.source)
+    assert programmes.ROSCTL_2026 in programmes.ROSCTL.sources
+    # Still unverified, with what is open said in the note.
+    assert programmes.ROSCTL.verified is False
+    assert programmes.ROSCTL.verify
 
 
 def test_rodtep_half_rate_ends_when_the_rates_were_restored() -> None:

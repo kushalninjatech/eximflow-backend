@@ -65,7 +65,9 @@ REMITTANCE = RemittanceScheme(
     bank_code_pattern=re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$"),
     branch_code_label="AD code",
     # TODO(verify): the specification gives remittanceAdCode 7 characters; customs AD codes
-    # registered by exporters are 14 digits (ADR 0078). Both are accepted.
+    # registered by exporters are 14 digits (ADR 0078). Both are accepted. The spec v1.3 (read
+    # 2026-12-09) also shows sample AD codes "06037", "DR4" and "N78": a banker confirms whether
+    # shorter or alphanumeric codes occur in real IRMs.
     branch_code_pattern=re.compile(r"^(\d{7}|\d{14})$"),
     purpose_pattern=re.compile(r"^P\d{4}$"),
     purpose_codes=GOODS_PURPOSES,
