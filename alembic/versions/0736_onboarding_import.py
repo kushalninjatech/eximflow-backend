@@ -1,7 +1,7 @@
 """AI onboarding import: batches, their files, proposals; the `onboarding_import` AI switch
 
 Revision ID: 0736
-Revises: 0701
+Revises: 0704
 Create Date: 2026-12-09
 
 Written by hand (#663, ADR 0724).
@@ -27,7 +27,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0736"
-down_revision: str | None = "0701"
+down_revision: str | None = "0704"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
