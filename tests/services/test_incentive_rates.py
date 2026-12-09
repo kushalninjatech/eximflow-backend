@@ -21,6 +21,8 @@ from app.services.incentive_rates import (
 )
 
 ON = date(2026, 12, 1)
+# Inside the RoDTEP 50% window, 23.02-22.03.2026 (DGFT Notifications 60 and 66/2025-26).
+HALVED = date(2026, 3, 1)
 
 
 def facts(code: str | None, *, unit: str = "KGM", qty: str = "1000", no: int = 1) -> LineFacts:
@@ -48,7 +50,12 @@ def test_a_verified_rate_is_applied_with_its_source_and_dates() -> None:
 
 def test_an_unverified_rate_is_shown_but_not_applied_until_confirmed() -> None:
     (shown,) = resolve_line_rates(
-        "RODTEP", IN_DATA, [facts("29141100")], on=ON, destination="DE", confirm_unverified=False
+        "RODTEP",
+        IN_DATA,
+        [facts("29141100")],
+        on=HALVED,
+        destination="DE",
+        confirm_unverified=False,
     )
     assert shown.status is RateStatus.UNVERIFIED
     assert not shown.applied
@@ -57,10 +64,17 @@ def test_an_unverified_rate_is_shown_but_not_applied_until_confirmed() -> None:
     assert shown.rate.rate_pct == Decimal("0.35")
     assert shown.rate.notified_rate_pct == Decimal("0.7")
     (confirmed,) = resolve_line_rates(
-        "RODTEP", IN_DATA, [facts("29141100")], on=ON, destination="DE", confirm_unverified=True
+        "RODTEP", IN_DATA, [facts("29141100")], on=HALVED, destination="DE", confirm_unverified=True
     )
     assert confirmed.applied
     assert confirmed.confirmed
+    # Restored from 23.03.2026: verified and applied without confirmation.
+    (restored,) = resolve_line_rates(
+        "RODTEP", IN_DATA, [facts("29141100")], on=ON, destination="DE", confirm_unverified=False
+    )
+    assert restored.applied
+    assert restored.rate is not None
+    assert restored.rate.rate_pct == Decimal("0.7")
 
 
 def test_confirming_does_not_mark_verified_rates_as_confirmed() -> None:

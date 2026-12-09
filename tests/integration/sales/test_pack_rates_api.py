@@ -18,7 +18,8 @@ from tests.integration.sales.support import COSTING, ok, problem, record_rate
 
 PRODUCTS = "/api/v1/products"
 CUMIN = "09093129"  # RoDTEP 1%, chapter 09: verified, no 50% limit
-ACETONE = "29141100"  # RoDTEP 0.7% halved from 23.02.2026: the limit is unverified
+ACETONE = "29141100"  # RoDTEP 0.7%, halved 23.02-22.03.2026: the limit is unverified
+HALVED = "2026-03-01"  # inside the RoDTEP 50% window (DGFT Notifications 60 and 66/2025-26)
 SHRIMP = "03061720"  # RoDTEP 3% capped at INR 42 per kg
 
 
@@ -70,10 +71,18 @@ async def test_preview_lists_pack_rates_per_line_with_source_and_flags(
     client: httpx.AsyncClient, ws: Workspace, m: Master
 ) -> None:
     q = await quotation(client, ws, m)
-    preview = await ok(await client.get(f"{QT}/{q['id']}/incentive-rates", headers=ws.headers()))
+    today = await ok(await client.get(f"{QT}/{q['id']}/incentive-rates", headers=ws.headers()))
+    assert today["rates_on"] == clock.now().date().isoformat()
+    restored = {r["line_no"]: r for r in today["rates"]}[2]
+    assert (restored["status"], restored["rate_pct"]) == ("applied", "0.7000")
+    preview = await ok(
+        await client.get(
+            f"{QT}/{q['id']}/incentive-rates", params={"on": HALVED}, headers=ws.headers()
+        )
+    )
     assert preview["country"] == "IN"
     assert preview["destination_country"] == "DE"  # the buyer's country
-    assert preview["rates_on"] == clock.now().date().isoformat()
+    assert preview["rates_on"] == HALVED
     assert {p["code"] for p in preview["programmes"]} == {"RODTEP"}
     by_line = {r["line_no"]: r for r in preview["rates"]}
     cumin, acetone, toluene = by_line[1], by_line[2], by_line[3]
@@ -101,7 +110,7 @@ async def test_sheet_applies_verified_pack_rates_and_shows_the_rest(
 ) -> None:
     q = await quotation(client, ws, m)
     url = f"{QT}/{q['id']}/cost-sheet"
-    saved = await ok(await client.put(url, json=sheet(q), headers=if_match(ws, 0)))
+    saved = await ok(await client.put(url, json=sheet(q, rates_on=HALVED), headers=if_match(ws, 0)))
     result = saved["result"]
     statuses = {r["line_no"]: r["status"] for r in result["incentive_rates"]}
     assert statuses == {1: "applied", 2: "unverified", 3: "no_code"}
@@ -116,7 +125,9 @@ async def test_sheet_applies_verified_pack_rates_and_shows_the_rest(
 
     # A person confirms the unverified rate: it is applied and the history says so.
     confirmed = sheet(
-        q, incentives=[{"code": "RODTEP", "source": "pack", "confirm_unverified": True}]
+        q,
+        rates_on=HALVED,
+        incentives=[{"code": "RODTEP", "source": "pack", "confirm_unverified": True}],
     )
     again = await ok(await client.put(url, json=confirmed, headers=if_match(ws, 1)))
     rates = {r["line_no"]: r for r in again["result"]["incentive_rates"]}
