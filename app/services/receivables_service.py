@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.customs_constants import DeclarationStatus
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.order_constants import PricingStatus, SalesOrderStatus
 from app.core.pagination import encode_cursor
@@ -34,6 +35,7 @@ from app.schemas.payments import (
     AllocationRead,
     BucketTotal,
     CurrencyAmount,
+    DeclarationLockRead,
     InvoiceBoard,
     InvoiceCreate,
     InvoiceDetail,
@@ -493,6 +495,7 @@ class ReceivablesService:
             rate = await calc.invoice_rate(invoice, base_currency)
             booked = rate_used(rate) if rate is not None else None
             realised = await calc.detail(base_currency, FxFilters(invoice_id=invoice.id))
+        declaration_lock = await self._declaration_lock(invoice)
         return InvoiceDetail(
             **base.model_dump(),
             allocations=allocations,
@@ -505,6 +508,25 @@ class ReceivablesService:
             adjustments=adjustments,
             booked_rate=booked,
             realised_fx=realised,
+            declaration_lock=declaration_lock,
+        )
+
+    async def _declaration_lock(self, invoice: Invoice) -> DeclarationLockRead | None:
+        """#650: the filed export declaration that locks a draft or issued export commercial
+        invoice (ADR 0102 "Declaration lock")."""
+        from app.services.declaration_lock import lock_for_invoice
+
+        if invoice.status == InvoiceStatus.CANCELLED.value:
+            return None
+        lock = await lock_for_invoice(self._r.invoices.db, invoice)
+        if lock is None:
+            return None
+        return DeclarationLockRead(
+            declaration_id=lock.declaration_id,
+            number=lock.number,
+            type_code=lock.type_code,
+            status=DeclarationStatus(lock.status),
+            href=f"/shipments/{lock.shipment_id}/customs",
         )
 
     def _filters(

@@ -17,7 +17,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.constants import TradeDirection
+from app.core.approval_constants import ApprovalRoute, RouteReason
+from app.core.constants import Channel, TradeDirection
 from app.core.customs_constants import (
     ChecklistDecision,
     ChecklistStatus,
@@ -385,3 +386,21 @@ class DeclarationTypeRead(BaseModel):
 
 
 Direction = Literal["export", "import"]
+
+
+# --- #702 checklist correction note
+class CorrectionNoteIn(StrictModel):
+    note: Note | None = None
+
+
+class CorrectionNoteRead(BaseModel):
+    approval_id: uuid.UUID
+    route: ApprovalRoute
+    route_reason: RouteReason
+    status: str
+    recipient_party_id: uuid.UUID
+    channel: Channel
+    created: bool
+
+
+# --- end #702
