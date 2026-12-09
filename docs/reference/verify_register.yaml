@@ -4203,6 +4203,88 @@ items:
       - {path: app/rules/starter/packs/br.yaml, text: "BR Operador Estrangeiro registration"}
       - {path: app/rules/starter/packs/br.yaml, text: "BR LPCO licences"}
   # --- end #133
+  # --- #153 starter FTA rules of origin
+  - id: ORIGIN-RCEP
+    country: global
+    topic: RCEP starter rules of origin
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 99 CTH, 60 CC and 5 WO lines in chapters 25-40, 50-63, 72-73, 84-85; de minimis 10 % of FOB (the chapters 50-63 weight test isn't modelled); RVC build-down on FOB only; parties = the 15 signatories."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; rows extracted by script, not yet checked line by line by a person."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
+  - id: ORIGIN-EU-JP-EPA
+    country: EU
+    topic: EU-Japan EPA starter rules of origin
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Japan EPA, OJ L 330, 27.12.2018, Chapter 3 and Annex 3-B (https://publications.europa.eu/resource/cellar/d40c8f20-09a4-11e9-81b4-01aa75ed71a1.0006.02/DOC_1) and Japan Customs' copy (https://www.customs.go.jp/roo/english/text/eu3.pdf), read 2026-12-10; HS 2017 codes not checked against HS 2022."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_jp_epa.yaml, text: "starter rules of origin for EU-JP-EPA (#153)"}
+  - id: ORIGIN-GB-JP-CEPA
+    country: GB
+    topic: UK-Japan CEPA starter rules of origin
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out)."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "UK-Japan CEPA, CS Japan No.1 (2020) CP 311 Volumes 1 and 3 on gov.uk (https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929193/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v3.pdf), read 2026-12-10; the exact entry-into-force day was not found in an English official source (MOFA refused automated reads)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/gb_jp_cepa.yaml, text: "starter rules of origin for GB-JP-CEPA (#153)"}
+  - id: ORIGIN-EU-VN-FTA
+    country: EU
+    topic: EU-Viet Nam FTA starter rules of origin
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_vn_fta.yaml, text: "starter rules of origin for EU-VN-FTA (#153)"}
+  - id: ORIGIN-EU-KR-FTA
+    country: EU
+    topic: EU-Korea FTA starter rules of origin
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_kr_fta.yaml, text: "starter rules of origin for EU-KR-FTA (#153)"}
+  - id: ORIGIN-IN-EFTA-TEPA
+    country: IN
+    topic: India-EFTA TEPA starter rules of origin
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note)."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/in_efta_tepa.yaml, text: "starter rules of origin for IN-EFTA-TEPA (#153)"}
+  - id: ORIGIN-USMCA
+    country: US
+    topic: USMCA starter rules of origin
+    assumed: "Annex 4-B (HS 2012): 84 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "USMCA Chapter 4 and Annexes 4-A/4-B, USTR (https://ustr.gov/sites/default/files/files/agreements/FTA/USMCA/Text/04%20Rules%20of%20Origin.pdf), and CBP implementing instructions for the entry-into-force date, read 2026-12-10; HS 2012 codes not checked against HS 2022."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/usmca.yaml, text: "starter rules of origin for USMCA (#153)"}
+  - id: ORIGIN-CPTPP
+    country: global
+    topic: CPTPP starter rules of origin
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; parties include the UK; no value-content line loaded."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/cptpp.yaml, text: "starter rules of origin for CPTPP (#153)"}
+  # --- end #153
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

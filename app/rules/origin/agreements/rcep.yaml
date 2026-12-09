@@ -1,0 +1,739 @@
+# RCEP rules of origin: Chapter 3 (Art. 3.4 cumulation, 3.5 RVC, 3.7 de minimis) and
+# Annex 3A product-specific rules as transposed to HS 2022 (adopted by the RCEP Joint
+# Committee on 30 June 2022, implemented from 1 January 2023).
+# - de minimis: Art. 3.7(1)(a) 10 % of the FOB value; the weight test for chapters
+#   50-63 (Art. 3.7(1)(b)) is not modelled, so a textile line can fail here and still
+#   pass by weight.
+# - RVC: Art. 3.5(1)(a) build-down (FOB - VNM) / FOB. The build-up formula (b) adds
+#   labour, overhead and profit to originating materials and is not modelled.
+# - cumulation: Art. 3.4(1) between the Parties (the parties list covers it).
+# Lines not loaded (Annex 3A, target chapters): 494 'CTSH or RVC40', 87 tariff shifts
+# with exceptions, 19 with the chemical-reaction alternative (CR), 5 'CC or RVC40', 1
+# other.
+# TODO(verify): starter rules of origin for RCEP (#153); a customs broker checks them.
+code: RCEP
+name: "Regional Comprehensive Economic Partnership (RCEP)"
+parties: ["AU", "BN", "KH", "CN", "ID", "JP", "KR", "LA", "MY", "MM", "NZ", "PH", "SG", "TH", "VN"]
+effective_from: 2023-01-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "RCEP Annex 3A Product-Specific Rules (HS 2022), Australian Border Force, https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf (read 2026-12-10); RCEP Agreement legal text, Chapter 3, Art. 3.4, 3.5, 3.7, NZ MFAT, https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3A (HS 2022) and whether a later transposition (HS 2028) or Joint Committee decision changed them; confirm each Party's entry into force (the parties list is the 15 signatories). The price is FOB."
+# 714 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "2501", rule: CC}  # CC
+  - {hs_prefix: "2502", rule: CC}  # CC
+  - {hs_prefix: "2503", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2504", rule: CC}  # CC
+  - {hs_prefix: "2505", rule: CTH}  # CTH
+  - {hs_prefix: "2506", rule: CC}  # CC
+  - {hs_prefix: "2507", rule: CTH}  # CTH
+  - {hs_prefix: "2508", rule: CTH}  # CTH
+  - {hs_prefix: "2509", rule: CTH}  # CTH
+  - {hs_prefix: "2510", rule: CTH}  # CTH
+  - {hs_prefix: "2511", rule: CTH}  # CTH
+  - {hs_prefix: "2512", rule: CTH}  # CTH
+  - {hs_prefix: "2513", rule: CTH}  # CTH
+  - {hs_prefix: "2514", rule: CTH}  # CTH
+  - {hs_prefix: "2515", rule: CTH}  # CTH
+  - {hs_prefix: "2516", rule: CTH}  # CTH
+  - {hs_prefix: "2517", rule: CTH}  # CTH
+  - {hs_prefix: "2518", rule: CTH}  # CTH
+  - {hs_prefix: "2519", rule: CTH}  # CTH
+  - {hs_prefix: "2520", rule: CTH}  # CTH
+  - {hs_prefix: "2521", rule: CTH}  # CTH
+  - {hs_prefix: "2522", rule: CTH}  # CTH
+  - {hs_prefix: "2523", rule: CTH}  # CTH
+  - {hs_prefix: "2524", rule: CTH}  # CTH
+  - {hs_prefix: "2525", rule: CTH}  # CTH
+  - {hs_prefix: "2526", rule: CTH}  # CTH
+  - {hs_prefix: "2528", rule: CTH}  # CTH
+  - {hs_prefix: "2529", rule: CTH}  # CTH
+  - {hs_prefix: "2530", rule: CTH}  # CTH
+  - {hs_prefix: "26", rule: CTH}  # CTH
+  - {hs_prefix: "2701", rule: CTH}  # CTH
+  - {hs_prefix: "2702", rule: CTH}  # CTH
+  - {hs_prefix: "2703", rule: CTH}  # CTH
+  - {hs_prefix: "2704", rule: CTH}  # CTH
+  - {hs_prefix: "2705", rule: CTH}  # CTH
+  - {hs_prefix: "2706", rule: CTH}  # CTH
+  - {hs_prefix: "2707", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2708", rule: CTH}  # CTH
+  - {hs_prefix: "2709", rule: CTH}  # CTH
+  - {hs_prefix: "271012", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "271019", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "271020", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "271091", rule: WO}  # WO
+  - {hs_prefix: "271099", rule: WO}  # WO
+  - {hs_prefix: "2711", rule: CTH}  # CTH
+  - {hs_prefix: "2712", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2713", rule: CTH}  # CTH
+  - {hs_prefix: "2714", rule: CTH}  # CTH
+  - {hs_prefix: "2715", rule: CTH}  # CTH
+  - {hs_prefix: "2716", rule: CTH}  # CTH
+  - {hs_prefix: "280110", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2802", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2803", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2804", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2805", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "280610", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2807", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2808", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2809", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2810", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2812", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2813", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2814", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "281530", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2816", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2817", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2819", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2820", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2822", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2823", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2824", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2825", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282619", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282710", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282720", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282735", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282741", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282749", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "282751", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2828", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2829", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2830", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2831", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2832", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283311", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283321", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283322", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283324", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283325", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283327", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283329", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283330", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283340", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283429", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283522", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283524", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283525", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283529", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283531", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283620", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283640", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283650", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283660", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283692", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2837", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283911", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "283990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "284011", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "284019", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "284030", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2841", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "284210", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2843", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2844", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2845", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2846", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2847", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "284990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2850", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2852", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2853", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290311", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290312", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290313", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290314", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290319", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290322", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290323", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290329", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290362", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290371", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290372", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290373", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290374", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290375", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290376", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290378", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290381", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290382", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290383", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290389", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290391", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290392", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290393", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290394", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290399", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2904", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290511", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290513", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290514", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290519", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290522", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290529", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290531", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290539", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290541", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290542", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290543", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290544", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290549", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290551", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "290559", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2906", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2908", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291010", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291020", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291030", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291040", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2911", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2912", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2913", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291511", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291512", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291513", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291524", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291529", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291533", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291536", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291540", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291550", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291560", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291611", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291612", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291613", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291614", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291616", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291631", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291634", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291711", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291713", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291714", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291719", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291720", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291732", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291733", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291734", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291735", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291737", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291739", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291811", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291814", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291815", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291816", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291817", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291818", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291819", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291821", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291822", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291823", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291829", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291830", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "291891", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2919", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292111", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292112", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292113", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292114", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292119", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292121", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292122", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292130", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292141", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292142", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292143", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292144", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292145", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292149", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292159", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292211", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292212", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292214", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292215", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292216", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292217", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292218", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292219", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292221", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292229", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292231", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292239", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292241", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292242", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292243", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292244", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "292250", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2923", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2924", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2925", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2926", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2927", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2928", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2930", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2931", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293211", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293212", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293213", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293214", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293219", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293220", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293291", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293292", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293293", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293294", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293295", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293311", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293321", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293329", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293331", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293332", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293333", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293341", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293349", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293352", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293353", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293354", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293355", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293361", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293371", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293372", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293379", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293391", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293410", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293430", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293491", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293492", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "293499", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2935", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2937", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2938", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2939", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2940", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2941", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "2942", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3001", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3002", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3003", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3004", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3005", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300610", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300630", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300640", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300650", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300660", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300670", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300691", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "300692", rule: WO}  # WO
+  - {hs_prefix: "300693", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3101", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3102", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3103", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3104", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3201", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "320210", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3203", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3205", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "320650", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3207", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3208", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3209", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3210", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3211", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3212", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3213", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3214", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3215", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "33", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3401", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "340242", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "340250", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "340290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3403", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3404", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3405", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3406", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3407", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3503", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3504", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "350510", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3506", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3507", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "36", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "37", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3801", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3802", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3803", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3804", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3805", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3806", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3807", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3809", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3810", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3812", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3813", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3814", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3815", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3816", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3817", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3818", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3819", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3820", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3821", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3822", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3823", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3825", rule: WO}  # WO
+  - {hs_prefix: "3826", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3901", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3902", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3903", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3904", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3905", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3906", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3907", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3908", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3909", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3910", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3911", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3912", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3913", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3914", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3915", rule: CTH}  # CTH
+  - {hs_prefix: "3916", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3917", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3918", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3919", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3920", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3921", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3922", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3923", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3924", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3925", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "3926", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4001", rule: CC}  # CC
+  - {hs_prefix: "4002", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4003", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4004", rule: CTH}  # CTH
+  - {hs_prefix: "4005", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4006", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4007", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4008", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4009", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4010", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4011", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4012", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4013", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4014", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4015", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4016", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "4017", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "5001", rule: CC}  # CC
+  - {hs_prefix: "5002", rule: CC}  # CC
+  - {hs_prefix: "5003", rule: CC}  # CC
+  - {hs_prefix: "5004", rule: CTH}  # CTH
+  - {hs_prefix: "5005", rule: CTH}  # CTH
+  - {hs_prefix: "5007", rule: CTH}  # CTH
+  - {hs_prefix: "5101", rule: CC}  # CC
+  - {hs_prefix: "5102", rule: CC}  # CC
+  - {hs_prefix: "5103", rule: CC}  # CC
+  - {hs_prefix: "5104", rule: CTH}  # CTH
+  - {hs_prefix: "5105", rule: CC}  # CC
+  - {hs_prefix: "5106", rule: CTH}  # CTH
+  - {hs_prefix: "5107", rule: CTH}  # CTH
+  - {hs_prefix: "5108", rule: CTH}  # CTH
+  - {hs_prefix: "5110", rule: CTH}  # CTH
+  - {hs_prefix: "5111", rule: CTH}  # CTH
+  - {hs_prefix: "5112", rule: CTH}  # CTH
+  - {hs_prefix: "5113", rule: CTH}  # CTH
+  - {hs_prefix: "5201", rule: CC}  # CC
+  - {hs_prefix: "5202", rule: CC}  # CC
+  - {hs_prefix: "5203", rule: CC}  # CC
+  - {hs_prefix: "5204", rule: CTH}  # CTH
+  - {hs_prefix: "5205", rule: CTH}  # CTH
+  - {hs_prefix: "5206", rule: CTH}  # CTH
+  - {hs_prefix: "5208", rule: CTH}  # CTH
+  - {hs_prefix: "5209", rule: CTH}  # CTH
+  - {hs_prefix: "5210", rule: CTH}  # CTH
+  - {hs_prefix: "5211", rule: CTH}  # CTH
+  - {hs_prefix: "5212", rule: CTH}  # CTH
+  - {hs_prefix: "5301", rule: CC}  # CC
+  - {hs_prefix: "5302", rule: CC}  # CC
+  - {hs_prefix: "5303", rule: CC}  # CC
+  - {hs_prefix: "5305", rule: CC}  # CC
+  - {hs_prefix: "5306", rule: CTH}  # CTH
+  - {hs_prefix: "5307", rule: CTH}  # CTH
+  - {hs_prefix: "5308", rule: CTH}  # CTH
+  - {hs_prefix: "5309", rule: CTH}  # CTH
+  - {hs_prefix: "5310", rule: CTH}  # CTH
+  - {hs_prefix: "5311", rule: CTH}  # CTH
+  - {hs_prefix: "5401", rule: CC}  # CC
+  - {hs_prefix: "5402", rule: CC}  # CC
+  - {hs_prefix: "5403", rule: CC}  # CC
+  - {hs_prefix: "5404", rule: CC}  # CC
+  - {hs_prefix: "5405", rule: CC}  # CC
+  - {hs_prefix: "5406", rule: CC}  # CC
+  - {hs_prefix: "5407", rule: CTH}  # CTH
+  - {hs_prefix: "5408", rule: CTH}  # CTH
+  - {hs_prefix: "5501", rule: CC}  # CC
+  - {hs_prefix: "5502", rule: CC}  # CC
+  - {hs_prefix: "5503", rule: CC}  # CC
+  - {hs_prefix: "5504", rule: CC}  # CC
+  - {hs_prefix: "5505", rule: CC}  # CC
+  - {hs_prefix: "5506", rule: CC}  # CC
+  - {hs_prefix: "5507", rule: CC}  # CC
+  - {hs_prefix: "5508", rule: CTH}  # CTH
+  - {hs_prefix: "5509", rule: CTH}  # CTH
+  - {hs_prefix: "5510", rule: CTH}  # CTH
+  - {hs_prefix: "5512", rule: CTH}  # CTH
+  - {hs_prefix: "551321", rule: CTH}  # CTH
+  - {hs_prefix: "551323", rule: CTH}  # CTH
+  - {hs_prefix: "551329", rule: CTH}  # CTH
+  - {hs_prefix: "551341", rule: CTH}  # CTH
+  - {hs_prefix: "551349", rule: CTH}  # CTH
+  - {hs_prefix: "551421", rule: CTH}  # CTH
+  - {hs_prefix: "551422", rule: CTH}  # CTH
+  - {hs_prefix: "551423", rule: CTH}  # CTH
+  - {hs_prefix: "551429", rule: CTH}  # CTH
+  - {hs_prefix: "551441", rule: CTH}  # CTH
+  - {hs_prefix: "551442", rule: CTH}  # CTH
+  - {hs_prefix: "551443", rule: CTH}  # CTH
+  - {hs_prefix: "551449", rule: CTH}  # CTH
+  - {hs_prefix: "5515", rule: CTH}  # CTH
+  - {hs_prefix: "551612", rule: CTH}  # CTH
+  - {hs_prefix: "551614", rule: CTH}  # CTH
+  - {hs_prefix: "551622", rule: CTH}  # CTH
+  - {hs_prefix: "551624", rule: CTH}  # CTH
+  - {hs_prefix: "551632", rule: CTH}  # CTH
+  - {hs_prefix: "551634", rule: CTH}  # CTH
+  - {hs_prefix: "551642", rule: CTH}  # CTH
+  - {hs_prefix: "551644", rule: CTH}  # CTH
+  - {hs_prefix: "551692", rule: CTH}  # CTH
+  - {hs_prefix: "551694", rule: CTH}  # CTH
+  - {hs_prefix: "5601", rule: CC}  # CC
+  - {hs_prefix: "5602", rule: CC}  # CC
+  - {hs_prefix: "5603", rule: CC}  # CC
+  - {hs_prefix: "5604", rule: CC}  # CC
+  - {hs_prefix: "5605", rule: CC}  # CC
+  - {hs_prefix: "5606", rule: CC}  # CC
+  - {hs_prefix: "5607", rule: CC}  # CC
+  - {hs_prefix: "560811", rule: CC}  # CC
+  - {hs_prefix: "560819", rule: CTH}  # CTH
+  - {hs_prefix: "560890", rule: CTH}  # CTH
+  - {hs_prefix: "5609", rule: CTH}  # CTH
+  - {hs_prefix: "57", rule: CC}  # CC
+  - {hs_prefix: "58", rule: CC}  # CC
+  - {hs_prefix: "59", rule: CC}  # CC
+  - {hs_prefix: "60", rule: CC}  # CC
+  - {hs_prefix: "61", rule: CC}  # CC
+  - {hs_prefix: "62", rule: CC}  # CC
+  - {hs_prefix: "6301", rule: CC}  # CC
+  - {hs_prefix: "6302", rule: CC}  # CC
+  - {hs_prefix: "6303", rule: CC}  # CC
+  - {hs_prefix: "6304", rule: CC}  # CC
+  - {hs_prefix: "6305", rule: CC}  # CC
+  - {hs_prefix: "630612", rule: CC}  # CC
+  - {hs_prefix: "630619", rule: CC}  # CC
+  - {hs_prefix: "630640", rule: CC}  # CC
+  - {hs_prefix: "630690", rule: CC}  # CC
+  - {hs_prefix: "630710", rule: CC}  # CC
+  - {hs_prefix: "630790", rule: CC}  # CC
+  - {hs_prefix: "6308", rule: CC}  # CC
+  - {hs_prefix: "6309", rule: CC}  # CC
+  - {hs_prefix: "6310", rule: CC}  # CC
+  - {hs_prefix: "7201", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7202", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7203", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7204", rule: CTH}  # CTH
+  - {hs_prefix: "7205", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7206", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7213", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7217", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7218", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721911", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721912", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721913", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721914", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721921", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721922", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721923", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "721924", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7221", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7222", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7223", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7224", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7225", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7227", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "7229", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "73", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840140", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8407", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840810", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "840890", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8409", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841090", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841191", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841199", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841391", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841392", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841520", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841790", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841891", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841899", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "841990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842091", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842099", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842191", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842199", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "842490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8425", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8426", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8427", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8428", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8429", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8430", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8431", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843691", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843699", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843790", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843890", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843991", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "843999", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844090", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844240", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844250", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844391", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844399", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8444", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8445", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8446", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8447", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844820", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844831", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844832", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844833", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844839", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844842", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844849", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844851", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "844859", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8449", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845090", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8456", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845819", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845899", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845929", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845939", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845959", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "845969", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846019", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846029", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846039", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846229", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846239", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846249", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846259", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8463", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8464", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8465", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8466", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846791", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846792", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846799", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "846890", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8470", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8471", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8472", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8473", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847790", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847890", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "847990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8480", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848291", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848299", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8484", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "848690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8487", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8501", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8502", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8503", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850710", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850790", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850870", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "850990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851090", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851490", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851590", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851690", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851771", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851779", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "851890", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8519", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8521", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8522", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8523", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8524", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8525", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8526", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8527", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8528", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8529", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853090", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8534", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8535", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8536", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8537", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8538", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853951", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "853990", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "854091", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "854099", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "854190", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "854290", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "854390", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8544", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8545", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8546", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8547", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8548", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
+  - {hs_prefix: "8549", rule: WO}  # WO
