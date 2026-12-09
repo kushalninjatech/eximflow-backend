@@ -14,8 +14,8 @@ import uuid
 from typing import Any
 
 from app.core import copy
-from app.core.approval_constants import ActionType, AutomationKey
-from app.core.constants import AuditAction
+from app.core.approval_constants import ActionType, ApprovalRoute, AutomationKey, RouteReason
+from app.core.constants import AuditAction, Channel
 from app.core.customs_constants import ChecklistStatus
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.tenancy import TenantContext
@@ -26,6 +26,7 @@ from app.repositories.customs import (
     CustomsJobRepository,
     CustomsLookupRepository,
 )
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.party import ContactRepository
 from app.schemas.approval import ProposalCreate, Reasoning
@@ -35,6 +36,7 @@ from app.services.payments_support import message_contact
 
 SUBJECT = "shipment"
 MAX_BODY = 20_000
+# ApprovalService._excerpts also caps the total excerpt characters it keeps for the scanner.
 MAX_EXCERPTS = 5
 MAX_EXCERPT_CHARS = 4000
 
@@ -48,6 +50,7 @@ class CustomsCorrectionNoteService:
         lookup: CustomsLookupRepository,
         contacts: ContactRepository,
         tenants: TenantRepository,
+        entities: LegalEntityRepository,
         approval_rows: ApprovalRepository,
         approvals: ApprovalService,
         audit: AuditRepository,
@@ -59,6 +62,7 @@ class CustomsCorrectionNoteService:
         self._lookup = lookup
         self._contacts = contacts
         self._tenants = tenants
+        self._entities = entities
         self._approval_rows = approval_rows
         self._approvals = approvals
         self._audit = audit
@@ -84,6 +88,23 @@ class CustomsCorrectionNoteService:
                 c["checklist_not_returned"],
                 details={"code": "checklist_not_returned", "status": checklist.status},
             )
+        dedupe_key = f"customs_checklist:{checklist.id}:corrections"
+        existing = await self._approval_rows.by_dedupe_key(dedupe_key)
+        if (
+            existing is not None
+            and existing.recipient_party_id is not None
+            and existing.channel is not None
+        ):
+            # A repeat call answers the same approval, whatever the new request body says.
+            return CorrectionNoteRead(
+                approval_id=existing.id,
+                route=ApprovalRoute(existing.route),
+                route_reason=RouteReason(existing.route_reason),
+                status=existing.status,
+                recipient_party_id=existing.recipient_party_id,
+                channel=Channel(existing.channel),
+                created=False,
+            )
         if job.broker_id is None:
             raise UnprocessableError(c["broker_missing"], details={"code": "broker_missing"})
         broker = await self._lookup.party(job.broker_id)
@@ -94,17 +115,15 @@ class CustomsCorrectionNoteService:
             )
         contact, channel = target
 
-        dedupe_key = f"customs_checklist:{checklist.id}:corrections"
-        existing = await self._approval_rows.by_dedupe_key(dedupe_key)
         corrections: list[dict[str, Any]] = list(checklist.corrections)
-        tenant = await self._tenants.get(self._ctx.tenant_id)
+        company = await self._company(shipment.entity_id)
         body = _body(
             contact.name,
             shipment.ref,
             version_no,
             corrections,
             data.note,
-            tenant.name if tenant else "",
+            company,
         )
         if len(body) > MAX_BODY:
             raise UnprocessableError(
@@ -138,16 +157,14 @@ class CustomsCorrectionNoteService:
                 inbound_excerpts=_excerpts(corrections),
             )
         )
-        created = existing is None
-        if created:
-            await self._record(
-                shipment.id,
-                shipment.ref,
-                checklist.id,
-                version_no,
-                len(corrections),
-                outcome.approval.id,
-            )
+        await self._record(
+            shipment.id,
+            shipment.ref,
+            checklist.id,
+            version_no,
+            len(corrections),
+            outcome.approval.id,
+        )
         return CorrectionNoteRead(
             approval_id=outcome.approval.id,
             route=outcome.route,
@@ -155,8 +172,16 @@ class CustomsCorrectionNoteService:
             status=outcome.approval.status.value,
             recipient_party_id=broker.id,
             channel=channel,
-            created=created,
+            created=True,
         )
+
+    async def _company(self, entity_id: uuid.UUID | None) -> str:
+        """The sign-off: the shipment's legal entity (ADR 0130), else the workspace name."""
+        entity = await self._entities.get_live(entity_id) if entity_id is not None else None
+        if entity is not None:
+            return entity.legal_name
+        tenant = await self._tenants.get(self._ctx.tenant_id)
+        return tenant.name if tenant else ""
 
     async def _record(
         self,

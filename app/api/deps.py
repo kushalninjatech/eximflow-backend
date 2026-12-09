@@ -4772,6 +4772,7 @@ def get_customs_correction_note_service(
         CustomsLookupRepository(db),
         ContactRepository(db),
         TenantRepository(db),
+        LegalEntityRepository(db),
         ApprovalRepository(db),
         approvals,
         AuditRepository(db),

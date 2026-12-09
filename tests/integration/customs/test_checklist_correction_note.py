@@ -10,11 +10,15 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.core.approval_constants import ActionType, AutomationKey, AutonomyLevel, RecipientClass
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
+from app.models.approval import Approval
 from app.models.audit import AuditLog, DomainEvent
 from app.models.outbox import OutboxItem
+from app.models.party import Contact
+from tests.integration.approvals.conftest import Recipient, mark_contacted, set_policy
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
@@ -97,6 +101,17 @@ async def outbox_for(ws: Workspace, approval_id: str) -> list[OutboxItem]:
     return await rows(ws, OutboxItem, OutboxItem.approval_id == uuid.UUID(approval_id))
 
 
+async def contact_of(ws: Workspace, broker_id: str | None) -> Contact:
+    assert broker_id is not None
+    [contact] = await rows(ws, Contact, Contact.party_id == uuid.UUID(broker_id))
+    return contact
+
+
+async def approval_row(ws: Workspace, approval_id: str) -> Approval:
+    [row] = await rows(ws, Approval, Approval.id == uuid.UUID(approval_id))
+    return row
+
+
 async def drafted_events(ws: Workspace, sid: str) -> list[DomainEvent]:
     return await rows(
         ws, DomainEvent, DomainEvent.type == EVENT, DomainEvent.subject_id == uuid.UUID(sid)
@@ -154,6 +169,11 @@ async def test_drafts_note_into_approvals(client: httpx.AsyncClient, ws: Workspa
     assert event.payload["version_no"] == 1
     assert event.payload["corrections"] == 2
     assert await outbox_for(ws, read["approval_id"]) == []
+    contact = await contact_of(ws, broker_id)
+    row = await approval_row(ws, read["approval_id"])
+    assert row.recipient_contact_ids == [contact.id]
+    assert row.recipient_party_id == uuid.UUID(str(broker_id))
+    assert row.inbound_excerpts == ["950 KGS", "SYN-2026-0471"]
 
 
 async def test_approval_queues_outbox(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -165,13 +185,19 @@ async def test_approval_queues_outbox(client: httpx.AsyncClient, ws: Workspace) 
     assert r.status_code == 200, r.text
     [item] = await outbox_for(ws, read["approval_id"])
     assert str(item.id) == r.json()["outbox_item_id"]
-    assert broker_id in str(item.payload)
+    contact = await contact_of(ws, broker_id)
+    assert item.payload["channel"] == "email"
+    assert item.payload["recipient"]["contact_ids"] == [str(contact.id)]
+    assert item.payload["recipient"]["addresses"] == ["ramesh@cha.example"]
 
 
 async def test_second_call_same_approval(client: httpx.AsyncClient, ws: Workspace) -> None:
     sid, _ = await returned_checklist(client, ws, contact=EMAIL_CONTACT)
     first = await ok(await client.post(note_url(sid), headers=ws.headers()))
-    again = await ok(await client.post(note_url(sid), json={"note": "x"}, headers=ws.headers()))
+    long_note = "x" * 2000
+    again = await ok(
+        await client.post(note_url(sid), json={"note": long_note}, headers=ws.headers())
+    )
     assert again["approval_id"] == first["approval_id"]
     assert again["created"] is False
     assert len(await note_audits(ws, sid)) == 1
@@ -216,13 +242,13 @@ async def test_broker_contact_missing_422(
     assert await drafted_events(ws, sid) == []
 
 
+INJECTED = [
+    {"field": "Remarks", "found": INJECTION, "expected": "none"},
+]
+
+
 async def test_untrusted_found_value_stays_data(client: httpx.AsyncClient, ws: Workspace) -> None:
-    sid, _ = await returned_checklist(
-        client,
-        ws,
-        contact=EMAIL_CONTACT,
-        corrections=[{"field": "Remarks", "found": INJECTION, "expected": "none"}],
-    )
+    sid, _ = await returned_checklist(client, ws, contact=EMAIL_CONTACT, corrections=INJECTED)
     read = await ok(await client.post(note_url(sid), headers=ws.headers()))
     assert read["route"] == "require_approval"
     approval = await get_approval(client, ws, read["approval_id"])
@@ -231,8 +257,37 @@ async def test_untrusted_found_value_stays_data(client: httpx.AsyncClient, ws: W
     assert INJECTION not in approval["payload"]["subject"]
     assert INJECTION not in str(approval["reasoning"])
     assert approval["status"] == "pending"
-    # Whatever the scanner flagged, a person still decides: the flags never lower the route.
     assert approval["route"] == "require_approval"
+    # The scanner saw the injected text and raised its flag on the approval.
+    assert "injected_instructions" in approval["risk_flags"]
+    assert "injected_instructions" in {f["code"] for f in approval["scan_findings"]}
+    # The value reached the scanner as an inbound excerpt, nowhere else.
+    row = await approval_row(ws, read["approval_id"])
+    assert row.inbound_excerpts == [INJECTION]
+
+
+async def test_scan_flag_beats_an_automatic_policy(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid, broker_id = await returned_checklist(
+        client, ws, contact=EMAIL_CONTACT, corrections=INJECTED
+    )
+    contact = await contact_of(ws, broker_id)
+    # An earlier message reached this contact (not a first contact), and the workspace lets
+    # requests to a regular forwarder go automatically.
+    await mark_contacted(ws, Recipient(uuid.UUID(str(broker_id)), contact.id, "ramesh@cha.example"))
+    await set_policy(
+        ws,
+        automation=AutomationKey.DOCUMENT_CHECK,
+        action_type=ActionType.REQUEST_AMENDMENT,
+        recipient_class=RecipientClass.REGULAR_FORWARDER,
+        level=AutonomyLevel.ACT_THEN_TELL,
+    )
+    read = await ok(await client.post(note_url(sid), headers=ws.headers()))
+    assert read["route"] == "require_approval"
+    assert read["route_reason"] == "risk_flags"
+    assert read["status"] == "pending"
+    assert await outbox_for(ws, read["approval_id"]) == []
 
 
 async def test_other_tenant_404(
