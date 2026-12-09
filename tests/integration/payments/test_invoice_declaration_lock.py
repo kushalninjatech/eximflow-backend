@@ -124,8 +124,8 @@ async def test_ac1_filing_locks_the_draft_invoice(client: httpx.AsyncClient, ws:
     # A draft shipping bill (no number yet) doesn't lock.
     sb = await _sb(client, ws, s["id"], number=None, declaration_date=None)
     assert sb["status"] == "draft"
-    before = ok(await _patch(client, ws, draft, {"notes": "Before filing"}))
-    assert before["notes"] == "Before filing"
+    before = ok(await _patch(client, ws, draft, {"buyer_reference": "Before filing"}))
+    assert before["buyer_reference"] == "Before filing"
     assert before["declaration_lock"] is None
 
     number = f"{uuid.uuid4().int % 10_000_000:07d}"
@@ -138,7 +138,7 @@ async def test_ac1_filing_locks_the_draft_invoice(client: httpx.AsyncClient, ws:
     )
     assert filed["status"] == "filed"
 
-    r = await _patch(client, ws, before, {"notes": "After filing", "amount": "100.00"})
+    r = await _patch(client, ws, before, {"buyer_reference": "After filing", "amount": "100.00"})
     assert r.status_code == 409, r.text
     problem = r.json()
     assert problem["details"] == {
@@ -148,7 +148,7 @@ async def test_ac1_filing_locks_the_draft_invoice(client: httpx.AsyncClient, ws:
     }
     assert number in problem["detail"]
     after = await _invoice(client, ws, draft["id"])
-    assert (after["notes"], after["total_amount"], after["version"]) == (
+    assert (after["buyer_reference"], after["total_amount"], after["version"]) == (
         "Before filing",
         before["total_amount"],
         before["version"],
@@ -225,7 +225,9 @@ async def test_ac3_amendment_unlocks_one_edit(client: httpx.AsyncClient, ws: Wor
     amendment = await _amend(client, ws, sb["id"])
 
     for bad in (leo, foreign, str(uuid.uuid4())):
-        r = await _patch(client, ws, draft, {"notes": "x", "declaration_amendment_event_id": bad})
+        r = await _patch(
+            client, ws, draft, {"buyer_reference": "x", "declaration_amendment_event_id": bad}
+        )
         assert r.status_code == 422, r.text
         assert r.json()["details"] == {
             "code": "declaration_amendment_invalid",
@@ -237,10 +239,10 @@ async def test_ac3_amendment_unlocks_one_edit(client: httpx.AsyncClient, ws: Wor
             client,
             ws,
             draft,
-            {"notes": "Per SB amendment", "declaration_amendment_event_id": amendment},
+            {"buyer_reference": "Per SB amendment", "declaration_amendment_event_id": amendment},
         )
     )
-    assert changed["notes"] == "Per SB amendment"
+    assert changed["buyer_reference"] == "Per SB amendment"
     assert changed["version"] == draft["version"] + 1
     audit = await rows(
         ws,
@@ -260,7 +262,10 @@ async def test_ac3_amendment_unlocks_one_edit(client: httpx.AsyncClient, ws: Wor
 
     # The same amendment twice: refused; a new one allows the next round.
     again = await _patch(
-        client, ws, changed, {"notes": "Again", "declaration_amendment_event_id": amendment}
+        client,
+        ws,
+        changed,
+        {"buyer_reference": "Again", "declaration_amendment_event_id": amendment},
     )
     assert again.status_code == 422, again.text
     assert _code(again) == "declaration_amendment_invalid"
@@ -268,9 +273,12 @@ async def test_ac3_amendment_unlocks_one_edit(client: httpx.AsyncClient, ws: Wor
     assert (
         ok(
             await _patch(
-                client, ws, changed, {"notes": "Again", "declaration_amendment_event_id": second}
+                client,
+                ws,
+                changed,
+                {"buyer_reference": "Again", "declaration_amendment_event_id": second},
             )
-        )["notes"]
+        )["buyer_reference"]
         == "Again"
     )
 
@@ -328,7 +336,7 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
     # Cancelling the shipping bill lifts the lock.
     draft, s = await _draft_on_shipment(client, ws)
     sb = await _sb(client, ws, s["id"])
-    assert (await _patch(client, ws, draft, {"notes": "x"})).status_code == 409
+    assert (await _patch(client, ws, draft, {"buyer_reference": "x"})).status_code == 409
     ok(
         await client.post(
             f"{DECLARATIONS}/{sb['id']}/transitions",
@@ -336,7 +344,7 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
             headers={**ws.headers(), **match(sb["version"])},
         )
     )
-    unlocked = ok(await _patch(client, ws, draft, {"notes": "After cancelling"}))
+    unlocked = ok(await _patch(client, ws, draft, {"buyer_reference": "After cancelling"}))
     assert unlocked["declaration_lock"] is None
     # A cited id on an unlocked invoice is accepted and ignored.
     ignored = ok(
@@ -344,10 +352,10 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
             client,
             ws,
             unlocked,
-            {"notes": "Ignored id", "declaration_amendment_event_id": str(uuid.uuid4())},
+            {"buyer_reference": "Ignored id", "declaration_amendment_event_id": str(uuid.uuid4())},
         )
     )
-    assert ignored["notes"] == "Ignored id"
+    assert ignored["buyer_reference"] == "Ignored id"
 
     # A proforma invoice of a locked shipment is never locked.
     cust = await customer(client, ws)
@@ -359,13 +367,19 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
     commercial = await invoice(client, ws, so["id"], draft=True, shipment_id=ship["id"])
     await _sb(client, ws, ship["id"])
     assert proforma["kind"] == "proforma"
-    assert ok(await _patch(client, ws, proforma, {"notes": "Proforma"}))["declaration_lock"] is None
-    assert (await _patch(client, ws, commercial, {"notes": "x"})).status_code == 409
+    assert (
+        ok(await _patch(client, ws, proforma, {"buyer_reference": "Proforma"}))["declaration_lock"]
+        is None
+    )
+    assert (await _patch(client, ws, commercial, {"buyer_reference": "x"})).status_code == 409
 
     # An invoice with no shipment is never locked.
     loose = await invoice(client, ws, so["id"], draft=True)
     assert loose["shipment_id"] is None
-    assert ok(await _patch(client, ws, loose, {"notes": "Loose"}))["notes"] == "Loose"
+    assert (
+        ok(await _patch(client, ws, loose, {"buyer_reference": "Loose"}))["buyer_reference"]
+        == "Loose"
+    )
 
     # An import invoice: stored as such, it isn't an export commercial invoice (the lock reads
     # the invoice's own direction, so it stays editable).
@@ -376,7 +390,7 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
         "UPDATE invoices SET trade_direction = 'import' WHERE id = :id RETURNING id",
         id=imp_draft["id"],
     )
-    imported = ok(await _patch(client, ws, imp_draft, {"notes": "Import"}))
+    imported = ok(await _patch(client, ws, imp_draft, {"buyer_reference": "Import"}))
     assert (imported["trade_direction"], imported["declaration_lock"]) == ("import", None)
 
     # A DE workspace: its export declaration's schema doesn't lock the invoice.
@@ -411,8 +425,8 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
         201,
     )
     assert de["status"] == "filed"
-    de_changed = ok(await _patch(client, other_ws, de_draft, {"notes": "Not locked"}))
-    assert (de_changed["notes"], de_changed["declaration_lock"]) == ("Not locked", None)
+    de_changed = ok(await _patch(client, other_ws, de_draft, {"buyer_reference": "Not locked"}))
+    assert (de_changed["buyer_reference"], de_changed["declaration_lock"]) == ("Not locked", None)
 
 
 # ---------------------------------------------------------------- AC5
@@ -425,18 +439,23 @@ async def test_ac5_tenant_and_permission(
     await _sb(client, ws, s["id"])
     tenant_b = await make_workspace()  # another Indian workspace
     # Tenant B can't see tenant A's invoice.
-    r = await _patch(client, tenant_b, draft, {"notes": "x"})
+    r = await _patch(client, tenant_b, draft, {"buyer_reference": "x"})
     assert r.status_code == 404, r.text
     # An amendment that exists only in tenant B is "invalid" for tenant A.
     _, b_ship = await _draft_on_shipment(client, tenant_b)
     b_sb = await _sb(client, tenant_b, b_ship["id"])
     theirs = await _amend(client, tenant_b, b_sb["id"])
-    r = await _patch(client, ws, draft, {"notes": "x", "declaration_amendment_event_id": theirs})
+    r = await _patch(
+        client, ws, draft, {"buyer_reference": "x", "declaration_amendment_event_id": theirs}
+    )
     assert r.status_code == 422, r.text
     assert _code(r) == "declaration_amendment_invalid"
     # Without finance:write: 403, unchanged.
     sales = await ws.add_member(Role.SALES)
-    r = await _patch(client, ws, draft, {"notes": "x"}, headers=sales)
+    r = await _patch(client, ws, draft, {"buyer_reference": "x"}, headers=sales)
     assert r.status_code == 403, r.text
     after = await _invoice(client, ws, draft["id"])
-    assert (after["version"], after["notes"]) == (draft["version"], draft["notes"])
+    assert (after["version"], after["buyer_reference"]) == (
+        draft["version"],
+        draft["buyer_reference"],
+    )
