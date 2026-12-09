@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -23,11 +24,16 @@ from app.schemas.money import Notes
 
 __all__ = [
     "LicenceCreate",
+    "LicenceDeclarationLink",
+    "LicenceDue",
+    "LicenceDueKind",
     "LicenceItemIn",
     "LicenceItemRead",
     "LicenceLinkCreate",
     "LicenceLinkRead",
     "LicenceRead",
+    "LicenceTransition",
+    "LicenceTransitionTo",
     "LicenceUpdate",
     "ReliefLinkKind",
     "ReliefLinkSource",
@@ -114,6 +120,45 @@ class LicenceLinkCreate(StrictModel):
     customs_declaration_id: uuid.UUID | None = None
 
 
+class LicenceTransitionTo(StrEnum):
+    CLOSURE_APPLIED = "closure_applied"
+    CLOSED = "closed"
+
+
+class LicenceTransition(StrictModel):
+    """Record the closing application, then the authority's closing (a person files; we record).
+    `reference` is the authority's (India: the EODC application / EODC number)."""
+
+    to: LicenceTransitionTo
+    reference: Number
+    on: date
+
+
+class LicenceDeclarationLink(StrictModel):
+    """Link lines of a final customs declaration recorded in EximFlow. An export declaration's
+    lines discharge the obligation; an import declaration's lines debit `item_id` (required then).
+    `line_nos` null links every line."""
+
+    customs_declaration_id: uuid.UUID
+    line_nos: list[Annotated[int, Field(ge=1, le=99999)]] | None = Field(
+        default=None, min_length=1, max_length=500
+    )
+    item_id: uuid.UUID | None = None
+
+
+class LicenceDueKind(StrEnum):
+    IMPORT_VALIDITY = "import_validity"
+    OBLIGATION_DUE = "obligation_due"
+    CLOSING_DUE = "closing_due"
+
+
+class LicenceDue(BaseModel):
+    """The nearest date still open, for the compliance calendar."""
+
+    kind: LicenceDueKind
+    on: date
+
+
 class LicenceItemRead(BaseModel):
     id: uuid.UUID
     line_no: int
@@ -157,6 +202,10 @@ class LicenceRead(BaseModel):
     issued_on: date
     import_valid_until: date
     eo_due_on: date
+    # The date the closing application is due, when the pack states one as a parameter.
+    closing_due_on: date | None
+    # The nearest open date and its kind (null when nothing is open).
+    next_due: LicenceDue | None
     currency: str
     duty_saved: Decimal4 | None
     eo_required_value: Decimal4 | None
