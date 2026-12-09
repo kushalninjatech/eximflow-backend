@@ -13,6 +13,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -354,7 +355,7 @@ async def test_ac4_booking_confirmation_record_change(
         headers=ws.headers(),
     )
     assert r.status_code == 200, r.text
-    read = (etd + timedelta(days=2)).date()
+    read = (etd + timedelta(days=2)).astimezone(ZoneInfo("Asia/Kolkata")).date()
     await document(ws, sid, "BKG", {"transport.etd": (read.strftime("%d %b %Y"), read.isoformat())})
     case = await case_of(ws, sid)
     assert case is not None
@@ -370,7 +371,8 @@ async def test_ac4_booking_confirmation_record_change(
     r = await client.post(f"{API}/approvals/{approval.id}/approve", json={}, headers=ws.headers())
     assert r.status_code == 200, r.text
     got = (await client.get(f"{SHIP}/{sid}", headers=ws.headers())).json()
-    assert got["etd"].startswith(read.isoformat())
+    # The read date at the ETD's own local time (Nhava Sheva has no DST).
+    assert datetime.fromisoformat(got["etd"].replace("Z", "+00:00")) == etd + timedelta(days=2)
     assert [
         i for i in await steps(client, ws, str(sid)) if i["key"].startswith("booking_conf")
     ] == []
