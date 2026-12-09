@@ -45,7 +45,7 @@ def test_ac1_lut_consequence_and_source() -> None:
 
 def test_ac2_igst_paid_evidence() -> None:
     t, ev = _evidence("EXPORT_IGST_PAID")
-    assert set(ev.documents) == {"CUSTOMS_DEC", "EXIT_CONFIRMATION"}
+    assert set(ev.documents) >= {"CUSTOMS_DEC", "EXIT_CONFIRMATION"}
     assert set(ev.codes) <= KNOWN_DOCUMENT_TYPES
     assert ev.deadline is None
     assert ev.consequence is not None

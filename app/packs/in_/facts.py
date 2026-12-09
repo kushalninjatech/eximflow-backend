@@ -61,7 +61,7 @@ EXPORT_INVOICE_FIELDS: Final = (
     "destination_country",
 )
 
-# CGST Rules r.96A and r.96 (CBIC tax information portal), read 2026-12-05 and re-opened 2026-12-10.
+# CGST Rules r.96A and r.96 (CBIC tax information portal), read 2026-12-05.
 CGST_RULE_96A: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html"
 CGST_RULE_96: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96_v1.00.html"
 IGST_ACT_S16: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chaptervii/section16_v1.00.html"
