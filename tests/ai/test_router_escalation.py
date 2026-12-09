@@ -148,23 +148,38 @@ def test_low_cost_routing_as_decided() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("name", "ceiling"), [("form_draft_vision", "1.00"), ("document_fields_vision", "2.00")]
-)
-def test_vision_tasks_are_not_switched_yet(name: str, ceiling: str) -> None:
-    """#615 stop condition: Gemini rejects these schemas (400 too many states), so they stay on
-    the frontier tier as on dev until the adapter fix ticket lands."""
+def test_form_draft_vision_is_switched() -> None:
+    """#625: the Google adapter sends a schema Gemini accepts and the recorded gate passed."""
     c = get_router_config()
-    t = c.task(name)
+    t = c.task("form_draft_vision")
+    assert t.tier is ModelTier.FAST
+    assert c.candidates("form_draft_vision") == [
+        "gemini-3.5-flash-lite",
+        "gpt-6-luna",
+        "claude-haiku-5-5",
+    ]
+    assert t.cost_ceiling_usd == Decimal("0.15")
+    assert t.escalation == EscalationSpec(
+        tier=ModelTier.FRONTIER,
+        cost_ceiling_usd=Decimal("1.00"),
+        min_confidence=Decimal("0.7"),
+        max_weak=2,
+    )
+
+
+def test_document_fields_vision_is_not_switched_yet() -> None:
+    """No recorded gate for document_reading.v1 yet (ADR 0013 Amendment 2): stays on frontier."""
+    c = get_router_config()
+    t = c.task("document_fields_vision")
     assert t.tier is ModelTier.FRONTIER
     assert t.escalation is None
-    assert t.cost_ceiling_usd == Decimal(ceiling)
-    assert c.candidates(name)[0] == "claude-opus-5-5"
+    assert t.cost_ceiling_usd == Decimal("2.00")
+    assert c.candidates("document_fields_vision")[0] == "claude-opus-5-5"
 
 
 def test_untouched_tasks_have_no_escalation() -> None:
     c = get_router_config()
-    moved = {"hs_suggest"}
+    moved = {"hs_suggest", "form_draft_vision"}
     for name, t in c.tasks.items():
         if name not in moved:
             assert t.escalation is None, name
@@ -184,7 +199,7 @@ def _worst(c: RouterConfig, model: str, t: TaskSpec, chars: int, images: int) ->
 
 def test_ceilings_admit_low_cost_and_frontier_candidates() -> None:
     c = get_router_config()
-    for name in ("hs_suggest",):
+    for name in ("hs_suggest", "form_draft_vision"):
         t = c.task(name)
         esc = t.escalation
         assert esc is not None
