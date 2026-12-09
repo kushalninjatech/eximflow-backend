@@ -205,7 +205,7 @@ async def test_broker_missing_422(client: httpx.AsyncClient, ws: Workspace) -> N
     assert code(r) == "broker_missing"
 
 
-@pytest.mark.parametrize("contact", [None, {"name": "Phone only", "phone": "+91 22 5550 0100"}])
+@pytest.mark.parametrize("contact", [None, {"name": "Phone only", "phone": "+912255500100"}])
 async def test_broker_contact_missing_422(
     client: httpx.AsyncClient, ws: Workspace, contact: dict[str, Any] | None
 ) -> None:
