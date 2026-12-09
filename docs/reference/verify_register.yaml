@@ -287,6 +287,29 @@ items:
     expert: tax adviser
     anchors:
       - {data: "pack:IN:numbering:CI"}
+  # --- #340 IRP e-invoice response
+  - id: IN-EINV-RESPONSE-FILE
+    country: IN
+    topic: IRP signed JSON (bulk upload result)
+    assumed: The "Download Signed JSON" file after a bulk upload is a list of objects shaped like the IRP's single-document answer (AckNo, AckDt, Irn, SignedInvoice, SignedQRCode, Status); one object on its own is read too. Our invoice number is DocDtls.No in the SignedInvoice payload, else DocNo in the SignedQRCode payload.
+    used_in: Importing IRNs and signed QR codes onto invoices (IN_EINVOICE_RESPONSE, ADR 0396).
+    why: A different wrapper makes the import refuse the whole file; a wrong identifier matches no invoice.
+    source: "https://einvoice1.gst.gov.in/Documents/SampleJson.json (single-document answer), https://einvoice1.gst.gov.in/Documents/UserManual_BulkE_invoiceGenerationtool.pdf pp.16-18 and https://einvoice1.gst.gov.in/Documents/EINVOICE_UserManual_Web.pdf §6.1 fig.15 (the download exists, its layout isn't printed), https://einvoice1.gst.gov.in/Documents/Qrcode_procedure.pdf (QR payload with DocNo), all read 2026-12-09. Check against a real bulk download."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:gov_file:IN_EINVOICE_RESPONSE"}
+      - {path: app/packs/in_/gov_files.py, text: "the wrapper of the bulk \"Download Signed JSON\" file"}
+  - id: IN-EINV-RESPONSE-ERRORS
+    country: IN
+    topic: Refused requests and IRN status in the IRP signed JSON
+    assumed: A refused request has no Irn and may carry ErrorDetails[].ErrorMessage or ErrorMessage; only a result whose Status is ACT is recorded (another status, e.g. cancelled, or no Status at all is refused), and its outer Irn must equal the Irn inside the signed invoice (or signed QR code).
+    used_in: Import rows marked invalid with the IRP's message (IN_EINVOICE_RESPONSE).
+    why: Recording a cancelled IRN, or hiding the IRP's reason for a refusal, misleads the person.
+    source: "https://einvoice1.gst.gov.in/Documents/SampleJson.json shows Status ACT only; the bulk manuals (pp.16-18) say an error is shown per request without its layout; read 2026-12-09."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the error shape of a refused request in the bulk download"}
+      - {path: app/packs/in_/gov_files.py, text: "IRP status codes in the signed JSON besides"}
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN

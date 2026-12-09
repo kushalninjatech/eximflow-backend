@@ -9,6 +9,8 @@ paths = [
   '''(^|/)\.pytest_cache/''',
   '''(^|/)\.venv/''',
   '''(^|/)\.scratch/''',
+  # #340: synthetic IRP signed responses (JWS over invented invoices, signed with a throwaway test key).
+  '''(^|/)tests/fixtures/in_einvoice/''',
 ]
 # Rule-pack keys look like `global.ispm15`, not credentials.
 regexTarget = "match"

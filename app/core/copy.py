@@ -8942,6 +8942,11 @@ GOV_FILES: Final[dict[str, str]] = {
     "lines_no_value": "Some lines have no value, so they can't be checked against the total.",
     "generated": "{name} drafted for {count} records",
     "imported": "{name} imported: {applied} applied, {problems} with problems",
+    # --- #340 checking the portal's document against the invoice
+    "row_not_invoice": "The portal registered this number as another kind of document.",
+    "row_other_seller": "The portal registered this document for a seller tax id this invoice's "
+    "company doesn't hold.",
+    "row_other_date": "The portal registered this number with a different date from the invoice.",
 }
 GOV_FILE_EVENTS: Final[dict[str, str]] = {
     "gov_file.generated": "Government file drafted",

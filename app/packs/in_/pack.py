@@ -26,6 +26,7 @@ from app.packs.in_.facts import (
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.in_.gov_files import GOV_FILE_KINDS  # --- #340 IRP e-invoice response
 from app.packs.in_.payments import REALISATION
 from app.packs.in_.programmes import PROGRAMMES
 from app.packs.in_.registrations import REGISTRATIONS
@@ -111,4 +112,5 @@ PACK = CountryPack(
     numbering=NUMBERING,
     # Credit and debit notes carry a GST part (ADR 0102); Tally posts it to a GST ledger.
     accounting=AccountingProfile(tax_label="GST"),
+    gov_file_kinds=GOV_FILE_KINDS,  # --- #340 IRP e-invoice response
 )
