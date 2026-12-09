@@ -768,6 +768,7 @@ __all__ += ["LCPresentationReceived"]
 
 # --- #618 entity links
 from app.models import entity_links as _entity_links  # noqa: E402, F401
+
 # --- end #618
 # --- #138 AG4 wave base (ADR 0268)
 from app.models.external_systems import (  # noqa: E402

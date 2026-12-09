@@ -1,7 +1,7 @@
 """AG4 wave base: external systems tables, external_agents switch, booking and endpoint actions
 
 Revision ID: 0612
-Revises: 0603
+Revises: 0614
 Create Date: 2026-12-09
 
 Written by hand (#138, ADR 0268).
@@ -36,7 +36,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0612"
-down_revision: str | None = "0603"
+down_revision: str | None = "0614"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
