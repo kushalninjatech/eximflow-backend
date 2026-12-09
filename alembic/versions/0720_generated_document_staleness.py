@@ -1,7 +1,7 @@
 """generated documents: out-of-date flag, changed paths, last check time
 
 Revision ID: 0720
-Revises: 0701
+Revises: 0716
 Create Date: 2026-12-10
 
 Written by hand (ticket #649, ADR 0711).
@@ -22,7 +22,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0720"
-down_revision: str | None = "0701"
+down_revision: str | None = "0716"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
