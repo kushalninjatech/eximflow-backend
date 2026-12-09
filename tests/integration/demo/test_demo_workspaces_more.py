@@ -1,0 +1,153 @@
+"""#242 the three more demo workspaces: Harbourline (HK), Lakeshore (US) and Gulfgate (AE) get
+their facts, people, parties, products, orders and shipments through the real API, are isolated
+from the other workspaces, and a re-run creates nothing."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app.seed.demo import DemoClient, DemoReport, DemoWorld, seed_demo
+from app.seed.demo_ae import GULFGATE, GulfgateSeeder
+from app.seed.demo_data import DEMO_ORG, EU_ORG
+from app.seed.demo_hk import HARBOURLINE, HarbourlineSeeder, SmallWorkspace
+from app.seed.demo_us import LAKESHORE, LakeshoreSeeder
+
+SPECS: dict[str, SmallWorkspace] = {s.key: s for s in (HARBOURLINE, LAKESHORE, GULFGATE)}
+FACTS = {
+    "harbourline": ("HK", "HKD", "Asia/Hong_Kong", ["trader"], 4),
+    "lakeshore": ("US", "USD", "America/Chicago", ["importer"], 1),
+    "gulfgate": ("AE", "AED", "Asia/Dubai", ["exporter", "importer"], 1),
+}
+
+
+def client(world: DemoWorld, key: str) -> DemoClient:
+    return world.client(SPECS[key].org, SPECS[key].prefix)
+
+
+async def orders_of(api: DemoClient, spec: SmallWorkspace) -> list[dict[str, Any]]:
+    url = "orders/purchase-orders" if spec.direction == "import" else "orders/sales-orders"
+    return list((await api.get(url, limit=200))["items"])
+
+
+@pytest.mark.parametrize("key", ["harbourline", "lakeshore", "gulfgate"])
+async def test_ac1_workspace_facts(demo: list[DemoReport], demo_world: DemoWorld, key: str) -> None:
+    spec = SPECS[key]
+    api = client(demo_world, key)
+    ws = await api.get("workspace")
+    country, currency, tz, roles, fy = FACTS[key]
+    assert ws["name"] == spec.name
+    assert (ws["country"], ws["base_currency"], ws["timezone"]) == (country, currency, tz)
+    assert sorted(ws["trade_roles"]) == sorted(roles)
+    assert ws["fiscal_year_start_month"] == fy
+    members = await api.get("workspace/members")
+    assert sorted(m["role"] for m in members) == ["finance", "operations", "owner"]
+    for person in spec.people:
+        assert (await api.get("me", user=person.key))["role"] == person.role.value
+
+
+async def test_ac2_minimum_records(demo: list[DemoReport], demo_world: DemoWorld) -> None:
+    for key, spec in SPECS.items():
+        api = client(demo_world, key)
+        parties = (await api.get("parties", limit=200))["items"]
+        assert 6 <= len(parties) <= 10, key
+        roles = {r for p in parties for r in p["roles"]}
+        assert {"supplier", "customer", "shipping_line", "bank"} <= roles, key
+        assert {"freight_forwarder", "customs_broker"} <= roles, key
+        assert len((await api.get("products", limit=200))["items"]) == 6, key
+        assert len(await orders_of(api, spec)) >= 3, key
+        ships = (await api.get("shipments", limit=200))["items"]
+        assert len(ships) == 3, key
+        by_stage = {s["tracks"]["ops"]["state"] for s in ships}
+        assert by_stage == {"planning", "sailed", "arrived"}, (key, by_stage)
+
+
+async def test_ac3_trade_shapes(demo: list[DemoReport], demo_world: DemoWorld) -> None:
+    hk = client(demo_world, "harbourline")
+    rows = (await hk.get("shipments", limit=50))["items"]
+    full = [await hk.get(f"shipments/{r['id']}") for r in rows]
+    trans = [s for s in full if s["trade_flow"] == "transshipment"]
+    direct = [s for s in full if s["trade_flow"] == "merchant" and s["pol"] == "CNSZX"]
+    assert len(trans) == 1
+    assert "HKHKG" in trans[0]["notes"]
+    assert (trans[0]["origin_country"], trans[0]["destination_country"]) == ("VN", "DE")
+    assert any(s["origin_country"] == "CN" and s["destination_country"] == "US" for s in direct)
+    assert {s["trade_direction"] for s in full} == {"export"}
+    us = client(demo_world, "lakeshore")
+    imports = (await us.get("shipments", limit=50))["items"]
+    assert len(imports) == 3
+    assert {s["trade_direction"] for s in imports} == {"import"}
+    ae = client(demo_world, "gulfgate")
+    exports = [
+        await ae.get(f"shipments/{r['id']}") for r in (await ae.get("shipments", limit=50))["items"]
+    ]
+    assert {s["destination_country"] for s in exports} == {"SA", "KE"}
+    assert {s["trade_flow"] for s in exports} == {"re_export"}
+
+
+async def test_ac4_isolation(demo: list[DemoReport], demo_world: DemoWorld) -> None:
+    keys = list(SPECS)
+    clients = {k: client(demo_world, k) for k in keys}
+    clients["meridian"] = demo_world.client(DEMO_ORG)
+    clients["nordhafen"] = demo_world.client(EU_ORG, "demo_eu_")
+    ids: dict[str, set[str]] = {}
+    for name, api in clients.items():
+        ids[name] = {s["id"] for s in (await api.get("shipments", limit=200))["items"]}
+    names = list(clients)
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            assert not ids[a] & ids[b], (a, b)
+    # A record of one workspace is a 404 in another, and a user of one is a 403 in another.
+    some = next(iter(ids["harbourline"]))
+    for other in ("lakeshore", "gulfgate", "meridian", "nordhafen"):
+        r = await clients[other].http.get(
+            f"/api/v1/shipments/{some}", headers=clients[other].headers()
+        )
+        assert r.status_code == 404, other
+    intruder = {"Authorization": f"Bearer fake:{LAKESHORE.org}:{HARBOURLINE.prefix}owner"}
+    assert (
+        await clients["lakeshore"].http.get("/api/v1/shipments", headers=intruder)
+    ).status_code == 403
+    # Lakeshore's Indian supplier has Meridian's and Nordhafen's name, as its own record.
+    ours = (await clients["lakeshore"].get("parties", q="Gujarat Solvents"))["items"]
+    theirs = (await clients["nordhafen"].get("parties", q="Gujarat Solvents"))["items"]
+    assert len(ours) == len(theirs) == 1
+    assert ours[0]["id"] != theirs[0]["id"]
+
+
+async def test_ac5_rerun_and_resume(
+    demo: list[DemoReport], demo_world: DemoWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    again = await seed_demo(demo_world.sessions, world=demo_world)
+    assert all(r.already_seeded for r in again)
+
+    def snapshot() -> Any:
+        async def one(key: str) -> tuple[int, ...]:
+            api = client(demo_world, key)
+            try:
+                return (
+                    len((await api.get("parties", limit=200))["items"]),
+                    len((await api.get("products", limit=200))["items"]),
+                    len(await orders_of(api, SPECS[key])),
+                    len((await api.get("shipments", limit=200))["items"]),
+                )
+            finally:
+                await api.http.aclose()
+
+        return one
+
+    one = snapshot()
+    before = {k: await one(k) for k in SPECS}
+    # An interrupted run is simulated by running the seeders again without the completion mark:
+    # every step looks its record up first, so nothing is created and nothing is duplicated.
+    from app.seed import demo_hk
+
+    async def unseeded(self: Any, type: str) -> bool:
+        return False
+
+    monkeypatch.setattr(demo_hk.EventRepository, "exists_of_type", unseeded)
+    for seeder in (HarbourlineSeeder, LakeshoreSeeder, GulfgateSeeder):
+        report = await seeder(demo_world).run()
+        assert report.counts == {}, (seeder.__name__, report.counts)
+    assert {k: await one(k) for k in SPECS} == before
