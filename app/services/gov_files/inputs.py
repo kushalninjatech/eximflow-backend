@@ -222,8 +222,9 @@ class InputAssembler:
         """The legal entity of each id (None or unknown: the workspace's default entity)."""
         ids = list(entity_ids)
         wanted = {i for i in ids if i is not None}
-        found: dict[uuid.UUID | None, LegalEntity] = {}
-        found.update(await self._entities.by_ids(list(wanted)))
+        found: dict[uuid.UUID | None, LegalEntity] = {
+            k: v for k, v in (await self._entities.by_ids(list(wanted))).items()
+        }
         unresolved = [i for i in ids if i not in found]
         if unresolved:
             default = await self._entities.default()
