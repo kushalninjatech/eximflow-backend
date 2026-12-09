@@ -15,7 +15,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import func, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.core.constants import ActorType
@@ -25,7 +25,9 @@ from app.db.session import tenant_session
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.message import MessageThread
 from app.models.orders import Requirement
+from app.seed.reference import load_reference
 from tests.integration.conftest import ROOT, Workspace
+from tests.integration.downgrade_helpers import clear_downgrade_blockers
 
 TABLES = ("message_analyses", "commitments", "requirement_analyses")
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -198,8 +200,9 @@ async def test_downgrade_narrows_flags_and_upgrade_restores(
     mine = await seed(ws)
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = stack_settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0015")
     try:
+        await clear_downgrade_blockers(owner_engine)
+        await asyncio.to_thread(command.downgrade, cfg, "0015")
         async with owner_engine.begin() as conn:
             await conn.execute(
                 text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(ws.tenant_id)}
@@ -223,6 +226,8 @@ async def test_downgrade_narrows_flags_and_upgrade_restores(
         assert not tables & set(TABLES)
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
+        async with AsyncSession(owner_engine) as s, s.begin():
+            await load_reference(s)
     async with owner_engine.connect() as conn:
         tables = set(
             (
