@@ -171,3 +171,29 @@ def test_ac4_lut_window_and_retention() -> None:
     assert deadline is not None
     assert deadline.months == 3
     assert deadline.start is StartEvent.INVOICE_DATE
+
+
+def test_ac5_register_sources() -> None:
+    from scripts import verify_report as vr
+
+    register, result, rendered = vr.build()
+    assert result.ok, vr.explain(result)
+    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == rendered
+    items = {item.id: item for item in register.items}
+    official = ("gstcouncil.gov.in", "cbic", "gst.gov.in")
+    for code in (
+        "IN-RULE46-ENDORSEMENT",
+        "IN-LUT-ARN",
+        "IN-GSTIN-SPECIAL",
+        "IN-INVOICE-SERIAL",
+        "IN-RECORD-RETENTION",
+    ):
+        assert code in items, code
+        source = items[code].source
+        assert "https://" in source, code
+        assert any(host in source for host in official), code
+    assert "financial year" in items["IN-INVOICE-SERIAL"].assumed
+    # The 30-day IRP limit could not be read on an official page: TODO plus register entry.
+    assert "IN-EINVOICE-30-DAY" in items
+    text = (vr.ROOT / "app/packs/in_/facts.py").read_text(encoding="utf-8")
+    assert "the IRP 30-day reporting limit" in text
