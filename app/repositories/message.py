@@ -52,6 +52,9 @@ class MessageThreadRepository(BaseRepository[MessageThread]):
             MessageThread.provider == provider,
             MessageThread.external_thread_id == external_thread_id,
         )
+        # Identity lookup for ingestion/sending (#618): the one row per provider thread id, so a
+        # write never creates a duplicate; it goes back to the write path, not to a response.
+        stmt = stmt.execution_options(entity_scope=False)
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -170,7 +173,12 @@ class MessageRepository(BaseRepository[Message]):
         return list((await self.db.execute(stmt)).scalars())
 
     async def get_by_id(self, message_id: uuid.UUID) -> Message | None:
-        stmt = select(Message).where(Message.id == message_id)
+        # Joined to its thread so a message follows the thread's entity scope (ADR 0130, #618).
+        stmt = (
+            select(Message)
+            .join(MessageThread, MessageThread.id == Message.thread_id)
+            .where(Message.id == message_id)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
 

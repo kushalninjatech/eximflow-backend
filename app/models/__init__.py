@@ -765,3 +765,7 @@ from app.models.lc_presentation_received import LCPresentationReceived  # noqa: 
 
 __all__ += ["LCPresentationReceived"]
 # --- end #350
+
+# --- #618 entity links
+from app.models import entity_links as _entity_links  # noqa: E402, F401
+# --- end #618
