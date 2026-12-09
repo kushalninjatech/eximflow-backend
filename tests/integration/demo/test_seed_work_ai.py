@@ -220,7 +220,7 @@ async def test_ac4_samples(demo: list[DemoReport], demo_world: DemoWorld) -> Non
         assert converted["quotation_id"]
         assert converted["quotation_ref"]
         assert mine[purposes[1]]["tracking_number"] == "SYN-MER-0002"
-        quotation = await api.get(f"quotations/{converted['quotation_id']}")
+        quotation = await api.get(f"orders/quotations/{converted['quotation_id']}")
         assert quotation["status"] == "draft"
         assert (quotation["customer_id"], len(quotation["lines"])) == (
             converted["customer_id"],
