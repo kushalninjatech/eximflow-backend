@@ -62,7 +62,7 @@ def test_india_acetone_rate_before_and_after_the_2026_limit() -> None:
     assert after.valid_from == D(2026, 2, 23)
     assert len(after.sources) == 2
     (restored,) = IN_DATA.incentive_rates("29141100", D(2026, 12, 1))
-    assert (restored.rate_pct, restored.verified) == (Decimal("0.7000"), True)
+    assert (restored.rate_pct, restored.verified) == (Decimal("0.7000"), False)
 
 
 def test_india_chapters_1_to_24_keep_the_full_rate_and_cap() -> None:

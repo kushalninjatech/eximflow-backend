@@ -66,9 +66,13 @@ def test_unverified_rates_are_shown_but_never_costed() -> None:
     shown = IN_DATA.incentive_rates("39011010", date(2026, 3, 1))
     assert [r.verified for r in shown] == [False]
     assert IN_DATA.costing_rates("39011010", date(2026, 3, 1)) == ()
-    # Restored from 23.03.2026: the verified notified rate is costed again.
-    (restored,) = IN_DATA.costing_rates("39011010", date(2026, 12, 1))
+    # Restored from 23.03.2026: the verified notified rate is costed again to 31.03.2026.
+    (restored,) = IN_DATA.costing_rates("39011010", date(2026, 3, 31))
     assert restored.rate_pct == Decimal("1.5000")
+    # From 01.04.2026 the full rate is shown but awaits confirmation (Notification 74/2025-26).
+    (april,) = IN_DATA.incentive_rates("39011010", date(2026, 12, 1))
+    assert (april.rate_pct, april.verified) == (Decimal("1.5000"), False)
+    assert IN_DATA.costing_rates("39011010", date(2026, 12, 1)) == ()
     # Before the unverified limit, the verified notified rate is costed.
     (costed,) = IN_DATA.costing_rates("39011010", date(2025, 6, 1))
     assert costed.verified

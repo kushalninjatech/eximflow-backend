@@ -74,7 +74,8 @@ async def test_preview_lists_pack_rates_per_line_with_source_and_flags(
     today = await ok(await client.get(f"{QT}/{q['id']}/incentive-rates", headers=ws.headers()))
     assert today["rates_on"] == clock.now().date().isoformat()
     restored = {r["line_no"]: r for r in today["rates"]}[2]
-    assert (restored["status"], restored["rate_pct"]) == ("applied", "0.7000")
+    # Full rate from 01.04.2026, awaiting confirmation (Notification 74/2025-26 is ambiguous).
+    assert (restored["status"], restored["rate_pct"]) == ("unverified", "0.7000")
     preview = await ok(
         await client.get(
             f"{QT}/{q['id']}/incentive-rates", params={"on": HALVED}, headers=ws.headers()

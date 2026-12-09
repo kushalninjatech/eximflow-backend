@@ -68,11 +68,11 @@ def test_an_unverified_rate_is_shown_but_not_applied_until_confirmed() -> None:
     )
     assert confirmed.applied
     assert confirmed.confirmed
-    # Restored from 23.03.2026: verified and applied without confirmation.
+    # Full rate from 01.04.2026, awaiting confirmation (Notification 74/2025-26 is ambiguous).
     (restored,) = resolve_line_rates(
         "RODTEP", IN_DATA, [facts("29141100")], on=ON, destination="DE", confirm_unverified=False
     )
-    assert restored.applied
+    assert restored.status is RateStatus.UNVERIFIED
     assert restored.rate is not None
     assert restored.rate.rate_pct == Decimal("0.7")
 
