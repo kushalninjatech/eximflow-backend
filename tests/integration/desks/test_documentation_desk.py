@@ -175,10 +175,12 @@ async def forwarder_with_contact(client: httpx.AsyncClient, ws: Workspace) -> tu
 
 
 async def upload(client: httpx.AsyncClient, ws: Workspace, sid: str, code: str) -> str:
+    tag = f"{code} {uuid.uuid4().hex}".encode()
     r = await client.post(
         f"{API}/documents",
         data={"shipment_id": sid, "document_type_code": code},
-        files={"file": (f"{code}.pdf", b"%PDF-1.4\n% synthetic " + code.encode() + b"\n%%EOF")},
+        # Distinct bytes per upload: the same file again is the same document (200, not 201).
+        files={"file": (f"{code}.pdf", b"%PDF-1.4\n% synthetic " + tag + b"\n%%EOF")},
         headers=ws.headers(),
     )
     assert r.status_code == 201, r.text
