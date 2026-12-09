@@ -181,6 +181,8 @@ class RequirementCreate(_DeliveryWindow):
     notes: Notes | None = None
     analysis: Analysis = Field(default_factory=dict)
     lines: Annotated[list[RequirementLineIn], Field(max_length=100)] = Field(default_factory=list)
+    # --- #653 enquiry owner: not sent = the creating member (a person); `null` = unassigned.
+    owner_user_id: uuid.UUID | None = None
 
 
 class RequirementUpdate(_DeliveryWindow):
@@ -199,6 +201,8 @@ class RequirementUpdate(_DeliveryWindow):
     analysis: Analysis | None = None
     # When given, replaces every line.
     lines: Annotated[list[RequirementLineIn], Field(max_length=100)] | None = None
+    # --- #653 enquiry owner: sent `null` clears it.
+    owner_user_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> RequirementUpdate:
@@ -254,6 +258,9 @@ class RequirementRead(_ReadModel):
     lead_source_name: str | None = None
     lead: LeadBlock | None = None
     lead_duplicates: int = 0
+    # --- #653 enquiry owner (`owner_name` is empty once the owner left the workspace).
+    owner_user_id: uuid.UUID | None = None
+    owner_name: str | None = None
 
     @model_validator(mode="after")
     def _lead_source_name(self) -> RequirementRead:

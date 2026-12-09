@@ -52,6 +52,7 @@ from app.models.lead_source import LeadSource
 from app.models.orders import Requirement
 from app.repositories.activity import EventRepository
 from app.repositories.lead_source import LeadKey, LeadSourceRepository
+from app.repositories.records import MemberDirectory
 from app.schemas.lead_source import LEAD_LIMITS, LeadBlock
 from app.schemas.orders import RequirementCreate
 from app.services.intake.wiring import requirement_service
@@ -285,6 +286,8 @@ class SourceRef:
     id: uuid.UUID
     name: str
     kind: str
+    # --- #653 enquiry owner: the lead lands with this member.
+    default_owner_id: uuid.UUID | None = None
 
 
 class LeadEnquiries:
@@ -309,7 +312,9 @@ class LeadEnquiries:
         )
 
     async def sources(self) -> list[SourceRef]:
-        return [SourceRef(s.id, s.name, s.kind) for s in await self._sources.live()]
+        return [
+            SourceRef(s.id, s.name, s.kind, s.default_owner_id) for s in await self._sources.live()
+        ]
 
     async def keys(self) -> list[LeadKey]:
         since = clock.now() - timedelta(days=LEAD_DUPLICATE_WINDOW_DAYS)
@@ -372,10 +377,16 @@ class LeadEnquiries:
     ) -> Requirement:
         """A new enquiry with no customer and the lead block (audit + `requirement.created` as
         any enquiry, through the requirement service)."""
+        owner = source.default_owner_id if source else None
+        if owner is not None and owner not in await MemberDirectory(self._sources.db).by_ids(
+            [owner]
+        ):
+            owner = None  # the source's owner has left: the lead is still taken, unassigned
         detail = await self._requirements.create(
             RequirementCreate(
                 source_channel=channel_for(source.kind if source else None),
                 received_at=received_at or clock.now(),
+                owner_user_id=owner,
             )
         )
         enquiry = await self._sources.enquiry(detail.id)
@@ -416,7 +427,7 @@ class LeadIntakeService:
             self._authenticate(source, body, signature)
             values = readable_lead(parse_body(body, content_type), source.field_map)
             enquiries = await LeadEnquiries.on(ctx, db)
-            ref = SourceRef(source.id, source.name, source.kind)
+            ref = SourceRef(source.id, source.name, source.kind, source.default_owner_id)
             source.last_lead_at = clock.now()
             existing = await enquiries.duplicate_of(ref, values)
             if existing is not None:

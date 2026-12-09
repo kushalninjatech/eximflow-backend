@@ -8965,3 +8965,15 @@ OPS: Final[dict[str, str]] = {
     "staff_org_not_a_workspace": "EximFlow staff sign-ins can't open a workspace.",
 }
 # --- end #168
+
+
+# --- #653 enquiry owner
+NOTIFICATION_KIND_LABELS["enquiry_assigned"] = "Enquiries assigned to you"
+NOTIFICATION_TEXT["enquiry_assigned"] = {"title": "{actor} gave you enquiry {record}", "body": ""}
+NOTIFICATION_PUSH_TEXT["enquiry_assigned"] = {
+    "title": "EximFlow",
+    "body": "An enquiry was assigned to you",
+}
+ORDERS["owner_not_member"] = "The owner must be an active member of this workspace."
+ORDERS["owner_filter_invalid"] = "The owner filter must be me, none or a member's id."
+# --- end #653
