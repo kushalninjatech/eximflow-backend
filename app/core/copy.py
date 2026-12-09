@@ -9458,6 +9458,37 @@ DOCUMENT_TYPES.update({"CUSTOMS_INV": "Customs invoice", "SLI": "Shipper's lette
 # --- end #646
 
 
+# --- #702 checklist correction note
+CUSTOMS["correction_note_summary"] = "Corrections to the customs checklist v{version} for {ref}"
+CUSTOMS["correction_note_greeting"] = "Dear {name},"
+CUSTOMS["correction_note_intro"] = (
+    "Please correct the customs checklist v{version} for shipment {ref}:"
+)
+CUSTOMS["correction_note_line"] = (
+    "{n}. {field}: your checklist shows {found}; it should be {expected}."
+)
+CUSTOMS["correction_note_blank"] = "(blank)"
+CUSTOMS["correction_note_see_note"] = "(see note)"
+CUSTOMS["correction_note_signoff"] = "Regards,"
+CUSTOMS["correction_note_trigger"] = "Checklist v{version} returned with {count} correction(s)"
+CUSTOMS["correction_note_reasoning"] = (
+    "A person returned the broker's checklist with corrections. The note lists them as they "
+    "were entered; no one has written new wording."
+)
+CUSTOMS["correction_note_if_approved"] = (
+    "The note and the checklist are sent to {broker} by {channel}. Nothing else changes."
+)
+CUSTOMS["correction_note_audit"] = "{ref}: correction note for checklist v{version} drafted"
+CUSTOMS["checklist_not_returned"] = (
+    "Only a checklist that was returned with corrections can have a correction note."
+)
+CUSTOMS["broker_missing"] = "Choose the customs broker on this job before drafting a note."
+CUSTOMS["broker_contact_missing"] = (
+    "The customs broker has no email or WhatsApp contact. Add one to send the note."
+)
+CUSTOMS["correction_note_too_long"] = "The note is too long to send. Shorten the corrections."
+# --- end #702
+
 # --- #678 shipper declarations (ADR 0710)
 SHIPMENT_DOCUMENTS.update(
     {
@@ -9472,3 +9503,29 @@ DOCUMENT_TYPES.update(
     {"NON_HAZ": "Non-hazardous cargo declaration", "NWPD": "Wood packaging declaration"}
 )
 # --- end #678 shipper declarations
+
+
+# --- #650 declaration lock (ADR 0102 "Declaration lock")
+PAYMENTS["invoice_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this invoice can't change. Record the "
+    "declaration's amendment first, or use a credit or debit note once the invoice is issued."
+)
+PAYMENTS["declaration_amendment_invalid"] = (
+    "Choose an amendment recorded on the filed export declaration after this record last "
+    "changed: each amendment allows one change."
+)
+DOCUMENT_RECORDS["document_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this commercial invoice can't get a new version. "
+    "Record the declaration's amendment first, then revise it citing that amendment."
+)
+# --- end #650
+
+
+# --- #649 out-of-date documents
+EVENT_LINES["document.out_of_date_changed"] = (
+    "Document {document_type_code} checked against its source data: out of date is {out_of_date}"
+)
+TIMER_KIND_LABELS["compose.staleness_check"] = (
+    "a check of issued documents against their source data"
+)
+# --- end #649

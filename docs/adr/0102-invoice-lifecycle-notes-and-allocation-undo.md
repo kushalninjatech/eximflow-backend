@@ -58,3 +58,44 @@ created, so a discarded draft left a gap in a series that tax rules expect to be
 - `invoices.ref` is nullable; read models expose `ref: null` for drafts.
 - A fully credited invoice has its own status, `credited`; the money track counts it as settled.
 - Undoing is cheap and audited, so matching mistakes no longer need a compensating payment.
+
+## Amendment: Declaration lock (#650, 2026-12-09)
+
+Once a shipment's export declaration is filed (India: the shipping bill), its export commercial
+invoice must keep matching it (incentives and IGST refunds compare the two), so it can't change
+even while it is still a draft in EximFlow.
+
+1. **The lock is computed, not stored.** A shipment is *declaration-locked* when it has a
+   declaration with `trade_direction = 'export'`, `status` in `LIVE_DECLARATION_STATUSES` (filed,
+   cleared, completed), whose type's schema says `locks_invoice`
+   (`schema_for(declaration_type(get_pack(d.country), d.type_code)).locks_invoice`; an unknown
+   type never locks). If several qualify, the earliest filed (`declaration_date`, then
+   `created_at`) is the one named. Cancelling the declaration lifts the lock.
+   (`app/services/declaration_lock.py`.)
+2. **What it locks**: `PATCH /invoices/{id}` on a draft export commercial invoice of a locked
+   shipment (also when the PATCH moves the draft onto a locked shipment); `POST
+   /invoices/{id}/finalize` when it changes `issue_date` (the drafted date, or none, is allowed);
+   `POST /documents/{id}/revise` on the shipment's `CI` generated document. Refusals are 409
+   `invoice_locked_by_declaration` / `document_locked_by_declaration` with `declaration_id` and
+   `declaration_number`. Proforma and import invoices, invoices without a shipment and every
+   other document type are never locked; issued invoices keep `invoice_locked`; notes, payments,
+   cancellation, tax treatment and e-invoice routes are unchanged.
+3. **Unlock = cite an amendment, once.** The three requests take an optional
+   `declaration_amendment_event_id`. It must be an `effect = 'amended'` event of a locking
+   declaration of the shipment recorded after the record's last change (`created_at >
+   invoice.updated_at`, or `> document.locked_at`), else 422 `declaration_amendment_invalid`
+   (`field: declaration_amendment_event_id`); another workspace's event is simply not found.
+   Each amendment therefore allows one change round. The audit row (`changes`) and the
+   `invoice.updated` / `invoice.issued` payload carry the id; the CI revision's audit row too.
+   Sent for a record that isn't locked, the id is accepted and ignored.
+   Known limits (follow-ups): `invoice.updated_at` also moves on writes the lock doesn't guard
+   (tax treatment, e-invoice reference, payments), so such a write after the amendment uses it
+   up and a new amendment is needed (errs on the safe side). The CI check compares the event's
+   `created_at` (database clock) with `locked_at` (application clock, `clock.now()` at
+   finalise); skew between the two only matters within that skew.
+4. **Pack switch.** `DeclarationSchema.locks_invoice: bool = False`; the India pack's
+   `SHIPPING_BILL` sets it. A product rule, not a regulatory datum: no `verified` flag. Other
+   packs may turn it on per declaration type.
+5. **Reads show the lock.** `InvoiceDetail.declaration_lock` (`declaration_id`, `number`,
+   `type_code`, `status`, `href = /shipments/{shipment_id}/customs`), set for draft and issued
+   (not cancelled) export commercial invoices of a locked shipment, else `null`.
