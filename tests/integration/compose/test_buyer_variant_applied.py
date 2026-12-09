@@ -224,3 +224,53 @@ async def test_preview_applies_the_variant(client: httpx.AsyncClient, ws: Worksp
     )
     assert r.status_code == 200
     assert "HS code" not in r.text
+
+
+async def test_a_revision_keeps_the_variant_it_was_issued_under(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    v = await variant(
+        client,
+        ws,
+        "CI",
+        w.customer,
+        options={"show_hs_codes": False, "amount_in_words": True},
+        wording={"footer": "Thank you"},
+    )
+    gen = await generate(client, ws, "CI", shipment_id=w.shipment["id"])
+    doc = gen["document_id"]
+    docs = "/api/v1/documents"
+    assert (await client.post(f"{docs}/{doc}/finalize", headers=ws.headers())).status_code == 200
+    # The live variant changes afterwards; the revision still prints what the document was issued under.
+    r = await client.delete(
+        f"/api/v1/templates/CI/variants/{v['id']}",
+        headers=ws.headers() | {"If-Match": f'W/"{v["version"]}"'},
+    )
+    assert r.status_code == 204, r.text
+    rev = await client.post(f"{docs}/{doc}/revise", json={"reason": "x"}, headers=ws.headers())
+    assert rev.status_code == 201, rev.text
+    new = rev.json()["generated_document"]
+    assert new["meta"]["buyer_variant_id"] == v["id"]
+    page = await html(client, ws, new)
+    assert "HS code" not in page
+    assert "Thank you" in page
+    assert "TOTAL: US DOLLARS" in page
+
+
+async def test_layout_and_wording_are_not_editable_per_document(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    await variant(client, ws, "PL", w.customer)
+    gen = await generate(client, ws, "PL", shipment_id=w.shipment["id"])
+    got = await client.get(f"/api/v1/documents/{gen['document_id']}/data", headers=ws.headers())
+    etag = got.headers["ETag"]
+    for path in ("layout.show_unit_prices", "buyer_wording.footer", "buyer_variant.version"):
+        r = await client.put(
+            f"/api/v1/documents/{gen['document_id']}/data",
+            json={"overrides": {path: "x"}},
+            headers=ws.headers() | {"If-Match": etag},
+        )
+        assert r.status_code == 422, (path, r.text)
+        assert r.json()["details"]["code"] == "override_path"
