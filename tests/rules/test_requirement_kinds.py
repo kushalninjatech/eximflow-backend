@@ -122,10 +122,10 @@ def test_ac1_every_starter_pack_still_loads_as_document_rules() -> None:
         assert pack_problems(p.rules, p.dependencies) == []
         for rule in p.rules:
             assert rule.status is FactStatus.TO_VERIFY
-            if ".dest." in rule.rule_key:
-                continue  # destination requirement rules (#132 on) use the #128 kinds
-            assert rule.requirement_kind is RequirementKind.DOCUMENT
-            assert rule.row_code == rule.document_type_code
+            # Reference and registration rules (#132 on) derive their row code (#128).
+            if rule.requirement_kind is RequirementKind.DOCUMENT:
+                assert rule.document_type_code is not None
+                assert rule.row_code == rule.document_type_code
 
 
 def test_ac1_a_document_rule_without_the_new_fields_is_unchanged() -> None:
