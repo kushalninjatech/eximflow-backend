@@ -170,6 +170,13 @@ class Settings(BaseSettings):
     # --- #138 Connected AI systems (MCP, A2A, carrier booking APIs, ADR 0268): off by default
     # until the red-team gate passes (#158); eval gates are report-only, so this is the switch.
     ai_external_agents_enabled: bool = False
+    # --- #663 onboarding import (ADR 0724): off until the accuracy gate passes (#691).
+    ai_onboarding_import_enabled: bool = False
+    # Each batch copies this AI budget at creation; reading stops before a call could pass it.
+    onboarding_batch_budget_usd: Decimal = Field(default=Decimal("5.00"), ge=0)
+    onboarding_max_files_per_batch: int = Field(default=200, ge=1)
+    onboarding_max_files_per_request: int = Field(default=20, ge=1)
+    # --- end #663
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.

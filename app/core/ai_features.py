@@ -73,6 +73,10 @@ class AIFeature(StrEnum):
     # party's AI system over A2A and carrier booking APIs (ADR 0268). Off for the deployment until
     # the red-team gate passes (#158). No shadow runs: not in SHADOW_FEATURES.
     EXTERNAL_AGENTS = "external_agents"
+    # --- #663 onboarding import (ADR 0724): reading a new customer's old documents into proposed
+    # records. Off for the deployment until the accuracy gate passes (#691). Not in
+    # SHADOW_FEATURES: proposals are never acted on without a person, so the gate is the switch.
+    ONBOARDING_IMPORT = "onboarding_import"
 
 
 class AIMode(StrEnum):

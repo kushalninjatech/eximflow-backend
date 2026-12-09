@@ -31,11 +31,11 @@ How to refresh: `uv run python scripts/screen_inventory_status.py --fe <frontend
 
 <!-- screen-counts:start -->
 
-**358 screens.** By state: Built-real 106, Built-mock 117, Partial 109, New 26.
+**359 screens.** By state: Built-real 106, Built-mock 117, Partial 109, New 27.
 
 | Phase | Built-real | Built-mock | Partial | New | All |
 |---|---|---|---|---|---|
-| C0 | 24 | 8 | 22 | 3 | 57 |
+| C0 | 24 | 8 | 22 | 4 | 58 |
 | C1 | 16 | 17 | 17 | 0 | 50 |
 | C2 | 14 | 5 | 25 | 0 | 44 |
 | C3 | 15 | 1 | 7 | 0 | 23 |
@@ -46,7 +46,7 @@ How to refresh: `uv run python scripts/screen_inventory_status.py --fe <frontend
 | P1 | 17 | 33 | 22 | 22 | 94 |
 | P2 | 1 | 7 | 2 | 0 | 10 |
 | AI | 3 | 11 | 10 | 1 | 25 |
-| All | 106 | 117 | 109 | 26 | 358 |
+| All | 106 | 117 | 109 | 27 | 359 |
 
 <!-- screen-counts:end -->
 
@@ -401,6 +401,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | IMX-02 | Import wizard | Focus | /settings/data/import | Choose type → upload → map columns → fix invalid rows → confirm → result. Types: parties, contacts, products, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs | C0 (masters) / C7 (open balances) | Built-real | — |
 | IMX-03 | Export | Dialog | — | CSV or XLSX, columns, current filter | C0 | Built-real | — |
 | IMX-04 | Full workspace export | Dialog | — | Request a full data export; emailed link | P1 | Built-real | — |
+| IMX-05 | Import from old documents | Focus | /settings/data/onboarding-import | Upload old documents and exports; review proposed buyers, suppliers, products, registrations, bank accounts, numbering; accept in bulk | C0 | New | E05 |
 | TLY-01 | Tally | Page | /integrations/tally | Bridge status, last sync, voucher mapping, sync log, errors and retry | C7 | Built-mock | E02 |
 
 ## Q — Settings and setup
