@@ -35,6 +35,7 @@ class _Instruments:
     timer_lag: _Gauge
     timer_dispatch_lag: Histogram
     ai_cost: Counter
+    ai_escalations: Counter
     approval_latency: Histogram
 
 
@@ -57,6 +58,11 @@ def _build(meter: Meter) -> _Instruments:
         ),
         ai_cost=meter.create_counter(
             "eximflow.ai.cost", unit="USD", description="Model spend per tenant"
+        ),
+        ai_escalations=meter.create_counter(
+            "eximflow.ai.escalations",
+            unit="{run}",
+            description="Low-cost AI runs retried once on the frontier tier",
         ),
         approval_latency=meter.create_histogram(
             "eximflow.approvals.latency",
@@ -129,6 +135,10 @@ def record_timer_dispatch_lag(seconds: float, *, kind: str) -> None:
 def record_ai_cost(tenant_id: uuid.UUID, usd: Decimal, *, task: str) -> None:
     if usd > 0:
         _instruments.ai_cost.add(float(usd), {"tenant_id": str(tenant_id), "task": task})
+
+
+def record_ai_escalation(*, task: str, reason: str) -> None:
+    _instruments.ai_escalations.add(1, {"task": task, "reason": reason})
 
 
 def record_approval_latency(seconds: float, *, action_type: str, outcome: str) -> None:
