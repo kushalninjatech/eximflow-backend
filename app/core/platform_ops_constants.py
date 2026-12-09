@@ -36,10 +36,19 @@ class OperatorRole(StrEnum):
 class OpsAuditAction(StrEnum):
     OPERATOR_GRANTED = "operator.granted"
     OPERATOR_REVOKED = "operator.revoked"
+    # --- #711 ops credits
+    CREDITS_TOPPED_UP = "credits.topped_up"
+    CREDITS_ADJUSTED = "credits.adjusted"
+    CREDIT_REQUEST_GRANTED = "credit_request.granted"
+    CREDIT_REQUEST_DECLINED = "credit_request.declined"
+    # --- end #711
 
 
 class OpsAuditTarget(StrEnum):
     USER = "user"
+    # --- #711 ops credits
+    WORKSPACE = "workspace"
+    # --- end #711
 
 
 class RegSourceKind(StrEnum):

@@ -11,3 +11,9 @@ from app.api.ops.v1 import me
 OPS_GUARDS = [Depends(get_operator), Depends(ops_write_guard)]
 ops_router = APIRouter(tags=["ops"], dependencies=OPS_GUARDS)
 ops_router.include_router(me.router)
+
+# --- #711 ops credits
+from app.api.ops.v1 import credits  # noqa: E402
+
+ops_router.include_router(credits.router)
+# --- end #711
