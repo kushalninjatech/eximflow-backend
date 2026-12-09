@@ -199,6 +199,8 @@ class RouterConfig(BaseModel):
             for m in self.candidates(name):
                 if m not in table:
                     raise ValueError(f"task {name}: unknown model {m!r}")
+            if task.escalation is not None:
+                self._check_escalation(name, task, task.escalation)
             if task.second_opinion and self.second_opinion_model(name) is None:
                 raise ValueError(f"task {name}: no second-opinion model from another family")
             if task.second_opinion_model and task.second_opinion_model not in self.models:
@@ -207,8 +209,6 @@ class RouterConfig(BaseModel):
                 self.models[m].batch_price_factor for m in self.candidates(name)
             ):
                 raise ValueError(f"task {name}: no candidate supports batch mode")
-            if task.escalation is not None:
-                self._check_escalation(name, task, task.escalation)
             if task.exclude_family and len({self.family_of(m) for m in self.candidates(name)}) < 2:
                 raise ValueError(f"task {name}: exclude_family needs candidates from two families")
         return self
