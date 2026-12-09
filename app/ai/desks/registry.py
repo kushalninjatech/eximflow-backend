@@ -76,6 +76,11 @@ def default_registry() -> DeskRegistry:
 
     registered.append(DocumentationDesk())
     # --- end #80
+    # --- #81 logistics desk
+    from app.ai.desks.logistics.desk import LogisticsDesk
+
+    registered.append(LogisticsDesk())
+    # --- end #81
     return DeskRegistry(tuple(registered))
 
 
