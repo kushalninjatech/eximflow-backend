@@ -1603,6 +1603,8 @@ def get_approval_service(
         ),
         # --- #349 import lc: an approved LC application moves the LC to `applied` (ADR 0397).
         ActionType.SUBMIT_LC_APPLICATION: _lc_application_applier(db, ctx),
+        # --- #350 import lc presentations: an approved waiver accepts the documents.
+        ActionType.ACCEPT_LC_DISCREPANCIES: _lc_discrepancy_applier(db, ctx),
     }
     return ApprovalService(
         ctx,
@@ -4652,3 +4654,48 @@ def get_ai_draft_ocr() -> OcrEngine | None:
 
 
 # --- end #604
+
+
+# --- #350 import lc presentations (ADR 0397 §9)
+from app.repositories.lc_presentation_received import (  # noqa: E402
+    LCPresentationReceivedRepository,
+)
+from app.services.lc_presentation_received_service import (  # noqa: E402
+    LCDiscrepancyAcceptanceApplier,
+    LCPresentationReceivedService,
+)
+
+
+def _lc_presentation_service(
+    db: AsyncSession,
+    ctx: TenantContext,
+    *,
+    approvals: ApprovalService | None = None,
+    payments: OutgoingPaymentService | None = None,
+) -> LCPresentationReceivedService:
+    return LCPresentationReceivedService(
+        ctx,
+        LCPresentationReceivedRepository(db),
+        TimerRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        approvals=approvals,
+        payments=payments,
+    )
+
+
+def _lc_discrepancy_applier(db: AsyncSession, ctx: TenantContext) -> LCDiscrepancyAcceptanceApplier:
+    """Applied by the approving person, in the approval's transaction."""
+    return LCDiscrepancyAcceptanceApplier(_lc_presentation_service(db, ctx))
+
+
+def get_lc_presentation_received_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    payments: OutgoingPaymentService = Depends(get_outgoing_payment_service),
+) -> LCPresentationReceivedService:
+    return _lc_presentation_service(db, ctx, approvals=approvals, payments=payments)
+
+
+# --- end #350

@@ -435,6 +435,12 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_autonomy_timers(registry)
     # --- end #589
+
+    # --- #350 import lc presentations: the reminder before the bank's waiver deadline.
+    from app.services.lc_presentation_timers import register_lc_presentation_timers
+
+    register_lc_presentation_timers(registry)
+    # --- end #350
     return registry
 
 

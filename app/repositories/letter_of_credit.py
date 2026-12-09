@@ -202,11 +202,39 @@ class LCTradeRepository:
             .where(BankSubmission.lc_id.in_(list(lc_ids)))
             .group_by(BankSubmission.lc_id)
         )
-        return {
+        totals = {
             row[0]: DrawnTotals(Decimal(row[1]), Decimal(row[2]))
             for row in (await self.db.execute(stmt)).all()
             if row[0] is not None
         }
+        # --- #350 import lc presentations: what the applicant LC's supplier drew (ADR 0397 §9),
+        # one more aggregate per page. Beneficiary LCs never have rows there.
+        from app.core.rules_constants import (
+            LC_PRESENTATION_DRAWN_STATUSES,
+            LC_PRESENTATION_SETTLED_STATUSES,
+        )
+        from app.models.lc_presentation_received import LCPresentationReceived as Presented
+
+        p_drawn = [s.value for s in LC_PRESENTATION_DRAWN_STATUSES]
+        p_settled = [s.value for s in LC_PRESENTATION_SETTLED_STATUSES]
+        presented = (
+            select(
+                Presented.letter_of_credit_id,
+                func.coalesce(func.sum(Presented.amount).filter(Presented.status.in_(p_drawn)), 0),
+                func.coalesce(
+                    func.sum(Presented.amount).filter(Presented.status.in_(p_settled)), 0
+                ),
+            )
+            .where(Presented.letter_of_credit_id.in_(list(lc_ids)))
+            .group_by(Presented.letter_of_credit_id)
+        )
+        for lc_id, drawn_p, settled_p in (await self.db.execute(presented)).all():
+            base = totals.get(lc_id, DrawnTotals())
+            totals[lc_id] = DrawnTotals(
+                base.drawn + Decimal(drawn_p), base.settled + Decimal(settled_p)
+            )
+        # --- end #350
+        return totals
 
     async def drawings(self, lc_id: uuid.UUID) -> list[BankSubmission]:
         stmt = (

@@ -758,3 +758,10 @@ __all__ += [
     "VoiceNoteProposal",
 ]
 # --- end #108
+
+
+# --- #350 import lc presentations
+from app.models.lc_presentation_received import LCPresentationReceived  # noqa: E402
+
+__all__ += ["LCPresentationReceived"]
+# --- end #350

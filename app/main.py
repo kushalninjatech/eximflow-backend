@@ -164,6 +164,11 @@ def create_app() -> FastAPI:
 
     install_drive_sync()
     # --- end #332
+    # --- #350 import lc presentations: paid / reverted by the payment's own events (ADR 0397).
+    from app.services.lc_presentation_hooks import install as install_lc_presentations
+
+    install_lc_presentations()
+    # --- end #350
 
     app = FastAPI(
         title="EximFlow API",
