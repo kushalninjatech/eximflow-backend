@@ -14,11 +14,12 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.core.constants import Role
 from app.db.base import Base
+from app.seed.reference import load_reference
 from tests.integration.access.conftest import add_member
 from tests.integration.access.test_access_rls import TABLES
 from tests.integration.conftest import Workspace
@@ -93,6 +94,10 @@ async def test_round_trip_maps_roles_and_restores_the_schema(
         assert not await tables(owner_engine) & set(TABLES)
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
+        # The round trip runs on the shared test database: migrations after 0042 come back empty
+        # (e.g. ports.time_zone), so reload reference data for the tests that run after this one.
+        async with AsyncSession(owner_engine) as s, s.begin():
+            await load_reference(s)
     # Sales and purchasing became ops on the way down and come back as operations.
     assert await roles(owner_engine, ws) == [
         "finance", "operations", "operations", "operations", "owner"
