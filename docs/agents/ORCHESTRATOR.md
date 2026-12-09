@@ -135,6 +135,33 @@ You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue
 Keep going until every AC is proven by a passing test you ran.
 ```
 
+## 4a. Cloud builders (Claude Code cloud sessions; pilot 2026-12-09)
+
+Build agents can run in Claude Code cloud VMs (Ubuntu, 4 vCPU, 16 GB, Docker) instead of on this Mac. Pilot: FE #224 and BE #653 built, reviewed, fixed and gated from cloud sessions; BE #47 stopped correctly on a ticket gap in 95 s. Docker/testcontainers (415 integration tests in ~12 min) and Playwright (preinstalled Chrome) both run in the VM. Details and timings: `LESSONS.md` "Cloud builders".
+
+**One-time setup (owner):** the Claude GitHub App installed on both repos (without it the VM gets a bundle, no `origin`, and pushes fail with 403); each repo trusted once in a local `claude` (`cd <repo> && claude`, accept "trust this repository"; covers all worktrees). The default cloud environment (Limited network + package managers, no setup script) is enough: `uv sync` ~4 s, `pnpm install` ~8 s. No GH_TOKEN: `gh` is proxy-authenticated for REST (`gh api`, `gh run list/watch`); GraphQL commands (`gh issue view`, `gh pr …`) return 403 in the VM.
+
+**Dispatch** (from the ticket worktree, after pushing the branch; `--cloud` needs a TTY, hence `script`):
+```
+git -C <repo> worktree add -q <wt> -b t/<n>-<slug> origin/dev && git -C <wt> push -q -u origin t/<n>-<slug>
+gh issue edit <n> -R kushalninjatech/<repo> --add-label status:in-progress --remove-label status:agent-ready
+cd <wt> && script -q /tmp/launch-<n>.log claude --model sonnet --cloud "$(cat prompt-<n>.md)" </dev/null >/dev/null 2>&1
+grep -ao 'session_[A-Za-z0-9]*' /tmp/launch-<n>.log | head -1        # the session id
+```
+Follow-up (fix round, "push and gate"), same session keeps its context and local commits:
+```
+cd <wt> && script -q /tmp/f-<n>.log claude -p "$(cat fix-<n>.md)" --cloud <session_id> </dev/null >/dev/null 2>&1
+```
+`--model` must be passed (the session runs the model you launch with; the pilot's ran `claude-sonnet-5-5`).
+
+**Prompt = §4 template with these changes:** read the ticket with `gh api repos/kushalninjatech/<repo>/issues/<n> --jq .body` (and `/comments`); ignore Mac paths in the ticket (work in the VM checkout, `git checkout t/<n>-<slug>`); backend: start Docker first if `docker info` fails (`nohup dockerd >/tmp/dockerd.log 2>&1 &`), run the ticket's Docker tests in the VM with `EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest …` as the feedback loop, then `scripts/agents/cloud-gate.sh …`; frontend: Playwright in the VM only with a temporary, uncommitted config extending `playwright.config.ts` with `launchOptions: { executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }` (the Playwright browser download is blocked), the gate is the real check; **push the ticket branch** (`git push origin t/<n>-<slug>`, never others); if `git push`/`gh api` says "GitHub access to this repository is not enabled", call `add_repo` with `access: "push"`; the final message holds the PR description, final sha, gate URL. The orchestrator opens the PR from the Mac (GraphQL is blocked in the VM).
+
+**Monitor without reading transcripts:** watch the branch and the gate refs from the Mac (`git ls-remote origin refs/heads/t/<n>-*`, `gh api repos/<repo>/git/matching-refs/heads/gate/t-<n>`, then `gh run view <id>`). A stop pushes nothing, so also read the session's end once per check (`RemoteTrigger get_run_log` with the session id: newest 200 events, 20–40K tokens, so not more than every 15 min; the last `result:` line is the final message).
+
+**Afterwards:** the proxy rejects branch deletions, so every cloud gate leaves its `gate/*` branch: run `scripts/agents/gate-cleanup.sh` from the Mac (deletes only branches whose gate runs have finished).
+
+**Parallel:** cloud builders cost no Mac CPU; the limit is GitHub's ~20 concurrent jobs. A gate is one job; a backend PR's CI is 17. Run up to 4–6 cloud builders at once; expect gates to queue 0–10 min behind PR CI.
+
 ## 5. Review prompt template (blind, Opus)
 
 ```
