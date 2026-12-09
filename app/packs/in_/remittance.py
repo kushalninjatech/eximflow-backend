@@ -65,10 +65,12 @@ REMITTANCE = RemittanceScheme(
     bank_code_pattern=re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$"),
     branch_code_label="AD code",
     # TODO(verify): the specification gives remittanceAdCode 7 characters; customs AD codes
-    # registered by exporters are 14 digits (ADR 0078). Both are accepted. The spec v1.3 (read
-    # 2026-12-09) also shows sample AD codes "06037", "DR4" and "N78": a banker confirms whether
-    # shorter or alphanumeric codes occur in real IRMs.
-    branch_code_pattern=re.compile(r"^(\d{7}|\d{14})$"),
+    # registered by exporters are 14 digits (ADR 0078). Both are accepted. eBRC technical
+    # specification v1.3 §4.1 (remittanceAdCode) and §4.3 (irmAdCode) give "7 String"; "Length"
+    # there is a maximum (irmNumber 50, sample "IBKL14"; exact widths are said in words, e.g. ERR14
+    # IFSC "shall be 11 digit") and the samples carry "06037", "DR4", "H6" and "N78", so the IRM
+    # form is 1-7 letters or digits (read 2026-12-09). A banker confirms against real IRMs.
+    branch_code_pattern=re.compile(r"^([A-Z0-9]{1,7}|\d{14})$"),
     purpose_pattern=re.compile(r"^P\d{4}$"),
     purpose_codes=GOODS_PURPOSES,
     sources=(TN_33, TECH_SPEC, EBRC_RULES),

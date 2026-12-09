@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlparse
 
-from app.packs.in_ import programmes, tariff
+from app.packs.in_ import programmes, remittance, tariff
 
 OFFICIAL = (".gov.in", ".nic.in")
 
@@ -91,3 +91,15 @@ def test_other_sample_lines_keep_their_2024_rates() -> None:
     (shrimp,) = tariff.DATA.incentive_rates("03061720", date(2026, 5, 1))
     assert (cumin.rate_pct, cumin.valid_from) == (Decimal("1"), date(2024, 10, 10))
     assert (shrimp.rate_pct, shrimp.cap_amount) == (Decimal("3"), Decimal("42"))
+
+
+def test_irm_ad_codes_are_up_to_seven_letters_or_digits() -> None:
+    """eBRC spec v1.3 §4.1/§4.3: remittanceAdCode / irmAdCode "7 String" is a maximum; its samples
+    carry "06037", "DR4", "H6", "N78". The 14-digit customs form is unchanged."""
+    pattern = remittance.REMITTANCE.branch_code_pattern
+    for code in ("DR4", "H6", "N78", "06037", "1234567"):
+        assert pattern.fullmatch(code), code
+    for code in ("12345678", "ABCDEFGH", "", "dr4", "12-4"):
+        assert not pattern.fullmatch(code), code
+    assert pattern.fullmatch("12345678901234")
+    assert not pattern.fullmatch("1234567890123")
