@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.core.shipment_constants import IncotermCode, TransportMode
-from app.models.insurance_declaration import DeclarationStatus
+from app.models.insurance_declaration import DeclarationStatus as DeclarationStatus
 from app.schemas.common import Decimal4, StrictModel
 from app.schemas.insurance import Money, Pct, PositiveMoney
 from app.schemas.pagination import Page

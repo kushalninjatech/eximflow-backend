@@ -148,7 +148,11 @@ class InsuranceDeclarationService:
             policy_id=policy.id,
             shipment_id=facts.id,
             buyer_name=_filled("buyer_name", data.buyer_name, facts.buyer),
-            origin=_filled("origin", data.origin, _place(facts.pol, facts.place_of_receipt)),
+            origin=_filled(
+                "origin",
+                data.origin,
+                _place(facts.pol, facts.place_of_receipt, facts.origin_country),
+            ),
             destination=_filled(
                 "destination",
                 data.destination,

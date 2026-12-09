@@ -14,8 +14,8 @@ from app.api.deps import get_idempotency_service, get_insurance_declaration_serv
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.models.insurance_declaration import DeclarationStatus
 from app.schemas.insurance_declaration import (
+    DeclarationStatus,
     InsuranceDeclarationCreate,
     InsuranceDeclarationPage,
     InsuranceDeclarationRead,
