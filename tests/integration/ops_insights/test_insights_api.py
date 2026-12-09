@@ -49,6 +49,11 @@ async def set_created(ws: Workspace, when: datetime) -> None:
         await s.execute(update(Tenant).where(Tenant.id == ws.tenant_id).values(created_at=when))
 
 
+async def set_status(ws: Workspace, status: str) -> None:
+    async with system_session(ws.sessions) as s:
+        await s.execute(update(Tenant).where(Tenant.id == ws.tenant_id).values(status=status))
+
+
 async def snap(
     sessions: async_sessionmaker[AsyncSession], ws: Workspace, day: date, **kw: Any
 ) -> None:
@@ -425,3 +430,35 @@ async def test_responses_have_no_customer_content(
     for text in CONTENT:
         assert text not in r.text
         assert text not in detail.text
+
+
+async def test_suspended_and_deleted_are_hidden(
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    make_workspace: WorkspaceFactory,
+    staff_org: str,
+    make_person: PersonFactory,
+) -> None:
+    day = date(2026, 5, 12)
+    active, suspended, deleted = (
+        await make_workspace(),
+        await make_workspace(),
+        await make_workspace(),
+    )
+    for ws in (active, suspended, deleted):
+        await set_created(ws, at(date(2026, 5, 11)))
+        await snap(api_sessions, ws, day, credits_used_day=D(7))
+    await set_status(suspended, "suspended")
+    await set_status(deleted, "deleted")
+    headers = (await operator(make_person)).headers(staff_org)
+    r = await client.get(LIST, params={"from": "2026-05-11", "to": "2026-05-13"}, headers=headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [i["workspace_id"] for i in mine(body, active, suspended, deleted)] == [
+        str(active.tenant_id)
+    ]
+    assert body["totals"]["signups_by_week"] == [{"week": "2026-05-11", "count": 1}]
+    for ws in (suspended, deleted):
+        r = await client.get(f"{LIST}/{ws.tenant_id}", headers=headers)
+        assert r.status_code == 404, r.text
+        assert r.json()["details"]["code"] == "workspace_not_found"

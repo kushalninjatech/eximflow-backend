@@ -27,6 +27,7 @@ from app.core.ai_credits import CreditState, credit_state
 from app.core.ai_usage import Meter
 from app.core.constants import ActorType, TenantStatus
 from app.core.exceptions import NotFoundError, ValidationFailedError
+from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.ops_insights import OpsWorkspaceStat
@@ -64,6 +65,8 @@ DAY = timedelta(days=1)
 LOOKBACK = timedelta(days=366)
 ZERO = Decimal(0)
 REFRESH_ACTION = "insights.refresh_requested"
+
+log = get_logger("ops_insights")
 
 # Funnel columns in step order ("created" is the workspace's own `created_at`).
 FUNNEL_COLUMNS: tuple[tuple[FunnelKey, str], ...] = (
@@ -248,29 +251,46 @@ class OpsInsightsService:
             await OpsWorkspaceStatRepository(s).upsert(values)
         return True
 
-    async def fan_out(self, queue: TaskQueue, day: date) -> int:
-        """One collect task per active workspace (the platform's own excluded)."""
-        async with system_session(self._sessions) as s:
-            ids = await OpsWorkspaceStatRepository(s).collectable_ids(limit=self._max_tenants)
+    async def _collectable(self, repo: OpsWorkspaceStatRepository) -> builtins.list[uuid.UUID]:
+        ids = await repo.collectable_ids(limit=self._max_tenants + 1)
+        if len(ids) > self._max_tenants:
+            log.warning(
+                "ops_insights_fan_out_capped",
+                cap=self._max_tenants,
+                active_workspaces=await repo.count_collectable(),
+            )
+            ids = ids[: self._max_tenants]
+        return ids
+
+    async def _enqueue(self, queue: TaskQueue, ids: Iterable[uuid.UUID], day: date) -> None:
         for workspace_id in ids:
             ctx = TenantContext(tenant_id=workspace_id, actor_type=ActorType.SYSTEM)
             await queue.enqueue(COLLECT_TASK, ctx, {"day": day.isoformat()})
+
+    async def fan_out(self, queue: TaskQueue, day: date) -> int:
+        """One collect task per active workspace (the platform's own excluded), at most
+        `max_tenants` (a warning says when the cap cut the list)."""
+        async with system_session(self._sessions) as s:
+            ids = await self._collectable(OpsWorkspaceStatRepository(s))
+        await self._enqueue(queue, ids, day)
         return len(ids)
 
     async def refresh(self, queue: TaskQueue, operator: Operator) -> int:
-        """An operator asked for today's snapshots: enqueue them and keep an `ops_audit` row."""
+        """An operator asked for today's snapshots. The `ops_audit` row commits first, so no
+        work is ever enqueued without one."""
         today = clock.now().astimezone(UTC).date()
-        count = await self.fan_out(queue, today)
         async with system_session(self._sessions) as s:
+            ids = await self._collectable(OpsWorkspaceStatRepository(s))
             await PlatformOpsService.audit(
                 PlatformOpsRepository(s),
                 actor=operator,
                 action=REFRESH_ACTION,
                 target_type="ops_insights",
                 target_id=today.isoformat(),
-                details={"enqueued": count},
+                details={"enqueued": len(ids)},
             )
-        return count
+        await self._enqueue(queue, ids, today)
+        return len(ids)
 
     # ------------------------------------------------------------ operator reads
 

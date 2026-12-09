@@ -115,6 +115,7 @@ class TenantInsightsReader:
             AuditLog.created_at >= since,
             AuditLog.created_at < end,
             AuditLog.actor_type == ActorType.HUMAN.value,
+            AuditLog.actor_id.is_not(None),
         )
         return await self.db.scalar(stmt)
 
@@ -235,8 +236,9 @@ class TenantInsightsReader:
         )
 
 
-# Operators see every workspace but the platform's own and deleted ones.
-VISIBLE = (Tenant.is_platform.is_(False), Tenant.status != TenantStatus.DELETED.value)
+# Operators see active workspaces, never the platform's own (suspended, held and deleted ones
+# drop out of the insights).
+VISIBLE = (Tenant.is_platform.is_(False), Tenant.status == TenantStatus.ACTIVE.value)
 
 
 class OpsWorkspaceStatRepository:
@@ -273,6 +275,12 @@ class OpsWorkspaceStatRepository:
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    async def count_collectable(self) -> int:
+        stmt = select(func.count()).where(
+            Tenant.status == TenantStatus.ACTIVE.value, Tenant.is_platform.is_(False)
+        )
+        return int(await self.db.scalar(stmt) or 0)
+
     async def latest_on_or_before(
         self, workspace_id: uuid.UUID, day: date
     ) -> OpsWorkspaceStat | None:
@@ -301,7 +309,7 @@ class OpsWorkspaceStatRepository:
 
     async def visible_workspace(self, workspace_id: uuid.UUID) -> WorkspaceInfo | None:
         info = await self.workspace(workspace_id)
-        if info is None or info.is_platform or info.status == TenantStatus.DELETED.value:
+        if info is None or info.is_platform or info.status != TenantStatus.ACTIVE.value:
             return None
         return info
 

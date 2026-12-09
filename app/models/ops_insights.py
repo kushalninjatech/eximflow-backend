@@ -33,6 +33,11 @@ class OpsWorkspaceStat(Base):
             " AND open_credit_requests >= 0",
             name="counts_not_negative",
         ),
+        CheckConstraint(
+            "credits_used_day >= 0 AND credits_used_cycle >= 0 AND credits_unfunded_day >= 0"
+            " AND credits_unfunded_cycle >= 0 AND cost_usd_mtd >= 0",
+            name="amounts_not_negative",
+        ),
         Index("ix_ops_workspace_stats_day_workspace", "day", "workspace_id"),
     )
 

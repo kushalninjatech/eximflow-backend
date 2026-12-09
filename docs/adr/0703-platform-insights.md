@@ -17,7 +17,7 @@ inside a tenant or see customer content.
 
 1. **Snapshots, not live cross-tenant SQL.** A global table `ops_workspace_stats` holds one row per
    workspace per UTC day (`workspace_id`, `day` primary key; FK `tenants.id` ON DELETE CASCADE;
-   app role `SELECT, INSERT, UPDATE`, no DELETE). The collector (`OpsInsightsService.collect_tenant`)
+   app role `SELECT, INSERT, UPDATE`, no DELETE; counts and amounts CHECKed `>= 0`). The collector (`OpsInsightsService.collect_tenant`)
    reads the workspace inside **its own tenant transaction with a SYSTEM context** (RLS applies),
    then upserts the aggregate in a separate **system** transaction. No session ever spans two
    tenants. Operators read only the snapshot table (plus `tenants.name/slug/country/created_at`).
@@ -57,9 +57,11 @@ inside a tenant or see customer content.
    workspace's own name/slug/country. Never party names, document numbers, message text, file
    names or member names. The reader selects only aggregates (`count`, `min`, `max`, `sum`) and
    `split_part(type)`; no content column is read.
-6. **Scope.** The platform workspace and deleted workspaces are excluded from collection and from
-   every read (404 `workspace_not_found` on detail). Suspended workspaces are not collected but
-   their earlier snapshots stay visible. Once #714 merges, held workspaces get no new snapshots.
+6. **Scope.** Only active workspaces are collected and shown: the platform workspace and any
+   suspended or deleted workspace are skipped by the collector and the fan-out and hidden from
+   every read (404 `workspace_not_found` on detail). Once #714 merges, held workspaces get no new
+   snapshots either. The fan-out stops at 5000 workspaces and logs a warning with the count.
+   A refresh writes its `ops_audit` row (committed) before anything is enqueued.
 7. **Retention.** Keep 400 days; the purge job is a follow-up (the app role has no DELETE).
 8. **Partitioned tables** (`audit_log`, `domain_events`, `ai_usage_events`, `ai_runs`) are always
    queried with a time range: the day, 7 days, the month, or since the previous snapshot's

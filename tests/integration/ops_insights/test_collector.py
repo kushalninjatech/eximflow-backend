@@ -7,28 +7,37 @@ it); credit figures use today, as ledger entries are stamped by the database clo
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+import pytest
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
 from app.core.ai_usage import Meter
+from app.core.config import Settings
 from app.core.constants import ActorType, PartyRole
+from app.core.platform_ops_constants import PLATFORM_TENANT_ID
 from app.core.tenancy import TenantContext
-from app.db.session import system_session, tenant_session
+from app.db.session import create_engine, system_session, tenant_session
 from app.models.ai_run import AIRun
 from app.models.approval import Approval
 from app.models.audit import AuditLog, DomainEvent
 from app.models.document import Document
 from app.models.ops_insights import OpsWorkspaceStat
 from app.models.party import Party
-from app.services.ops_insights_service import OpsInsightsService
+from app.models.tenant import Tenant
+from app.services.ops_insights_service import COLLECT_TASK, OpsInsightsService
+from app.workers import ops_insights_tasks
+from app.workers.runner import run_async
 from tests.integration.ai_credits.support import grant
 from tests.integration.ai_usage.support import new_key, record
-from tests.integration.conftest import Workspace
+from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.shipments.helpers import create_shipment
 
 D = Decimal
@@ -299,9 +308,72 @@ async def test_counts_only_its_workspace(ws: Workspace, other_ws: Workspace) -> 
 
 
 async def test_platform_workspace_is_never_collected(ws: Workspace) -> None:
-    from app.core.platform_ops_constants import PLATFORM_TENANT_ID
-
     ctx = TenantContext(tenant_id=PLATFORM_TENANT_ID, actor_type=ActorType.SYSTEM)
     assert await OpsInsightsService(ws.sessions).collect_tenant(ctx, DAY) is False
     async with system_session(ws.sessions) as s:
         assert await s.get(OpsWorkspaceStat, (PLATFORM_TENANT_ID, DAY)) is None
+
+
+async def set_status(ws: Workspace, status: str) -> None:
+    async with system_session(ws.sessions) as s:
+        await s.execute(update(Tenant).where(Tenant.id == ws.tenant_id).values(status=status))
+
+
+async def test_inactive_workspaces_are_skipped(make_workspace: WorkspaceFactory) -> None:
+    active, suspended, deleted = (
+        await make_workspace(),
+        await make_workspace(),
+        await make_workspace(),
+    )
+    await set_status(suspended, "suspended")
+    await set_status(deleted, "deleted")
+    service = OpsInsightsService(active.sessions)
+    for ws in (suspended, deleted):
+        assert await service.collect_tenant(sys_ctx(ws), DAY) is False
+        assert await snapshot(ws, DAY) is None
+
+    queue = FakeTaskQueue()
+    count = await service.fan_out(queue, DAY)
+    tenants = {t.ctx.tenant_id for t in queue.enqueued}
+    assert count == len(queue.enqueued) == len(tenants)
+    assert active.tenant_id in tenants
+    assert not tenants & {suspended.tenant_id, deleted.tenant_id, PLATFORM_TENANT_ID}
+    assert {t.task for t in queue.enqueued} == {COLLECT_TASK}
+    assert {t.payload["day"] for t in queue.enqueued} == {DAY.isoformat()}
+
+
+async def test_fan_out_cap(ws: Workspace, other_ws: Workspace) -> None:
+    queue = FakeTaskQueue()
+    count = await OpsInsightsService(ws.sessions, max_tenants=1).fan_out(queue, DAY)
+    assert count == len(queue.enqueued) == 1
+
+
+async def test_scan_task_enqueues_per_active_workspace(
+    ws: Workspace, stack_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The beat task itself, run as the worker runs it (its own event loop and engine)."""
+    engines: list[AsyncEngine] = []
+
+    def factory() -> async_sessionmaker[AsyncSession]:
+        engine = create_engine(stack_settings)
+        engines.append(engine)
+        return async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+    queue = FakeTaskQueue()
+    monkeypatch.setattr(ops_insights_tasks, "session_factory", factory)
+    monkeypatch.setattr(ops_insights_tasks, "get_task_queue", lambda: queue)
+
+    def run_scan() -> int:
+        try:
+            return int(ops_insights_tasks.scan())
+        finally:
+            for engine in engines:
+                run_async(engine.dispose())
+
+    count = await asyncio.to_thread(run_scan)
+    yesterday = (clock.now().astimezone(UTC).date() - timedelta(days=1)).isoformat()
+    assert count == len(queue.enqueued) >= 1
+    assert ws.tenant_id in {t.ctx.tenant_id for t in queue.enqueued}
+    assert PLATFORM_TENANT_ID not in {t.ctx.tenant_id for t in queue.enqueued}
+    assert {t.task for t in queue.enqueued} == {COLLECT_TASK}
+    assert {t.payload["day"] for t in queue.enqueued} == {yesterday}

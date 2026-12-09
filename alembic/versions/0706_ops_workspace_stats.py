@@ -107,6 +107,11 @@ def upgrade() -> None:
             " AND open_credit_requests >= 0",
             name=op.f(f"ck_{TABLE}_counts_not_negative"),
         ),
+        sa.CheckConstraint(
+            "credits_used_day >= 0 AND credits_used_cycle >= 0 AND credits_unfunded_day >= 0"
+            " AND credits_unfunded_cycle >= 0 AND cost_usd_mtd >= 0",
+            name=op.f(f"ck_{TABLE}_amounts_not_negative"),
+        ),
         sa.ForeignKeyConstraint(
             ["workspace_id"],
             ["tenants.id"],

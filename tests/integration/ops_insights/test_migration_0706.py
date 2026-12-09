@@ -60,6 +60,26 @@ def test_table_and_grants(empty_db: Config) -> None:
     assert columns["cost_usd_mtd"] == "numeric"
     for name in ("credits_unfunded_cycle", "credits_unfunded_day", "first_approval_at"):
         assert name in columns
+    checks = " ".join(
+        d
+        for (d,) in run(
+            dsn,
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid = CAST(:t AS regclass) AND contype = 'c'",
+            t=TABLE,
+        )
+    )
+    for column in (
+        "members",
+        "ai_events",
+        "open_credit_requests",
+        "credits_used_day",
+        "credits_used_cycle",
+        "credits_unfunded_day",
+        "credits_unfunded_cycle",
+        "cost_usd_mtd",
+    ):
+        assert f"{column} >=" in checks, column
     [(rls,)] = run(dsn, "SELECT relrowsecurity FROM pg_class WHERE relname = :t", t=TABLE)
     assert rls is False
     # The primary key is (workspace_id, day); deleting the workspace removes its snapshots.
