@@ -100,11 +100,9 @@ async def test_viewer_reads_india_with_verbatim_legend_and_provenance(
     assert (evidence["status"], evidence["deadline"]["months"]) == ("to_verify", 3)
     assert evidence["verify"]
     irn = pack["e_invoice"][0]
-    assert (irn["code"], irn["covers_exports"], irn["phases"][0]["threshold"]) == (
-        "IRN",
-        True,
-        "50000000.0000",
-    )
+    assert (irn["code"], irn["covers_exports"]) == ("IRN", True)
+    # #346 dated the earlier phases; the ₹5 cr phase (from 2023-08-01) is one of them.
+    assert "50000000.0000" in {ph["threshold"] for ph in irn["phases"]}
     levies = pack["customs_value"][0]["levies"]
     assert [(lv["code"], lv["base"], lv["rate"]) for lv in levies] == [
         ("BCD", ["VALUE"], None),
