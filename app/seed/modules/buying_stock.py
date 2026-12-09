@@ -25,6 +25,12 @@ BASE_CURRENCY = {"DE": "EUR", "IN": "INR"}
 PURCHASED_STATES = frozenset({"confirmed", "partially_shipped", "shipped"})
 
 
+def _fail(message: str) -> Exception:
+    from app.seed.demo import DemoSeedError
+
+    return DemoSeedError(f"buying_stock: {message}")
+
+
 def _money(value: Decimal | str, places: int = 4) -> str:
     return f"{Decimal(str(value)):.{places}f}"
 
@@ -82,6 +88,16 @@ class BuyingStockModule:
             if row.get(field) == value:
                 return row
         return None
+
+    async def _transition(self, url: str, to: str, version: int, user: str) -> dict[str, Any]:
+        moved: dict[str, Any] = await self.api.call(
+            "POST",
+            f"{url}/transitions",
+            {"to": to},
+            user=user,
+            headers={"If-Match": f'W/"{version}"'},
+        )
+        return moved
 
     async def _make(self, url: str, body: dict[str, Any], user: str, **kw: Any) -> dict[str, Any]:
         made: dict[str, Any] = await self.api.post(url, body, user=user, **kw)
@@ -146,9 +162,7 @@ class BuyingStockModule:
                     user=self.u.buyer,
                 )
             else:
-                po = await self.api.post(
-                    f"{url}/transitions", {"to": "dispatched"}, user=self.u.buyer
-                )
+                po = await self._transition(url, "dispatched", po["version"], self.u.buyer)
         elif target == "dispatched" and po["status"] == "acknowledged":
             po = await self.api.post(f"{url}/transitions", {"to": "dispatched"}, user=self.u.buyer)
         return po
@@ -264,10 +278,8 @@ class BuyingStockModule:
                 self.u.finance,
             )
         if approve and bill["status"] == "draft":
-            bill = await self.api.post(
-                f"vendor-bills/{bill['id']}/transitions",
-                {"to": "approved"},
-                user=self.u.finance,
+            bill = await self._transition(
+                f"vendor-bills/{bill['id']}", "approved", bill["version"], self.u.finance
             )
         return bill
 
@@ -293,12 +305,8 @@ class BuyingStockModule:
                 self.u.finance,
             )
         if payment["status"] == "drafted":
-            await self.api.call(
-                "POST",
-                f"outgoing-payments/{payment['id']}/transitions",
-                {"to": "recorded"},
-                user=self.u.finance,
-                headers={"If-Match": f'W/"{payment["version"]}"'},
+            await self._transition(
+                f"outgoing-payments/{payment['id']}", "recorded", payment["version"], self.u.finance
             )
 
     # ------------------------------------------------------------------ inspections
@@ -346,8 +354,37 @@ class BuyingStockModule:
         passed: bool,
         qty: Decimal,
     ) -> None:
-        if await self._find("inspections", self.u.qc, "batch_number", batch):
-            return
+        found = await self._find("inspections", self.u.qc, "batch_number", batch)
+        if found:
+            insp: dict[str, Any] = await self.api.get(f"inspections/{found['id']}", user=self.u.qc)
+        else:
+            insp = await self._create_inspection(batch, receipt, po, passed=passed, qty=qty)
+        if insp["status"] != "completed":
+            body: dict[str, Any] = {"status": "completed", "disposition": "accepted"}
+            if not passed:
+                body["disposition_reason"] = (
+                    "Buyer accepts the lot after re-screening; concession logged (synthetic)"
+                )
+            insp = await self.api.patch(
+                f"inspections/{insp['id']}", body, insp["version"], user=self.u.qc
+            )
+        if passed and not insp.get("coa"):
+            await self.api.post(
+                "documents/generate",
+                {"type": "COA", "inspection_id": insp["id"]},
+                user=self.u.admin,
+            )
+            self.created += 1
+
+    async def _create_inspection(
+        self,
+        batch: str,
+        receipt: dict[str, Any],
+        po: dict[str, Any],
+        *,
+        passed: bool,
+        qty: Decimal,
+    ) -> dict[str, Any]:
         line = receipt["lines"][0]
         spec = await self._spec(str(line["product_id"]))
         ids = {p["name"]: p["id"] for p in spec["parameters"]}
@@ -357,7 +394,7 @@ class BuyingStockModule:
             {"spec_parameter_id": ids["Moisture"], "result": "0.2"},
             {"spec_parameter_id": ids["Appearance"], "result": appearance},
         ]
-        insp = await self._make(
+        return await self._make(
             "inspections",
             {
                 "product_id": line["product_id"],
@@ -376,21 +413,6 @@ class BuyingStockModule:
             },
             self.u.qc,
         )
-        body: dict[str, Any] = {"status": "completed", "disposition": "accepted"}
-        if not passed:
-            body["disposition_reason"] = (
-                "Buyer accepts the lot after re-screening; concession logged (synthetic)"
-            )
-        done = await self.api.patch(
-            f"inspections/{insp['id']}", body, insp["version"], user=self.u.qc
-        )
-        if passed:
-            await self.api.post(
-                "documents/generate",
-                {"type": "COA", "inspection_id": done["id"]},
-                user=self.u.admin,
-            )
-            self.created += 1
 
     # ------------------------------------------------------------------ workspaces
 
@@ -405,6 +427,10 @@ class BuyingStockModule:
             for name, p in sorted((await self.ctx.refs.parties()).items())
             if "supplier" in (p.get("roles") or [])
         ]
+        if len(orders) < 3:
+            raise _fail(f"meridian needs 3 confirmed sales orders, found {len(orders)}")
+        if not suppliers:
+            raise _fail("meridian has no supplier party")
         plans = [("issued", None), ("acknowledged", 12), ("dispatched", None)]
         pos: list[dict[str, Any]] = []
         for i, (so, (target, _)) in enumerate(zip(orders, plans, strict=False), start=1):
@@ -473,11 +499,11 @@ class BuyingStockModule:
         parties = await self.ctx.refs.parties()
         suppliers = [p for _, p in sorted(parties.items()) if "supplier" in (p.get("roles") or [])]
         if not suppliers:
-            raise LookupError(f"{self.ctx.ws.key}: no supplier party to buy from")
+            raise _fail(f"{self.ctx.ws.key} has no supplier party to buy from")
         foreign = [s for s in suppliers if s.get("country") != self.ctx.ws.country]
         products = await self.ctx.refs.products()
         if not products:
-            raise LookupError(f"{self.ctx.ws.key}: no product to buy")
+            raise _fail(f"{self.ctx.ws.key} has no product to buy")
         return (foreign or suppliers)[0], products[sorted(products)[0]]
 
     def _import_body(
@@ -510,6 +536,7 @@ class BuyingStockModule:
         }
 
     async def _importer(self, warehouse: str) -> None:
+        # TODO(#242): Lakeshore does not exist yet; its run is untested until it does.
         supplier, product = await self._supplier_and_product()
         body = self._import_body(supplier, product, "16000.0000", "1.0500")
         received = await self._purchase_order("import1", body, "issued")
@@ -547,10 +574,16 @@ class BuyingStockModule:
         )
         if supplier is None:
             supplier, _ = await self._supplier_and_product()
-        orders = await self.ctx.refs.sales_orders()
-        if not orders:
-            raise LookupError("harbourline: no sales order to drop-ship")
-        so = orders[sorted(orders)[0]]
+        # TODO(#242): Harbourline does not exist yet; this branch is untested until it does.
+        by_id = {str(p["id"]): p for p in parties.values()}
+        us_orders = [
+            o
+            for _, o in sorted((await self.ctx.refs.sales_orders()).items())
+            if (by_id.get(str(o.get("customer_id"))) or {}).get("country") == "US"
+        ]
+        if not us_orders:
+            raise _fail("harbourline has no sales order to a US buyer to drop-ship")
+        so = us_orders[0]
         detail = await self.api.get(f"orders/sales-orders/{so['id']}", user=self.u.buyer)
         line = detail["lines"][0]
         price = Decimal(str(line["unit_price"])) * Decimal("0.8")
