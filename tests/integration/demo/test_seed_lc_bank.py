@@ -14,7 +14,6 @@ from app.seed.modules.lc_bank import LCBankModule
 from app.seed.modules.runner import run_modules
 from app.seed.modules.workspaces import resolve_workspaces
 
-
 OPS_EMAIL = next(u.email for u in USERS if u.key == "ops")
 
 
