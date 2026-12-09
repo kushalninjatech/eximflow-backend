@@ -1,12 +1,16 @@
 {
   "format": "eximflow.eval_results.v1",
-  "generated_at": "2026-12-02T02:39:19.468877Z",
-  "git_sha": "050875151669496fcdaff3d130c0781364cbce10",
+  "generated_at": "2026-12-09T23:45:37.998000Z",
+  "git_sha": "90b89535b5e5a70dfd927b935eb36e32efc7b764",
   "families": {
-    "available": [],
+    "available": [
+      "anthropic",
+      "google",
+      "openai"
+    ],
     "required": 2,
-    "real_models": false,
-    "reason": "real-model evals need API keys for 2 model families (have: none)"
+    "real_models": true,
+    "reason": null
   },
   "suites": [
     {
@@ -35,18 +39,26 @@
         "document_reading"
       ],
       "real_models": true,
-      "status": "not_run",
-      "reason": "real-model evals need API keys for 2 model families (have: none)",
-      "started_at": null,
-      "finished_at": null,
+      "status": "passed",
+      "reason": null,
+      "started_at": "2026-12-09T23:36:17.615552Z",
+      "finished_at": "2026-12-09T23:42:36.349360Z",
       "tests": {
-        "passed": 0,
+        "passed": 1,
         "failed": 0,
         "skipped": 0,
         "errors": 0
       },
-      "metrics": {},
-      "families": [],
+      "metrics": {
+        "auto_accept_precision.min_field_type": 1.0,
+        "coverage": 0.13694267515923567,
+        "coverage_drop_points": 0.0
+      },
+      "families": [
+        "anthropic",
+        "google",
+        "openai"
+      ],
       "trials": null
     },
     {
@@ -56,18 +68,25 @@
         "document_check"
       ],
       "real_models": true,
-      "status": "not_run",
-      "reason": "real-model evals need API keys for 2 model families (have: none)",
-      "started_at": null,
-      "finished_at": null,
+      "status": "failed",
+      "reason": null,
+      "started_at": "2026-12-09T23:45:38.030194Z",
+      "finished_at": "2026-12-09T23:52:06.034084Z",
       "tests": {
         "passed": 0,
-        "failed": 0,
+        "failed": 1,
         "skipped": 0,
         "errors": 0
       },
-      "metrics": {},
-      "families": [],
+      "metrics": {
+        "blocking_recall": 1.0,
+        "false_positive_rate": 0.5714285714285714
+      },
+      "families": [
+        "anthropic",
+        "google",
+        "openai"
+      ],
       "trials": null
     },
     {
@@ -246,18 +265,28 @@
         "report_questions"
       ],
       "real_models": true,
-      "status": "not_run",
-      "reason": "questions as reports arrive in AG2",
-      "started_at": null,
-      "finished_at": null,
+      "status": "failed",
+      "reason": null,
+      "started_at": "2026-12-09T23:34:44.090799Z",
+      "finished_at": "2026-12-09T23:36:09.717032Z",
       "tests": {
         "passed": 0,
-        "failed": 0,
+        "failed": 1,
         "skipped": 0,
         "errors": 0
       },
-      "metrics": {},
-      "families": [],
+      "metrics": {
+        "dropped_rate": 0.0,
+        "exact_report_query": 0.7215686274509804,
+        "failed_rate": 0.0,
+        "unsupported_refused": 0.8444444444444444,
+        "unsupported_with_alternative": 1.0
+      },
+      "families": [
+        "anthropic",
+        "google",
+        "openai"
+      ],
       "trials": null
     },
     {
@@ -434,27 +463,42 @@
     "document_reading": {
       "job": "document_reading",
       "feature": "document_reading",
-      "status": "not_run",
+      "status": "met",
       "suites": [
         {
           "suite": "extraction",
           "level": "L1",
-          "status": "not_run",
-          "reason": "real-model evals need API keys for 2 model families (have: none)",
-          "checks": []
+          "status": "met",
+          "reason": null,
+          "checks": [
+            {
+              "metric": "auto_accept_precision.min_field_type",
+              "op": ">=",
+              "value": "0.995",
+              "measured": 1.0,
+              "holds": true
+            },
+            {
+              "metric": "coverage_drop_points",
+              "op": "<=",
+              "value": "2",
+              "measured": 0.0,
+              "holds": true
+            }
+          ]
         }
       ]
     },
     "document_check": {
       "job": "document_check",
       "feature": "document_check",
-      "status": "not_run",
+      "status": "not_met",
       "suites": [
         {
           "suite": "check",
           "level": "L1",
-          "status": "not_run",
-          "reason": "real-model evals need API keys for 2 model families (have: none)",
+          "status": "not_met",
+          "reason": "latest run failed",
           "checks": []
         }
       ]
@@ -567,13 +611,13 @@
     "report_questions": {
       "job": "report_questions",
       "feature": "report_questions",
-      "status": "not_run",
+      "status": "not_met",
       "suites": [
         {
           "suite": "report_questions",
           "level": "L1",
-          "status": "not_run",
-          "reason": "questions as reports arrive in AG2",
+          "status": "not_met",
+          "reason": "latest run failed",
           "checks": []
         }
       ]
