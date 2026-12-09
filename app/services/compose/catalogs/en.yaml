@@ -429,6 +429,8 @@ document_types:
   # --- #646
   CUSTOMS_INV: "Customs invoice"
   SLI: "Shipper's letter of instruction"
+  # --- #679
+  EVD: "Export value declaration"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -507,3 +509,13 @@ sli:
   instructions_heading: "Special instructions"
   authorisation: "Please arrange carriage of the goods described above in line with these instructions."
 # --- end #646
+
+# --- #679 pack documents (ADR 0710): generic words only; the form's own words come from the pack
+pack_form:
+  particulars: "Particulars"
+  value: "Value"
+  declaration: "Declaration"
+  signature: "Signature"
+  exporter: "Exporter"
+  place: "Place"
+# --- end #679

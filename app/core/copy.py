@@ -9130,3 +9130,10 @@ SHIPMENT_DOCUMENTS: Final[dict[str, str]] = {
 }
 DOCUMENT_TYPES.update({"CUSTOMS_INV": "Customs invoice", "SLI": "Shipper's letter of instruction"})
 # --- end #646
+
+# --- #679 pack documents (ADR 0710)
+COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
+    "doc_type_not_offered": "This document is only drafted for companies in {countries}.",
+}
+DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
+# --- end #679

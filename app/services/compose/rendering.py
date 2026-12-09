@@ -79,6 +79,7 @@ _NAMES = {
     ComposeDocType.CUSTOMS_INV: "Customs invoice",
     ComposeDocType.SLI: "Shipper's letter of instruction",
     # --- end #646
+    ComposeDocType.EVD: "Export value declaration",  # --- #679
 }
 
 

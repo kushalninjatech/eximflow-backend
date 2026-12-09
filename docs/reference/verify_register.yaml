@@ -311,6 +311,18 @@ items:
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "the error shape of a refused request in the bulk download"}
       - {path: app/packs/in_/gov_files.py, text: "IRP status codes in the signed JSON besides"}
+  # --- #679 pack documents: India's export value declaration
+  - id: IN-EVD-FORM
+    country: IN
+    topic: Export value declaration (EVD) format
+    assumed: The EVD prints the ten particulars and the two-sentence declaration of Annexure-A "Export Value Declaration" (See Rule 7 of the Customs Valuation (Determination of Value of Export Goods) Rules, 2007) as published by JNCH Facility Notice 41/2007, which says the format was designed with CBEC Circular 37/2007-Customs; the shipping bill and invoice rows, terms of payment and terms of delivery are filled from master data, the rest left for the person.
+    used_in: EVD generated documents (ADR 0710, app/packs/in_/compose_forms.py).
+    why: A row or declaration that differs from the format customs expect can make the declaration filed with the shipping bill unacceptable.
+    source: "Customs Valuation (Determination of Value of Export Goods) Rules, 2007, rule 7 (https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/rules/customs_valuation_determination_of_value_of_export_goods_rules_2007/active/rule7_v1.00.html), read 2026-12-10: 'The exporter shall furnish a declaration relating to the value of export goods in the manner specified in this behalf.' Commissioner of Customs (Export), JNCH, Facility Notice 41/2007 of 10.10.2007, Annexure-A (https://www.jawaharcustoms.gov.in/pdf/PN-2007/PN-41-07.pdf), read 2026-12-10: rows and declaration transcribed; para 10 enforces filing with the shipping bill from 12.11.2007. CBEC Circular 37/2007-Customs of 09.10.2007 itself was not found on cbic.gov.in (old.cbic.gov.in does not resolve); an 'Annexure Table' (Sl. No., Description of item, Quantity, Assessable Value, Export promotion incentive claimed) printed after Annexure-B in the notice is not part of the form as transcribed. A customs broker confirms against the circular and current practice."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/compose_forms.py, text: "the EVD format (Annexure-A rows and declaration)"}
+  # --- end #679
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN

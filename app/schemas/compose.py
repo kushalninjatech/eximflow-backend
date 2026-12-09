@@ -85,6 +85,9 @@ class BuiltinTemplateRead(BaseModel):
     source: str
     # Languages the built-in prints in (label catalogs, ADR 0124); `locale` is the default.
     languages: list[str] = Field(default_factory=lambda: ["en"])
+    # --- #679 pack documents: the countries whose companies are offered the type (None: every
+    # country), so the frontend can hide it elsewhere (ADR 0710).
+    countries: list[str] | None = None
 
 
 class DocumentTemplatePage(Page[DocumentTemplateRead]):

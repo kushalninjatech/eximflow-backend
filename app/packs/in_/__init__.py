@@ -21,3 +21,11 @@ PACK = replace(
     ),
 )
 # --- end #241
+
+
+# --- #679 pack documents: India's export value declaration (ADR 0710).
+from app.packs.compose_forms import register_pack_documents  # noqa: E402
+from app.packs.in_.compose_forms import PACK_DOCUMENTS  # noqa: E402
+
+register_pack_documents("IN", PACK_DOCUMENTS)
+# --- end #679

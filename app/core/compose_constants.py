@@ -48,6 +48,9 @@ class ComposeDocType(StrEnum):
     CUSTOMS_INV = "CUSTOMS_INV"
     SLI = "SLI"
     # --- end #646
+    # --- #679 pack documents: India's export value declaration (migration 0717, ADR 0710)
+    EVD = "EVD"
+    # --- end #679
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

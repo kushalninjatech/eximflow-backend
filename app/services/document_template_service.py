@@ -113,6 +113,7 @@ class DocumentTemplateService:
                 ref=t.ref,
                 source=t.source,
                 languages=list(catalog.offered_languages(t.doc_type)),
+                countries=_countries(t.doc_type.value),  # --- #679
             )
             for t in builtin_templates().values()
         ]
@@ -272,3 +273,15 @@ class DocumentTemplateService:
 
 def _plain(value: object) -> object:
     return str(value) if isinstance(value, uuid.UUID) else value
+
+
+# --- #679 pack documents (ADR 0710)
+def _countries(doc_type: str) -> list[str] | None:
+    """Where a built-in is offered: the countries whose pack registers it, None for every country."""
+    from app.packs.compose_forms import offered_countries
+
+    found = offered_countries(doc_type)
+    return list(found) if found is not None else None
+
+
+# --- end #679
