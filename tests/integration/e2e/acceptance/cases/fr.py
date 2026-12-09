@@ -36,7 +36,7 @@ from tests.integration.e2e.acceptance.case import (
 from tests.integration.e2e.acceptance.marks import not_required
 
 FR_VAT = "FR11999999998"
-FR_EORI = "FR99999999800012"
+FR_EORI = "FR99999999800019"
 FR_IBAN = "FR7699999000010000000000115"
 FR_BIC = "SYNBFRP2XXX"
 
