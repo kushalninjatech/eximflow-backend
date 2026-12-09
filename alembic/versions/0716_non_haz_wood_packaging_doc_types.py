@@ -1,7 +1,7 @@
 """NON_HAZ and NWPD (non-hazardous cargo and wood packaging declarations) as generated documents
 
 Revision ID: 0716
-Revises: 0715
+Revises: 0736
 Create Date: 2026-12-10
 
 ADR 0710 (section NON_HAZ and NWPD). `NON_HAZ` is a new `document_types` row. `NWPD` (the
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0716"
-down_revision: str | None = "0715"
+down_revision: str | None = "0736"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
