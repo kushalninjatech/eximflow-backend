@@ -63,7 +63,9 @@ DECLARATION_FIELDS = ("invoice_value", "invoice_currency")
 
 def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
     """Fields the exporter (or the bank) enters for the e-BRC.
-    TODO(verify): field list against the current DGFT e-BRC upload schema."""
+    TODO(verify): field list against the current DGFT e-BRC upload schema. The spec v1.3 §4.3
+    (read 2026-12-09) also asks for port code, IFSC, AD code, IRM number and date, purpose code
+    and GST invoice details, and not for buyer name or country."""
     return {
         "shipping_bill_number": f.declaration_ref,
         "shipping_bill_date": f.declaration_date.isoformat() if f.declaration_date else None,

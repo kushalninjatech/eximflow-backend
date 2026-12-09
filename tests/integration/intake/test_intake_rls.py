@@ -25,6 +25,7 @@ from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.message import MessageThread
 from app.models.orders import Requirement
 from tests.integration.conftest import ROOT, PrivateStack, Workspace
+from tests.integration.downgrade_helpers import clear_downgrade_blockers
 
 TABLES = ("message_analyses", "commitments", "requirement_analyses")
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -199,8 +200,9 @@ async def test_downgrade_narrows_flags_and_upgrade_restores(
     mine = await seed(ws)
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0015")
     try:
+        await clear_downgrade_blockers(owner_engine)
+        await asyncio.to_thread(command.downgrade, cfg, "0015")
         async with owner_engine.begin() as conn:
             await conn.execute(
                 text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(ws.tenant_id)}

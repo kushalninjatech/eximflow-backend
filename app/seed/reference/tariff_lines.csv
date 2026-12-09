@@ -10,9 +10,15 @@ IN,09093129,ITC-HS,"Cumin seeds, whole, not for sowing",KGM,DGFT Appendix 4R w.e
 IN,09093200,ITC-HS,"Cumin seeds, crushed or ground",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
 IN,09103020,ITC-HS,"Turmeric, dried",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
 IN,09103030,ITC-HS,"Turmeric, powdered",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,10063010,ITC-HS,"Rice, parboiled",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,10063020,ITC-HS,"Rice, basmati",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
-IN,10063090,ITC-HS,"Rice, milled, other than parboiled or basmati",KGM,DGFT Appendix 4R w.e.f. 2024-10-10
+IN,10063010,ITC-HS,"Rice, parboiled",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
+IN,10063011,ITC-HS,"Rice, GI recognised (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063012,ITC-HS,"Basmati rice (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063019,ITC-HS,"Other rice (1006 30 1-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063020,ITC-HS,"Rice, basmati",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
+IN,10063090,ITC-HS,"Rice, milled, other than parboiled or basmati",KGM,"DGFT Appendix 4R w.e.f. 2024-10-10; omitted from 2025-05-01 (Notification 10/2025-26)"
+IN,10063091,ITC-HS,"Rice, GI recognised (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063092,ITC-HS,"Basmati rice (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
+IN,10063099,ITC-HS,"Other rice (1006 30 9-)",KGM,DGFT Appendix 4R w.e.f. 2025-05-01 (Notification 10/2025-26)
 IN,29023000,ITC-HS,Toluene,KGM,DGFT Appendix 4R w.e.f. 2024-10-10
 IN,29051100,ITC-HS,Methanol (methyl alcohol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10
 IN,29051220,ITC-HS,Isopropyl alcohol (propan-2-ol),KGM,DGFT Appendix 4R w.e.f. 2024-10-10

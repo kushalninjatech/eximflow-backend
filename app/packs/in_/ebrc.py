@@ -11,8 +11,11 @@ DGFT. Two shapes are read:
   "Shipping Bill / Invoice No.", "Total Realised Value", "Currency of Realisation", ...).
 
 TODO(verify): DGFT doesn't publish the columns of its bulk-download file; check these aliases
-against a real download. Which of "Total" and "Net realised value" compares with the money
-received is also unconfirmed: the API's `realisedValueFCC` is used when present, then the total.
+against a real download (the exporter user guide v1.2, read 2026-12-09, lists none). Which of
+"Total" and "Net realised value" compares with the money received is also unconfirmed: the user
+guide makes the total the sum of the IRMs and the net the FOB value less commission, discount,
+insurance, freight and other deductions; the API's `realisedValueFCC` is used when present, then
+the total.
 
 Pure: strings in, checked rows and per-line issues out. Dates are day-first (Indian usage).
 """

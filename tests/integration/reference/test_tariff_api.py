@@ -44,7 +44,19 @@ async def test_code_prefix_with_dots(ref_client: httpx.AsyncClient) -> None:
 
 async def test_words(ref_client: httpx.AsyncClient) -> None:
     body = await _get(ref_client, "IN", q="rice")
-    assert {i["code"] for i in body["items"]} == {"10063010", "10063020", "10063090"}
+    # The three lines of 2024 and the six that replace them from 01.05.2025 (#347).
+    assert {i["code"] for i in body["items"]} >= {
+        "10063010",
+        "10063020",
+        "10063090",
+        "10063011",
+        "10063012",
+        "10063019",
+        "10063091",
+        "10063092",
+        "10063099",
+    }
+    assert all(i["code"].startswith("1006") for i in body["items"])
     assert body["items"] == sorted(body["items"], key=lambda i: i["code"])
 
 

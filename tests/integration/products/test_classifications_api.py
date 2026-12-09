@@ -59,7 +59,7 @@ async def test_rates_follow_the_date(client: httpx.AsyncClient, ws: Workspace) -
     assert (rate["programme"], rate["rate_pct"], rate["verified"]) == ("RODTEP", "0.7000", True)
     assert rate["used_in_costing"] is True
     assert rate["programme_name"].startswith("RoDTEP")
-    after = await ok(await client.get(url(p["id"]), params={"date": "2026-12-01"}, headers=h))
+    after = await ok(await client.get(url(p["id"]), params={"date": "2026-03-01"}, headers=h))
     (rate,) = after["incentive_rates"]
     assert (rate["rate_pct"], rate["notified_rate_pct"], rate["verified"]) == (
         "0.3500",
@@ -68,6 +68,14 @@ async def test_rates_follow_the_date(client: httpx.AsyncClient, ws: Workspace) -
     )
     # Awaiting the notification: shown, never priced in automatically (ADR 0126).
     assert rate["used_in_costing"] is False
+    # Restored from 23.03.2026 (DGFT Notification 66/2025-26 as corrected); verified to 31.03.2026.
+    march = await ok(await client.get(url(p["id"]), params={"date": "2026-03-31"}, headers=h))
+    (rate,) = march["incentive_rates"]
+    assert (rate["rate_pct"], rate["verified"]) == ("0.7000", True)
+    # From 01.04.2026 the full rate awaits confirmation (Notification 74/2025-26 is ambiguous).
+    restored = await ok(await client.get(url(p["id"]), params={"date": "2026-12-01"}, headers=h))
+    (rate,) = restored["incentive_rates"]
+    assert (rate["rate_pct"], rate["verified"]) == ("0.7000", False)
     early = await ok(await client.get(url(p["id"]), params={"date": "2024-01-01"}, headers=h))
     assert early["incentive_rates"] == []
     assert early["as_of"] == "2024-01-01"

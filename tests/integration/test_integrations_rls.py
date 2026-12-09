@@ -29,6 +29,7 @@ from app.models.integration import IntegrationConnection
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.repositories.integration import IntegrationConnectionRepository, WebhookEventRepository
 from tests.integration.conftest import ROOT, PrivateStack
+from tests.integration.downgrade_helpers import clear_downgrade_blockers
 
 NEW_TENANT_TABLES = (
     "integration_connections",
@@ -360,5 +361,8 @@ async def test_downgrade_and_upgrade_cycle(private_stack: PrivateStack) -> None:
     # On a database of its own: the round trip empties every later table (PrivateStack).
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0004")
-    await asyncio.to_thread(command.upgrade, cfg, "head")
+    try:
+        await clear_downgrade_blockers(private_stack.owner_engine)
+        await asyncio.to_thread(command.downgrade, cfg, "0004")
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
