@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from app.repositories.activity import EventRepository
 from app.seed.demo import DemoClient, DemoReport, DemoWorld, seed_demo
 from app.seed.demo_ae import GULFGATE, GulfgateSeeder
 from app.seed.demo_data import DEMO_ORG, EU_ORG
@@ -116,38 +117,95 @@ async def test_ac4_isolation(demo: list[DemoReport], demo_world: DemoWorld) -> N
     assert ours[0]["id"] != theirs[0]["id"]
 
 
+async def _events(world: DemoWorld, key: str) -> int:
+    from sqlalchemy import text
+
+    from app.core.constants import ActorType
+    from app.core.tenancy import TenantContext
+    from app.db.session import tenant_session
+    from app.seed.modules.workspaces import tenant_id_for_org
+
+    ctx = TenantContext(
+        tenant_id=await tenant_id_for_org(world.sessions, SPECS[key].org),
+        actor_type=ActorType.SYSTEM,
+    )
+    async with tenant_session(ctx, world.sessions) as s:
+        return int(
+            (
+                await s.execute(
+                    text("SELECT count(*) FROM domain_events WHERE type = 'demo.seeded'")
+                )
+            ).scalar_one()
+        )
+
+
 async def test_ac5_rerun_and_resume(
     demo: list[DemoReport], demo_world: DemoWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from sqlalchemy import text
+
+    from app.core.constants import ActorType
+    from app.core.tenancy import TenantContext
+    from app.db.session import tenant_session
+    from app.seed.modules.workspaces import tenant_id_for_org
+
     again = await seed_demo(demo_world.sessions, world=demo_world)
     assert all(r.already_seeded for r in again)
 
-    def snapshot() -> Any:
-        async def one(key: str) -> tuple[int, ...]:
-            api = client(demo_world, key)
-            try:
-                return (
-                    len((await api.get("parties", limit=200))["items"]),
-                    len((await api.get("products", limit=200))["items"]),
-                    len(await orders_of(api, SPECS[key])),
-                    len((await api.get("shipments", limit=200))["items"]),
-                )
-            finally:
-                await api.http.aclose()
+    async def snapshot(key: str) -> tuple[int, ...]:
+        api = client(demo_world, key)
+        try:
+            ships = (await api.get("shipments", limit=200))["items"]
+            lines = [len(await api.get(f"shipments/{s['id']}/lines")) for s in ships]
+            return (
+                len((await api.get("parties", limit=200))["items"]),
+                len((await api.get("products", limit=200))["items"]),
+                len(await orders_of(api, SPECS[key])),
+                len(ships),
+                *sorted(lines),
+            )
+        finally:
+            await api.http.aclose()
 
-        return one
+    before = {k: await snapshot(k) for k in SPECS}
+    events = {k: await _events(demo_world, k) for k in SPECS}
+    assert set(events.values()) == {1}
 
-    one = snapshot()
-    before = {k: await one(k) for k in SPECS}
-    # An interrupted run is simulated by running the seeders again without the completion mark:
-    # every step looks its record up first, so nothing is created and nothing is duplicated.
-    from app.seed import demo_hk
+    # Build the half-finished state a crash leaves: the order shipments of Harbourline and
+    # Gulfgate exist but lost their tag (crash between create and tag), and Lakeshore's last
+    # import shipment has no line (crash between create and add-line).
+    for key in ("harbourline", "gulfgate"):
+        api = client(demo_world, key)
+        try:
+            for row in (await api.get("shipments", limit=200))["items"]:
+                full = await api.get(f"shipments/{row['id']}")
+                await api.patch(f"shipments/{row['id']}", {"notes": "crash"}, full["version"])
+        finally:
+            await api.http.aclose()
+    ctx = TenantContext(
+        tenant_id=await tenant_id_for_org(demo_world.sessions, LAKESHORE.org),
+        actor_type=ActorType.SYSTEM,
+    )
+    async with tenant_session(ctx, demo_world.sessions) as s:
+        await s.execute(text("DELETE FROM shipment_lines"))
+    partial = await snapshot("lakeshore")
+    assert partial != before["lakeshore"]
 
+    # Run the seeders as if the completion mark had not been written, without writing a second.
     async def unseeded(self: Any, type: str) -> bool:
         return False
 
-    monkeypatch.setattr(demo_hk.EventRepository, "exists_of_type", unseeded)
+    real_append = EventRepository.append
+
+    async def append(self: Any, ctx: Any, **kw: Any) -> Any:
+        if kw.get("type") == "demo.seeded":
+            return None
+        return await real_append(self, ctx, **kw)
+
+    monkeypatch.setattr(EventRepository, "exists_of_type", unseeded)
+    monkeypatch.setattr(EventRepository, "append", append)
     for seeder in (HarbourlineSeeder, LakeshoreSeeder, GulfgateSeeder):
         report = await seeder(demo_world).run()
         assert report.counts == {}, (seeder.__name__, report.counts)
-    assert {k: await one(k) for k in SPECS} == before
+    assert {k: await snapshot(k) for k in SPECS} == before
+    assert {k: await _events(demo_world, k) for k in SPECS} == events

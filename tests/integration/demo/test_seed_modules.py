@@ -62,7 +62,7 @@ async def test_ac1_modules_run_after_core(
     # the same seed_demo call (the core is a no-op, the module still runs).
     key = registered[0].key
     reports = await seed_demo(demo_world.sessions, world=demo_world)
-    assert len(reports) >= 2
+    assert len(reports) == len(DEMO_WORKSPACES)
     assert all(r.already_seeded for r in reports)  # the core was a no-op
     assert [r.modules for r in reports][:2] == [{key: 1}, {key: 1}]
     # A second run creates nothing: every module reports -1 and the core test still holds.
@@ -98,4 +98,10 @@ async def test_ac7_refuses_outside_dev(
 
 
 def test_registry_lists_the_two_core_workspaces() -> None:
-    assert [w.key for w in DEMO_WORKSPACES][:2] == ["meridian", "nordhafen"]
+    assert [w.key for w in DEMO_WORKSPACES] == [
+        "meridian",
+        "nordhafen",
+        "harbourline",
+        "lakeshore",
+        "gulfgate",
+    ]

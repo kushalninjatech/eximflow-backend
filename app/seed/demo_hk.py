@@ -45,6 +45,7 @@ class PartySpec:
     contact: tuple[str, str] | None = None  # (name, mailbox before the domain)
     currency: str | None = None
     terms_days: int | None = None
+    credit: str | None = None  # credit limit in the party's currency
 
 
 @dataclass(frozen=True)
@@ -203,6 +204,9 @@ class SmallWorkspaceSeeder:
                     body["default_currency"] = p.currency
                 if p.terms_days is not None:
                     body["payment_terms_days"] = p.terms_days
+                if p.credit and p.currency:
+                    body["credit_limit_amount"] = p.credit
+                    body["credit_limit_currency"] = p.currency
                 party_id = (await self.api.post("parties", body))["id"]
                 self.report.bump("parties")
             self.parties[p.name] = str(party_id)
@@ -345,46 +349,79 @@ class SmallWorkspaceSeeder:
     # ------------------------------------------------------------------ shipments
 
     async def _shipments(self) -> None:
-        found: dict[str, dict[str, Any]] = {}
+        by_tag: dict[str, dict[str, Any]] = {}
+        by_order: dict[str, dict[str, Any]] = {}
         for row in (await self.api.get("shipments", limit=200))["items"]:
             detail = await self.api.get(f"shipments/{row['id']}")
+            if detail.get("sales_order_id"):
+                by_order[str(detail["sales_order_id"])] = detail
             for s in self.spec.shipments:
                 if self._tag("sh", s.key) in (detail.get("notes") or ""):
-                    found[s.key] = detail
+                    by_tag[s.key] = detail
         for s in self.spec.shipments:
-            shipment = found.get(s.key)
+            shipment = by_tag.get(s.key)
+            if shipment is None and s.order is not None:
+                # A crash between the POST and the tagging PATCH leaves an untagged shipment of
+                # this order: finish it instead of creating a second one.
+                shipment = by_order.get(str(self.orders[s.order]["id"]))
+                if shipment is not None:
+                    shipment = await self._tag_order_shipment(s, shipment)
             if shipment is None:
                 shipment = await self._create(s)
                 self.report.bump("shipments")
+            elif s.order is None and not shipment.get("lines"):
+                await self._add_line(s, str(shipment["id"]))
+                shipment = dict(await self.api.get(f"shipments/{shipment['id']}"))
             await self._advance(s, shipment)
 
     def _dates(self, s: ShipmentSpec) -> tuple[datetime, datetime]:
         etd = self.now + timedelta(days=s.etd_days)
         return etd, etd + timedelta(days=s.transit_days)
 
+    def _note(self, s: ShipmentSpec) -> str:
+        return f"Synthetic demo shipment {self._tag('sh', s.key)}. {s.note}".strip()
+
+    async def _tag_order_shipment(self, s: ShipmentSpec, made: dict[str, Any]) -> dict[str, Any]:
+        etd, eta = self._dates(s)
+        patched = await self.api.patch(
+            f"shipments/{made['id']}",
+            {
+                "trade_flow": s.flow,
+                "consignee_text": s.party,
+                "forwarder_id": self.parties[s.forwarder],
+                "etd": _iso(etd),
+                "eta": _iso(eta),
+                "notes": self._note(s),
+            },
+            made["version"],
+        )
+        return dict(await self.api.get(f"shipments/{patched['id']}"))
+
+    async def _add_line(self, s: ShipmentSpec, sid: str) -> None:
+        prod = self._product(s.sku)
+        currency = next(o.currency for o in self.spec.orders if o.key == s.key)
+        await self.api.post(
+            f"shipments/{sid}/lines",
+            {
+                "product_id": self.products[s.sku],
+                "description": prod.name,
+                "hs_code": prod.hs_code,
+                "quantity": s.quantity,
+                "quantity_unit": prod.unit,
+                "value_amount": s.value,
+                "value_currency": currency,
+            },
+        )
+
     async def _create(self, s: ShipmentSpec) -> dict[str, Any]:
         etd, eta = self._dates(s)
-        note = f"Synthetic demo shipment {self._tag('sh', s.key)}. {s.note}".strip()
         party = self.parties[s.party]
         if s.order is not None:
             made = await self.api.post(
                 f"orders/sales-orders/{self.orders[s.order]['id']}/shipments",
                 {"pol": s.pol, "pod": s.pod, "origin_country": s.origin},
             )
-            made = await self.api.patch(
-                f"shipments/{made['id']}",
-                {
-                    "trade_flow": s.flow,
-                    "consignee_text": s.party,
-                    "forwarder_id": self.parties[s.forwarder],
-                    "etd": _iso(etd),
-                    "eta": _iso(eta),
-                    "notes": note,
-                },
-                made["version"],
-            )
-            return dict(await self.api.get(f"shipments/{made['id']}"))
-        prod = self._product(s.sku)
+            return await self._tag_order_shipment(s, made)
         made = await self.api.post(
             "shipments",
             {
@@ -402,21 +439,10 @@ class SmallWorkspaceSeeder:
                 "payment_method": "open_account",
                 "etd": _iso(etd),
                 "eta": _iso(eta),
-                "notes": note,
+                "notes": self._note(s),
             },
         )
-        await self.api.post(
-            f"shipments/{made['id']}/lines",
-            {
-                "product_id": self.products[s.sku],
-                "description": prod.name,
-                "hs_code": prod.hs_code,
-                "quantity": s.quantity,
-                "quantity_unit": prod.unit,
-                "value_amount": s.value,
-                "value_currency": "USD",
-            },
-        )
+        await self._add_line(s, str(made["id"]))
         return dict(await self.api.get(f"shipments/{made['id']}"))
 
     async def _advance(self, s: ShipmentSpec, shipment: dict[str, Any]) -> None:
@@ -486,7 +512,7 @@ ATLANTIC = "Atlantic Home Imports LLC"
 RHEINLAND = "Rheinland Haushalt GmbH"
 VICTORIA = "Victoria Harbour Logistics Ltd"
 ORIENT = "Orient Pacific Lines Ltd"
-KOWLOON = "Kowloon Commercial Bank Ltd"
+KOWLOON = "Kowloon Demo Commercial Bank Ltd"
 
 HARBOURLINE = SmallWorkspace(
     key="harbourline",
@@ -503,7 +529,7 @@ HARBOURLINE = SmallWorkspace(
     people=(
         PersonSpec("owner", "Mei-Ling Chan", f"meiling@{_D}", Role.OWNER),
         PersonSpec("ops", "Daniel Wong", f"daniel@{_D}", Role.OPS),
-        PersonSpec("finance", "Priya Nair", f"priya@{_D}", Role.FINANCE),
+        PersonSpec("finance", "Anita Rao", f"anita@{_D}", Role.FINANCE),
     ),
     parties=(
         PartySpec(

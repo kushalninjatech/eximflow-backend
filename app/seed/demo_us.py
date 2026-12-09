@@ -25,10 +25,11 @@ NINGBO = "Ningbo Fastener Manufacturing Co., Ltd."
 MONTERREY = "Monterrey Industrial Valves S.A. de C.V."
 WINDY = "Windy City Customs Brokers Inc."
 GREAT_LAKES = "Great Lakes Freight Forwarding Inc."
-ATLANTIC_LINE = "Atlantic Container Line Ltd"
-PRAIRIE = "Prairie State Bank"
+ATLANTIC_LINE = "Lakemark Demo Shipping Lines Ltd"
+PRAIRIE = "Northlake Demo Bank N.A."
 MIDWEST = "Midwest Machinery Distributors Inc."
 OHIO = "Ohio Valley Fluid Power Inc."
+LAKEFRONT = "Lakefront Contractors Supply Inc."
 
 LAKESHORE = SmallWorkspace(
     key="lakeshore",
@@ -89,8 +90,8 @@ LAKESHORE = SmallWorkspace(
             "greatlakesfreight-synth.example",
             ("Nina Kowalski", "nina"),
         ),
-        PartySpec(ATLANTIC_LINE, ("shipping_line",), "US", "atlanticcontainer-synth.example"),
-        PartySpec(PRAIRIE, ("bank",), "US", "prairiestatebank-synth.example"),
+        PartySpec(ATLANTIC_LINE, ("shipping_line",), "US", "lakemarkshipping-synth.example"),
+        PartySpec(PRAIRIE, ("bank",), "US", "northlakebank-synth.example"),
         PartySpec(
             MIDWEST,
             ("customer",),
@@ -99,6 +100,7 @@ LAKESHORE = SmallWorkspace(
             ("Dale Hooper", "dale"),
             "USD",
             30,
+            "150000",
         ),
         PartySpec(
             OHIO,
@@ -108,6 +110,17 @@ LAKESHORE = SmallWorkspace(
             ("Karen Lindqvist", "karen"),
             "USD",
             45,
+            "90000",
+        ),
+        PartySpec(
+            LAKEFRONT,
+            ("customer",),
+            "US",
+            "lakefrontcontractors-synth.example",
+            ("Tom Abernathy", "tom"),
+            "USD",
+            30,
+            "60000",
         ),
     ),
     products=(
@@ -229,8 +242,8 @@ LAKESHORE = SmallWorkspace(
             "US",
             "MXVER",
             "USHOU",
-            "FOB",
-            "Veracruz",
+            "FCA",
+            "Monterrey",
             "arrived",
             -20,
             9,

@@ -28,7 +28,7 @@ NAIROBI = "Nairobi Fresh Distributors Ltd"
 MOMBASA = "Mombasa Hardware Traders Ltd"
 JEBEL = "Jebel Ali Freight Services LLC"
 GULF_ORIENT = "Gulf Orient Lines FZE"
-KHALEEJ = "Al Khaleej Trade Bank PJSC"
+KHALEEJ = "Gulfgate Demo Trade Bank PJSC"
 
 GULFGATE = SmallWorkspace(
     key="gulfgate",
@@ -53,7 +53,7 @@ GULFGATE = SmallWorkspace(
             ("supplier",),
             "IN",
             "suratmills-synth.example",
-            ("Kiran Shah", "kiran"),
+            ("Rohan Mehta", "rohan"),
             "USD",
             30,
         ),
@@ -170,7 +170,7 @@ GULFGATE = SmallWorkspace(
             "49500.00",
             "CN",
             "SA",
-            "CNNSA",
+            "AEJEA",
             "SAJED",
             "FOB",
             "Jebel Ali",
@@ -192,7 +192,7 @@ GULFGATE = SmallWorkspace(
             "33120.00",
             "IN",
             "KE",
-            "INMUN",
+            "AEJEA",
             "KEMBA",
             "FOB",
             "Jebel Ali",
@@ -214,7 +214,7 @@ GULFGATE = SmallWorkspace(
             "31200.00",
             "CN",
             "KE",
-            "CNNSA",
+            "AEJEA",
             "KEMBA",
             "FOB",
             "Jebel Ali",
