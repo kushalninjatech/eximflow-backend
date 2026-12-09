@@ -455,3 +455,27 @@ FE #54's builder skipped the ticket's e2e spec because the dispatch said not to 
 
 ### Sibling frontend PRs append to the same lists (2026-12-08, s12)
 FE #54 and #55 each added an AI feature row to `lib/api/me/mock.ts`; the second to merge conflicted. Resolve keep-both, then run the full vitest suite (count assertions). Before merging each queued PR, test-merge `origin/dev` locally (`check:catalogues`, typecheck, the ticket's vitest); if clean, merge the PR as is, without pushing the merge (saves a CI run).
+
+### `pgrep -f "playwright test"` waiters deadlock each other (2026-12-09, s14)
+Several builders and the orchestrator each ran `until ! pgrep -f "playwright test"; do sleep …; done` before their own run. Every waiter's command line contains `playwright test`, so each saw the others as a running test and none ever started. Match the real process: `pgrep -f "node.*playwright test"` (the Playwright MCP servers are `playwright-mcp` and don't match). Kill stray waiters before re-queuing.
+
+### A cap on gated runs, not on builders (2026-12-09, s14)
+The "2 backend gates" rule limits Docker test runs, not builders. A 2-slot wrapper (`mkdir` lock slots, stale-PID cleanup, then `scripts/agents/docker-gate.sh`) let 4–5 backend builders work at once while s14 never held more than 2 gated runs. Now `scripts/agents/session-gate.sh` (`SESSION_GATE=<session> SESSION_SLOTS=2`); put the command in every dispatch.
+
+### Specs written from the frontend contract can be wrong about permissions (2026-12-09, s14)
+FE #165's spec said API-key reads need `tenant:read`; the backend's route dependency requires `integrations:manage` for every key route. CI's viewer smoke caught a new 403. Before building a settings screen, grep the backend router's `dependencies=` for each operation and put the real permission in the spec; mock `requirePermission` must match.
+
+### "Never 'agent' in UI text" tests read machine keys too (2026-12-09, s14)
+Adding a feature whose key is `external_agents` (#138) broke three tests that asserted `"agent" not in r.text` or `str(f)`. The rule is about labels people read: check every string field except `key`. The full-CI tail found the third one (shadow switches) after local runs found two — grep `'"agent" not in'` for raw-text checks before dispatching a feature with such a key.
+
+### Merge a fix forward through a pushed train (2026-12-09, s14)
+#350's route used `{lc_id}`; a repo-wide naming test (`test_path_parameters_follow_resource_names`) only failed on the train tail's full CI. Fix on the introducing branch, then `git merge` it into each later branch in order (#350 → #618 → #138), push all, and cancel every run but the tail's. No rebase of pushed branches.
+
+### Check a new e2e test fails on the old code (2026-12-09, s14)
+FE #221's builder never saw its test fail. Run it once on a detached `origin/dev` worktree with only the spec file copied in (`git worktree add --detach …; cp tests/e2e/x.spec.ts …`): "the toast clears the action bar — 1 failed" there, passed on the branch. Record it in the PR.
+
+### A merged PR's squash breaks a stacked branch's register merge (2026-12-09, s14)
+#347 was built on #346's branch; after #346 squash-merged, `git merge origin/dev` conflicted only in `docs/reference/verify_register.yaml` (and generated `VERIFY.md`) where #347 had edited #346's lines. Take the stacked branch's side for the register, regenerate `VERIFY.md` with `make verify-report`, then run `verify-report-check` and the pack tests.
+
+### Ticket gates run on GitHub, not the Mac (2026-12-09, #664)
+The Mac capped throughput at 3 Docker runs and 1 Playwright run. `scripts/agents/cloud-gate.sh` (both repos) pushes the committed HEAD plus one empty commit whose message carries the test arguments to a throwaway `gate/*` branch; `agent-gate.yml` (push trigger) runs the standard checks and those tests on one runner (~4 min for a small backend ticket) and the script deletes the branch. Three traps found while building it: (1) `workflow_dispatch` and `gh run list --workflow <file>` only see workflows on the default branch (`main`), so the gate uses a push trigger and finds its run with `--branch` + `workflowName`; (2) one pytest call with the ticket's `-k` deselected the always-run tests (RLS, migrations, tests/scripts: 2,206 deselected) — they run in their own step; (3) repos are public, so runners are free, but the account runs ~20 jobs at once and a backend PR's CI uses 17: many gates plus PR CI will queue.

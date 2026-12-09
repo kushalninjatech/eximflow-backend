@@ -118,7 +118,7 @@ EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib timeout 1
 make openapi api-coverage verify-report && make api-coverage-check verify-report-check
 uv run pytest -q -p no:cacheprovider tests/scripts   # plan/verify/coverage checks: every ticket (a new route needs its API_PLAN row)
 ```
-Docker test runs go through the machine-wide gate (at most 3 at once): `<orchestrator scratchpad>/gate/docker-gate.sh <command>`; the dispatch prompt gives the path.
+Agents run the gate on GitHub's runners, not the Mac: commit, then `scripts/agents/cloud-gate.sh <pytest args>` (it runs every command above plus the ticket's tests; #664). Local Docker runs are a fallback only, through `scripts/agents/docker-gate.sh` (at most 3 at once).
 
 Migrations: keep the ticket's reserved `revision`, but set `down_revision` to the head on your branch at the time you start (`uv run alembic heads`), not the head the ticket was written against.
 Frontend:
@@ -126,7 +126,7 @@ Frontend:
 pnpm typecheck && pnpm lint && pnpm check:wording
 pnpm vitest run <the ticket's test paths>
 ```
-Playwright: agents do **not** run Playwright (the machine allows one run at a time). Tickets name the e2e spec to add; the orchestrator runs it at review with `--workers=2` or fewer.
+Frontend gate on GitHub's runners: `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e spec(s)>"` (typecheck, lint, wording, strings, catalogues, api:check, vitest, then the named Playwright specs in mock mode). Never run Playwright locally (one run at a time on this machine).
 
 ## 7. Pull request description (filled by the agent; `.github/pull_request_template.md`)
 
