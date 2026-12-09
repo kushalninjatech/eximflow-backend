@@ -111,6 +111,8 @@ jobs:
       EXIMFLOW_REQUIRE_DOCKER: "1"
       PYTEST_SHARD_TOTAL: "6"
       PYTEST_SHARD_INDEX: ${{ matrix.shard }}
+      # Seconds per test file, so any full run can refresh tests/shard_durations.json (test-durations.yml).
+      PYTEST_DURATIONS_OUT: ${{ github.workspace }}/durations-${{ matrix.shard }}.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,6 +123,12 @@ jobs:
       - run: uv sync --locked
       - name: Tests (shard ${{ matrix.shard }}/6)
         run: uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=15
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: durations-${{ matrix.shard }}
+          path: durations-${{ matrix.shard }}.json
+          retention-days: 14
 
   # A pull request's affected tests (see `plan`), packed the same way onto as few shards as their
   # measured time needs (scripts/ci/select_tests.py SHARD_BUDGET_S).
