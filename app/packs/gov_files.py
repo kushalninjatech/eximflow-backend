@@ -134,6 +134,8 @@ class GovFileInputProblem:
     record_id: uuid.UUID
     missing: tuple[str, ...] = ()
     message: str | None = None
+    # A stable code for a problem that isn't a missing field (`lines_not_reconciled`).
+    code: str | None = None
 
 
 # ---------------------------------------------------------------------------------------------

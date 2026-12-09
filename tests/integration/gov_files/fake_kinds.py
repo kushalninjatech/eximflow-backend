@@ -12,6 +12,8 @@ import json
 from collections.abc import Callable
 from datetime import date
 
+from defusedxml import ElementTree as SafeXml
+
 from app.packs.base import CountryPack
 from app.packs.facts import to_verify, verified
 from app.packs.gov_files import (
@@ -92,6 +94,16 @@ def parse_csv(upload: GovFileUpload) -> tuple[GovFileResponseRow, ...]:
     )
 
 
+def parse_xml(upload: GovFileUpload) -> tuple[GovFileResponseRow, ...]:
+    """`<results><result invoice_no=".." irn=".."/></results>`, read with defusedxml; malformed
+    or hostile XML raises whatever the parser raises (the core turns it into 422)."""
+    root = SafeXml.fromstring(upload.data)
+    return tuple(
+        GovFileResponseRow(line=n, identifier=r.get("invoice_no"), reference=r.get("irn"))
+        for n, r in enumerate(root.iter("result"), start=1)
+    )
+
+
 EXPORT = GovFileKind(
     code="TEST_EINV_JSON",
     name="Test e-invoice upload",
@@ -125,6 +137,17 @@ RESPONSE_CSV = GovFileKind(
     parse=parse_csv,
     e_invoice_scheme="IRN",
     provenance=to_verify(SOURCE, what="the synthetic portal's columns"),
+)
+RESPONSE_XML = GovFileKind(
+    code="TEST_EINV_RESPONSE_XML",
+    name="Test e-invoice response (XML)",
+    direction=GovFileDirection.IMPORT_RESPONSE,
+    record_type=GovFileRecordType.INVOICE,
+    format=GovFileFormat.XML,
+    schema_version="1.0",
+    parse=parse_xml,
+    e_invoice_scheme="IRN",
+    provenance=to_verify(SOURCE, what="the synthetic portal's XML"),
 )
 # A response kind whose references EximFlow has no contract for yet.
 RESPONSE_UNSUPPORTED = GovFileKind(
@@ -160,7 +183,7 @@ IT_ONLY = GovFileKind(
     member_state="IT",
     provenance=to_verify(SOURCE, what="the synthetic Italian schema"),
 )
-IN_KINDS = (EXPORT, RESPONSE, RESPONSE_CSV, RESPONSE_UNSUPPORTED, SHIPMENT)
+IN_KINDS = (EXPORT, RESPONSE, RESPONSE_CSV, RESPONSE_XML, RESPONSE_UNSUPPORTED, SHIPMENT)
 
 
 def patched_get_pack(

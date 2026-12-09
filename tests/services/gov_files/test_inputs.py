@@ -17,7 +17,13 @@ from app.packs.gov_files import (
     GovFileRecordType,
     GovFileTaxId,
 )
-from app.services.gov_files.inputs import Assembled, missing_fields, problems_for
+from app.services.gov_files.inputs import (
+    LINES_NOT_RECONCILED,
+    Assembled,
+    missing_fields,
+    problems_for,
+    reconcile,
+)
 from tests.packs.test_gov_file_kinds import export_kind
 
 CANCELLED = "Cancelled invoices can't be filed."
@@ -139,4 +145,45 @@ def test_kind_check_runs_on_complete_records_only() -> None:
     assert [(p.record_id, p.missing, p.message) for p in problems] == [
         (draft.record_id, ("ref",), None),
         (domestic.record_id, (), "Buyer must be abroad."),
+    ]
+
+
+# ---------------------------------------------------------------- decision 11a: own lines only
+
+
+def test_reconcile_lines_with_the_invoice() -> None:
+    two = (line(1), line(2))  # 2 x 12450.0000 USD
+    total = Decimal("24900.00")
+    assert reconcile(two, currency="USD", total=total, shared=False) is None
+    # Within one minor unit per line.
+    assert reconcile(two, currency="USD", total=Decimal("24900.02"), shared=False) is None
+    assert reconcile((), currency="USD", total=total, shared=True) is None
+    shared = reconcile(two, currency="USD", total=total, shared=True)
+    assert shared is not None
+    assert "other invoices" in shared
+    eur = reconcile(two, currency="EUR", total=total, shared=False)
+    assert eur == "The lines are in USD but the invoice is in EUR."
+    source = reconcile(two, currency="USD", total=total, shared=False, source_currency="EUR")
+    assert source == "The lines are in EUR but the invoice is in USD."
+    off = reconcile(two, currency="USD", total=Decimal("24900.03"), shared=False)
+    assert off == "The lines add up to 24900.0000 but the invoice total is 24900.03."
+    no_value = (line(1), dataclasses.replace(line(2), amount=None))
+    assert reconcile(no_value, currency="USD", total=total, shared=False) == (
+        "Some lines have no value, so they can't be checked against the total."
+    )
+    yen = (dataclasses.replace(line(1), currency="JPY", amount=Decimal("1000")),)
+    assert reconcile(yen, currency="JPY", total=Decimal("1001"), shared=False) is None
+    assert reconcile(yen, currency="JPY", total=Decimal("1002"), shared=False) is not None
+
+
+def test_unreconciled_lines_are_a_coded_problem() -> None:
+    kind = export_kind(required_fields=())
+    mine = make()
+    problems = problems_for([Assembled(mine, False, "The lines don't add up.")], kind, CANCELLED)
+    assert problems == [
+        GovFileInputProblem(
+            record_id=mine.record_id,
+            message="The lines don't add up.",
+            code=LINES_NOT_RECONCILED,
+        )
     ]

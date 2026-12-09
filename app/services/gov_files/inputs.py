@@ -5,6 +5,11 @@ compose prints it), buyer, lines, customs declaration and inland transport, and 
 `GovFileInput` values; packs never see ORM models. An invoice's lines are its shipment's lines,
 else its sales order's (invoices hold no lines of their own).
 
+An invoice takes those lines only when they are its own (ADR 0396 decision 11a): the shipment or
+order carries no other live invoice, the lines are in the invoice's currency, and their amounts
+add up to the invoice total within one minor unit of the currency per line. Otherwise the record
+gets a `lines_not_reconciled` problem instead of a wrong file.
+
 `missing_fields` walks a kind's dotted `required_fields` paths (`buyer.address.line1`,
 `lines[].hs_code`) over an input: a value is missing when it is None, blank or an empty list.
 """
@@ -17,6 +22,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
+from app.core import copy
 from app.core.payment_constants import InvoiceStatus
 from app.core.shipment_constants import ShipmentStatus
 from app.models.customs import CustomsDeclaration
@@ -41,6 +47,7 @@ from app.repositories.entity import LegalEntityRepository
 from app.repositories.gov_file import GovFileRepository
 from app.services.compose.context import PartySnap
 from app.services.compose.loader import SnapshotLoader
+from app.validators.iso import minor_units
 
 # Every record is identified by our number for it; a draft invoice has none yet.
 ALWAYS_REQUIRED = ("ref",)
@@ -96,6 +103,11 @@ class Assembled:
 
     input: GovFileInput
     cancelled: bool
+    # Why the lines taken from the shipment or order aren't this invoice's (None: they are).
+    lines_problem: str | None = None
+
+
+LINES_NOT_RECONCILED = "lines_not_reconciled"
 
 
 def problems_for(
@@ -112,6 +124,12 @@ def problems_for(
                 record_id=record.input.record_id,
                 missing=missing,
                 message=cancelled_message if record.cancelled else None,
+            )
+        elif record.lines_problem is not None:
+            problems[record.input.record_id] = GovFileInputProblem(
+                record_id=record.input.record_id,
+                message=record.lines_problem,
+                code=LINES_NOT_RECONCILED,
             )
         else:
             complete.append(record.input)
@@ -162,6 +180,34 @@ def _shipment_line(line: ShipmentLine) -> GovFileLine:
         amount=line.value_amount,
         currency=line.value_currency,
     )
+
+
+def reconcile(
+    lines: Sequence[GovFileLine],
+    *,
+    currency: str,
+    total: Decimal,
+    shared: bool,
+    source_currency: str | None = None,
+) -> str | None:
+    """Why `lines` (a shipment's or an order's) aren't the invoice's own, or None when they are."""
+    if not lines:
+        return None
+    if shared:
+        return copy.GOV_FILES["lines_shared"]
+    currencies = {c for c in (source_currency, *(x.currency for x in lines)) if c}
+    if currencies - {currency}:
+        other = sorted(currencies - {currency})[0]
+        return copy.GOV_FILES["lines_currency"].format(lines=other, invoice=currency)
+    amounts = [x.amount for x in lines]
+    if any(a is None for a in amounts):
+        return copy.GOV_FILES["lines_no_value"]
+    digits = minor_units(currency)
+    unit = Decimal(1).scaleb(-(2 if digits is None else digits))
+    summed = sum((a for a in amounts if a is not None), Decimal(0))
+    if abs(summed - total) > unit * len(lines):
+        return copy.GOV_FILES["lines_total"].format(lines=summed, invoice=total)
+    return None
 
 
 def _order_line(line: SalesOrderLine, hs_code: str | None, currency: str) -> GovFileLine:
@@ -256,17 +302,52 @@ class InputAssembler:
         )
         declarations = await self._records.declarations(shipment_ids)
         trips = await self._records.inland_trips(shipment_ids)
+        per_shipment, per_order = await self._records.live_invoice_counts(
+            shipment_ids=shipment_ids,
+            sales_order_ids=[i.sales_order_id for i in invoices if i.sales_order_id is not None],
+        )
         out: builtins.list[Assembled] = []
         for invoice in invoices:
             shipment = shipments.get(invoice.shipment_id) if invoice.shipment_id else None
-            lines: tuple[GovFileLine, ...] = ()
+            own = 0 if invoice.status == InvoiceStatus.CANCELLED.value else 1
+            # Candidate sources in order: the shipment's lines, then the order's. The first that
+            # reconciles with the invoice is used; if none does, the first one's reason stands.
+            sources: builtins.list[tuple[tuple[GovFileLine, ...], str | None]] = []
             if shipment is not None:
-                lines = tuple(_shipment_line(x) for x in shipment_lines.get(shipment.id, []))
-            if not lines and invoice.sales_order_id is not None:
-                lines = tuple(
-                    _order_line(line, hs, invoice.currency)
-                    for line, hs in order_lines.get(invoice.sales_order_id, [])
+                ship_lines = tuple(_shipment_line(x) for x in shipment_lines.get(shipment.id, []))
+                sources.append(
+                    (
+                        ship_lines,
+                        reconcile(
+                            ship_lines,
+                            currency=invoice.currency,
+                            total=invoice.total_amount,
+                            shared=per_shipment.get(shipment.id, 0) - own > 0,
+                            source_currency=shipment.value_currency,
+                        ),
+                    )
                 )
+            if invoice.sales_order_id is not None:
+                so_lines = tuple(
+                    _order_line(line, hs, so_currency)
+                    for line, hs, so_currency in order_lines.get(invoice.sales_order_id, [])
+                )
+                sources.append(
+                    (
+                        so_lines,
+                        reconcile(
+                            so_lines,
+                            currency=invoice.currency,
+                            total=invoice.total_amount,
+                            shared=per_order.get(invoice.sales_order_id, 0) - own > 0,
+                        ),
+                    )
+                )
+            sources = [s for s in sources if s[0]]
+            lines: tuple[GovFileLine, ...] = ()
+            lines_problem: str | None = None
+            if sources:
+                lines, lines_problem = next((s for s in sources if s[1] is None), sources[0])
             entity = entities[invoice.entity_id]
             inp = GovFileInput(
                 record_id=invoice.id,
@@ -286,7 +367,7 @@ class InputAssembler:
                 entity_country=entity.country.strip().upper(),
             )
             cancelled = invoice.status == InvoiceStatus.CANCELLED.value
-            out.append(Assembled(inp, cancelled))
+            out.append(Assembled(inp, cancelled, lines_problem))
         return out
 
     async def shipments(

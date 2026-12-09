@@ -14,6 +14,9 @@ client, and a person uploads the file on the portal.
 from __future__ import annotations
 
 import builtins
+import csv
+import io
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import date
@@ -28,6 +31,7 @@ from app.core.exceptions import (
     NotFoundError,
     UnprocessableError,
 )
+from app.core.logging import get_logger
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.gov_file import GovFileRun
@@ -66,6 +70,8 @@ from app.services.gov_files.inputs import Assembled, InputAssembler, problems_fo
 from app.services.imports.tabular import XLSX_MAGIC, TabularError, read_table
 from app.services.invoice_tax.service import InvoiceTaxService
 from app.services.subject_access import SubjectAccess
+
+log = get_logger("gov_files")
 
 SUBJECT = "gov_file_run"
 DOCUMENT_TYPE = "GOV_FILE"
@@ -149,6 +155,56 @@ def _run_read(run: GovFileRun, rows: list[GovFileRowRead] | None = None) -> GovF
         created_by=run.created_by,
         created_at=run.created_at,
     )
+
+
+# Spreadsheet formula injection (OWASP "CSV injection"): a text cell starting with one of these is
+# read as a formula by spreadsheet programs, so the core prefixes it with `'`. Plain numbers
+# (a negative amount) are left alone.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+def neutral_cell(value: str) -> str:
+    if value.startswith(_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(value):
+        return f"'{value}"
+    return value
+
+
+def _neutral_csv(data: bytes) -> bytes:
+    """Rewritten with the file's own delimiter and standard (RFC 4180) quoting."""
+    text = data.decode("utf-8-sig")
+    try:
+        delimiter = csv.Sniffer().sniff(text[:20_000], delimiters=",;\t|").delimiter
+    except csv.Error:
+        delimiter = ","
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    rows = [[neutral_cell(c) for c in row] for row in reader]
+    out = io.StringIO()
+    csv.writer(out, delimiter=delimiter, lineterminator="\r\n").writerows(rows)
+    return out.getvalue().encode("utf-8")
+
+
+def _neutral_xlsx(data: bytes) -> bytes:
+    from openpyxl import load_workbook
+
+    book = load_workbook(io.BytesIO(data))
+    for sheet in book.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.value = neutral_cell(cell.value)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def neutralise_formulas(fmt: GovFileFormat, data: bytes) -> bytes:
+    """A generated spreadsheet file with every formula-looking text cell made inert."""
+    if fmt is GovFileFormat.CSV:
+        return _neutral_csv(data)
+    if fmt is GovFileFormat.XLSX:
+        return _neutral_xlsx(data)
+    return data
 
 
 class GovFileService:
@@ -258,9 +314,11 @@ class GovFileService:
         per_record = [
             get_pack(entities[r.entity_id].country).gov_file_kind(kind.code, today) for r in records
         ]
-        declared = [k for k in per_record if k is not None]
-        if declared:
-            kind = declared[0]
+        own = per_record[0] or next((k for k in per_record if k is not None), None)
+        if own is not None:
+            kind = own
+            if kind.direction is not GovFileDirection.EXPORT_FILE:
+                raise _error("gov_file_wrong_direction", kind_code=kind.code)
         outside = [r for r, k in zip(records, per_record, strict=True) if k != kind]
         if outside:
             raise UnprocessableError(
@@ -283,7 +341,9 @@ class GovFileService:
             raise self._incomplete(problems, assembled)
 
         assert kind.build is not None  # an export kind builds (GovFileKind checks it)
-        data = kind.build(tuple(a.input for a in assembled), today)
+        data = neutralise_formulas(
+            kind.format, kind.build(tuple(a.input for a in assembled), today)
+        )
         mime, ext = _FORMATS[kind.format]
         stored = await self._documents.store_generated(
             GeneratedFile(
@@ -340,6 +400,7 @@ class GovFileService:
                         "record_ref": refs.get(p.record_id),
                         "missing": list(p.missing),
                         "message": p.message,
+                        "code": p.code,
                     }
                     for p in problems
                 ],
@@ -366,7 +427,9 @@ class GovFileService:
                 name, data, max_bytes=MAX_BYTES, max_rows=MAX_ROWS, max_columns=MAX_COLUMNS
             )
         except TabularError as err:
-            raise _unreadable(err.code, err.code.replace("_", " ")) from err
+            reason = copy.GOV_FILES.get(f"reason_{err.code}", copy.GOV_FILES["reason_unreadable"])
+            params = {"limit": "", "limit_mb": "", **{k: str(v) for k, v in err.params.items()}}
+            raise _unreadable(err.code, reason.format(**params)) from err
         return GovFileUpload(
             data=data,
             filename=filename,
@@ -380,7 +443,10 @@ class GovFileService:
             rows = kind.parse(upload)
         except GovFileFormatError as err:
             raise _unreadable(err.code, err.detail) from err
-        except ValueError as err:  # the pack's reader choked on a malformed file
+        except Exception as err:
+            # The pack's reader choked on a malformed or hostile file (a parser error, entities
+            # refused by defusedxml, nesting too deep). Log the class only, never the content.
+            log.info("gov_file_parse_failed", kind_code=kind.code, error=type(err).__name__)
             raise _unreadable("unreadable", copy.GOV_FILES["reason_unreadable"]) from err
         if not rows:
             raise _unreadable("empty", copy.GOV_FILES["reason_empty"])
@@ -444,14 +510,21 @@ class GovFileService:
         if not identifier:
             return _row(row, GovFileOutcome.INVALID, message=copy.GOV_FILES["row_no_identifier"])
         invoice = invoices.get(identifier)
-        if invoice is None or packs[invoice.entity_id].gov_file_kind(kind.code, today) is None:
+        # The kind as the invoice's own entity pack declares it decides the scheme.
+        own = (
+            packs[invoice.entity_id].gov_file_kind(kind.code, today)
+            if invoice is not None
+            else None
+        )
+        if invoice is None or own is None:
             return _row(row, GovFileOutcome.NOT_FOUND, message=copy.GOV_FILES["row_not_found"])
+        if own.direction is not GovFileDirection.IMPORT_RESPONSE or own.e_invoice_scheme is None:
+            return _row(row, GovFileOutcome.INVALID, invoice.id, copy.GOV_FILES["row_other_kind"])
         reference = (row.reference or "").strip()
         if not reference:
             return _row(row, GovFileOutcome.INVALID, invoice.id, copy.GOV_FILES["row_no_reference"])
-        assert kind.e_invoice_scheme is not None
         try:
-            record = EInvoiceRecord(scheme=kind.e_invoice_scheme, reference=reference, qr=row.qr)
+            record = EInvoiceRecord(scheme=own.e_invoice_scheme, reference=reference, qr=row.qr)
         except ValidationError:
             return _row(row, GovFileOutcome.INVALID, invoice.id, copy.GOV_FILES["row_invalid"])
         try:

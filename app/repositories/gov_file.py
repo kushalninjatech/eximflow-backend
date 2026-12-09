@@ -11,13 +11,14 @@ import uuid
 from collections import defaultdict
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.customs_constants import DeclarationStatus
+from app.core.payment_constants import InvoiceStatus
 from app.models.customs import CustomsDeclaration
 from app.models.gov_file import GovFileRun
 from app.models.inland_trip import InlandTrip
-from app.models.orders import SalesOrderLine
+from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.payments import Invoice
 from app.models.product import Product
 from app.models.shipment import Shipment, ShipmentLine
@@ -81,20 +82,46 @@ class GovFileRepository(BaseRepository[GovFileRun]):
 
     async def order_lines(
         self, sales_order_ids: Sequence[uuid.UUID]
-    ) -> dict[uuid.UUID, builtins.list[tuple[SalesOrderLine, str | None]]]:
-        """Each order's lines with their product's HS code."""
-        out: dict[uuid.UUID, builtins.list[tuple[SalesOrderLine, str | None]]] = defaultdict(list)
+    ) -> dict[uuid.UUID, builtins.list[tuple[SalesOrderLine, str | None, str]]]:
+        """Each order's lines with their product's HS code and the order's currency."""
+        out: dict[uuid.UUID, builtins.list[tuple[SalesOrderLine, str | None, str]]] = defaultdict(
+            list
+        )
         if not sales_order_ids:
             return out
         stmt = (
-            select(SalesOrderLine, Product.hs_code)
+            select(SalesOrderLine, Product.hs_code, SalesOrder.currency)
+            .join(SalesOrder, SalesOrder.id == SalesOrderLine.sales_order_id)
             .outerjoin(Product, Product.id == SalesOrderLine.product_id)
             .where(SalesOrderLine.sales_order_id.in_(list(sales_order_ids)))
             .order_by(SalesOrderLine.sales_order_id, SalesOrderLine.line_no)
         )
-        for line, hs_code in (await self.db.execute(stmt)).all():
-            out[line.sales_order_id].append((line, hs_code))
+        for line, hs_code, currency in (await self.db.execute(stmt)).all():
+            out[line.sales_order_id].append((line, hs_code, currency))
         return out
+
+    async def live_invoice_counts(
+        self, *, shipment_ids: Sequence[uuid.UUID], sales_order_ids: Sequence[uuid.UUID]
+    ) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]]:
+        """How many invoices that aren't cancelled each shipment and each order carries."""
+        live = Invoice.status != InvoiceStatus.CANCELLED.value
+        by_shipment: dict[uuid.UUID, int] = {}
+        by_order: dict[uuid.UUID, int] = {}
+        if shipment_ids:
+            stmt = (
+                select(Invoice.shipment_id, func.count())
+                .where(Invoice.shipment_id.in_(list(shipment_ids)), live)
+                .group_by(Invoice.shipment_id)
+            )
+            by_shipment = {k: int(n) for k, n in (await self.db.execute(stmt)).all() if k}
+        if sales_order_ids:
+            stmt = (
+                select(Invoice.sales_order_id, func.count())
+                .where(Invoice.sales_order_id.in_(list(sales_order_ids)), live)
+                .group_by(Invoice.sales_order_id)
+            )
+            by_order = {k: int(n) for k, n in (await self.db.execute(stmt)).all() if k}
+        return by_shipment, by_order
 
     async def declarations(
         self, shipment_ids: Sequence[uuid.UUID]

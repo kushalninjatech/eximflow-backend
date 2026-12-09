@@ -8929,6 +8929,17 @@ GOV_FILES: Final[dict[str, str]] = {
     "reason_empty": "the file is empty",
     "reason_too_many_rows": "it has more than {limit} rows",
     "reason_unreadable": "it isn't in this file's format",
+    "reason_too_large": "it is larger than {limit_mb} MB",
+    "reason_too_many_columns": "it has more than {limit} columns",
+    "reason_unsupported_type": "upload a CSV or XLSX file",
+    "row_other_kind": "This invoice's country reads this file differently.",
+    "lines_not_reconciled": "The lines don't match the invoice.",
+    "lines_shared": (
+        "The shipment or order has other invoices, so its lines aren't this invoice's lines."
+    ),
+    "lines_currency": "The lines are in {lines} but the invoice is in {invoice}.",
+    "lines_total": "The lines add up to {lines} but the invoice total is {invoice}.",
+    "lines_no_value": "Some lines have no value, so they can't be checked against the total.",
     "generated": "{name} drafted for {count} records",
     "imported": "{name} imported: {applied} applied, {problems} with problems",
 }

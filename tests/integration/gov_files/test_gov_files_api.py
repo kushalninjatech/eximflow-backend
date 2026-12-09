@@ -574,6 +574,93 @@ async def test_ac4_unreadable_files(client: httpx.AsyncClient, ws: Workspace) ->
     assert await footprint(ws) == before
 
 
+async def test_ac4_hostile_files_are_unreadable_not_500(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    inv = await an_invoice(client, ws)
+    good = f'<results><result invoice_no="{inv["ref"]}" irn="{irn("xml")}"/></results>'
+    run = ok(await upload(client, ws.headers(), "TEST_EINV_RESPONSE_XML", good.encode(), "r.xml"))
+    assert [r["outcome"] for r in run["rows"]] == ["applied"]
+    hostile = {
+        "malformed XML": b"<results><result invoice_no='x'></results",
+        "XXE": (
+            b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY e SYSTEM "file:///etc/passwd">]>'
+            b'<results><result invoice_no="&e;" irn="x"/></results>'
+        ),
+        "billion laughs": (
+            b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaaaa">'
+            b'<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><results>&b;</results>'
+        ),
+    }
+    for what, data in hostile.items():
+        r = await upload(client, ws.headers(), "TEST_EINV_RESPONSE_XML", data, "r.xml")
+        details = problem(r, 422, "gov_file_unreadable")
+        assert details["reason"] == "unreadable", what
+        assert "root:" not in r.text
+    nested = b"[" * 100_000 + b"]" * 100_000
+    details = problem(
+        await upload(client, ws.headers(), "TEST_EINV_RESPONSE", nested), 422, "gov_file_unreadable"
+    )
+    assert details["reason"] == "unreadable"
+
+
+async def test_ac4_locked_invoice_is_a_conflict_and_a_repeat_is_already_recorded(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    cancelled = await an_invoice(client, ws)
+    ok(
+        await client.post(
+            f"{INVOICES}/{cancelled['id']}/transitions",
+            json={"to": "cancelled", "reason": "Synthetic duplicate"},
+            headers=if_match(ws.headers(), cancelled["version"]),
+        )
+    )
+    fresh = await an_invoice(client, ws)
+    data = response_file(
+        {"invoice_no": cancelled["ref"], "irn": irn("locked")},
+        {"invoice_no": fresh["ref"], "irn": irn("twice")},
+    )
+    first = ok(await upload(client, ws.headers(), "TEST_EINV_RESPONSE", data))
+    assert [(r["outcome"], r["record_id"]) for r in first["rows"]] == [
+        ("conflict", cancelled["id"]),
+        ("applied", fresh["id"]),
+    ]
+    assert first["rows"][0]["message"] == (
+        "This invoice can't take a reference any more. Change it on the invoice."
+    )
+    got = ok(await client.get(f"{INVOICES}/{cancelled['id']}", headers=ws.headers()))
+    assert got["e_invoice_reference"] is None
+    again = ok(await upload(client, ws.headers(), "TEST_EINV_RESPONSE", data))
+    assert [r["outcome"] for r in again["rows"]] == ["conflict", "already_recorded"]
+    assert (again["applied_count"], again["problem_count"]) == (0, 1)
+
+
+async def test_ac3_lines_must_be_the_invoices_own(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """Decision 11a: lines from an order with other live invoices, or that don't add up to the
+    invoice total, are refused with `lines_not_reconciled` instead of a wrong file."""
+    customer = await buyer(client, ws)
+    so = await order(client, ws, customer, await product(client, ws, HS))
+    first = await invoice(client, ws, so["id"], amount="6000.00")
+    second = await invoice(client, ws, so["id"], amount="6450.00")
+    lone_so = await order(client, ws, customer, await product(client, ws, HS))
+    partial = await invoice(client, ws, lone_so["id"], amount="1000.00")
+    before = await footprint(ws)
+    ids = [first["id"], second["id"], partial["id"]]
+    r = await client.post(
+        GENERATE, json={"kind_code": "TEST_EINV_JSON", "record_ids": ids}, headers=ws.headers()
+    )
+    details = problem(r, 422, "gov_file_inputs_incomplete")
+    found = {p["record_id"]: p for p in details["records"]}
+    assert set(found) == set(ids)
+    assert all(p["code"] == "lines_not_reconciled" for p in found.values())
+    assert found[first["id"]]["message"] == (
+        "The shipment or order has other invoices, so its lines aren't this invoice's lines."
+    )
+    assert found[partial["id"]]["message"].startswith("The lines add up to 12450")
+    assert BUILD_CALLS == []
+    assert await footprint(ws) == before
+
+
 # ---------------------------------------------------------------- AC5: no network
 
 
