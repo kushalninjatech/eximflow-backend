@@ -328,7 +328,7 @@ RETENTION: Final = (
         ),
         document_types=tuple(sorted(TRADE_RECORD_TYPES)),
         notes=(
-            "Immovable-property records: nine years after the year of first use; One Stop Shop (Union scheme) records: ten years after the year of the transaction.",
+            "Immovable-property records and One Stop Shop (Union scheme) records: 10 years.",
             "The Belastingdienst starts the seven years when a record loses its current value "
             "(actualiteitswaarde); EximFlow counts from the end of the record's calendar year.",
         ),
