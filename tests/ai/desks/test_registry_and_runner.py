@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from app.ai.desks.registry import DeskRegistry, default_registry
+from app.ai.desks.registry import DeskRegistry, default_registry, desks
 from app.ai.desks.runner import MAX_RUNS, DeskTurnRunner, lock_key
 from app.ai.desks.runtime import TurnOutcome
 from app.clients.locks.base import LockStoreUnavailableError
