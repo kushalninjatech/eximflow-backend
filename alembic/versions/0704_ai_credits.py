@@ -1,7 +1,7 @@
 """AI credits: rate card (global), accounts, ledger entries and requests (tenant)
 
 Revision ID: 0704
-Revises: 0701
+Revises: 0730
 Create Date: 2026-12-09
 
 Written by hand (ticket #706, ADR 0702).
@@ -29,7 +29,7 @@ from app.core.ids import new_id
 from app.db.rls import APP_ROLE, reference_table_sql, tenant_rls_sql
 
 revision: str = "0704"
-down_revision: str | None = "0701"
+down_revision: str | None = "0730"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
