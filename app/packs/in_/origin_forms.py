@@ -12,8 +12,8 @@ when several apply; the drawer preselects the first preferential one):
 5. GSP Form A, last: a unilateral scheme of the importing country, used where no agreement fits.
 
 A form is listed for a destination only while the agreement (or the donor's acceptance of Form
-A) is in force on `clock.now()`'s date: each destination carries its own entry-into-force date
-and, where the source gives one, its end.
+A) is in force on today's date in India (Asia/Kolkata): each destination carries its own
+entry-into-force date and, where the source gives one, its end.
 
 Every datum below was read on an official source (URL and read date in the form's `sources`) and
 is `verified=False` until a customs broker checks it (TICKET_STANDARD §10, register entries
@@ -29,11 +29,14 @@ from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
 from typing import Final
+from zoneinfo import ZoneInfo
 
 from app.core import clock
 from app.packs.origin import FormBox, OriginFormSpec, OriginKind
 
 _READ: Final = "read 2026-12-10"
+# The agreements' start and end dates are Indian dates: "today" is the date in India.
+INDIA_TIME: Final = ZoneInfo("Asia/Kolkata")
 
 
 def _src(url: str, where: str) -> str:
@@ -161,10 +164,14 @@ APTA_MN: Final = _src(
     "https://www.unescap.org/speeches/mongolia-apta-accession",
     "ESCAP: Mongolia deposits its instrument of accession, 29 September 2020",
 )
-EIC_SCHEMES: Final = _src(
-    "https://www.eicindia.gov.in/WebApp1/resources/PDF/Preferential-Tariff-Schemes.pdf",
-    "Export Inspection Council, Preferential Tariff Schemes (EIC/COO-Gen.Doc/Rev 2/07-2006): "
-    "the Bangkok Agreement (APTA) 'effective from 31st July 1975'",
+APTA_EIF: Final = _src(
+    "https://rtais.wto.org/UI/PublicShowRTAIDCard.aspx?rtaid=140",
+    "WTO RTA database, APTA: date of entry into force (goods) 17-Jun-1976; original "
+    "signatories Bangladesh, India, Korea, Lao PDR, Sri Lanka",
+)
+APTA_CN: Final = _src(
+    "https://rtais.wto.org/UI/PublicShowRTAIDCard.aspx?rtaid=46",
+    "WTO RTA database, APTA - Accession of China: date of entry into force 01-Jan-2002",
 )
 SAFTA_EIF: Final = _src(
     "https://www.wipo.int/wipolex/en/treaties/details/224",
@@ -582,7 +589,7 @@ APTA: Final = OriginFormSpec(
         "requirements specified for these goods in the Asia-Pacific Trade Agreement for goods "
         "exported to ... (Importing Country)"
     ),
-    sources=(APTA_ROO, APTA_PARTIES, APTA_MN, APTA_PIB, EIC_SCHEMES, APPENDIX_2B),
+    sources=(APTA_ROO, APTA_PARTIES, APTA_EIF, APTA_CN, APTA_MN, APTA_PIB, APPENDIX_2B),
     verify="APTA sample certificate and notes (B and C are followed by a percentage, E by the "
     "sectoral rule, e.g. 'E' CTH). The date Mongolia's concessions apply wasn't found; the "
     "Appendix 2D agency list wasn't read.",
@@ -788,7 +795,8 @@ _PREFERENTIAL: Final[tuple[tuple[OriginFormSpec, Mapping[str, _Window]], ...]] =
     (
         APTA,
         {
-            **_same(date(1975, 7, 31), "BD", "CN", "KR", "LA", "LK"),
+            **_same(date(1976, 6, 17), "BD", "KR", "LA", "LK"),
+            "CN": _Window(date(2002, 1, 1)),
             "MN": _Window(date(2020, 9, 29)),
         },
     ),
@@ -811,7 +819,7 @@ def india_origin_forms(destination_iso2: str) -> tuple[OriginFormSpec, ...]:
     """The forms an Indian exporter may apply for, shipping to `destination_iso2`, in the pack's
     order: the non-preferential certificate, then each preferential form in force today."""
     destination = destination_iso2.strip().upper()
-    today = clock.now().date()
+    today = clock.now().astimezone(INDIA_TIME).date()
     offered = [
         spec
         for spec, windows in _PREFERENTIAL

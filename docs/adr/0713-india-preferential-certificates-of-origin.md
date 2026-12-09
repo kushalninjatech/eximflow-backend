@@ -27,7 +27,8 @@ the form's numbered boxes, the origin criteria it accepts and the exporter's dec
    criteria among the form's criteria, and a source behind any boxes or criteria. The read model
    adds `criteria` and `self_certified`; nothing else in the API changes.
 2. **India registers its forms** (`app/packs/in_/origin_forms.py`): `IN-NONPREF` for every
-   destination, then the preferential forms in force on `clock.now()`'s date for that destination,
+   destination, then the preferential forms in force on today's date in India (Asia/Kolkata:
+   the agreements' dates are Indian dates) for that destination,
    in this order: bilateral agreements (`IN-AE-CEPA`, `IN-AU-ECTA`, `IN-GB-CETA`,
    `IN-EFTA-TEPA`, `IN-JP-CEPA`, `IN-KR-CEPA`), regional agreements (`FORM-AI` under
    `ASEAN-IN-TIG`, then `SAFTA`), `APTA`, and GSP `FORM-A` last. So Korea lists India-Korea CEPA

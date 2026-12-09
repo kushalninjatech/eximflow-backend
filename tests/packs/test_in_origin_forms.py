@@ -127,3 +127,34 @@ def test_the_provider_returns_specs() -> None:
     forms = in_forms.india_origin_forms("VN")
     assert all(isinstance(f, OriginFormSpec) for f in forms)
     assert "FORM-AI" in [f.code for f in forms]
+
+
+@pytest.mark.parametrize(
+    ("at_utc", "destination", "code", "offered"),
+    [
+        # India-UK CETA from 15 July 2026 (IST). 18:29 UTC on the 14th is 23:59 IST: not yet.
+        (datetime(2026, 7, 14, 18, 29, tzinfo=UTC), "GB", "IN-GB-CETA", False),
+        # 18:30 UTC on the 14th is 00:00 IST on the 15th, and 23:00 UTC is 04:30 IST: offered,
+        # though the UTC date is still the 14th.
+        (datetime(2026, 7, 14, 18, 30, tzinfo=UTC), "GB", "IN-GB-CETA", True),
+        (datetime(2026, 7, 14, 23, 0, tzinfo=UTC), "GB", "IN-GB-CETA", True),
+        # Form A for the UK until 14 July 2028 (IST) inclusive: 18:29 UTC is 23:59 IST, offered;
+        # 18:30 and 19:00 UTC are 00:00 and 00:30 IST on the 15th, not offered (UTC date: 14th).
+        (datetime(2028, 7, 14, 18, 29, tzinfo=UTC), "GB", "FORM-A", True),
+        (datetime(2028, 7, 14, 18, 30, tzinfo=UTC), "GB", "FORM-A", False),
+        (datetime(2028, 7, 14, 19, 0, tzinfo=UTC), "GB", "FORM-A", False),
+    ],
+)
+def test_in_force_is_judged_on_the_date_in_india(
+    at_utc: datetime, destination: str, code: str, offered: bool
+) -> None:
+    with clock.frozen_at(at_utc):
+        assert (code in codes(destination)) is offered
+
+
+def test_china_is_offered_apta_from_its_accession() -> None:
+    with clock.frozen_at(datetime(2001, 12, 31, 12, tzinfo=UTC)):
+        assert "APTA" not in codes("CN")
+        assert "APTA" in codes("KR")
+    with clock.frozen_at(datetime(2002, 1, 1, 12, tzinfo=UTC)):
+        assert "APTA" in codes("CN")

@@ -385,10 +385,10 @@ items:
   - id: IN-COO-APTA
     country: IN
     topic: APTA certificate of origin
-    assumed: "APTA revised rules of origin sample certificate: 12 boxes, criteria A-E; offered for BD, CN, KR, LA, LK, MN (Mongolia from its 2020 accession)."
+    assumed: "APTA revised rules of origin sample certificate: 12 boxes, criteria A-E; offered for BD, KR, LA, LK from 17 June 1976, CN from its accession (1 January 2002), MN from its 2020 accession deposit."
     used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
     why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
-    source: "unescap.org APTA rules of origin, participating states, Mongolia accession; PIB 1537323; EIC booklet; DGFT Appendix 2B (APTA agencies per Appendix 2D, not read); read 2026-12-10. The date Mongolia's concessions apply wasn't found."
+    source: "unescap.org APTA rules of origin, participating states, Mongolia accession; PIB 1537323; WTO RTA-IS 140 and 46 (China accession); DGFT Appendix 2B (APTA agencies per Appendix 2D, not read); read 2026-12-10. The date Mongolia's concessions apply wasn't found."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/origin_forms.py, text: "IN-COO-APTA "}
