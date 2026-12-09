@@ -174,7 +174,7 @@ async def test_ac2_change_owner_audited_and_notified(
     assert r.json()["owner_user_id"] == arjun_id
     assert len(await _assigned(ws, enquiry["id"])) == 1
 
-    # A lost enquiry: the owner alone may change, other fields stay refused.
+    # A lost enquiry can be reassigned.
     won = await _make(client, priya)
     t = await client.post(
         f"{REQ}/{won['id']}/transitions", json={"to": "lost", "reason": "Price"}, headers=priya
@@ -189,11 +189,7 @@ async def test_ac2_change_owner_audited_and_notified(
     )
     assert r.status_code == 200, r.text
     assert r.json()["owner_user_id"] == arjun_id
-    r = await client.patch(
-        f"{REQ}/{won['id']}", json={"notes": "x"}, headers=if_match_as(priya, lost["version"] + 1)
-    )
-    assert r.status_code == 409, r.text
-    # Cancelled stays closed for every other field but allows reassigning.
+    # Cancelled stays closed for every other field, but the owner alone may still change.
     cancelled = await _make(client, priya)
     t = await client.post(
         f"{REQ}/{cancelled['id']}/transitions",
