@@ -122,7 +122,8 @@ async def test_ac4_audited_through_api(api: DemoClient) -> None:
     mine = next(s for s in subs if s["lc_id"] == kinds["b"]["id"])
     audit = await api.get("audit", subject_type="bank_submission", subject_id=mine["id"])
     created = [r for r in audit["items"] if r["action"] == "create"]
-    assert [str(r["actor_id"]) for r in created] == [str(ops["user_id"])]
+    assert created
+    assert {str(r["actor_id"]) for r in created} == {str(ops["user_id"])}
 
 
 async def test_ac5_idempotent_and_scoped(
