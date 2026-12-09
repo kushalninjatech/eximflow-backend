@@ -20,6 +20,7 @@ from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.execution_constants import InsuranceResponsibility
 from app.core.quality_constants import ParameterKind
 from app.core.rules_constants import RequirementKind
+from app.core.shipment_constants import PackingMaterial  # --- #678
 from app.models.orders import (
     PurchaseOrder,
     PurchaseOrderLine,
@@ -66,6 +67,7 @@ from app.services.compose.context import (
     SignatorySnap,
     TaxIdSnap,
     TransportDocSnap,
+    WoodPackagingSnap,  # --- #678
     kg,
 )
 from app.services.quality.evaluation import ParameterRule
@@ -336,6 +338,7 @@ class SnapshotLoader:
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
         loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
+        loaded = await self.wood_packaging(doc_type, loaded)  # --- #678
         return await self.export_control(doc_type, loaded)  # --- #116
 
     async def bill_extras(
@@ -1086,6 +1089,13 @@ class SnapshotLoader:
             raise ConflictError(copy.COMPOSE["no_containers"])
         if doc_type is ComposeDocType.DGD and not any(line.dg for line in lines):
             raise ConflictError(copy.COMPOSE["no_dg"])
+        # --- #678 the mirror image of the DGD guard: dangerous goods can't be declared non-hazardous
+        if doc_type is ComposeDocType.NON_HAZ and any(line.dg for line in lines):
+            raise ConflictError(
+                copy.SHIPMENT_DOCUMENTS["dangerous_goods_present"],
+                details={"code": "dangerous_goods_present"},
+            )
+        # --- end #678
         # The covering letter goes with an LC presentation or a collection (D/P, D/A, CAD).
         if (
             doc_type is ComposeDocType.LC_COVER
@@ -1344,6 +1354,29 @@ class SnapshotLoader:
         )
 
     # --- end #646
+
+    # --- #678 shipper declarations (ADR 0710)
+    async def wood_packaging(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The wood packaging declaration's statement, from the shipment's packing material: no
+        wood for `non_wood`, ISPM 15 for `wood_ispm15` and `mixed`; bulk, unknown or unset needs a
+        person's choice first (409). The mark details start empty. Every other document is as
+        loaded (`wood_packaging` stays None)."""
+        shipment = loaded.shipment
+        if doc_type is not ComposeDocType.NWPD or shipment is None:
+            return loaded
+        material = shipment.packing_material
+        if material == PackingMaterial.NON_WOOD:
+            wood = WoodPackagingSnap(statement="no_wood")
+        elif material in (PackingMaterial.WOOD_ISPM15, PackingMaterial.MIXED):
+            wood = WoodPackagingSnap(statement="ispm15_treated")
+        else:
+            raise ConflictError(
+                copy.SHIPMENT_DOCUMENTS["packing_material_required"],
+                details={"code": "packing_material_required"},
+            )
+        return replace(loaded, master=loaded.master.model_copy(update={"wood_packaging": wood}))
+
+    # --- end #678 shipper declarations
 
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:

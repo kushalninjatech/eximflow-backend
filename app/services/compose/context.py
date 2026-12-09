@@ -497,6 +497,20 @@ class LabelsSnap(_Frozen):
 # --- end #324
 
 
+# --- #678 shipper declarations (ADR 0710)
+class WoodPackagingSnap(_Frozen):
+    """The NWPD's statement, from the shipment's packing material. The ISPM 15 mark details are
+    not stored on the shipment: they start empty and a person fills them in the data editor."""
+
+    statement: Literal["no_wood", "ispm15_treated"]
+    treatment: str | None = Field(default=None, max_length=10)  # "HT" | "MB" as written
+    mark_country: str | None = Field(default=None, max_length=2)  # ISO 3166 alpha-2
+    mark_producer: str | None = Field(default=None, max_length=40)
+
+
+# --- end #678 shipper declarations
+
+
 # --- #233 si draft (ADR 0353)
 class SiParticularsSnap(_Frozen):
     """What a person corrected on the shipping instructions that has no other place in the
@@ -722,6 +736,8 @@ class MasterSnapshot(_Frozen):
     labels: LabelsSnap | None = None
     # --- #317 the shipment's latest certificate of origin not cancelled; None on other documents
     origin_certificate: OriginCertificateSnap | None = None
+    # --- #678 the wood packaging declaration's statement and ISPM 15 mark; None on other documents
+    wood_packaging: WoodPackagingSnap | None = None
     # --- #646 the SLI's addressee: the shipment's forwarder, else the booking's carrier
     addressee: PartySnap | None = None
     # --- #66 invoice legends: the CI's or PI's invoice's tax legend and e-invoice reference; None
@@ -1118,6 +1134,10 @@ def build_view(
         "documents_requested": list(m.si.lc_clauses_lines) if m.si is not None else [],
         "addressee": _party_view(m.addressee),
         # --- end #646
+        # --- #678 shipper declarations: always present (the environment is StrictUndefined)
+        "wood_packaging": _wood_packaging_view(m.wood_packaging),
+        "dg_regime": dangerous_goods_regime(m.mode),
+        # --- end #678 shipper declarations
     }
 
 
@@ -1146,6 +1166,30 @@ def freight_payable_by(incoterm: str | None) -> str:
 
 
 # --- end #646
+
+
+# --- #678 shipper declarations (ADR 0710)
+_DG_REGIMES = {"sea": "imdg", "air": "iata_dgr", "road": "adr", "rail": "rid"}
+
+
+def dangerous_goods_regime(mode: str | None) -> str:
+    """The catalog key of the dangerous goods rules of the transport mode (`non_haz.intro_<key>`):
+    IMDG Code by sea, IATA DGR by air, ADR by road, RID by rail; the generic wording otherwise."""
+    return _DG_REGIMES.get((mode or "").strip().lower(), "generic")
+
+
+def _wood_packaging_view(w: WoodPackagingSnap | None) -> dict[str, str] | None:
+    if w is None:
+        return None
+    return {
+        "statement": w.statement,
+        "treatment": w.treatment or "",
+        "mark_country": w.mark_country or "",
+        "mark_producer": w.mark_producer or "",
+    }
+
+
+# --- end #678 shipper declarations
 
 
 # --- #233 si draft (ADR 0353)

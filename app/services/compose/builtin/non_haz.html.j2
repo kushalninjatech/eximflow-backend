@@ -1,0 +1,33 @@
+{# --- #678 non-hazardous cargo declaration (ADR 0710): the shipper certifies the goods are not
+   dangerous goods under the rules of the transport mode. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ t.non_haz.heading }}{% endblock %}
+{% block body %}
+<p>{{ t.non_haz["intro_" ~ dg_regime] }}</p>
+<table class="meta">
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.transport.booking_no }}</th><td>{{ transport.booking_number }}</td><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td></tr>
+  <tr><th>{{ t.parties.shipper }}</th><td>{{ m.f("seller.name", seller.name) }}</td><th>{{ t.parties.consignee }}</th><td>{{ m.block("consignee.text", consignee.lines) }}</td></tr>
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }}</td><th>{{ t.transport.pod }}</th><td>{% if transport.pod %}{{ m.f("transport.pod", transport.pod) }}{% endif %}</td></tr>{% endif %}
+</table>
+<p>{{ m.f("goods.description", goods.description) }}</p>
+<table class="grid">
+  <tr><th>#</th><th>{{ t.goods.description }}</th><th>{{ t.goods.hs_code }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
+  {% for l in lines %}
+  <tr><td>{{ l.no }}</td><td>{{ l.description }}</td><td>{% if l.hs_code %}{{ l.hs_code }}{% endif %}</td><td class="num">{{ l.packages }} {{ l.package_type }}</td><td class="num">{{ l.gross_weight }}</td><td>{{ l.weight_unit }}</td></tr>
+  {% endfor %}
+</table>
+<table class="totals grid">
+  {% if totals.packages %}<tr><th>{{ t.sli.total_packages }}</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
+  {% if totals.gross_weight_kg %}<tr><th>{{ t.sli.total_gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
+</table>
+{% if containers %}
+<table class="grid" style="margin-top:3mm">
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th></tr>
+  {% for c in containers %}<tr><td>{{ c.number }}</td><td>{{ c.size_type }}</td><td>{{ c.seals }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+<p class="declaration">{{ t.non_haz.certification }}</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

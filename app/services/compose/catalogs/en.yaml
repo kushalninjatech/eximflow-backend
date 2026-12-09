@@ -429,6 +429,9 @@ document_types:
   # --- #646
   CUSTOMS_INV: "Customs invoice"
   SLI: "Shipper's letter of instruction"
+  # --- #678
+  NON_HAZ: "Non-hazardous cargo declaration"
+  NWPD: "Wood packaging declaration"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -507,3 +510,23 @@ sli:
   instructions_heading: "Special instructions"
   authorisation: "Please arrange carriage of the goods described above in line with these instructions."
 # --- end #646
+
+# --- #678 shipper declarations: non-hazardous cargo and wood packaging (ADR 0710)
+non_haz:
+  heading: "NON-HAZARDOUS CARGO DECLARATION"
+  intro_imdg: "The shipper declares that the goods described below are not dangerous goods under the IMDG Code."
+  intro_iata_dgr: "The shipper declares that the goods described below are not dangerous goods under the IATA Dangerous Goods Regulations."
+  intro_adr: "The shipper declares that the goods described below are not dangerous goods under the ADR."
+  intro_rid: "The shipper declares that the goods described below are not dangerous goods under the RID."
+  intro_generic: "The shipper declares that the goods described below are not dangerous goods under the dangerous goods regulations applicable to the mode of transport."
+  certification: "I declare that the particulars above are correct and that the goods are properly described, packed and marked for carriage as non-hazardous cargo."
+
+nwpd:
+  heading_no_wood: "NON-WOOD PACKING DECLARATION"
+  heading_ispm15: "WOOD PACKAGING DECLARATION (ISPM 15)"
+  statement_no_wood: "The shipper declares that no wood packaging material is used in this shipment."
+  statement_ispm15: "The shipper declares that wood packaging material is used in this shipment and that it has been treated and marked in accordance with ISPM 15."
+  treatment: "Treatment (HT or MB)"
+  mark_country: "Country code on the ISPM 15 mark"
+  mark_producer: "Producer or treatment provider no."
+# --- end #678 shipper declarations
