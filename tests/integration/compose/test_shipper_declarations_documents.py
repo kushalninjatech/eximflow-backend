@@ -197,6 +197,8 @@ async def test_ispm15_mark_details_are_editable(client: httpx.AsyncClient, ws: W
     gen = await generate(client, ws, "NWPD", shipment_id=shipment["id"])
     first = await client.get(f"{DOCS}/{gen['document_id']}/data", headers=ws.headers())
     assert first.status_code == 200, first.text
+    before = await html_of(client, ws, gen)
+    assert "<td>HT</td>" not in before
     r = await client.put(
         f"{DOCS}/{gen['document_id']}/data",
         json={
@@ -210,8 +212,8 @@ async def test_ispm15_mark_details_are_editable(client: httpx.AsyncClient, ws: W
     )
     assert r.status_code == 200, r.text
     html = await html_of(client, ws, gen)
-    assert "HT" in html
-    assert "000-123" in html
+    assert "<td>HT</td>" in html
+    assert "<td>000-123</td>" in html
 
 
 # ------------------------------------------------------------------------------ AC4: non-hazardous
@@ -233,7 +235,7 @@ async def test_non_haz_wording_follows_the_mode_sea(
     line = w.lines[0]
     assert line["description"] in html
     assert "2914.11" in html or "291411" in html  # the HS code as the line prints it
-    assert "100" in html  # packages
+    assert re.search(r'<td class="num">100 DR</td>', html)  # packages
     assert "17250.5" in html or "17,250.5" in html  # gross weight
     assert "MSKU1234565" in html  # the container
 

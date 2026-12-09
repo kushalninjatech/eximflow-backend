@@ -101,8 +101,9 @@ def test_nwpd_prints_the_mark_details() -> None:
         statement="ispm15_treated", treatment="HT", mark_country="IN", mark_producer="000-123"
     )
     html = _html(ComposeDocType.NWPD, wood_packaging=wood)
-    assert "HT" in html
-    assert "000-123" in html
+    assert "<td>HT</td>" in html
+    assert "<td>IN</td>" in html
+    assert "<td>000-123</td>" in html
 
 
 def test_wood_packaging_limits() -> None:

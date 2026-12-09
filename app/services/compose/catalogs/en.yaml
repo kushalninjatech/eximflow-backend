@@ -519,6 +519,8 @@ non_haz:
   intro_adr: "The shipper declares that the goods described below are not dangerous goods under the ADR."
   intro_rid: "The shipper declares that the goods described below are not dangerous goods under the RID."
   intro_generic: "The shipper declares that the goods described below are not dangerous goods under the dangerous goods regulations applicable to the mode of transport."
+  total_packages: "Total packages"
+  total_gross_weight_kg: "Total gross weight (kg)"
   certification: "I declare that the particulars above are correct and that the goods are properly described, packed and marked for carriage as non-hazardous cargo."
 
 nwpd:

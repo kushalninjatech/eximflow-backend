@@ -19,8 +19,8 @@
   {% endfor %}
 </table>
 <table class="totals grid">
-  {% if totals.packages %}<tr><th>{{ t.sli.total_packages }}</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
-  {% if totals.gross_weight_kg %}<tr><th>{{ t.sli.total_gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
+  {% if totals.packages %}<tr><th>{{ t.non_haz.total_packages }}</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
+  {% if totals.gross_weight_kg %}<tr><th>{{ t.non_haz.total_gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
 </table>
 {% if containers %}
 <table class="grid" style="margin-top:3mm">
