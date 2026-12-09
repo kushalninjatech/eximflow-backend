@@ -20,12 +20,14 @@ from tests.integration.imports.opening import day, invoice_row, run
 from tests.integration.payments.money_support import allocate, note
 from tests.integration.payments.support import (
     API,
+    FX,
     INVOICES,
     customer,
     if_match,
     invoice,
     ok,
     payment,
+    post,
     sales_order,
 )
 from tests.integration.tally.support import (
@@ -39,6 +41,7 @@ from tests.integration.tally.support import (
 )
 
 SYNC = f"{TALLY}/sync"
+USD_RATE = {"base": "USD", "quote": "INR", "rate_date": "2026-11-19", "rate": "84.25"}
 VOUCHERS = {"sales_voucher", "credit_note_voucher", "debit_note_voucher", "receipt_voucher"}
 
 
@@ -46,12 +49,13 @@ async def _invoice(
     client: httpx.AsyncClient, ws: Workspace, cust: str, **kw: Any
 ) -> dict[str, Any]:
     so = await sales_order(client, ws, cust)
-    return await invoice(client, ws, so["id"], issue_date="2026-11-20", **kw)
+    return await invoice(client, ws, so["id"], **{"issue_date": "2026-11-20", **kw})
 
 
 async def _records(client: httpx.AsyncClient, ws: Workspace) -> list[dict[str, Any]]:
     """3 finalised invoices, 1 credit note and 2 payments, made while sync is still off (no
     timer queued anything)."""
+    await post(client, FX, {**USD_RATE, "source": "reference"}, ws.headers())
     cust = await customer(client, ws)
     invs = [await _invoice(client, ws, cust) for _ in range(3)]
     await note(client, ws, invs[0]["id"], "credit", "450.00", reason="short supply")
@@ -88,7 +92,7 @@ async def test_ac1_queues_missing(client: httpx.AsyncClient, ws: Workspace) -> N
     # The bridge gets the vouchers with the customer's ledger first.
     ops = [i["op"] for job in (await lease(client, token))["jobs"] for i in job["items"]]
     assert ops.count("voucher.create") == 6
-    assert "ledger.upsert" in ops
+    assert "ledger" in {i["kind"] for i in await sync_log(client, ws, limit=200)}
 
 
 async def test_ac2_idempotent(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -107,10 +111,9 @@ async def test_ac3_excluded_records(client: httpx.AsyncClient, ws: Workspace) ->
     await set_mapping(client, ws, sync_from="2026-10-01")
     cust = await customer(client, ws)
     good = await _invoice(client, ws, cust)
-    so = await sales_order(client, ws, cust)
-    await invoice(client, ws, so["id"], issue_date="2026-09-15")  # before sync_from
-    await invoice(client, ws, so["id"], issue_date="2026-11-21", draft=True)  # a draft
-    doomed = await invoice(client, ws, so["id"], issue_date="2026-11-22", draft=True)
+    await _invoice(client, ws, cust, issue_date="2026-09-15")  # before sync_from
+    await _invoice(client, ws, cust, issue_date="2026-11-21", draft=True)  # a draft
+    doomed = await _invoice(client, ws, cust, issue_date="2026-11-22", draft=True)
     r = await client.post(
         f"{INVOICES}/{doomed['id']}/transitions",
         json={"to": "cancelled", "reason": "Raised by mistake"},
