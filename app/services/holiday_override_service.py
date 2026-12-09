@@ -9,8 +9,6 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy.exc import IntegrityError
-
 from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -89,12 +87,9 @@ class HolidayOverrideService:
         )
         if await self._overrides.find_live(country, subdivision, data.day) is not None:
             raise exists
-        try:
-            row = await self._overrides.add(self._new(country, subdivision, data))
-        except IntegrityError as error:  # two requests raced for the same slot
-            if "uq_holiday_overrides_live" not in str(error.orig):
-                raise
-            raise exists from error
+        row = await self._overrides.add_live(self._new(country, subdivision, data))
+        if row is None:  # two requests raced for the same slot
+            raise exists
         key = "added" if data.kind is HolidayOverrideKind.ADD else "removed"
         await self._log(row, AuditAction.CREATE, key, "created")
         return HolidayOverrideRead.model_validate(row)

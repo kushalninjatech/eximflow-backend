@@ -7,6 +7,7 @@ import uuid
 from datetime import date
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.models.calendar import HolidayOverride
 from app.repositories.base import BaseRepository
@@ -14,6 +15,16 @@ from app.repositories.base import BaseRepository
 
 class HolidayOverrideRepository(BaseRepository[HolidayOverride]):
     model = HolidayOverride
+
+    async def add_live(self, row: HolidayOverride) -> HolidayOverride | None:
+        """Insert; None when another request just took the same live slot (the unique index)."""
+        try:
+            async with self.db.begin_nested():
+                return await self.add(row)
+        except IntegrityError as error:
+            if "uq_holiday_overrides_live" not in str(error.orig):
+                raise
+            return None
 
     async def get_live(
         self, override_id: uuid.UUID, *, lock: bool = False
