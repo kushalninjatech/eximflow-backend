@@ -590,3 +590,60 @@ KINDS[SubjectType.JOB_WORK_ORDER] = _Kind(
 )
 _SOURCES[SubjectType.JOB_WORK_ORDER] = [_own(SubjectType.JOB_WORK_ORDER, "ref", JobWorkOrder.ref)]
 # --- end #301
+
+
+# --- #631 subject entity: the legal entity of the record an approval or a desk case is about.
+from app.db.entities import EntityScopedMixin  # noqa: E402
+from app.models.check import Discrepancy  # noqa: E402
+
+
+def _entity_of(model: Any, column: _Col) -> Any:
+    return select(model.entity_id).where(model.id == column).scalar_subquery()
+
+
+async def subject_entity(
+    db: AsyncSession, subject_type: str | None, subject_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The legal entity of a record (ADR 0130), whatever the caller's entity scope: its own
+    `entity_id`; a document's shipment, else sales order, else purchase order, else quotation; a
+    discrepancy's shipment; a message thread's shipment, else order. None for a kind without
+    entities, an unlinked document or thread, or a missing record."""
+    if subject_type is None or subject_id is None:
+        return None
+    stmt: Select[Any]
+    if subject_type == SubjectType.DOCUMENT.value:
+        stmt = select(
+            func.coalesce(
+                _entity_of(Shipment, Document.shipment_id),
+                _entity_of(SalesOrder, Document.sales_order_id),
+                _entity_of(PurchaseOrder, Document.purchase_order_id),
+                _entity_of(Quotation, Document.quotation_id),
+            )
+        ).where(Document.id == subject_id)
+    elif subject_type == "discrepancy":
+        stmt = select(_entity_of(Shipment, Discrepancy.shipment_id)).where(
+            Discrepancy.id == subject_id
+        )
+    elif subject_type == SubjectType.MESSAGE_THREAD.value:
+        stmt = select(
+            func.coalesce(
+                _entity_of(Shipment, MessageThread.shipment_id),
+                _entity_of(SalesOrder, MessageThread.order_id),
+            )
+        ).where(MessageThread.id == subject_id)
+    else:
+        try:
+            kind = KINDS[SubjectType(subject_type)]
+        except (ValueError, KeyError):
+            return None
+        model: Any = kind.model
+        if not issubclass(model, EntityScopedMixin):
+            return None
+        stmt = select(model.entity_id).where(kind.id == subject_id)
+    found: uuid.UUID | None = (
+        await db.execute(stmt.execution_options(entity_scope=False))
+    ).scalar_one_or_none()
+    return found
+
+
+# --- end #631
