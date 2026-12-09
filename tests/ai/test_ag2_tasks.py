@@ -39,7 +39,6 @@ PLAN = {
 }  # fmt: skip
 
 STUB_OWNERS = {
-    "desk_plan_documentation": "#80",
     "desk_plan_logistics": "#81",
     "desk_plan_collections": "#82",
     "desk_plan_sales": "#83",

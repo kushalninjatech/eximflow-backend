@@ -82,6 +82,67 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
 - **`tasks.add` (#673).** The `AIGateway` command a desk on an `invoice` or a `requirement` uses to ask a person: args `{subject_type, subject_id, task: {title, detail, due_at, assignee_type=human, assignee_user_id}}`; it adds one task (`source = ai`, `dedupe_key` = the turn's key, no reminder) with the `task.created` audit and event, and returns the task as `ref_id`.
 - **Its rules.** Only `invoice` and `requirement` (shipments keep `shipment.task_add`; others 403 `ai_command_not_allowed` `record_type_not_allowed`); the record's version must equal the turn's (`stale_record` 409) and does not change; a repeated dedupe key returns the first task, `changed=False`, before the version check (the record row is locked, so a concurrent repeat waits and finds it); a key already used on another record is refused (403, `dedupe_key_other_record`); another tenant's record is 404; a dedupe key is required.
 
+### Documentation desk (#80)
+
+`app/ai/desks/documentation/` (`DocumentationDesk`, key `documentation`, switch and automation
+`documentation_desk`, subject `shipment`, selector `desk_plan_documentation`). Commands:
+`shipment.task_add`, `shipment.task_update`, `shipment.requirements_refresh`, `desk.handoff`; no
+jobs. Opens on `shipment.created`; wakes on the requirement, transport-document, booking,
+cut-off, document and LC events listed in `desk.py` (all verified on dev). Links: the shipment's
+LC (`shipments.lc_id`) and its invoices. Done when the shipment is `closed` or `cancelled`.
+
+| Code | Raised when | Deadline | Candidates |
+|---|---|---|---|
+| `required_doc_missing:<code>` | a required document row is `missing` (not waived, not a transport document or certificate) | the row's `due_at`, else the booking's documents cut-off | ask a person |
+| `required_doc_overdue:<code>` | same, deadline passed | same | ask a person; reminder to the forwarder/carrier/supplier (import shipper) contact when one is on file |
+| `coo_or_certificate_missing:<code>` | a certificate row (CoO, phyto, health, COA, insurance ...) is `missing` | the row's `due_at`, else the cut-off | ask a person |
+| `bl_draft_awaited` | booking `confirmed`, no transport document recorded | documents cut-off | wait until cut-off − 48 h, then a reminder to the forwarder (carrier without one; a person without a contact) |
+| `bl_draft_to_check:v<n>` | newest transport document `draft`, no open finding on it | documents cut-off | ask a person ("Check … draft v<n>") |
+| `bl_correction_pending:v<n>` | newest transport document `draft` with an open finding on it (`subject_source` `BL_DRAFT`, or the draft's document) | documents cut-off | `request_amendment` to the forwarder's contact (template: each finding's field, the value found and the value our records expect); a person without a contact |
+| `bl_final_awaited` | draft approved, not issued | booking ETD (else shipment ETD) + 2 days | wait, then a reminder |
+| `consistency_finding_open:<id>` | open finding not on the draft | none | ask a person |
+| `lc_presentation_window` | shipment under an LC, transport document issued/released, no live drawing under the LC covers the shipment | `min(shipped + presentation days, expiry)` at 00:00 UTC (shipped = on-board date, else issue date) | ask a person; `send_document` of the bank set when ready |
+| `requirements_stale` | the shipment has no required-document rows | now | `shipment.requirements_refresh` |
+| `collections_handoff:<invoice id>` | transport document issued, an issued invoice of the shipment not yet handed over | none | `desk.handoff` (invoice → `collections`, reason `bl_issued`) |
+
+Decisions:
+
+1. **Handoff runs once by facts, not by id.** `desk.handoff` has no dedupe key, so the snapshot
+   asks `EventRepository.subjects_with` which of the shipment's invoices already have a
+   `desk.handoff` from this desk to Collections (no time window); those drop out. All the
+   shipment's invoices are read; the five oldest not yet handed over are offered per turn, the
+   next ones on the following turn. The handoff is an item so it shows on Next steps; with the
+   desk off nobody hands over (Collections picks invoices up on its own).
+2. **Bank set folded into the presentation window.** The optional `bank_set_ready` item would
+   duplicate the `send_document` proposal; the window offers it when every document the LC lists
+   has a final current document. The recipient is the bank of the newest drawing under the LC
+   (the LC record names its banks only as text); with none, only the task. Attachments are those
+   documents (at most 20).
+3. **Certificates are their own code**, not also `required_doc_missing` (no duplicate lines).
+4. **Which draft a finding is on.** A finding that names a document is on the draft only when
+   that is the draft recorded now; one without a document id falls back to its source
+   (`BL_DRAFT`). A `BL_DRAFT` finding naming an earlier draft is superseded and dropped (v2
+   replaced v1). A finding on the draft stops counting once the draft is approved or issued; a
+   person approved over it, and a re-run checks the issued document.
+5. **Stale requirements.** Route and party facts recompute requirements in the coordinator
+   (`FACT_FIELDS`); the only staleness dev can read is "never computed". Party changes outside
+   `FACT_FIELDS` have no timestamp to compare against: follow-up.
+6. **Caps** (in the snapshot, oldest first): 16 missing documents, 8 findings, 5 invoices. A turn
+   then has at most 33 items and 50 candidates (limits 40/60).
+7. **Facts (decided: safer for data).** The value a finding found on a document read from
+   outside the company (the forwarder's BL draft PDF, a received invoice) is
+   `ai_untrusted_input`, codes only (a value that isn't a short code is dropped). Items it raises
+   carry that provenance, so the `request_amendment` built from them is flagged
+   `untrusted_context` by the runtime and always goes to a person. The finding itself (check
+   engine output) is `deterministic`; the expected value and its source (master data, booking,
+   LC, export declaration) are our records (`person`). Parties and contacts are `master_data`;
+   records are `person`. Versions: the shipment, the LC and each invoice.
+8. **Reminders and corrections are e-mail** to the party's first contact with an address
+   (primary first). The supplier is the shipper of an import shipment only (an export's shipper is
+   usually ourselves).
+9. Transport documents: the desk follows the newest recorded one; its draft version is the draft
+   document's version (1 without a file).
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
