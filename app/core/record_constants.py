@@ -40,6 +40,8 @@ class NotificationKind(StrEnum):
     AUTONOMY_DIGEST = "autonomy_digest"
     # --- #653 enquiry owner: an enquiry was given to you (in-app; email on by default).
     ENQUIRY_ASSIGNED = "enquiry_assigned"
+    # --- #651 alerts feed: an alert was assigned to you (in-app; email off by default).
+    ALERT_ASSIGNED = "alert_assigned"
 
 
 class NotificationChannel(StrEnum):

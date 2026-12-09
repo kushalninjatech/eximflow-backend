@@ -535,3 +535,10 @@ from app.api.v1.endpoints import gov_files  # noqa: E402
 
 api_router.include_router(gov_files.router)
 # --- end #339
+
+
+# --- #651 alerts feed
+from app.api.v1.endpoints import alerts  # noqa: E402
+
+api_router.include_router(alerts.router)
+# --- end #651

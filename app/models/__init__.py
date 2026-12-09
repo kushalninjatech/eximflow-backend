@@ -813,3 +813,10 @@ __all__ += [
     "RegSource",
 ]
 # --- end #168
+
+
+# --- #651 alerts feed
+from app.models.alert import AlertState  # noqa: E402
+
+__all__ += ["AlertState"]
+# --- end #651
