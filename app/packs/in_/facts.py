@@ -43,6 +43,8 @@ from app.packs.facts import (
 RULE_46: Final = (
     "https://gstcouncil.gov.in/sites/default/files/2024-04/notfctn-17-central-tax-english.pdf"
 )
+# CGST Rules r.46 as currently in force (CBIC tax information portal), read 2026-12-09.
+CGST_RULE_46: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html"
 LUT_LEGEND: Final = (
     "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS UNDER "
     "BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX"
@@ -125,6 +127,15 @@ TAX_TREATMENTS: Final = (
 # valid only when it has the IRN"), and field 1.2 Supply_Type_Code lists SEZWP/SEZWOP; the
 # e-invoice System Detailed Overview v1.2 says "The hash computed by IRP will become the IRN"; the
 # official sample Irn is 64 lower-case hex characters.
+# The earlier phases were restated on the same owner decision (#346, PR #486 pattern); re-read
+# 2026-12-09 on gstcouncil.gov.in: Notification 13/2020-CT (r.48(4), in force 1 Oct 2020) as
+# amended by 61/2020 ("five hundred crore rupees") and 70/2020 ("any preceding financial year from
+# 2017-18 onwards"; "or for exports"); 88/2020 ("one hundred crore rupees" w.e.f. 1 Jan 2021);
+# 05/2021 ("fifty crore rupees" w.e.f. 1 Apr 2021); 01/2022 ("twenty crore rupees" w.e.f.
+# 1 Apr 2022); 17/2022 ("ten crore rupees" w.e.f. 1 Oct 2022); 10/2023 ("five crore rupees" w.e.f.
+# 1 Aug 2023).
+# TODO(verify): the IRP 30-day reporting limit (AATO of ₹10 crore or more, from 1 April 2025) on
+# the GSTN advisory itself; gst.gov.in refused automated reads, so the row carries no such note.
 E_INVOICE: Final = (
     EInvoiceScheme(
         code="IRN",
@@ -135,10 +146,55 @@ E_INVOICE: Final = (
         reference_pattern=re.compile(r"[0-9a-fA-F]{64}"),
         phases=(
             EInvoicePhase(
+                starts=date(2020, 10, 1),
+                scope=(
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹500 crore: B2B supplies and exports"
+                ),
+                threshold=Decimal("5000000000"),
+                currency="INR",
+            ),
+            EInvoicePhase(
+                starts=date(2021, 1, 1),
+                scope=(
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹100 crore: B2B supplies and exports"
+                ),
+                threshold=Decimal("1000000000"),
+                currency="INR",
+            ),
+            EInvoicePhase(
+                starts=date(2021, 4, 1),
+                scope=(
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹50 crore: B2B supplies and exports"
+                ),
+                threshold=Decimal("500000000"),
+                currency="INR",
+            ),
+            EInvoicePhase(
+                starts=date(2022, 4, 1),
+                scope=(
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹20 crore: B2B supplies and exports"
+                ),
+                threshold=Decimal("200000000"),
+                currency="INR",
+            ),
+            EInvoicePhase(
+                starts=date(2022, 10, 1),
+                scope=(
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹10 crore: B2B supplies and exports"
+                ),
+                threshold=Decimal("100000000"),
+                currency="INR",
+            ),
+            EInvoicePhase(
                 starts=date(2023, 8, 1),
                 scope=(
-                    "Registered persons whose aggregate turnover exceeded ₹5 crore in any "
-                    "preceding financial year from 2017-18: B2B supplies and exports"
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹5 crore: B2B supplies and exports"
                 ),
                 threshold=Decimal("50000000"),
                 currency="INR",
@@ -161,6 +217,11 @@ E_INVOICE: Final = (
             "https://www.gstcouncil.gov.in/sites/default/files/2024-05/notfctn-60-central-tax-english-2020.pdf",
             "https://einvoice1.gst.gov.in/Documents/GST_eInvoiceSystemDetailedOverview.pdf",
             "https://einvoice1.gst.gov.in/Documents/SampleJson.json",
+            "https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-61-central-tax-english-2020.pdf",
+            "https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-88-central-tax-english-2020.pdf",
+            "https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-05-central-tax-english-2021.pdf",
+            "https://gstcouncil.gov.in/sites/default/files/2024-05/nn_01_2022_english.pdf",
+            "https://gstcouncil.gov.in/sites/default/files/2024-05/17-2022-ct-eng_1_1.pdf",
         ),
     ),
 )
@@ -378,12 +439,24 @@ RESIDENCY: Final = Residency(
 NUMBERING: Final = (
     NumberingRule(
         document="CI",
-        rule="A consecutive serial number of at most 16 characters",
+        rule=(
+            "A consecutive serial number not exceeding sixteen characters, in one or multiple "
+            "series, containing alphabets or numerals or the special characters hyphen or dash "
+            "and slash, and any combination thereof, unique for a financial year (CGST Rules "
+            "r.46(b))"
+        ),
+        pattern=re.compile(r"[A-Za-z0-9/-]{1,16}"),
         max_length=16,
+        example="INV/26-27/0001",
         provenance=to_verify(
-            "CGST Rules r.46(b)",
+            CGST_RULE_46,
+            "CGST Rules r.46(b), read 2026-12-09 on taxinformation.cbic.gov.in",
             "docs/product/GLOBAL_PLAN.md §4",
-            what="GLOBAL_PLAN §4 marks the 16-character limit unverified; read r.46(b) in full.",
+            what=(
+                "Rule 46(b) as read on CBIC: at most 16 characters, alphabets, numerals, hyphen or "
+                "dash and slash, unique for a financial year. A tax adviser confirms before the "
+                "rule is enforced at finalisation."
+            ),
         ),
     ),
 )
