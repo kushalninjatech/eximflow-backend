@@ -30,6 +30,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.approval_constants import (
     APPROVAL_AUTOMATIONS,
+    APPROVAL_CHANNELS,
     NEVER_AUTOMATIC,
     SENSITIVE_RECIPIENT_CLASSES,
     ActionType,
@@ -43,7 +44,6 @@ from app.core.approval_constants import (
     RejectReasonCode,
     RouteReason,
 )
-from app.core.constants import Channel
 from app.core.provenance import ContentProvenance, Provenance
 from app.db.base import (
     AuditMixin,
@@ -96,7 +96,12 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
             "automation IN (" + ", ".join(f"'{a}'" for a in APPROVAL_AUTOMATIONS) + ")",
             name="automation_valid",
         ),
-        enum_check("channel", Channel, nullable=True),
+        CheckConstraint(
+            "channel IS NULL OR channel IN ("
+            + ", ".join(f"'{c}'" for c in APPROVAL_CHANNELS)
+            + ")",
+            name="channel_valid",
+        ),
         enum_check("recipient_class", RecipientClass, nullable=True),
         enum_check("route", ApprovalRoute),
         enum_check("route_reason", RouteReason),
