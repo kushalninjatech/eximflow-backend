@@ -203,3 +203,17 @@ async def test_entries_are_append_only_for_the_app_role(ws: Workspace) -> None:
     async with tenant_session(sys_ctx(ws), ws.sessions) as s:
         with pytest.raises(Exception, match="permission denied"):
             await s.execute(text("UPDATE ai_credit_entries SET reason = 'x'"))
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        with pytest.raises(Exception, match="append-only"):
+            await s.execute(text("DELETE FROM ai_credit_entries"))
+
+
+async def test_workspace_purge_may_delete_entries(ws: Workspace) -> None:
+    """Workspace deletion (ADR 0068) deletes every tenant table's rows, the ledger's too."""
+    await grant(ws, 5)
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("SELECT set_config('app.tenant_purge', :t, true)"), {"t": str(ws.tenant_id)}
+        )
+        deleted = await s.execute(text("DELETE FROM ai_credit_entries"))
+        assert deleted.rowcount == 1
