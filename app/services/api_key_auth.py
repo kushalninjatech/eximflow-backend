@@ -14,7 +14,7 @@ audit of key use), in that same transaction; refused requests are logged before 
 The key acts for its member: the request's principal is that member with permissions narrowed to
 the key's scopes and the member's own field policy (hidden fields never shrink through a key),
 and the member's legal entities, read at each request (ADR 0130 §3; `X-Entity-Id` is honoured as
-for a session, refused only after the key's own checks and its request-log row).
+for a session, refused only after the key's own checks, logged as `entity_forbidden`).
 """
 
 from __future__ import annotations
@@ -137,6 +137,8 @@ class ApiKeyAuthenticator:
                 entity_scope, working_entity = frozenset(), None
             scopes = key_scopes(key)
             outcome, refusal = await self._check(key, scopes, request)
+            if refusal is None and entity_refusal is not None:
+                outcome = ApiKeyOutcome.ENTITY_FORBIDDEN
             await ApiKeyRequestRepository(s).log(
                 ApiKeyRequest(
                     id=new_id(),

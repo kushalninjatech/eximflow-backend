@@ -69,6 +69,6 @@ second design would double the attack surface to review.
   the same rule as a session (`member_entities` in `auth_service.py`), read live from
   `membership_entities` at every request, so narrowing a member narrows their keys at once.
   `X-Entity-Id` is honoured as for a session (403 `entity_forbidden` outside the member's
-  entities), raised after the key's own checks and its request-log row; a manager limited to some
-  entities can't create, update or rotate a key for a member who works in more entities (403
-  `entity_wider_than_you`).
+  entities), raised after the key's own checks, its request-log row recording the outcome
+  `entity_forbidden` (migration 0610); a manager limited to some entities can't create, update
+  or rotate a key for a member who works in more entities (403 `entity_wider_than_you`).

@@ -278,8 +278,49 @@ async def test_a_limited_members_key_writes_only_into_their_entities(
 
     log = await ok(await client.get(f"{KEYS}/{st.key_a['id']}/requests", headers=ws.headers()))
     posts = [i for i in log["items"] if i["method"] == "POST" and i["path"] == REQ]
-    assert len(posts) == 3
-    assert {i["outcome"] for i in posts} == {"allowed"}
+    # The create and the body-refused call passed the key's checks; the header-refused one is
+    # logged with its own outcome.
+    assert sorted(i["outcome"] for i in posts) == ["allowed", "allowed", "entity_forbidden"]
+
+
+async def test_an_unknown_x_entity_id_is_refused_like_a_foreign_one(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    st = await _setup(client, ws)
+    token = st.key_a["token"]
+
+    def shape(r: httpx.Response) -> dict[str, Any]:
+        body = problem(r, 403, "entity_forbidden")
+        return {k: v for k, v in body.items() if k not in {"traceId", "instance"}}
+
+    foreign = await client.get(SHIPMENTS, headers={**bearer(token), "X-Entity-Id": st.b})
+    unknown = await client.get(
+        SHIPMENTS, headers={**bearer(token), "X-Entity-Id": str(uuid.uuid4())}
+    )
+    assert shape(unknown) == shape(foreign)
+
+
+async def test_a_key_of_a_member_limited_to_archived_entities_sees_and_writes_nothing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    st = await _setup(client, ws)
+    c = await _entity(client, ws)
+    _, member = await _restricted(client, ws, [c])
+    key = await create_key(client, ws, SCOPES, member_id=member)
+    entity = await ok(await client.get(f"{ENTITIES}/{c}", headers=ws.headers()))
+    r = await client.delete(
+        f"{ENTITIES}/{c}", headers={**ws.headers(), "If-Match": f'W/"{entity["version"]}"'}
+    )
+    assert r.status_code == 204, r.text
+
+    for resource, path in ROUTES:
+        listed = await _listed(client, path, key["token"])
+        assert listed.isdisjoint(st.ids_a[resource] | st.ids_b[resource]), resource
+    before = await _requirement_count(ws)
+    cust = await customer(client, ws)
+    r = await client.post(REQ, json=_req_body(cust), headers=bearer(key["token"]))
+    problem(r, 403, "entity_forbidden")
+    assert await _requirement_count(ws) == before
 
 
 # ---------------------------------------------------------------- AC5
