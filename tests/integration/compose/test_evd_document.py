@@ -16,13 +16,13 @@ from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.customs import CustomsDeclaration
 from app.packs.compose_forms import pack_document
+from tests.access_support import IEC
 from tests.integration.compose.support import GEN, GENERATED, TEMPLATES, generate, get, world
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.documents.conftest import ctx_for
 
 API = "/api/v1"
 DOCS = f"{API}/documents"
-IEC = "ABCDE1234F"
 
 
 async def html_of(client: httpx.AsyncClient, ws: Workspace, gen: dict[str, Any]) -> str:
@@ -124,6 +124,7 @@ async def test_evd_is_not_offered_outside_india(
     ws = await make_workspace(country=country, currency=currency)
     w = await world(client, ws)
     body = {"type": "EVD", "shipment_id": w.shipment["id"]}
+    before = (await get(client, ws, GENERATED))["items"]
     for url in (GEN, f"{GEN}/preview"):
         r = await client.post(url, json=body, headers=ws.headers())
         assert r.status_code == 422, r.text
@@ -134,11 +135,12 @@ async def test_evd_is_not_offered_outside_india(
             "country": country,
         }
         assert "India" in problem["detail"]
-    assert (await get(client, ws, GENERATED))["items"] == []
+    assert (await get(client, ws, GENERATED))["items"] == before  # nothing stored
 
 
 async def test_evd_preview_in_india(client: httpx.AsyncClient, ws: Workspace) -> None:
     w = await world(client, ws)
+    before = (await get(client, ws, GENERATED))["items"]
     r = await client.post(
         f"{GEN}/preview",
         json={"type": "EVD", "shipment_id": w.shipment["id"]},
@@ -146,7 +148,7 @@ async def test_evd_preview_in_india(client: httpx.AsyncClient, ws: Workspace) ->
     )
     assert r.status_code == 200, r.text
     assert "Terms of Payment" in html_lib.unescape(r.text)
-    assert (await get(client, ws, GENERATED))["items"] == []
+    assert (await get(client, ws, GENERATED))["items"] == before
 
 
 async def test_builtins_say_where_a_type_is_offered(
