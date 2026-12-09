@@ -4753,3 +4753,31 @@ def get_alert_feed_service(
 
 
 # --- end #651
+
+# --- #702 checklist correction note
+from app.services.customs_correction_note_service import (  # noqa: E402
+    CustomsCorrectionNoteService,
+)
+
+
+def get_customs_correction_note_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> CustomsCorrectionNoteService:
+    return CustomsCorrectionNoteService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsLookupRepository(db),
+        ContactRepository(db),
+        TenantRepository(db),
+        LegalEntityRepository(db),
+        ApprovalRepository(db),
+        approvals,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #702
