@@ -823,3 +823,13 @@ from app.models.ai_credits import (  # noqa: E402
 
 __all__ += ["AICreditAccount", "AICreditEntry", "AICreditRate", "AICreditRequest"]
 # --- end #706
+
+# --- #663 onboarding import (ADR 0724)
+from app.models.onboarding_import import (  # noqa: E402
+    OnboardingImport,
+    OnboardingImportFile,
+    OnboardingProposal,
+)
+
+__all__ += ["OnboardingImport", "OnboardingImportFile", "OnboardingProposal"]
+# --- end #663

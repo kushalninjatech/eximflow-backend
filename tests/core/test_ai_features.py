@@ -123,6 +123,7 @@ def test_settings_defaults_everything_on_but_drafting_assist() -> None:
     assert {f for f in AIFeature if not sw.features[f]} == {
         AIFeature.DOCUMENT_DRAFTING,
         AIFeature.EXTERNAL_AGENTS,
+        AIFeature.ONBOARDING_IMPORT,
     }
 
 

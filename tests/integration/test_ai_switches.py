@@ -86,7 +86,7 @@ async def test_features_default_on_except_the_drafting_assist(
     assert len(body["features"]) == len(AIFeature)
     for f in body["features"]:
         # Connected AI systems stay off until the red-team gate passes (ADR 0268, #138).
-        if f["key"] in ("document_drafting", "external_agents"):
+        if f["key"] in ("document_drafting", "external_agents", "onboarding_import"):
             assert f["enabled"] is False
             assert f["reason"] == "feature_off_for_deployment"
             assert f["can_enable"] is False
