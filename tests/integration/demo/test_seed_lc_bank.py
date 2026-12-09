@@ -8,11 +8,14 @@ from typing import Any
 import pytest
 
 from app.seed.demo import DemoClient, DemoReport, DemoWorld
-from app.seed.demo_data import DEMO_ORG, EU_ORG
+from app.seed.demo_data import DEMO_ORG, EU_ORG, USERS
 from app.seed.modules.base import DemoWorkspace
 from app.seed.modules.lc_bank import LCBankModule
 from app.seed.modules.runner import run_modules
 from app.seed.modules.workspaces import resolve_workspaces
+
+
+OPS_EMAIL = next(u.email for u in USERS if u.key == "ops")
 
 
 class _NoMarkers:
@@ -114,7 +117,7 @@ async def test_ac4_audited_through_api(api: DemoClient) -> None:
         assert rows
         assert {r["actor_type"] for r in rows} == {"human"}
         assert all(r["actor_id"] for r in rows)
-    ops = next(m for m in await api.get("workspace/members") if m["role"] == "ops")
+    ops = next(m for m in await api.get("workspace/members") if m["email"] == OPS_EMAIL)
     subs = (await api.get("bank-submissions", limit=200))["items"]
     mine = next(s for s in subs if s["lc_id"] == kinds["b"]["id"])
     audit = await api.get("audit", subject_type="bank_submission", subject_id=mine["id"])
