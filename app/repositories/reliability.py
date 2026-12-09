@@ -8,13 +8,21 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, case, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.constants import OutboxStatus, TimerStatus
+from app.core.platform_ops_constants import HOLD_EXEMPT_TIMER_KINDS
 from app.models.outbox import IdempotencyRecord, OutboxItem, Timer
+from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
+
+
+def _tenant_held(tenant_id: InstrumentedAttribute[uuid.UUID]) -> ColumnElement[bool]:
+    """--- #714 platform holds: the row's workspace is on hold (`tenants` is a global table)."""
+    return exists().where(Tenant.id == tenant_id, Tenant.platform_hold.is_not(None))
 
 
 class OutboxRepository(BaseRepository[OutboxItem]):
@@ -108,6 +116,8 @@ class OutboxRepository(BaseRepository[OutboxItem]):
         stmt = (
             select(OutboxItem)
             .where(or_(pending_due, lease_expired))
+            # --- #714 platform holds (ADR 0704): a held workspace's items wait for release.
+            .where(~_tenant_held(OutboxItem.tenant_id))
             .order_by(OutboxItem.next_attempt_at, OutboxItem.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
@@ -253,6 +263,11 @@ class TimerRepository(BaseRepository[Timer]):
         self, *, now: datetime, limit: int, kinds: Sequence[str] | None = None
     ) -> list[Timer]:
         stmt = select(Timer).where(Timer.status == TimerStatus.PENDING.value, Timer.due_at <= now)
+        # --- #714 platform holds (ADR 0704): a held workspace's timers wait for release, except
+        # data-rights timers (a declined sign-up is deleted, and its retention purges run).
+        stmt = stmt.where(
+            Timer.kind.in_(sorted(HOLD_EXEMPT_TIMER_KINDS)) | ~_tenant_held(Timer.tenant_id)
+        )
         if kinds is not None:
             stmt = stmt.where(Timer.kind.in_(list(kinds)))
         stmt = stmt.order_by(Timer.due_at, Timer.id).limit(limit).with_for_update(skip_locked=True)
