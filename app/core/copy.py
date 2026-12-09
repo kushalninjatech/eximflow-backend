@@ -9146,3 +9146,19 @@ DOCUMENT_TYPES.update(
     {"NON_HAZ": "Non-hazardous cargo declaration", "NWPD": "Wood packaging declaration"}
 )
 # --- end #678 shipper declarations
+
+
+# --- #650 declaration lock (ADR 0102 "Declaration lock")
+PAYMENTS["invoice_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this invoice can't change. Record the "
+    "declaration's amendment first, or use a credit or debit note once the invoice is issued."
+)
+PAYMENTS["declaration_amendment_invalid"] = (
+    "Choose an amendment recorded on the filed export declaration after this record last "
+    "changed: each amendment allows one change."
+)
+DOCUMENT_RECORDS["document_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this commercial invoice can't get a new version. "
+    "Record the declaration's amendment first, then revise it citing that amendment."
+)
+# --- end #650
