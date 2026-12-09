@@ -1,10 +1,13 @@
 """Aggregates the `/ops/v1` routers (#168, ADR 0269). The operator guard is a router-level
-dependency, so every route included here (#169, #171 and later) is covered without remembering it."""
+dependency, so every route included here (#169, #171 and later) is covered without remembering it.
+Writes are deny-by-default: only `operator` may call a non-GET route unless the endpoint widens it
+with `ops_write_roles(...)`."""
 
 from fastapi import APIRouter, Depends
 
-from app.api.ops.deps import get_operator
+from app.api.ops.deps import get_operator, ops_write_guard
 from app.api.ops.v1 import me
 
-ops_router = APIRouter(tags=["ops"], dependencies=[Depends(get_operator)])
+OPS_GUARDS = [Depends(get_operator), Depends(ops_write_guard)]
+ops_router = APIRouter(tags=["ops"], dependencies=OPS_GUARDS)
 ops_router.include_router(me.router)

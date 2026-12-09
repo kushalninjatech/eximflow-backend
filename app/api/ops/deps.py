@@ -11,6 +11,7 @@ Every refusal counts towards the per-IP auth-failure limit, like a bad token.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
 import structlog
 from fastapi import Depends, Request
@@ -65,6 +66,45 @@ async def get_operator(
         raise
     structlog.contextvars.bind_contextvars(operator_user_id=str(operator.user_id))
     return operator
+
+
+# Deny by default for writes (ADR 0269): any method but these needs a role in `WRITE_ROLES`,
+# unless the endpoint widens it explicitly with `ops_write_roles(...)`.
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+WRITE_ROLES: frozenset[OperatorRole] = frozenset({OperatorRole.OPERATOR})
+_WRITE_ROLES_ATTR = "__ops_write_roles__"
+_F = TypeVar("_F", bound=Callable[..., object])
+
+
+def ops_write_roles(*roles: OperatorRole) -> Callable[[_F], _F]:
+    """Mark an `/ops/v1` write endpoint as open to `roles` (e.g. #171's approve/reject for
+    reviewers). Without it, writes need `WRITE_ROLES`."""
+    allowed = frozenset(roles)
+
+    def mark(endpoint: _F) -> _F:
+        setattr(endpoint, _WRITE_ROLES_ATTR, allowed)
+        return endpoint
+
+    return mark
+
+
+def write_roles_for(endpoint: object) -> frozenset[OperatorRole]:
+    found = getattr(endpoint, _WRITE_ROLES_ATTR, None)
+    return found if isinstance(found, frozenset) else WRITE_ROLES
+
+
+async def ops_write_guard(
+    request: Request,
+    operator: Operator = Depends(get_operator),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+) -> None:
+    """Router-level: reads pass; a write needs a role the endpoint allows (default `operator`)."""
+    if request.method.upper() in SAFE_METHODS:
+        return
+    route = request.scope.get("route")
+    if operator.role not in write_roles_for(getattr(route, "endpoint", None)):
+        await record_auth_failure(request, limiter)
+        raise refuse("write_role_not_allowed", org=None)
 
 
 def require_operator(*roles: OperatorRole) -> Callable[..., Awaitable[Operator]]:

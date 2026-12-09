@@ -10,7 +10,7 @@ import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 
-from app.api.ops.deps import get_operator
+from app.api.ops.deps import get_operator, ops_write_guard
 from app.core.exceptions import PROBLEM_MEDIA_TYPE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +57,7 @@ def test_ac7_ops_route_contract(spec: dict[str, Any]) -> None:
     for ctx in ops:
         assert str(ctx.path).startswith("/ops/v1/")
         assert list(ctx.tags) == ["ops"]
-        assert get_operator in _calls(ctx.dependant)
+        assert {get_operator, ops_write_guard} <= _calls(ctx.dependant)
     for path, item in spec["paths"].items():
         for o in item.values():
             assert (o.get("tags") == ["ops"]) == path.startswith("/ops/"), path
