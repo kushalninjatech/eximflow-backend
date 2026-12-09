@@ -96,12 +96,10 @@ class LCBankModule:
         free = [
             s
             for _, s in sorted((await self.ctx.refs.shipments()).items())
-            if s["status"] == "open"
-            and s.get("lc_id") is None
-            and s.get("value_amount")
-            and s.get("value_currency")
-            and s.get("sales_order_id")
+            if s["status"] == "open" and s.get("lc_id") is None
         ]
+        # Shipments that came from a sales order first: the LC links both.
+        free.sort(key=lambda s: s.get("sales_order_id") is None)
         if len(free) < 5:
             return None
         used: set[str] = set()
@@ -118,6 +116,11 @@ class LCBankModule:
             raise RuntimeError("unreachable: five candidates exist")
 
         ships = [pick(LATE), pick(LATE), pick(LATE), pick(EARLY), pick(LATE)]
+        for ship in ships:
+            if not (ship.get("value_amount") and ship.get("value_currency")):
+                lines = await self.api.get(f"shipments/{ship['id']}/lines")
+                ship["value_currency"] = lines[0]["value_currency"]
+                ship["value_amount"] = str(sum(Decimal(str(ln["value_amount"])) for ln in lines))
         tag = self.ctx.ws.key[:3].upper()
         numbers = [f"SYN/{tag}/LC/{ship['ref']}" for ship in ships[:4]]
         multipliers = (Decimal("1"), Decimal("1.5"), Decimal("1.1"), Decimal("1.2"))
@@ -215,7 +218,7 @@ class LCBankModule:
             ("sales_order", story.ship["sales_order_id"]),
             ("shipment", story.ship["id"]),
         ):
-            if (kind, str(target)) not in have:
+            if target is not None and (kind, str(target)) not in have:
                 await self.api.post(
                     f"letters-of-credit/{lc['id']}/links",
                     {"subject_type": kind, "subject_id": str(target)},
@@ -309,7 +312,7 @@ class LCBankModule:
                     story, usance=False, confirm=True, partial=False, shipment_days=30
                 ),
                 "shipment_id": story.ship["id"],
-                "sales_order_id": story.ship["sales_order_id"],
+                "sales_order_id": story.ship.get("sales_order_id"),
             },
         )
         sub = await self._bill(
@@ -491,7 +494,7 @@ class LCBankModule:
                 "+FULL SET CLEAN ON BOARD OCEAN BILLS OF LADING MADE OUT TO ORDER",
                 "presentation_days": 21,
                 "shipment_id": ship["id"],
-                "sales_order_id": ship["sales_order_id"],
+                "sales_order_id": ship.get("sales_order_id"),
             },
         )
 
