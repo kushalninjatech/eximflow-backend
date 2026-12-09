@@ -221,10 +221,10 @@ items:
   - id: IN-LUT-EXPORT-WINDOW
     country: IN
     topic: Export window for goods under LUT (Rule 96A)
-    assumed: Goods exported under LUT leave India within three months of the invoice date; the shipping bill is the evidence.
+    assumed: Goods exported under LUT leave India within three months of the invoice date; the shipping bill is the evidence. If not, tax plus s.50(1) interest is due 15 days after the three months (or the longer period the Commissioner allowed), the LUT is withdrawn and the amount recovered (r.96A(1)(a), (3)).
     used_in: Invoice tax treatments, legends and evidence tasks (invoice-tax, ADR 0231).
     why: The evidence task falls due on the wrong day; a missed export makes IGST payable.
-    source: CGST Rules r.96A(1)(a) (CBIC).
+    source: CGST Rules r.96A (CBIC, https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-05.
     expert: tax adviser
     anchors:
       - {data: "pack:IN:tax_treatment:EXPORT_LUT:evidence"}
@@ -3965,6 +3965,19 @@ items:
       - {path: app/core/config.py, text: "the preset's window is 10 minutes"}
       - {path: docs/adr/0269-*.md, text: "the `strict_mfa` window"}
   # --- end #168
+
+  # --- #520 IN proof of export: LUT consequence and IGST-paid refund
+  - id: IN-IGST-EXPORT-EVIDENCE
+    country: IN
+    topic: Evidence for an export on payment of IGST (Rule 96)
+    assumed: The shipping bill is the IGST refund application once the carrier files the departure manifest, export manifest or export report covering it and a valid GSTR-3B is furnished (CGST Rules r.96(1)); so the exporter needs the shipping bill (CUSTOMS_DEC) and the exit report (EXIT_CONFIRMATION), with no evidence deadline. The refund limit is two years from the day the ship or aircraft leaves India (CGST Act s.54(1), read from the 28-09-2022 consolidated copy; later amendments not confirmed).
+    used_in: Invoice tax treatments and evidence tasks for exports on payment of IGST (invoice-tax, ADR 0231).
+    why: The exporter would not know the refund waits for the exit report, or would miss the two-year limit.
+    source: CGST Rules r.96(1) (CBIC, https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96_v1.00.html); IGST Act s.16(1) (CBIC); CGST Act s.54(1), consolidated copy dated 28-09-2022 (CBIC); all read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_treatment:EXPORT_IGST_PAID:evidence"}
+  # --- end #520
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
