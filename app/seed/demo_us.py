@@ -187,7 +187,7 @@ LAKESHORE = SmallWorkspace(
             "37000.00",
             "CN",
             "US",
-            "CNNGB",
+            "CNNBO",
             "USLAX",
             "FOB",
             "Ningbo",

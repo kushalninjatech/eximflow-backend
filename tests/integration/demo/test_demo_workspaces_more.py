@@ -68,7 +68,7 @@ async def test_ac3_trade_shapes(demo: list[DemoReport], demo_world: DemoWorld) -
     rows = (await hk.get("shipments", limit=50))["items"]
     full = [await hk.get(f"shipments/{r['id']}") for r in rows]
     trans = [s for s in full if s["trade_flow"] == "transshipment"]
-    direct = [s for s in full if s["trade_flow"] == "merchant" and s["pol"] == "CNSZX"]
+    direct = [s for s in full if s["trade_flow"] == "merchant" and s["pol"] == "CNYTN"]
     assert len(trans) == 1
     assert "HKHKG" in trans[0]["notes"]
     assert (trans[0]["origin_country"], trans[0]["destination_country"]) == ("VN", "DE")
