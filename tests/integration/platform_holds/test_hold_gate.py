@@ -70,7 +70,7 @@ async def test_held_workspace_routes_403(
     await _hold(ws, hold)
     for body in await _refused(client, ws.headers(), hold):
         assert body["detail"] == copy.WORKSPACE_HOLD[hold.value]["refused"]
-        assert body["title"] == "Forbidden"
+        assert body["status"] == 403
         assert SECRET_REASON not in str(body)
     # Nothing was written while held.
     await _release(ws, hold)
