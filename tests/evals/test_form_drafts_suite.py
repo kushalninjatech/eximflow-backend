@@ -166,6 +166,8 @@ def test_metrics_compute_exact_numbers() -> None:
                 grade("email", 0.6, False),
                 FieldGrade("customer_id", 1.0, False, None, False, True, False),
             ),
+            result("sales_order", grade("currency", 0.95)),
+            result("purchase_order", grade("currency", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0
