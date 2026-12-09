@@ -99,7 +99,14 @@ def test_without_two_families_no_real_model_suite_runs_and_none_passes(
     real = {
         r.suite: r for r in results.suites if r.real_models and r.reason and "API keys" in r.reason
     }
-    assert set(real) == {"extraction", "check", "intake", "injection", "report_questions"}
+    assert set(real) == {
+        "extraction",
+        "check",
+        "intake",
+        "injection",
+        "form_drafts",
+        "report_questions",
+    }
     assert results.families.real_models is False
     assert all(g.status is GateStatus.NOT_RUN for g in results.gates.values())
 
@@ -127,7 +134,15 @@ def test_with_two_families_the_built_suites_run_and_the_planned_ones_say_why(
         }
     )
     results = nightly(gates, runner, metrics)
-    assert runner.ran == [HARNESS, "extraction", "check", "intake", "injection", "report_questions"]
+    assert runner.ran == [
+        HARNESS,
+        "extraction",
+        "check",
+        "intake",
+        "injection",
+        "form_drafts",
+        "report_questions",
+    ]
     intake = results.suite("intake")
     assert intake is not None
     assert intake.status is SuiteStatus.PASSED
