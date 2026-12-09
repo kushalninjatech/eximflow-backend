@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
@@ -24,6 +25,7 @@ from app.repositories.unit_of_work import UnitOfWork
 from app.services.legalisation_service import handle_legalisation_needed_by
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import TimerJob, default_registry
+from tests.ai_switches import turn_off
 from tests.integration.conftest import Workspace
 from tests.integration.documents.conftest import uploaded
 from tests.integration.payments.money_support import ctx
@@ -32,6 +34,14 @@ from tests.synthetic_documents import pdf
 
 PARTIES = f"{API}/parties"
 SHIPMENTS = f"{API}/shipments"
+
+
+@pytest.fixture(autouse=True)
+async def _desks_off(ws: Workspace) -> None:
+    """The desks are on by default (ADR 0456) and add their own wake timers; these tests count
+    the timers that fire, so they run with the documentation and logistics desks off."""
+    for feature in (AIFeature.DOCUMENTATION_DESK, AIFeature.LOGISTICS_DESK):
+        await turn_off(ws.sessions, ws.tenant_id, feature)
 
 
 @pytest.fixture(autouse=True)
