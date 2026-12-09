@@ -964,6 +964,20 @@ class TallyBackfillRepository:
             stmt = stmt.where(PaymentReceived.value_date >= sync_from)
         return [row[0] for row in (await self.db.execute(stmt)).all()]
 
+    async def parties_with_pending_vouchers(self) -> builtins.list[uuid.UUID]:
+        """Customers whose vouchers are queued: each needs its ledger queued too."""
+        stmt = (
+            select(TallySyncItem.party_id)
+            .where(
+                TallySyncItem.party_id.is_not(None),
+                TallySyncItem.status == SyncStatus.PENDING.value,
+                TallySyncItem.kind != SyncKind.LEDGER.value,
+                TallySyncItem.kind != SyncKind.EXPORT_MASTERS.value,
+            )
+            .distinct()
+        )
+        return [p for p in (await self.db.execute(stmt)).scalars() if p is not None]
+
     async def queued_marker(self, now: datetime, *, stale_after: timedelta) -> Timer | None:
         stmt = select(Timer).where(
             Timer.kind == self.MARKER_KIND,

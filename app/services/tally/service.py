@@ -845,6 +845,9 @@ async def _reconcile_all(
                 await engine.reconcile_note(source_id, sync_from)
             case _:
                 await engine.reconcile_payment(source_id, sync_from)
+    # The customers' ledgers go first, as a new customer's own event would have queued them.
+    for party_id in await engine.pending_voucher_parties():
+        await engine.reconcile_party(party_id, needed=True)
 
 
 async def run_sync_backfill(ctx: TenantContext, sessions: SessionMaker) -> int:
