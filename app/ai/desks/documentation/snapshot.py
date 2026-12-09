@@ -10,8 +10,9 @@ contacts of the forwarder, carrier, supplier and bank.
 
 Facts are flat keys (`req.<code>.due_at`, `finding.<n>.field` ...); per-record lists are capped
 here, oldest first, so the plan stays inside the selector's limits (`MAX_ITEMS`,
-`MAX_CANDIDATES`). Findings come from documents a person or a reader vouched for: they are
-`ai_trusted_input` and carry short codes only (a value that isn't a code is left out).
+`MAX_CANDIDATES`). A finding's value read off a document from outside the company is
+`ai_untrusted_input` (codes only; a value that isn't a code is left out); the check engine's
+output and our records' values are trusted.
 """
 
 from __future__ import annotations
@@ -53,8 +54,10 @@ MAX_REQUIREMENTS = 16
 MAX_FINDINGS = 8
 MAX_INVOICES = 5
 MAX_BANK_SET = 20
-# Events read per invoice to tell whether this desk already handed it to Collections.
-HANDOFF_LOOKBACK = 200
+# Invoices read per page (all are read; the oldest not yet handed over come first).
+INVOICE_PAGE = 200
+# Finding sources that are our own records; any other source is a document read from outside.
+OUR_RECORDS = frozenset({"MASTER", "BOOKING", "LC", "PRESENTATION", "EXPORT_DECL"})
 
 TRANSPORT_CODES = frozenset({"BL", "BL_DRAFT", "SWB", "AWB", "CMR", "CIM"})
 FINAL_DOCUMENT = frozenset(
@@ -225,25 +228,47 @@ async def _transport(
     facts["td.shipped_on"] = fact(shipped, P.PERSON, src)
 
 
+def _draft_finding(source: str, document_id: uuid.UUID | None, draft: uuid.UUID | None) -> bool:
+    """A finding is on the current draft when it names the draft's document; one without a
+    document id falls back to its source (`BL_DRAFT`)."""
+    if document_id is not None:
+        return draft is not None and document_id == draft
+    return source == "BL_DRAFT"
+
+
+def _superseded(source: str, document_id: uuid.UUID | None, draft: uuid.UUID | None) -> bool:
+    """A finding on an earlier draft than the one recorded now: the new draft replaced it."""
+    return source == "BL_DRAFT" and document_id is not None and document_id != draft
+
+
 async def _findings(
     scope: DeskScope,
     shipment: Shipment,
     transport: TransportDocument | None,
     facts: dict[str, Fact],
 ) -> None:
+    """Open findings, oldest first. The check engine and our records are trusted; the value a
+    finding found on a document (a forwarder's BL draft, a received invoice) was read from
+    outside the company, so it is `ai_untrusted_input` and anything it triggers goes to a person
+    (`untrusted_context`)."""
+    draft_doc = transport.draft_document_id if transport else None
     rows = await scope.repo(DiscrepancyRepository).for_shipment(shipment.id)
     open_rows = sorted(
-        (d for d in rows if d.status == DiscrepancyStatus.OPEN.value),
+        (
+            d
+            for d in rows
+            if d.status == DiscrepancyStatus.OPEN.value
+            and not _superseded(
+                (d.subject_source or "").split("#", 1)[0], d.subject_document_id, draft_doc
+            )
+        ),
         key=lambda d: (d.created_at, d.id),
     )[:MAX_FINDINGS]
-    draft_doc = transport.draft_document_id if transport else None
     facts["finding.count"] = fact(len(open_rows), P.DETERMINISTIC, f"shipment:{shipment.id}")
     for n, d in enumerate(open_rows):
         src = f"discrepancy:{d.id}"
         source = (d.subject_source or "").split("#", 1)[0]
-        on_draft = source == "BL_DRAFT" or (
-            draft_doc is not None and d.subject_document_id == draft_doc
-        )
+        on_draft = _draft_finding(source, d.subject_document_id, draft_doc)
         reference: str | None = None
         expected: str | None = None
         found: str | None = None
@@ -254,15 +279,15 @@ async def _findings(
             elif role != "subject" and reference is None:
                 reference = coded(str(s.get("source") or "").split("#", 1)[0])
                 expected = coded(s.get("value"))
-        t = P.AI_TRUSTED_INPUT
-        facts[f"finding.{n}.id"] = fact(str(d.id), t, src)
-        facts[f"finding.{n}.field"] = fact(coded(d.field_key), t, src)
-        facts[f"finding.{n}.rule"] = fact(coded(d.rule_key), t, src)
-        facts[f"finding.{n}.source"] = fact(coded(source), t, src)
-        facts[f"finding.{n}.reference"] = fact(reference, t, src)
-        facts[f"finding.{n}.expected"] = fact(expected, t, src)
-        facts[f"finding.{n}.found"] = fact(found, t, src)
-        facts[f"finding.{n}.on_draft"] = fact(on_draft, t, src)
+        read = P.PERSON if source in OUR_RECORDS else P.AI_UNTRUSTED_INPUT
+        facts[f"finding.{n}.id"] = fact(str(d.id), P.DETERMINISTIC, src)
+        facts[f"finding.{n}.field"] = fact(coded(d.field_key), P.DETERMINISTIC, src)
+        facts[f"finding.{n}.rule"] = fact(coded(d.rule_key), P.DETERMINISTIC, src)
+        facts[f"finding.{n}.source"] = fact(coded(source), P.DETERMINISTIC, src)
+        facts[f"finding.{n}.on_draft"] = fact(on_draft, P.DETERMINISTIC, src)
+        facts[f"finding.{n}.reference"] = fact(reference, P.PERSON, src)
+        facts[f"finding.{n}.expected"] = fact(expected, P.PERSON, src)
+        facts[f"finding.{n}.found"] = fact(found, read, src)
 
 
 async def _lc(
@@ -317,55 +342,63 @@ async def _bank(scope: DeskScope, lc: LetterOfCredit | None) -> uuid.UUID | None
     return drawings[-1].bank_id if drawings else None
 
 
+async def _all_invoices(
+    scope: DeskScope, shipment_id: uuid.UUID, statuses: tuple[str, ...] | None = None
+) -> list[Invoice]:
+    """Every invoice of the shipment, oldest first (the search pages newest first)."""
+    repo = scope.repo(InvoiceRepository)
+    out: list[Invoice] = []
+    cursor: str | None = None
+    while True:
+        rows, cursor = await repo.search(
+            InvoiceFilters(shipment_id=shipment_id, statuses=statuses),
+            cursor=cursor,
+            limit=INVOICE_PAGE,
+        )
+        out += rows
+        if cursor is None or not rows:
+            break
+    return sorted(out, key=lambda i: (i.created_at, i.id))
+
+
 async def _invoices(
     scope: DeskScope,
     shipment: Shipment,
     facts: dict[str, Fact],
     versions: list[RecordVersion],
 ) -> None:
-    issued = [
+    """The oldest invoices not yet handed to Collections (at most `MAX_INVOICES` a turn; the
+    next turn takes the next ones)."""
+    issued = tuple(
         s.value for s in InvoiceStatus if s not in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)
-    ]
-    rows, _ = await scope.repo(InvoiceRepository).search(
-        InvoiceFilters(shipment_id=shipment.id, statuses=tuple(issued)),
-        cursor=None,
-        limit=MAX_INVOICES,
     )
-    invoices: list[Invoice] = sorted(rows, key=lambda i: (i.created_at, i.id))
-    events = scope.repo(EventRepository)
-    facts["invoice.count"] = fact(len(invoices), P.PERSON, f"shipment:{shipment.id}")
-    for n, inv in enumerate(invoices):
+    invoices = await _all_invoices(scope, shipment.id, issued)
+    handed = await scope.repo(EventRepository).subjects_with(
+        HANDOFF_EVENT,
+        SubjectType.INVOICE.value,
+        [i.id for i in invoices],
+        payload={"to_desk": HANDOFF_TARGET, "from_desk": DeskKey.DOCUMENTATION.value},
+    )
+    waiting = [i for i in invoices if i.id not in handed][:MAX_INVOICES]
+    facts["invoice.count"] = fact(len(waiting), P.PERSON, f"shipment:{shipment.id}")
+    facts["invoice.handed"] = fact(len(handed), P.DETERMINISTIC, f"shipment:{shipment.id}")
+    for n, inv in enumerate(waiting):
         src = f"invoice:{inv.id}"
         versions.append(
             RecordVersion(subject_type="invoice", subject_id=inv.id, version=inv.version)
         )
-        feed, _ = await events.feed(
-            subject_type=SubjectType.INVOICE.value,
-            subject_id=inv.id,
-            cursor=None,
-            limit=HANDOFF_LOOKBACK,
-        )
-        handed = any(
-            e.type == HANDOFF_EVENT
-            and e.payload.get("to_desk") == HANDOFF_TARGET
-            and e.payload.get("from_desk") == DeskKey.DOCUMENTATION.value
-            for e in feed
-        )
         facts[f"invoice.{n}.id"] = fact(str(inv.id), P.PERSON, src)
         facts[f"invoice.{n}.ref"] = fact(inv.ref, P.PERSON, src)
-        facts[f"invoice.{n}.handed"] = fact(handed, P.DETERMINISTIC, src)
+        facts[f"invoice.{n}.handed"] = fact(False, P.DETERMINISTIC, src)
 
 
 async def linked_records(scope: DeskScope, case: CaseRef) -> list[tuple[str, uuid.UUID]]:
-    """The shipment's LC and its invoices (their changes wake the case)."""
+    """The shipment's LC and all its invoices (their changes wake the case)."""
     shipment = await scope.repo(ShipmentRepository).get(case.subject_id)
     if shipment is None:
         return []
     out: list[tuple[str, uuid.UUID]] = []
     if shipment.lc_id is not None:
         out.append((SubjectType.LETTER_OF_CREDIT.value, shipment.lc_id))
-    rows, _ = await scope.repo(InvoiceRepository).search(
-        InvoiceFilters(shipment_id=shipment.id), cursor=None, limit=MAX_INVOICES
-    )
-    out += [(SubjectType.INVOICE.value, i.id) for i in rows]
+    out += [(SubjectType.INVOICE.value, i.id) for i in await _all_invoices(scope, shipment.id)]
     return out

@@ -28,7 +28,12 @@ DESK = DocumentationDesk()
 
 def provenance(key: str) -> Provenance:
     if key.startswith("finding."):
-        return Provenance.AI_TRUSTED_INPUT
+        # As the snapshot reads them: a value found on a received document is untrusted.
+        if key.endswith(".found"):
+            return Provenance.AI_UNTRUSTED_INPUT
+        if key.endswith((".reference", ".expected")):
+            return Provenance.PERSON
+        return Provenance.DETERMINISTIC
     if key.startswith("party."):
         return Provenance.MASTER_DATA
     if key.startswith(("req.", "docs.", "lc.presented", "lc.bank_set")):
@@ -219,7 +224,8 @@ def test_correction_item_reads_like_the_finding() -> None:
     [item] = DESK.open_items(snap(**facts), now=NOW)
     assert item.title == "Bill of lading draft v1: HS code differs from the letter of credit"
     assert item.waiting_on == "forwarder"
-    assert item.provenance is Provenance.AI_TRUSTED_INPUT
+    # The value on the forwarder's draft was read from outside the company.
+    assert item.provenance is Provenance.AI_UNTRUSTED_INPUT
 
 
 def test_lc_deadline_is_capped_by_the_expiry() -> None:
@@ -262,3 +268,18 @@ def test_no_deadline_source_means_no_deadline() -> None:
     awaited = {"booking__status": "confirmed", "booking__doc_cutoff": None}
     [draft] = DESK.open_items(snap(**awaited), now=NOW)
     assert draft.deadline is None
+
+
+def test_a_finding_belongs_to_the_draft_it_names() -> None:
+    from app.ai.desks.documentation.snapshot import _draft_finding, _superseded
+
+    v1, v2 = uuid.uuid4(), uuid.uuid4()
+    # The document id decides first: v1's finding is not v2's.
+    assert _draft_finding("BL_DRAFT", v1, v1) is True
+    assert _draft_finding("BL_DRAFT", v1, v2) is False
+    assert _superseded("BL_DRAFT", v1, v2) is True
+    # Without a document id the source decides.
+    assert _draft_finding("BL_DRAFT", None, v2) is True
+    assert _draft_finding("CI", None, v2) is False
+    assert _superseded("BL_DRAFT", None, v2) is False
+    assert _superseded("CI", v1, v2) is False

@@ -27,7 +27,7 @@ from app.ai.desks.documentation.snapshot import (
 )
 from app.core.approval_constants import AUTOMATION_ACTIONS, ActionType, AutomationKey
 from app.core.constants import Channel
-from app.core.desk_constants import MAX_CANDIDATES, MAX_ITEMS
+from app.core.desk_constants import MAX_CANDIDATES, MAX_ITEMS, Provenance
 from app.schemas.approval import ProposalCreate
 from tests.ai.desks.test_documentation_items import (
     BANK,
@@ -182,6 +182,9 @@ def test_correction_request_goes_to_the_forwarders_contact() -> None:
     body = str(p.payload["body"])
     assert "HS code: shows 3907.30, should be 3907.40 as per our letter of credit" in body
     assert "SHP-26-0118" in str(p.payload["subject"])
+    # Triggered by a value read off the forwarder's draft: the runtime flags it
+    # `untrusted_context`, so a person always approves it.
+    assert c.trigger_provenance is Provenance.AI_UNTRUSTED_INPUT
     in_bounds([c])
 
 

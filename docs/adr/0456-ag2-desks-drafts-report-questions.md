@@ -108,26 +108,35 @@ LC (`shipments.lc_id`) and its invoices. Done when the shipment is `closed` or `
 Decisions:
 
 1. **Handoff runs once by facts, not by id.** `desk.handoff` has no dedupe key, so the snapshot
-   reads each invoice's newest 200 events for a `desk.handoff` from this desk to Collections; once
-   there, the item is gone. If one ever falls out of that window, a repeat only wakes Collections'
-   case again. The handoff is an item so it shows on Next steps; with the desk off nobody hands
-   over (Collections picks invoices up on its own).
+   asks `EventRepository.subjects_with` which of the shipment's invoices already have a
+   `desk.handoff` from this desk to Collections (no time window); those drop out. All the
+   shipment's invoices are read; the five oldest not yet handed over are offered per turn, the
+   next ones on the following turn. The handoff is an item so it shows on Next steps; with the
+   desk off nobody hands over (Collections picks invoices up on its own).
 2. **Bank set folded into the presentation window.** The optional `bank_set_ready` item would
    duplicate the `send_document` proposal; the window offers it when every document the LC lists
    has a final current document. The recipient is the bank of the newest drawing under the LC
    (the LC record names its banks only as text); with none, only the task. Attachments are those
    documents (at most 20).
 3. **Certificates are their own code**, not also `required_doc_missing` (no duplicate lines).
-4. **A finding on the draft stops counting once the draft is approved or issued**; a person
-   approved over it, and a re-run checks the issued document.
+4. **Which draft a finding is on.** A finding that names a document is on the draft only when
+   that is the draft recorded now; one without a document id falls back to its source
+   (`BL_DRAFT`). A `BL_DRAFT` finding naming an earlier draft is superseded and dropped (v2
+   replaced v1). A finding on the draft stops counting once the draft is approved or issued; a
+   person approved over it, and a re-run checks the issued document.
 5. **Stale requirements.** Route and party facts recompute requirements in the coordinator
    (`FACT_FIELDS`); the only staleness dev can read is "never computed". Party changes outside
    `FACT_FIELDS` have no timestamp to compare against: follow-up.
 6. **Caps** (in the snapshot, oldest first): 16 missing documents, 8 findings, 5 invoices. A turn
    then has at most 33 items and 50 candidates (limits 40/60).
-7. **Facts.** Findings are `ai_trusted_input` and carry codes only (a value that isn't a short code
-   is dropped); parties and contacts are `master_data`; records are `person`; rule-engine output
-   is `deterministic`. Versions: the shipment, the LC and each invoice.
+7. **Facts (decided: safer for data).** The value a finding found on a document read from
+   outside the company (the forwarder's BL draft PDF, a received invoice) is
+   `ai_untrusted_input`, codes only (a value that isn't a short code is dropped). Items it raises
+   carry that provenance, so the `request_amendment` built from them is flagged
+   `untrusted_context` by the runtime and always goes to a person. The finding itself (check
+   engine output) is `deterministic`; the expected value and its source (master data, booking,
+   LC, export declaration) are our records (`person`). Parties and contacts are `master_data`;
+   records are `person`. Versions: the shipment, the LC and each invoice.
 8. **Reminders and corrections are e-mail** to the party's first contact with an address
    (primary first). The supplier is the shipper of an import shipment only (an export's shipper is
    usually ourselves).

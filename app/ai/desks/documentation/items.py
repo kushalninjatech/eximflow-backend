@@ -211,7 +211,10 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                 names["bl_correction_pending"].format(
                     document=doc, version=v, finding=finding_text(snapshot, on_draft[0])
                 ),
-                [*td_facts, *(f"finding.{i}.field" for i in on_draft)],
+                [
+                    *td_facts,
+                    *(f"finding.{i}.{k}" for i in on_draft for k in ("field", "found")),
+                ],
                 deadline=cutoff,
                 waiting_on="forwarder",
             )
@@ -248,7 +251,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
             "consistency_finding_open",
             fid,
             names["consistency_finding_open"].format(finding=finding_text(snapshot, n)),
-            [f"finding.{n}.field", f"finding.{n}.reference"],
+            [f"finding.{n}.field", f"finding.{n}.reference", f"finding.{n}.found"],
             waiting_on="person",
         )
 

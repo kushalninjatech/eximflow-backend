@@ -7,6 +7,7 @@ Every appended domain event is also published to the live stream once its transa
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -159,6 +160,29 @@ class EventRepository(BaseRepository[DomainEvent]):
             limit=limit,
             descending=True,
         )
+
+    # --- #80 documentation desk
+    async def subjects_with(
+        self,
+        type: str,
+        subject_type: str,
+        subject_ids: Sequence[uuid.UUID],
+        *,
+        payload: Mapping[str, str],
+    ) -> set[uuid.UUID]:
+        """Which of these records have an event of `type` whose payload has these values
+        (e.g. a desk handoff to Collections), however old."""
+        if not subject_ids:
+            return set()
+        stmt = select(DomainEvent.subject_id).where(
+            DomainEvent.type == type,
+            DomainEvent.subject_type == subject_type,
+            DomainEvent.subject_id.in_(list(subject_ids)),
+            *(DomainEvent.payload[k].astext == v for k, v in payload.items()),
+        )
+        return {i for i in (await self.db.execute(stmt.distinct())).scalars() if i is not None}
+
+    # --- end #80
 
 
 def _json(payload: dict[str, Any]) -> dict[str, JsonValue]:

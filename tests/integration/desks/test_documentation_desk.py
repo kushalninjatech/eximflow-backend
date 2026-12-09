@@ -174,11 +174,17 @@ async def forwarder_with_contact(client: httpx.AsyncClient, ws: Workspace) -> tu
     return str(party["id"]), str(contact["id"])
 
 
-async def upload(client: httpx.AsyncClient, ws: Workspace, sid: str, code: str) -> str:
+async def upload(
+    client: httpx.AsyncClient, ws: Workspace, sid: str, code: str, replaces: str | None = None
+) -> str:
+    """Upload a document (`replaces`: as the next version of that one)."""
     tag = f"{code} {uuid.uuid4().hex}".encode()
+    data = {"shipment_id": sid, "document_type_code": code}
+    if replaces:
+        data["replaces_document_id"] = replaces
     r = await client.post(
         f"{API}/documents",
-        data={"shipment_id": sid, "document_type_code": code},
+        data=data,
         # Distinct bytes per upload: the same file again is the same document (200, not 201).
         files={"file": (f"{code}.pdf", b"%PDF-1.4\n% synthetic " + tag + b"\n%%EOF")},
         headers=ws.headers(),
@@ -255,13 +261,19 @@ async def test_ac3_bl_correction_flow(
             f"{API}/check-runs",
             json={
                 "shipment_id": sid,
-                "fields": {"goods.hs_code": {"MASTER": "3907.40", "BL_DRAFT": "3907.30"}},
+                "fields": {
+                    "goods.hs_code": {
+                        "MASTER": "3907.40",
+                        "BL_DRAFT": {"value": "3907.30", "document_id": v1},
+                    }
+                },
                 "documents": ["MASTER", "BL_DRAFT"],
             },
             headers=ws.headers(),
         )
     )
-    assert any(d["subject_source"] == "BL_DRAFT" for d in run["discrepancies"])
+    [finding] = [d for d in run["discrepancies"] if d["subject_source"] == "BL_DRAFT"]
+    assert finding["subject_document_id"] == v1
 
     items = {i["key"]: i for i in (await steps(client, ws, sid))["items"]}
     correction = items["bl_correction_pending:v1"]
@@ -287,16 +299,23 @@ async def test_ac3_bl_correction_flow(
     assert approval.recipient_party_id == uuid.UUID(fwd)
     assert [str(c) for c in approval.recipient_contact_ids] == [contact]
     assert "3907.40" in str(approval.payload["body"])
+    # The value it corrects was read off the forwarder's draft: a person always approves it.
+    assert "untrusted_context" in approval.risk_flags
     shown = {i["key"]: i for i in (await steps(client, ws, sid))["items"]}
     assert shown["bl_correction_pending:v1"]["approval_id"] == str(approval.id)
 
-    # BL v2 recorded, approved and issued: the correction drops, the presentation window opens.
-    v2 = await upload(client, ws, sid, "BL_DRAFT")
+    # BL v2 recorded as a draft: v1's finding no longer applies; v2 is to check.
+    v2 = await upload(client, ws, sid, "BL_DRAFT", replaces=v1)
     await ok(
         await client.patch(
             f"{URL}/{sid}/{TD}/{td}", json={"draft_document_id": v2}, headers=ws.headers()
         )
     )
+    drafted = {i["key"] for i in (await steps(client, ws, sid))["items"]}
+    assert "bl_draft_to_check:v2" in drafted
+    assert not any(k.startswith("bl_correction_pending") for k in drafted)
+    assert f"consistency_finding_open:{finding['id']}" not in drafted
+    # Approved and issued: the presentation window opens.
     shipped = (T0 - timedelta(days=1)).date()
     await issue_bl(client, ws, sid, td, shipped)
     keys = {i["key"]: i for i in (await steps(client, ws, sid))["items"]}
@@ -308,6 +327,40 @@ async def test_ac3_bl_correction_flow(
     assert datetime.fromisoformat(window["deadline"]) == datetime.combine(last, time(0), UTC)
     outcome = await doc_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
     assert outcome.status is not None
+
+
+async def test_ac4_handoff_oldest_invoices_first(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    doc_runtime: DeskRuntime,
+    fake_llm: FakeLLMProvider,
+) -> None:
+    """Six invoices: the five oldest are handed over first, the sixth on the next turn."""
+    fake_llm.push(TASK, *(prefer("Hand invoice") for _ in range(3)))
+    cust = await customer(client, ws)
+    sid = await booked(client, ws, customer_id=cust)
+    invoices = []
+    for _ in range(6):
+        so = await sales_order(client, ws, cust)
+        invoices.append(str((await invoice(client, ws, so["id"], shipment_id=sid))["id"]))
+    case_id = await open_case(ws, sid)
+    td = await record_bl(client, ws, sid)
+    await issue_bl(client, ws, sid, td, T0.date())
+
+    async def handed() -> list[str]:
+        async with tenant_session(system(ws), ws.sessions) as s:
+            stmt = select(DomainEvent.subject_id).where(DomainEvent.type == "desk.handoff")
+            return [str(i) for i in (await s.execute(stmt)).scalars()]
+
+    await doc_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
+    assert sorted(await handed()) == sorted(invoices[:5])
+    await doc_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
+    assert sorted(await handed()) == sorted(invoices)
+    await doc_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
+    assert len(await handed()) == 6
+    async with tenant_session(system(ws), ws.sessions) as s:
+        links = await DeskRepositories.on(s).links.for_case(case_id)
+    assert {str(link.subject_id) for link in links} >= set(invoices)
 
 
 async def test_ac4_handoff_to_collections(
