@@ -14,7 +14,8 @@ didn't know (`tests/integration/documents/test_rule_pack_document_types.py`):
   UFLPA forced-labour presumption.
 
 Both are received, never generated (`we_generate = false`), so the generated-document CHECK lists
-(see 0441) are not extended. No expected fields: neither has a field the canonical registry holds.
+(see 0441) are not extended. Expected fields are canonical keys only (`document.date`,
+`goods.description`, plus `goods.hs_code` for CBAM): every type must name at least one.
 
 Reversible: the downgrade retypes every tenant's stored documents of these types to `OTHER` (as
 0585 and 0072 do: the files and the records pointing at them stay), then removes exactly these
@@ -40,12 +41,14 @@ INSERT INTO document_types
    pack_code, description, sort_order, is_active)
 VALUES
   ('CBAM_EMISSIONS', 'CBAM embedded-emissions data', 'regulatory', 'supplier', false,
-   ARRAY['export', 'import']::varchar[], ARRAY[]::varchar[], '_global',
+   ARRAY['export', 'import']::varchar[],
+   ARRAY['document.date', 'goods.description', 'goods.hs_code']::varchar[], '_global',
    'The producing installation''s data on the emissions embedded in CBAM goods, for the EU '
    'importer''s CBAM declaration',
    362, true),
   ('UFLPA_TRACE', 'UFLPA supply-chain tracing evidence', 'regulatory', 'supplier', false,
-   ARRAY['export', 'import']::varchar[], ARRAY[]::varchar[], '_global',
+   ARRAY['export', 'import']::varchar[],
+   ARRAY['document.date', 'goods.description']::varchar[], '_global',
    'Supply-chain tracing documents showing where the goods and their inputs were made, to rebut '
    'the UFLPA forced-labour presumption at US entry',
    363, true)
