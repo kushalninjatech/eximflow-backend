@@ -3791,6 +3791,19 @@ items:
       - {path: app/packs/in_/facts.py, text: "the IRP 30-day reporting limit"}
   # --- end #346
 
+  # --- #350 import lc presentations
+  - id: GLOBAL-UCP600-WAIVER-PERIOD
+    country: global
+    topic: UCP 600 examination period and applicant waivers
+    assumed: The issuing bank has at most five banking days after presentation to examine documents (art. 14(b)); asking the applicant for a waiver does not extend it (art. 16(b)); a refusal is one notice listing every discrepancy (art. 16(c)-(d)). So the bank's waiver deadline to the applicant is only what the bank states, and EximFlow never computes it.
+    used_in: Import LC presentations received (ADR 0397 §9) — the decision deadline reminder.
+    why: A wrong reading would remind the importer too late and the bank would refuse or pay without the waiver.
+    source: ICC Uniform Customs and Practice for Documentary Credits, UCP 600 (ICC Publication No. 600), arts. 14(b) and 16(b)-(d).
+    expert: banker
+    anchors:
+      - {path: docs/adr/0397-*.md, text: "the waiver period and refusal-notice"}
+  # --- end #350
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}

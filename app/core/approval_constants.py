@@ -179,6 +179,8 @@ class ActionType(StrEnum):
     # --- #332 drives: copy a shipment's final documents to the workspace's own cloud drive
     # (ADR 0418). Data leaves EximFlow, so it goes through Approvals and the outbox.
     SAVE_TO_DRIVE = "save_to_drive"
+    # --- #350 import lc presentations: waiving discrepancies commits payment (ADR 0397 §9).
+    ACCEPT_LC_DISCREPANCIES = "accept_lc_discrepancies"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -193,6 +195,8 @@ NEVER_AUTOMATIC: Final = frozenset(
         ActionType.ADOPT_RULE,
         # --- #349 import lc
         ActionType.SUBMIT_LC_APPLICATION,
+        # --- #350 import lc presentations
+        ActionType.ACCEPT_LC_DISCREPANCIES,
     }
 )
 
@@ -285,6 +289,14 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         ),
         # --- #332 drives: carried out by the drive sender (`approval.save_to_drive` outbox kind).
         _spec(ActionType.SAVE_TO_DRIVE, sends=False),
+        # --- #350 import lc presentations: applied to the presentation when approved.
+        _spec(
+            ActionType.ACCEPT_LC_DISCREPANCIES,
+            sends=False,
+            money=True,
+            decision=True,
+            internal=True,
+        ),
     )
 }
 
@@ -322,6 +334,8 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
             ActionType.GOVERNMENT_FILING,
             # --- #349 import lc: a finance person submits an LC application (ADR 0397).
             ActionType.SUBMIT_LC_APPLICATION,
+            # --- #350 import lc presentations: waiving discrepant documents (ADR 0397 §9).
+            ActionType.ACCEPT_LC_DISCREPANCIES,
         }
     ),
     # The four desks (ADR 0210 §4.1, ADR 0456). A government filing is always a proposal a person

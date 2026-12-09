@@ -101,6 +101,11 @@ def _init_process(**_: Any) -> None:
 
     install_drive_sync()
     # --- end #332
+    # --- #350 import lc presentations: paid / reverted by the payment's own events (ADR 0397)
+    from app.services.lc_presentation_hooks import install as install_lc_presentations
+
+    install_lc_presentations()
+    # --- end #350
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
