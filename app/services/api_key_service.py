@@ -52,7 +52,7 @@ from app.schemas.platform_access import (
     ApiKeyUpdate,
     ApiScopeRead,
 )
-from app.services.auth_service import membership_access
+from app.services.auth_service import member_entities, membership_access
 
 SUBJECT = "api_key"
 
@@ -324,6 +324,13 @@ class ApiKeyService:
                     copy.PLATFORM_ACCESS["role_wider_than_you"],
                     details={"code": "role_wider_than_you"},
                 )
+            if current.entity_ids is not None:
+                theirs, _ = await member_entities(self._keys.db, holder.membership)
+                if theirs is None or not theirs <= current.entity_ids:
+                    raise PermissionDeniedError(
+                        copy.PLATFORM_ACCESS["entity_wider_than_you"],
+                        details={"code": "entity_wider_than_you"},
+                    )
         return holder
 
     def _read(self, key: ApiKey, holder: KeyHolder | None, now: datetime) -> ApiKeyRead:

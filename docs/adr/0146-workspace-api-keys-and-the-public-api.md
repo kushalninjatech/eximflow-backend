@@ -65,3 +65,10 @@ second design would double the attack surface to review.
   one exists, is flagged, and that writes need write scopes).
 - The request log is one insert per key request; volume is bounded by the rate limit and the
   retention. If it grows, monthly partitioning (ADR 0006) is the next step.
+- **Legal entities (#617).** A key carries its member's legal-entity limits (ADR 0130 §3) through
+  the same rule as a session (`member_entities` in `auth_service.py`), read live from
+  `membership_entities` at every request, so narrowing a member narrows their keys at once.
+  `X-Entity-Id` is honoured as for a session (403 `entity_forbidden` outside the member's
+  entities), raised after the key's own checks and its request-log row; a manager limited to some
+  entities can't create, update or rotate a key for a member who works in more entities (403
+  `entity_wider_than_you`).

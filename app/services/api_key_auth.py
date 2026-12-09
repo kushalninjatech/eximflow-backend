@@ -12,11 +12,14 @@ key's rate limit (429). Every one of these outcomes is written to the key's requ
 audit of key use), in that same transaction; refused requests are logged before they are refused.
 
 The key acts for its member: the request's principal is that member with permissions narrowed to
-the key's scopes and the member's own field policy (hidden fields never shrink through a key).
+the key's scopes and the member's own field policy (hidden fields never shrink through a key),
+and the member's legal entities, read at each request (ADR 0130 §3; `X-Entity-Id` is honoured as
+for a session, refused only after the key's own checks and its request-log row).
 """
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 
 from app.clients.ratelimit.base import RateLimiter, RateLimiterUnavailableError
@@ -40,6 +43,7 @@ from app.core.platform_constants import (
 )
 from app.core.public_api import required_scope
 from app.core.tenancy import TenantContext
+from app.db.entities import EntityForbiddenError
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.platform_access import ApiKey, ApiKeyRequest
 from app.repositories.identity import TenantRepository
@@ -49,7 +53,7 @@ from app.repositories.platform_access import (
     CustomRoleRepository,
 )
 from app.schemas.auth import CurrentUser
-from app.services.auth_service import membership_access
+from app.services.auth_service import member_entities, membership_access
 
 log = get_logger("api_keys")
 
@@ -87,7 +91,9 @@ class ApiKeyAuthenticator:
         self._limiter = limiter
         self._rates = rates
 
-    async def authenticate(self, token: str, request: KeyRequest) -> CurrentUser:
+    async def authenticate(
+        self, token: str, request: KeyRequest, *, entity_id: uuid.UUID | None = None
+    ) -> CurrentUser:
         parsed = api_keys.parse(token)
         if parsed is None:
             raise UnauthorizedError(copy.PLATFORM_ACCESS["key_unauthorized"])
@@ -99,6 +105,7 @@ class ApiKeyAuthenticator:
         ctx = TenantContext(tenant_id=tenant.id, actor_type=ActorType.SYSTEM)
         now = clock.now()
         refusal: AppError | None = None
+        entity_refusal: EntityForbiddenError | None = None
         async with tenant_session(ctx, self._sessions) as s:
             keys = ApiKeyRepository(s)
             key = await keys.by_key_id(parsed.key_id)
@@ -120,6 +127,14 @@ class ApiKeyAuthenticator:
             member_policy, custom_name = await membership_access(
                 CustomRoleRepository(s), holder.membership
             )
+            try:
+                entity_scope, working_entity = await member_entities(
+                    s, holder.membership, entity_id
+                )
+            except EntityForbiddenError as exc:
+                # Raised after the block: raising here would roll back the request-log row.
+                entity_refusal = exc
+                entity_scope, working_entity = frozenset(), None
             scopes = key_scopes(key)
             outcome, refusal = await self._check(key, scopes, request)
             await ApiKeyRequestRepository(s).log(
@@ -149,6 +164,8 @@ class ApiKeyAuthenticator:
                 custom_role_name=custom_name,
                 hidden_fields=policy.hidden,
                 api_key_id=key.id,
+                entity_ids=entity_scope,
+                entity_id=working_entity,
             )
         if refusal is not None:
             log.info(
@@ -158,6 +175,8 @@ class ApiKeyAuthenticator:
                 operation=request.operation,
             )
             raise refusal
+        if entity_refusal is not None:
+            raise entity_refusal
         return principal
 
     async def _check(

@@ -535,6 +535,7 @@ async def _api_key_principal(
                 ip=client_ip(request),
                 request_id=rid if isinstance(rid, str) else None,
             ),
+            entity_id=_entity_header(request),
         )
     except UnauthorizedError:
         await record_auth_failure(request, limiter)
