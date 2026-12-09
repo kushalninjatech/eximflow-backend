@@ -1,7 +1,7 @@
 """platform holds: EximFlow can put a workspace on hold (ADR 0704)
 
 Revision ID: 0707
-Revises: 0701
+Revises: 0736
 Create Date: 2026-12-09
 
 Written by hand (ticket #714).
@@ -29,7 +29,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0707"
-down_revision: str | None = "0701"
+down_revision: str | None = "0736"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
