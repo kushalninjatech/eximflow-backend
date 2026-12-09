@@ -16,7 +16,7 @@ No repo-wide exploration: no `ls -R`, no broad greps, no reading files the ticke
 
 ## Build
 - Work only in the worktree/branch the dispatch gives (`t/<n>-<slug>` from `dev`). Edit only *Owns* files plus one marked block per append-only file.
-- Run only the ticket's verification commands and the tests you touched, each piped through `| tail -60`. Never the full suite. Docker tests only via `scripts/agents/docker-gate.sh`.
+- Run only the ticket's verification commands and the tests you touched, each piped through `| tail -60`. Never the full suite. Docker tests run on GitHub's runners, never on the Mac: commit, then `scripts/agents/cloud-gate.sh <the ticket's test paths and -k>` (lint, types, boundaries, generated-file checks, tests/scripts, RLS, migrations, then your tests; paste its PASSED/FAILED line and run URL). Hermetic tests may still run locally.
 - Commit in small commits; messages end with the Co-Authored-By line.
 
 ## Finish
