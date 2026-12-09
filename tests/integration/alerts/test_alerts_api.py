@@ -24,7 +24,8 @@ from app.repositories.entity import LegalEntityRepository
 from tests.integration.buying.support import Masters, masters, opening_lot, warehouse
 from tests.integration.buying.support import sales_order as stock_order
 from tests.integration.conftest import Workspace
-from tests.integration.payments.support import customer, invoice, ok, sales_order
+from tests.integration.payments.money_support import allocate
+from tests.integration.payments.support import customer, invoice, ok, payment, sales_order
 from tests.integration.platform_access.support import create_role, member_with_role
 from tests.integration.test_query_counts import counting
 
@@ -79,14 +80,20 @@ async def _uid(client: httpx.AsyncClient, headers: dict[str, str]) -> str:
 
 
 async def _registration(
-    ws: Workspace, valid_to: date, number: str = "0123456789", type_code: str = "IEC"
+    ws: Workspace,
+    valid_to: date,
+    number: str = "0123456789",
+    type_code: str = "IEC",
+    entity_id: str | None = None,
 ) -> str:
     """A registration of the default entity, straight into the table (no reminder timers)."""
     async with tenant_session(_ctx(ws), ws.sessions) as s:
-        entity = await LegalEntityRepository(s).default()
+        entity_uuid = (
+            uuid.UUID(entity_id) if entity_id else (await LegalEntityRepository(s).default()).id
+        )
         reg = CompanyRegistration(
             tenant_id=ws.tenant_id,
-            entity_id=entity.id,
+            entity_id=entity_uuid,
             country="IN",
             type_code=type_code,
             number=number,
@@ -254,8 +261,20 @@ async def test_the_edges_of_the_four_kinds(client: httpx.AsyncClient, ws: Worksp
     )
     assert by_key[reg_key(soon_reg)]["severity"] == "info"
     assert reg_key(far_reg) not in by_key
-    # No proceeds in this workspace: not an error, no items.
-    assert not [k for k in by_key if k.startswith("proceeds")]
+    # A paid invoice whose realisation record is still open past its deadline: a "realisation"
+    # subject linking to the realisation list.
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    paid = await invoice(client, ws, so["id"], amount="50.00", issue_date="2025-02-01")
+    p = await payment(client, ws, "50.00", value_date="2025-03-01", payer_party_id=cust)
+    await allocate(client, ws, p["id"], paid["id"], "50.00")
+    items = (await feed(client, ws.headers()))["items"]
+    [record] = [i for i in items if i["subject"]["type"] == "realisation"]
+    assert record["kind"] == "proceeds_deadline_passed"
+    assert record["key"].startswith("proceeds_deadline_passed:realisation:")
+    assert record["subject"]["href"] == "/payments/realisation"
+    assert record["due_on"] == "2025-11-01"
+    assert record["amount"] == {"currency": "USD", "amount": "50.0000"}
 
 
 # ---------------------------------------------------------------- AC2
@@ -421,6 +440,20 @@ async def test_ac3_snooze_hides_until_it_passes(client: httpx.AsyncClient, ws: W
     assert events[0][2]["permission"] == "trade:read"
     states = await _rows(ws, "SELECT count(*) FROM alert_states")
     assert states[0][0] == 1  # one row per key
+
+
+async def test_unsnoozing_a_lapsed_snooze_is_a_no_op(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await _world(client, ws)
+    url = f"{ALERTS}/{w.keys['lot']}/snooze"
+    ok(await client.post(url, json={"days": 1}, headers=ws.headers()))
+    sql = "SELECT count(*) FROM audit_log WHERE subject_type = 'alert_state'"
+    ev = "SELECT count(*) FROM domain_events WHERE type = 'alert.unsnoozed'"
+    with clock.frozen_at(NOW + timedelta(days=2)):
+        assert ok(await client.delete(url, headers=ws.headers()))["key"] == w.keys["lot"]
+    assert (await _rows(ws, sql))[0][0] == 1  # only the snooze
+    assert (await _rows(ws, ev))[0][0] == 0
 
 
 async def test_snooze_range_and_bad_input(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -730,6 +763,9 @@ async def test_ac6_other_workspace_and_entity_are_404(
             "invoice": key("proceeds_deadline_passed", "invoice", inv["id"]),
             "lot": key("lot_expiring_unallocated", "lot", lot["id"]),
         }
+    # Entity B also holds a registration expiring inside the 60-day window.
+    reg_b = await _registration(ws, days(20), "ENTITYB001", entity_id=b)
+    keys["b"]["registration"] = key("registration_expiring", "company_registration", reg_b)
 
     owner = ws.headers()
     everything = {i["key"] for i in (await feed(client, owner))["items"]}
@@ -740,6 +776,7 @@ async def test_ac6_other_workspace_and_entity_are_404(
     seen_a = await feed(client, member_a)
     assert {i["key"] for i in seen_a["items"]} == set(keys["a"].values())
     assert seen_a["counts"]["total"] == 2
+    assert keys["b"]["registration"] not in {i["key"] for i in seen_a["items"]}
     assert {i["key"] for i in (await feed(client, member_b))["items"]} == set(keys["b"].values())
     assert ok(await client.get(f"{ALERTS}/count", headers=member_a))["total"] == 2
 

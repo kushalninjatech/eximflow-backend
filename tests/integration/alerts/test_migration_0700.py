@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.core.alert_constants import AlertKind
 from tests.integration.test_migrations import ROOT, empty_db
 
 __all__ = ["empty_db"]
@@ -94,6 +95,16 @@ def _allowed(url: str) -> set[str]:
     return set(re.findall(r"'([^']+)'", str(definition)))
 
 
+def _set_kinds(url: str, values: list[str]) -> None:
+    allowed = ", ".join(f"'{v}'" for v in values)
+    _query(url, "ALTER TABLE notifications DROP CONSTRAINT ck_notifications_kind_valid")
+    _query(
+        url,
+        "ALTER TABLE notifications ADD CONSTRAINT ck_notifications_kind_valid"
+        f" CHECK (kind IN ({allowed}))",
+    )
+
+
 def _has_table(url: str) -> bool:
     return bool(_query(url, "SELECT 1 FROM pg_tables WHERE tablename = :t", t=TABLE))
 
@@ -126,9 +137,7 @@ def test_round_trip(empty_db: Config) -> None:
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
         " WHERE conname = 'ck_alert_states_kind_valid'",
     )
-    assert {"proceeds_deadline_passed", "incentive_unclaimed", "scrip_expiring"} <= set(
-        re.findall(r"'([^']+)'", str(kind_check))
-    )
+    assert set(re.findall(r"'([^']+)'", str(kind_check))) == {k.value for k in AlertKind}
     [(unique,)] = _query(
         url, "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_alert_states_tenant_key'"
     )
@@ -182,9 +191,14 @@ def test_round_trip(empty_db: Config) -> None:
         kind=KIND,
     )
 
+    # A value another migration adds after 0700 must survive the downgrade's shrink.
+    dummy = "zz_later_kind"
+    _set_kinds(url, [*sorted(_allowed(url)), dummy])
+
     command.downgrade(empty_db, PARENT)
     assert not _has_table(url)
-    assert _allowed(url) == before
+    assert _allowed(url) == before | {dummy}
+    _set_kinds(url, sorted(before))
     # The downgrade deleted the alert_assigned notification (it could not stay under the old CHECK).
     assert not _query(
         url, "SELECT 1 FROM notifications WHERE id = :i", i=notification_id, _tenant=tenant

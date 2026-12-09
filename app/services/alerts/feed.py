@@ -194,7 +194,7 @@ class AlertFeedService:
         actx = await self._context()
         live = await self._writable(key, actx)
         row = live.state
-        if row is None or row.snoozed_until is None:
+        if row is None or row.snoozed_until is None or row.snoozed_until <= actx.now:
             return (await self._items([live], actx))[0]  # nothing to undo
         row = await self._row(live)
         previous = row.snoozed_until
