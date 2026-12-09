@@ -53,6 +53,7 @@ dependencies = [
     "timezonefinder==9.2.0",
     "pywebpush==2.5.0",
     "pyhanko==0.38.2",
+    "idna>=3.7",
 ]
 
 [build-system]
