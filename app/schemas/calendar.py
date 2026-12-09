@@ -6,13 +6,19 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from app.models.calendar import HolidayOverrideKind
 from app.schemas.common import CountryCode
 
+
+def _upper(value: object) -> object:
+    return value.strip().upper() if isinstance(value, str) else value
+
+
+# `NIR` and `GB-NIR` are both accepted; the service stores `GB-NIR`.
 Subdivision = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z0-9-]{1,6}$")
+    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9-]{1,6}$")
 ]
 
 
