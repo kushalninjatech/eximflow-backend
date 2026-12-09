@@ -157,3 +157,31 @@ async def test_other_workspace_request_404(
     assert (await _post(client, other_ws)).status_code == 201
     status = (await client.get("/api/v1/billing/credits/status", headers=other_ws.headers())).json()
     assert status["open_request"]["id"] != mine["id"]
+
+
+async def test_concurrent_request_race_409(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open-request pre-check misses (a concurrent request committed in between): the
+    partial unique index answers, the savepoint rolls back and the request still ends in a 409
+    with the open request's reference."""
+    from app.repositories.ai_credit_reads import AICreditReadRepository
+
+    await grant(ws, 10)
+    first = (await _post(client, ws)).json()
+    real = AICreditReadRepository.open_request
+    calls = 0
+
+    async def miss_once(self: AICreditReadRepository) -> Any:
+        nonlocal calls
+        calls += 1
+        return None if calls == 2 else await real(self)
+
+    monkeypatch.setattr(AICreditReadRepository, "open_request", miss_once)
+    r = await _post(client, ws, "Racing request")
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "credit_request_open"
+    assert r.json()["details"]["reference"] == first["reference"]
+    assert calls >= 3  # the pre-check, then the lookup after the unique violation
+    assert len(await _rows(ws, "SELECT 1 FROM ai_credit_requests")) == 1
+    assert len(await _rows(ws, "SELECT 1 FROM outbox WHERE kind = :k", k=SUPPORT_EMAIL_KIND)) == 1

@@ -126,8 +126,9 @@ class AICreditReadRepository:
             async with self.db.begin_nested():
                 self.db.add(row)
                 await self.db.flush()
-        except IntegrityError:
-            self.db.expunge(row)
+        except IntegrityError as exc:
+            if "uq_ai_credit_requests_open" not in str(exc.orig):
+                raise
             return None
         await self.db.refresh(row)
         return row

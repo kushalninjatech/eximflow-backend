@@ -134,7 +134,11 @@ class CreditAccountService:
         if account is not None:
             since = account.cycle_started_at
             for m in await self._reads.usage_by_meter(since):
+                used += m.credits
+                unfunded += m.unfunded
                 if m.key is None:
+                    # Usage entries always carry a meter; if one ever does not, it still counts
+                    # in the totals (and shows under "other" by feature), just not by meter.
                     continue
                 meter = Meter(m.key)
                 spec = METERS[meter]
@@ -148,8 +152,6 @@ class CreditAccountService:
                         credits=m.credits,
                     )
                 )
-                used += m.credits
-                unfunded += m.unfunded
             totals: dict[str, Decimal] = {}
             for f in await self._reads.usage_by_feature(since):
                 key = f.key or OTHER_FEATURE

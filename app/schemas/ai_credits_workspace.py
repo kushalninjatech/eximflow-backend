@@ -30,7 +30,7 @@ class CreditStatusRead(BaseModel):
     cycle_credited: Decimal | None
     open_request: CreditRequestSummary | None
     # True when running out of credits stops the AI. Always false until the credit policy
-    # (#709) sets it; the banners for "low" and "paused" show only when it is true.
+    # (#741) sets it; the banners for "low" and "paused" show only when it is true.
     pauses_at_zero: bool = False
 
 
