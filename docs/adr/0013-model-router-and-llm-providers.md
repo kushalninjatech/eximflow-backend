@@ -221,21 +221,28 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    `eximflow.ai.escalations` (`{run}`, attributes `task`, `reason`) counts one per escalation run.
 6. **Tasks moved** (tier `fast`, `gemini-3.5-flash-lite`, then `gpt-6-luna`, then
    `claude-haiku-5-5`; ceiling old -> new; the escalation keeps the old frontier ceiling):
-   `hs_suggest` 0.30 -> 0.05 (escalate below 0.6, any weak, `suggestion` required). The two vision
-   tasks are **not switched yet** (decided: `form_draft_vision` 1.00 -> 0.15,
-   `document_fields_vision` 2.00 -> 0.20, both 0.7 / 2 weak). For `form_draft_vision`, the live
-   recording was rejected by Google (HTTP 400, "the specified schema produces a constraint that
-   has too many states for serving": the narrowed `FormDraft` schema is too complex for Gemini's
-   constrained decoding). It stays on the frontier tier until the Google adapter sends a schema
-   Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
-   `gpt-6.2-astra`), `purser_planner` and `purser_chat` (tool use, Claude only), and every other
+   `hs_suggest` 0.30 -> 0.05 (escalate below 0.6, any weak, `suggestion` required), and since
+   #625 `form_draft_vision` 1.00 -> 0.15 (escalate below 0.7 or more than 2 weak, escalation
+   ceiling 1.00). `document_fields_vision` is **not switched yet** (decided: 2.00 -> 0.20, 0.7 /
+   2 weak); it waits for its own gate evidence. History: the first live recording of
+   `form_draft_vision` (#615) was rejected by Google (HTTP 400, "the specified schema produces a
+   constraint that has too many states for serving"): Gemini compiles the response schema into a
+   state machine, and array counts (`maxItems` repeats the item schema per position), long enums,
+   numeric bounds and `anyOf` branches all add states. #625 fixed it in the Google adapter only:
+   it sends a structure-only schema (`decoding_json_schema`: objects, `required`, `items`,
+   `$defs`/`$ref`, types, descriptions, enums of at most 16 values plus null; longer ones become a
+   description hint) and every dropped bound is still validated client-side by the Pydantic
+   model, so an over-long answer fails validation and takes the retry and escalation path.
+   Re-recorded on the 60 synthetic scans: 60/60 answered, high-confidence precision 1.0,
+   evidence found 1.0, 0 prices or accounts from the source, about USD 0.22 for all 60 scans.
+   Left alone: `document_fields_second_opinion` (it must stay cross-vendor, `gpt-6.2-astra`), `purser_planner` and `purser_chat` (tool use, Claude only), and every other
    task.
 7. **Gates.** `form_draft_vision`: the recorded gate in `evals/suites/low_cost/` (60 synthetic
    scans, answers recorded from the primary, graded offline against the `form_drafts` bars of
    `evals/gates.yaml`; a model, prompt or sample change fails the replay test until re-recorded).
    `evals/` is outside `testpaths`, so the normal suite runs the replay through
-   `tests/evals/test_low_cost_replay.py`: it is skipped while `form_draft_vision` has no
-   `escalation` block, and once the switch lands it fails unless a recording matching today's
+   `tests/evals/test_low_cost_replay.py`: it was skipped while `form_draft_vision` had no
+   `escalation` block; since the switch (#625) it fails unless a recording matching today's
    model, prompt and samples meets the bars (a missing recording fails, it is not skipped).
    `hs_suggest`: gated by #97 (`hs_suggestions`, `top3_accuracy >= 0.9`) before its caller ships;
    its switch is inert until then. `document_fields_vision`: the `document_reading` nightly (#63);

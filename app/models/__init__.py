@@ -758,3 +758,58 @@ __all__ += [
     "VoiceNoteProposal",
 ]
 # --- end #108
+
+
+# --- #350 import lc presentations
+from app.models.lc_presentation_received import LCPresentationReceived  # noqa: E402
+
+__all__ += ["LCPresentationReceived"]
+# --- end #350
+
+# --- #618 entity links
+from app.models import entity_links as _entity_links  # noqa: E402, F401
+
+# --- end #618
+# --- #138 AG4 wave base (ADR 0268)
+from app.models.external_systems import (  # noqa: E402
+    A2ATask,
+    ExternalCallLog,
+    McpClientGrant,
+    PartnerConnection,
+    PartyAgentEndpoint,
+)
+
+__all__ += [
+    "A2ATask",
+    "ExternalCallLog",
+    "McpClientGrant",
+    "PartnerConnection",
+    "PartyAgentEndpoint",
+]
+# --- end #138
+# --- #339 government files
+from app.models.gov_file import GovFileRun  # noqa: E402
+
+__all__ += ["GovFileRun"]
+# --- end #339
+# --- #168 platform operators (ADR 0269)
+from app.models.platform_ops import (  # noqa: E402
+    OpsAudit,
+    PackChangeProposal,
+    PackUpdate,
+    PlatformOperator,
+    PublishedAIMetric,
+    RegSnapshot,
+    RegSource,
+)
+
+__all__ += [
+    "OpsAudit",
+    "PackChangeProposal",
+    "PackUpdate",
+    "PlatformOperator",
+    "PublishedAIMetric",
+    "RegSnapshot",
+    "RegSource",
+]
+# --- end #168

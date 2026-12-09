@@ -27,6 +27,7 @@ from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.localization import use_member_language
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import STAFF_ORG_NOT_A_WORKSPACE_CODE
 from app.core.tenancy import TenantContext
 from app.db.entities import EntityForbiddenError
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
@@ -38,6 +39,7 @@ from app.repositories.platform_access import CustomRoleRepository
 from app.repositories.screening import SignupScreeningRepository
 from app.schemas.auth import CurrentUser
 from app.services.clerk_sync_service import ensure_membership, ensure_user, full_name
+from app.services.platform_ops_service import staff_org_id
 
 log = get_logger("auth")
 
@@ -63,6 +65,25 @@ async def membership_access(
     if custom is None or custom.archived_at is not None:
         return member_policy(role, None, custom_assigned=True), None
     return member_policy(role, (custom.permissions, custom.hidden_fields)), custom.name
+
+
+async def member_entities(
+    s: DbSession, membership: Membership, chosen: uuid.UUID | None = None
+) -> tuple[frozenset[uuid.UUID] | None, uuid.UUID | None]:
+    """A member's legal entities (None: every entity) and the entity they work in: `chosen`
+    (`X-Entity-Id`, must be live and theirs, else EntityForbiddenError) or, for a restricted
+    member, their home entity (ADR 0130 §3). Call inside the tenant's transaction."""
+    role = Role(membership.role)
+    limited, live_entities = await MembershipEntityRepository(s).scope_of(membership.id)
+    scope = frozenset(limited) if limited and role is not Role.OWNER else None
+    if chosen is not None:
+        live = await LegalEntityRepository(s).get_live(chosen)
+        if live is None or (scope is not None and chosen not in scope):
+            raise EntityForbiddenError(chosen)
+    elif scope is not None and live_entities:
+        # A restricted member's new records default to their home entity.
+        chosen = live_entities[0]
+    return scope, chosen
 
 
 class NegativeCache:
@@ -154,6 +175,15 @@ class AuthService:
         if not principal.org_external_id:
             raise PermissionDeniedError("Choose a workspace to continue.")
         org = principal.org_external_id
+        # --- #168 platform operators: a staff-organisation token is never a workspace member,
+        # even if a tenant somehow carries the staff organisation's id (ADR 0269).
+        if org == staff_org_id(get_settings()):
+            log.warning("staff_org_token_on_tenant_api", org=org)
+            raise PermissionDeniedError(
+                copy.OPS["staff_org_not_a_workspace"],
+                details={"code": STAFF_ORG_NOT_A_WORKSPACE_CODE},
+            )
+        # --- end #168
 
         async with system_session(self._sessions) as s:
             identity = await AuthIdentityRepository(s).find(principal.provider, principal.subject)
@@ -239,16 +269,7 @@ class AuthService:
         if membership.status != MembershipStatus.ACTIVE:
             raise PermissionDeniedError(NO_ACCESS)
         role = Role(membership.role)
-        limited, live_entities = await MembershipEntityRepository(s).scope_of(membership.id)
-        scope = frozenset(limited) if limited and role is not Role.OWNER else None
-        chosen = entity_id
-        if chosen is not None:
-            live = await LegalEntityRepository(s).get_live(chosen)
-            if live is None or (scope is not None and chosen not in scope):
-                raise EntityForbiddenError(chosen)
-        elif scope is not None and live_entities:
-            # A restricted member's new records default to their home entity.
-            chosen = live_entities[0]
+        scope, chosen = await member_entities(s, membership, entity_id)
         policy, custom_name = await membership_access(CustomRoleRepository(s), membership)
         custom_role_id = membership.custom_role_id if custom_name is not None else None
         return _Access(membership.id, custom_role_id, role, scope, chosen, policy, custom_name)

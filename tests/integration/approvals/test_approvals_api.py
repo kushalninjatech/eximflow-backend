@@ -272,7 +272,18 @@ async def test_automations_list_with_stats_and_levels(
     assert policy["stats"]["rejected_total"] == 1
     assert policy["suggestion"] is None  # already at the lowest level
     assert automations["live_tracking"]["stats"]["accuracy"] is None
-    assert "agent" not in r.text.lower()
+    # The wording rule covers what people read, not machine keys (`external_agents`, ADR 0268).
+    labels: list[str] = []
+    for automation in r.json():
+        labels += [automation["name"], automation["level_label"]]
+        for p in automation["policies"]:
+            labels += [p["action_label"], p["recipient_class_label"], p["level_label"]]
+            if p["suggestion"] is not None:
+                labels.append(p["suggestion"]["message"])
+    assert automations["external_agents"]["name"] == "Connected AI systems"
+    for label in labels:
+        assert label
+        assert "agent" not in label.lower(), label
 
 
 async def test_put_policy_and_validation(

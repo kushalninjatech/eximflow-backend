@@ -12,7 +12,7 @@ Every LC in EximFlow so far is an export LC we receive as beneficiary. Importers
 traders buying from a supplier, open LCs **as applicant**: they apply to their own bank for an LC
 in favour of the supplier, the bank issues it, and from then on it is the same instrument (MT700
 fields, amendments, scrutiny, utilisation) seen from the other side. Supplier presentations under
-our LC, discrepancies we accept or refuse and the maturity payable are the next ticket.
+our LC, discrepancies we accept or refuse and the maturity payable are §9 (#350).
 
 ## Decision
 
@@ -117,7 +117,79 @@ filters by role; without it both are listed.
 
 Links (`POST …/links`) stay beneficiary-only for now (422 `link_not_for_applicant`): linking import
 shipments is a later ticket. Supplier presentations, discrepancy acceptance and the maturity
-payable are the next ticket; bank application forms and SWIFT messaging are out of scope.
+payable are §9 (#350); bank application forms and SWIFT messaging are out of scope.
+
+### 9. Presentations received (#350)
+
+Under an issued import LC the supplier presents documents through the banks; our bank notifies us,
+lists any discrepancies and asks whether we waive them. One row per notice in
+`lc_presentations_received` (migration 0614; entity-scoped, forced RLS). It is separate from
+`bank_submissions`, which are presentations **we** make as beneficiary (ADR 0100). Discrepancies
+are a jsonb list of `{code, description}`, not `bank_discrepancies` rows. No AI is involved: a
+person types in the bank's notice.
+
+```
+received ──decide accept, no discrepancies──▶ accepted              (200, no approval)
+received ──decide accept, discrepancies─────▶ under_review          (202 + approval_id)
+under_review ──approval approved──▶ accepted   ·   ──approval rejected──▶ received
+received ──decide refuse {reason}──▶ refused
+accepted ──payable {due_date}──▶ payable ──linked payment recorded──▶ paid
+payable | paid ──linked payment cancelled──▶ accepted (link cleared)
+received | refused ──cancel {reason}──▶ cancelled
+```
+
+1. **Statuses** `received`, `under_review`, `accepted`, `refused`, `payable`, `paid`,
+   `cancelled`. `decide` only from `received` (409 `presentation_not_decidable`, also in
+   `under_review`: reject the approval first). `PATCH` only in `received` (409
+   `presentation_locked`), so an approver always sees the terms that will apply. `cancel` from
+   `received` or `refused` with a reason (409 `presentation_not_cancellable`): once accepted,
+   payment is committed.
+2. **The LC owner** is the LC's `created_by` (the LC has no owner column).
+3. **Decision deadline.** `decision_due_on` is optional and is the date the bank stated; it is
+   never computed. When set, a `lc_presentation_received.decision_due` timer is due at 09:00
+   workspace time one business day before it (the workspace country's E06 calendar), or now if
+   that moment has passed; `PATCH` moves it (same dedupe key). When it fires on an undecided
+   presentation it creates a task on the LC for the LC's creator (due 09:00 on the bank's date),
+   appends `task.created` (so the existing `task_assigned` notification fires) and
+   `lc_presentation_received.decision_due`.
+4. **Currency** equals the LC's (utilisation sums in the LC currency): 422
+   `presentation_currency_mismatch`. `amount > 0`.
+5. **Reference** (the bank's bill reference) is unique per LC among non-cancelled rows: 409
+   `presentation_reference_taken`.
+6. **Payable** `{due_date}` (422 `due_date_required`), only from `accepted` (409
+   `presentation_not_payable`), and the LC must name its supplier (422 `supplier_required`). It
+   drafts the payment through `OutgoingPaymentService.create` (ADR 0122) in the same transaction
+   and links it; that service's errors (`costs_hidden`, `exceeds_purchase_order`, `payee_role`,
+   `amount_precision`, …) propagate unchanged and nothing is written.
+7. **Paid and reverted** by an in-transaction event hook (ADR 0076) on `outgoing_payment.recorded`
+   (`payable → paid`) and `outgoing_payment.cancelled` (`payable | paid → accepted`, link and due
+   date cleared). Payment logic is never duplicated; a failing hook never fails the payment.
+8. **Utilisation.** `LCTradeRepository.totals` adds one aggregate over presentations per page:
+   drawn = `accepted`, `payable`, `paid`; settled = `paid`. Beneficiary LCs have no rows, so their
+   figures can't change; `app/rules/lc/utilisation.py` is unchanged.
+9. **Events** `lc_presentation_received.created|updated|decided|payable|paid|reverted|cancelled`
+   and `.decision_due` carry references and statuses, never amounts (ADR 0025 §5).
+10. **Approval.** Accepting discrepant documents commits payment: `accept_lc_discrepancies` is
+    never automatic, affects money (approvers' limits apply), is a decision applied internally,
+    proposed under the Collections automation with a dedupe key on (presentation, version). The
+    applier moves `under_review → accepted` only at the version and approval the proposal named
+    (409 `presentation_changed`); a rejection moves it back to `received`.
+11. **Permissions.** `finance:read` for reads, `finance:write` for writes, at the route. Another
+    workspace's LC or presentation is 404. Creating needs an applicant LC in `issued`,
+    `amendment_requested` or `utilized` (409 `lc_not_applicant_or_not_open`); later writes don't
+    re-check the LC status (a payable may be set after the LC closes).
+12. **Migration downgrade** refuses while presentations or `accept_lc_discrepancies` approvals
+    exist (no silent data loss); otherwise it drops exactly what it added.
+
+**Regulatory basis.** UCP 600 (ICC Publication No. 600, 2007 revision) art. 14(b) gives the
+issuing bank a maximum of five banking days following the day of presentation to determine
+whether a presentation complies; art. 16(b) lets it approach the applicant for a waiver of the
+discrepancies but says this does not extend that period; art. 16(c)–(d) require a single refusal
+notice stating each discrepancy, given by the close of the fifth banking day. So the bank's
+deadline to us is shorter than five banking days and only the bank knows it, which is why the date
+is never computed. Source: ICC Uniform Customs and Practice for Documentary Credits, UCP 600,
+arts. 14(b), 16(b)–(d), accessed 2026-12-09. TODO(verify): the waiver period and refusal-notice
+rules against the ICC text held by the bank.
 
 ## Consequences
 

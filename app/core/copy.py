@@ -8763,3 +8763,205 @@ PURSER_NOT_AVAILABLE.update(
     }
 )
 # --- end #613
+
+
+# --- #617 API-key entity scope
+PLATFORM_ACCESS.update(
+    {
+        "entity_wider_than_you": (
+            "You can't make or change a key for a member who works in legal entities you don't."
+        ),
+    }
+)
+# --- end #617
+
+# --- #350 import lc presentations (ADR 0397 §9)
+LC_PRESENTATIONS_RECEIVED: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that presentation.",
+    "lc_not_applicant_or_not_open": (
+        "Presentations can only be recorded on an import LC the bank has issued and that is still "
+        "open."
+    ),
+    "presentation_currency_mismatch": (
+        "The presentation must be in the LC's currency ({currency})."
+    ),
+    "presentation_reference_taken": (
+        "This LC already has a presentation with the bank reference {reference}."
+    ),
+    "presentation_locked": (
+        "This presentation can't be edited any more: it is {status}. Only a newly received "
+        "presentation can be changed."
+    ),
+    "presentation_not_decidable": (
+        "This presentation is {status}, so it can't be accepted or refused now. If it is waiting "
+        "for approval, reject that approval first."
+    ),
+    "reason_required": "Give a reason.",
+    "presentation_not_payable": (
+        "This presentation is {status}. Only accepted documents can be made payable."
+    ),
+    "due_date_required": "Give the date the payment is due.",
+    "supplier_required": (
+        "This LC has no supplier recorded, so there is no one to pay. Set the LC's beneficiary "
+        "first."
+    ),
+    "presentation_not_cancellable": (
+        "This presentation is {status}. Only a received or refused presentation can be cancelled."
+    ),
+    "presentation_changed": (
+        "This presentation changed after it was sent for approval. Ask for the decision again."
+    ),
+    # Audit lines.
+    "created": "Presentation {reference} received under LC {lc}",
+    "updated": "Presentation {reference} changed",
+    "accepted": "Documents of presentation {reference} accepted",
+    "accept_proposed": "Waiving the discrepancies of presentation {reference} sent for approval",
+    "approval_rejected": "Waiver of presentation {reference} not approved; back to received",
+    "refused": "Documents of presentation {reference} refused: {reason}",
+    "payable": "Presentation {reference} payable on {due_date} ({payment})",
+    "paid": "Presentation {reference} paid ({payment})",
+    "reverted": "Payment {payment} cancelled; presentation {reference} back to accepted",
+    "cancelled": "Presentation {reference} cancelled: {reason}",
+    # The approval.
+    "approval_summary": "Accept discrepant documents {reference} under LC {lc}",
+    "approval_reasoning": (
+        "The bank reports {count} discrepancy(ies) in the supplier's documents for {currency} "
+        "{amount}. Waiving them commits the company to pay under the LC."
+    ),
+    "approval_if_approved": "The documents are accepted and the amount counts as drawn on the LC.",
+    # The deadline reminder.
+    "decision_task": "Decide on presentation {reference} under LC {lc} (bank's deadline {date})",
+    "decision_detail": (
+        "Our bank asked whether we accept the supplier's documents. Accept or refuse before the "
+        "bank's deadline."
+    ),
+    # The payment out the payable drafts.
+    "payment_notes": "LC {lc} presentation {reference}",
+    "payment_mismatch": (
+        "Payment {payment} was recorded but doesn't match presentation {reference} (amount, "
+        "currency or supplier changed): the presentation stays payable. Check the payment."
+    ),
+    "stale_rejection": (
+        "An approval for presentation {reference} was rejected after the presentation moved on; "
+        "nothing changed."
+    ),
+}
+LC_PRESENTATION_STATUS_LABELS: Final[dict[str, str]] = {
+    "received": "Received",
+    "under_review": "Waiting for approval",
+    "accepted": "Accepted",
+    "refused": "Refused",
+    "payable": "Payable",
+    "paid": "Paid",
+    "cancelled": "Cancelled",
+}
+ACTION_LABELS.update(
+    {"accept_lc_discrepancies": "Accept discrepant LC documents (commits payment)"}
+)
+EVENT_LINES.update(
+    {
+        "lc_presentation_received.created": "LC presentation received",
+        "lc_presentation_received.updated": "LC presentation changed",
+        "lc_presentation_received.decided": "LC presentation decided",
+        "lc_presentation_received.payable": "LC presentation made payable",
+        "lc_presentation_received.paid": "LC presentation paid",
+        "lc_presentation_received.reverted": "LC presentation payment cancelled",
+        "lc_presentation_received.cancelled": "LC presentation cancelled",
+        "lc_presentation_received.decision_due": "LC presentation decision due",
+        "lc_presentation_received.payment_mismatch": "LC presentation payment doesn't match",
+    }
+)
+SUBJECT_LABELS.update({"lc_presentation_received": "LC presentation"})
+TIMER_KIND_LABELS.update(
+    {"lc_presentation_received.decision_due": "a reminder before the bank's waiver deadline"}
+)
+# --- end #350
+# --- #138 AG4 wave base (ADR 0268): connected AI systems, booking requests, endpoint checks
+AUTOMATION_NAMES.update({"external_agents": "Connected AI systems"})
+AI_FEATURE_NAMES.update({"external_agents": "Connected AI systems"})
+AI_FEATURE_DESCRIPTIONS.update(
+    {
+        "external_agents": (
+            "Lets your own AI tools and your trading partners' AI systems read and draft work in "
+            "EximFlow. Everything they draft waits in Approvals."
+        ),
+    }
+)
+AI_FEATURE_MANUAL.update(
+    {"external_agents": "Use the web app, or email or WhatsApp the same party."}
+)
+ACTION_LABELS.update(
+    {
+        "submit_booking_request": "Send a booking request to the carrier",
+        "verify_agent_endpoint": "Confirm a party's AI system address",
+    }
+)
+SCAN_FINDING_LABELS.update(
+    {
+        "external_client_draft": "Drafted by an AI tool connected to your account: check it",
+        "agent_channel": "Exchanged with a party's AI system: check it",
+    }
+)
+# --- end #138
+# --- #339 government files (ADR 0396)
+GOV_FILES: Final[dict[str, str]] = {
+    "gov_file_kind_unknown": "There's no government file of that kind for this workspace.",
+    "gov_file_wrong_direction": (
+        "This kind of file goes the other way: generate upload files, import response files."
+    ),
+    "gov_file_kind_not_in_pack": (
+        "Some records belong to a legal entity whose country doesn't use this file."
+    ),
+    "gov_file_inputs_incomplete": "Some records are missing data this file needs.",
+    "gov_file_kind_not_supported": "EximFlow can't record what this response file holds yet.",
+    "gov_file_unreadable": "We couldn't read this file: {detail}",
+    "gov_file_too_large": "The file is larger than {limit_mb} MB.",
+    "record_not_found": "We couldn't find one of these records.",
+    "cancelled_invoice": "Cancelled invoices can't be filed.",
+    "cancelled_shipment": "Cancelled shipments can't be filed.",
+    "row_not_found": "No invoice with this number.",
+    "row_conflict": ("This invoice already has a different reference. Change it on the invoice."),
+    "row_locked": "This invoice can't take a reference any more. Change it on the invoice.",
+    "row_already_recorded": "This reference is already on the invoice.",
+    "row_no_identifier": "The row doesn't give an invoice number.",
+    "row_no_reference": "The row doesn't give a reference.",
+    "row_invalid": "The reference in this row isn't valid.",
+    "reason_empty": "the file is empty",
+    "reason_too_many_rows": "it has more than {limit} rows",
+    "reason_unreadable": "it isn't in this file's format",
+    "reason_too_large": "it is larger than {limit_mb} MB",
+    "reason_too_many_columns": "it has more than {limit} columns",
+    "reason_unsupported_type": "upload a CSV or XLSX file",
+    "row_other_kind": "This invoice's country reads this file differently.",
+    "lines_not_reconciled": "The lines don't match the invoice.",
+    "lines_shared": (
+        "The shipment or order has other invoices, so its lines aren't this invoice's lines."
+    ),
+    "lines_currency": "The lines are in {lines} but the invoice is in {invoice}.",
+    "lines_total": "The lines add up to {lines} but the invoice total is {invoice}.",
+    "lines_no_value": "Some lines have no value, so they can't be checked against the total.",
+    "generated": "{name} drafted for {count} records",
+    "imported": "{name} imported: {applied} applied, {problems} with problems",
+    # --- #340 checking the portal's document against the invoice
+    "row_not_invoice": "The portal registered this number as another kind of document.",
+    "row_other_seller": "The portal registered this document for a seller tax id this invoice's "
+    "company doesn't hold.",
+    "row_other_date": "The portal registered this number with a different date from the invoice.",
+}
+GOV_FILE_EVENTS: Final[dict[str, str]] = {
+    "gov_file.generated": "Government file drafted",
+    "gov_file.imported": "Government response file imported",
+}
+# --- end #339
+
+# --- #168 platform operators (ADR 0269): the `/ops/v1` refusals
+OPS: Final[dict[str, str]] = {
+    "operator_only": "This area is for EximFlow staff only.",
+    "step_up_required": "Confirm it's you with your second factor to continue.",
+    # Operator management (the command line in #168).
+    "no_such_user": "No such user: they must sign in once (Clerk creates the user)",
+    "already_operator": "This person is already a platform operator.",
+    "not_an_operator": "This person isn't a platform operator.",
+    "staff_org_not_a_workspace": "EximFlow staff sign-ins can't open a workspace.",
+}
+# --- end #168

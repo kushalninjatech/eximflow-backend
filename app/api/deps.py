@@ -535,6 +535,7 @@ async def _api_key_principal(
                 ip=client_ip(request),
                 request_id=rid if isinstance(rid, str) else None,
             ),
+            entity_id=_entity_header(request),
         )
     except UnauthorizedError:
         await record_auth_failure(request, limiter)
@@ -1602,6 +1603,8 @@ def get_approval_service(
         ),
         # --- #349 import lc: an approved LC application moves the LC to `applied` (ADR 0397).
         ActionType.SUBMIT_LC_APPLICATION: _lc_application_applier(db, ctx),
+        # --- #350 import lc presentations: an approved waiver accepts the documents.
+        ActionType.ACCEPT_LC_DISCREPANCIES: _lc_discrepancy_applier(db, ctx),
     }
     return ApprovalService(
         ctx,
@@ -4651,3 +4654,86 @@ def get_ai_draft_ocr() -> OcrEngine | None:
 
 
 # --- end #604
+
+
+# --- #350 import lc presentations (ADR 0397 §9)
+from app.repositories.lc_presentation_received import (  # noqa: E402
+    LCPresentationReceivedRepository,
+)
+from app.services.lc_presentation_received_service import (  # noqa: E402
+    LCDiscrepancyAcceptanceApplier,
+    LCPresentationReceivedService,
+)
+
+
+def _lc_presentation_service(
+    db: AsyncSession,
+    ctx: TenantContext,
+    *,
+    approvals: ApprovalService | None = None,
+    payments: OutgoingPaymentService | None = None,
+    actor: CurrentUser | None = None,
+) -> LCPresentationReceivedService:
+    return LCPresentationReceivedService(
+        ctx,
+        LCPresentationReceivedRepository(db),
+        TimerRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        approvals=approvals,
+        payments=payments,
+        actor=actor,
+    )
+
+
+def _lc_discrepancy_applier(db: AsyncSession, ctx: TenantContext) -> LCDiscrepancyAcceptanceApplier:
+    """Applied by the approving person, in the approval's transaction."""
+    return LCDiscrepancyAcceptanceApplier(_lc_presentation_service(db, ctx))
+
+
+def get_lc_presentation_received_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+    payments: OutgoingPaymentService = Depends(get_outgoing_payment_service),
+    current: CurrentUser = Depends(get_current_user),
+) -> LCPresentationReceivedService:
+    return _lc_presentation_service(db, ctx, approvals=approvals, payments=payments, actor=current)
+
+
+# --- end #350
+# --- #339 government files
+from app.repositories.gov_file import GovFileRepository  # noqa: E402
+from app.repositories.unit_of_work import UnitOfWork  # noqa: E402
+from app.services.compose.loader import SnapshotLoader  # noqa: E402
+from app.services.gov_files.inputs import InputAssembler  # noqa: E402
+from app.services.gov_files.service import GovFileService  # noqa: E402
+
+
+def get_gov_file_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    documents: DocumentService = Depends(get_document_service),
+    files: FileService = Depends(get_file_service),
+    invoice_tax: InvoiceTaxService = Depends(get_invoice_tax_service),
+) -> GovFileService:
+    """Government data files (ADR 0396): drafted from records, responses read back."""
+    runs = GovFileRepository(db)
+    entities = LegalEntityRepository(db)
+    return GovFileService(
+        ctx,
+        access,
+        runs,
+        entities,
+        InputAssembler(runs, entities, SnapshotLoader(ComposeRepositories.on(db), ctx.tenant_id)),
+        documents,
+        files,
+        invoice_tax,
+        UnitOfWork(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #339

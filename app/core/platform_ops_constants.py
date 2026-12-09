@@ -1,0 +1,83 @@
+"""Platform operators, `/ops/v1` and the regulatory-watch base tables (#168, ADR 0269).
+
+The platform system workspace is one `tenants` row (`is_platform = true`) that platform-level AI
+runs (regulatory watch, #169) run under, so `ai_runs`, budgets and RLS work unchanged. It never
+has an organisation, so no token ever reaches it. Migration 0615 inlines the same id.
+"""
+
+from __future__ import annotations
+
+import uuid
+from enum import StrEnum
+from typing import Final
+
+PLATFORM_TENANT_ID: Final = uuid.UUID("00000000-0000-4000-a000-000000000001")
+PLATFORM_TENANT_SLUG: Final = "eximflow-platform"
+PLATFORM_TENANT_NAME: Final = "EximFlow platform"
+PLATFORM_HOME_CELL: Final = "platform"
+
+# Problem `details.code` values (§2 decision 2). #171 uses `operator_only` for tenant tokens.
+OPERATOR_ONLY_CODE: Final = "operator_only"
+OPS_STEP_UP_CODE: Final = "step_up_required"
+# A staff-organisation token on the tenant API (`/api/v1`): staff are never workspace members.
+STAFF_ORG_NOT_A_WORKSPACE_CODE: Final = "staff_org_not_a_workspace"
+
+# `ops_audit.actor_label` for changes made from the command line (no signed-in operator).
+CLI_ACTOR_LABEL: Final = "cli"
+NOTE_MAX: Final = 500
+SHA256_HEX_PATTERN: Final = "^[0-9a-f]{64}$"
+
+
+class OperatorRole(StrEnum):
+    OPERATOR = "operator"
+    REVIEWER = "reviewer"
+
+
+class OpsAuditAction(StrEnum):
+    OPERATOR_GRANTED = "operator.granted"
+    OPERATOR_REVOKED = "operator.revoked"
+
+
+class OpsAuditTarget(StrEnum):
+    USER = "user"
+
+
+class RegSourceKind(StrEnum):
+    HTML = "html"
+    PDF = "pdf"
+    RSS = "rss"
+    API = "api"
+
+
+class RegSourceStatus(StrEnum):
+    OK = "ok"
+    FAILING = "failing"
+    BLOCKED_BY_TERMS = "blocked_by_terms"
+
+
+class ProposalKind(StrEnum):
+    PARAMETER = "parameter"
+    THRESHOLD = "threshold"
+    INCENTIVE = "incentive"
+    DECLARATION = "declaration"
+    TAX_ID = "tax_id"
+    DOCUMENT = "document"
+
+
+class ProposalValueType(StrEnum):
+    DECIMAL = "decimal"
+    PERCENT = "percent"
+    DAYS = "days"
+    MONTHS = "months"
+    MONEY = "money"
+    TEXT = "text"
+    LIST = "list"
+    DATE = "date"
+
+
+class ProposalStatus(StrEnum):
+    PROPOSED = "proposed"
+    APPROVED = "approved"
+    APPLIED = "applied"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"

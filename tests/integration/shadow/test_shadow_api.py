@@ -108,7 +108,11 @@ async def test_modes_through_the_switches_api(client: httpx.AsyncClient, ws: Wor
     assert inbox["shadow_supported"] is True
     purser = next(f for f in r.json()["features"] if f["key"] == "purser")
     assert purser["shadow_supported"] is False
-    assert "agent" not in r.text.lower()
+    # The wording rule covers what people read, not machine keys (`external_agents`, #138).
+    for f in r.json()["features"]:
+        for field, value in f.items():
+            if field != "key" and isinstance(value, str):
+                assert "agent" not in value.lower(), (f["key"], field)
 
     refused = await client.put(f"{FEATURES}/purser", json={"mode": "shadow"}, headers=ws.headers())
     assert refused.status_code == 409

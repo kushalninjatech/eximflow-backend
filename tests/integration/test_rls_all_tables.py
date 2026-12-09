@@ -23,6 +23,15 @@ GLOBAL_TABLES = {
     # Sign-up screening log (ADR 0120): a refused workspace has no tenant.
     "signup_screenings",
     "user_channels",  # --- #108 owner WhatsApp links, global per user (ADR 0463)
+    # --- #168 platform operators and the regulatory-watch base (ADR 0269)
+    "platform_operators",
+    "ops_audit",
+    "reg_sources",
+    "reg_snapshots",
+    "pack_change_proposals",
+    "pack_updates",
+    "published_ai_metrics",
+    # --- end #168
 }
 REFERENCE_PREFIXES = (
     "countries",

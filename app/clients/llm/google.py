@@ -7,6 +7,10 @@ Verified against google-genai 3.6.1 (`google/genai/types.py`, `models.py`):
 - Usage: `usage_metadata.prompt_token_count` includes `cached_content_token_count`; thinking tokens
   (`thoughts_token_count`) are billed as output.
 - Errors: `google.genai.errors.ClientError` (4xx) / `ServerError` (5xx), both with `.code`.
+- Response schema: Gemini's constrained decoding caps schema complexity (HTTP 400 "too many states
+  for serving"); array counts, long enums, numeric bounds and `anyOf` branches add states
+  (ai.google.dev/gemini-api/docs/structured-output, read 2026-12-09). We send only the structure
+  (`decoding_json_schema`) and validate the full model ourselves (#625).
 - Implicit context caching is automatic on Gemini models; no request flag needed.
 """
 
@@ -44,7 +48,7 @@ from app.clients.llm.base import (
     unsupported_batch,
     unsupported_turn,
 )
-from app.clients.llm.schema import strict_json_schema
+from app.clients.llm.schema import decoding_json_schema, strict_json_schema
 
 _REFUSAL_FINISH = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
 
@@ -72,7 +76,9 @@ class GoogleProvider:
         )
         if output_type is not None:
             config.response_mime_type = "application/json"
-            config.response_json_schema = strict_json_schema(output_type)
+            # Structure only: Gemini rejects our full bounds as "too many states" (#625); the
+            # Pydantic model still validates every bound in `parse_output`.
+            config.response_json_schema = decoding_json_schema(strict_json_schema(output_type))
         return config
 
     async def complete_structured[T: BaseModel](

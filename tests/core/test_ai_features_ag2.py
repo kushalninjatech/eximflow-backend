@@ -72,6 +72,8 @@ def test_ac4_desk_keys_and_actions() -> None:
             a.SEND_BUYER_UPDATE,
             a.SELECT_FREIGHT_QUOTE,
             a.APPLY_RECORD_CHANGE,
+            # Joined with #138 (ADR 0268): never automatic.
+            a.SUBMIT_BOOKING_REQUEST,
         },
         AutomationKey.COLLECTIONS_DESK: {
             a.SEND_PAYMENT_REMINDER,

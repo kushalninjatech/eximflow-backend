@@ -32,6 +32,13 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("creation_key IS NOT NULL"),
         ),
+        # --- #168 platform operators: the platform system workspace (ADR 0269) never has an
+        # organisation, and there is exactly one.
+        CheckConstraint("NOT is_platform OR external_org_id IS NULL", name="platform_has_no_org"),
+        Index(
+            "uq_tenants_platform", "is_platform", unique=True, postgresql_where=text("is_platform")
+        ),
+        # --- end #168
     )
 
     name: Mapped[str] = mapped_column(String(200))
@@ -78,6 +85,10 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     creation_key: Mapped[str | None] = mapped_column(String(200), default=None)
     creation_request_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    # --- #168 platform operators: the platform system workspace (ADR 0269); platform-level AI
+    # runs (regulatory watch) run under it. No token ever reaches it.
+    is_platform: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # --- end #168
 
     @property
     def has_logo(self) -> bool:

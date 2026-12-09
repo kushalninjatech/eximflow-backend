@@ -17,7 +17,7 @@ import pytest
 from app.ai.evals.gates import load_gates
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.router.config import get_router_config
-from evals.suites.low_cost.grade import Grade, Recorded, grade
+from evals.suites.low_cost.grade import Grade, Recorded, decoding_schema_hash, grade
 from evals.suites.low_cost.samples import generate
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -57,6 +57,8 @@ def test_recording_matches_current_config() -> None:
     assert data["model"] == cfg.candidates(TASK)[0], REREC
     assert data["prompt_version"] == spec.prompt_version, REREC
     assert data["prompt_hash"] == prompt.content_hash, REREC
+    # The provider-side schema (#625): a change to it changes what the model decodes against.
+    assert data.get("decoding_schema_hash") == decoding_schema_hash(), REREC
     assert [r["id"] for r in data["samples"]] == [s.id for s in generate()], REREC
 
 
@@ -76,3 +78,11 @@ def test_recorded_low_cost_vision_meets_form_drafts_bars() -> None:
         if not t.holds(measured[t.metric])
     ]
     assert not misses, f"{misses}; per kind {result.precision_by_kind}; {REREC}"
+
+
+def test_a_changed_decoding_schema_asks_for_a_re_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    import evals.suites.low_cost.test_low_cost_replay as replay
+
+    monkeypatch.setattr(replay, "decoding_schema_hash", lambda: "0" * 64)
+    with pytest.raises(AssertionError, match="re-record"):
+        test_recording_matches_current_config()

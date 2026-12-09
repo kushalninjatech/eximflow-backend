@@ -523,3 +523,15 @@ from app.api.v1.endpoints import next_steps  # noqa: E402
 api_router.include_router(desks_overview.router)
 api_router.include_router(next_steps.router)
 # --- end #67
+
+
+# --- #350 import lc presentations
+from app.api.v1.endpoints import lc_presentations_received  # noqa: E402
+
+api_router.include_router(lc_presentations_received.router)
+# --- end #350
+# --- #339 government files
+from app.api.v1.endpoints import gov_files  # noqa: E402
+
+api_router.include_router(gov_files.router)
+# --- end #339

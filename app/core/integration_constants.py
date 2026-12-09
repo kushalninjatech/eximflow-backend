@@ -48,6 +48,9 @@ class ConnectionHealth(StrEnum):
 class ThreadChannel(StrEnum):
     EMAIL = "email"
     WHATSAPP = "whatsapp"
+    # --- #138 AG4 wave base: an exchange with a party's AI system (A2A, ADR 0268). Threads and
+    # messages only; `Channel` (parties, contacts, compose) does not offer it.
+    A2A = "a2a"
 
 
 class MessageDirection(StrEnum):

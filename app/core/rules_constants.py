@@ -279,3 +279,30 @@ LC_BENEFICIARY_ONLY_STATUSES = frozenset(
 # An applicant LC before the bank issued it: no LC number yet.
 LC_APPLICATION_STATUSES = frozenset({LCStatus.APPLICATION_DRAFT, LCStatus.APPLIED})
 # --- end #349
+
+
+# --- #350 import lc presentations (ADR 0397 §9)
+class LCPresentationReceivedStatus(StrEnum):
+    """A supplier's presentation our bank notified us of under an import (applicant) LC."""
+
+    RECEIVED = "received"
+    UNDER_REVIEW = "under_review"
+    ACCEPTED = "accepted"
+    REFUSED = "refused"
+    PAYABLE = "payable"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+
+
+# The reminder before the bank's waiver deadline.
+LC_PRESENTATION_DECISION_TIMER = "lc_presentation_received.decision_due"
+# What counts as drawn on the applicant LC, and as settled.
+LC_PRESENTATION_DRAWN_STATUSES = frozenset(
+    {
+        LCPresentationReceivedStatus.ACCEPTED,
+        LCPresentationReceivedStatus.PAYABLE,
+        LCPresentationReceivedStatus.PAID,
+    }
+)
+LC_PRESENTATION_SETTLED_STATUSES = frozenset({LCPresentationReceivedStatus.PAID})
+# --- end #350

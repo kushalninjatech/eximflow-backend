@@ -167,6 +167,9 @@ class Settings(BaseSettings):
     ai_report_questions_enabled: bool = True
     ai_voice_notes_enabled: bool = True
     ai_translation_enabled: bool = True
+    # --- #138 Connected AI systems (MCP, A2A, carrier booking APIs, ADR 0268): off by default
+    # until the red-team gate passes (#158); eval gates are report-only, so this is the switch.
+    ai_external_agents_enabled: bool = False
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.
@@ -525,6 +528,14 @@ class Settings(BaseSettings):
     # Largest PKCS#12 archive accepted at upload (a key, a certificate and its chain).
     signing_certificate_max_bytes: int = Field(default=256 * 1024, ge=1024)
     # --- end #331
+
+    # --- #168 platform operators (ADR 0269): the Clerk organisation id of the EximFlow staff
+    # organisation; unset or blank closes `/ops/v1` (every caller gets 403 `operator_only`).
+    ops_staff_org_id: str | None = None
+    # A second factor verified at most this many minutes ago counts as a recent step-up (Clerk's
+    # `strict_mfa` reverification preset). TODO(verify): the preset's window is 10 minutes.
+    ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
+    # --- end #168
 
 
 class DcsaCarrierSettings(BaseModel):

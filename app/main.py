@@ -35,6 +35,7 @@ from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
+from app.services.gov_files.service import MAX_BYTES as GOV_FILE_MAX_BYTES  # --- #339
 from app.services.lc_read_service import MAX_BYTES as LC_READ_MAX_BYTES
 from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
@@ -65,6 +66,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         )
     except Exception:  # noqa: BLE001
         log.warning("vector_collections_not_ensured")
+    # --- #168 platform operators: warn when a workspace carries the staff organisation's id
+    # (its tokens are refused on /api/v1 anyway). A database that isn't up yet is /readyz's job.
+    from app.db.session import SessionFactory
+    from app.services.platform_ops_service import staff_org_workspace
+
+    try:
+        await staff_org_workspace(SessionFactory, settings)
+    except Exception:  # noqa: BLE001
+        log.warning("staff_org_workspace_not_checked")
+    # --- end #168
     log.info("startup", cell_id=settings.cell_id, app_env=settings.app_env.value)
     try:
         yield
@@ -93,6 +104,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
         # --- #56 an LC read from a PDF or scan: 10 MB file
         BodyLimit.of(rf"{p}/ai/read-swift", LC_READ_MAX_BYTES + extra),
+        # --- #339 a government portal's response file (ADR 0396): 5 MB
+        BodyLimit.of(rf"{p}/gov-files/import", GOV_FILE_MAX_BYTES + extra),
     ]
 
 
@@ -114,6 +127,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "company/signatories/[^/]+/signing-certificate",
         # --- #56 an LC read from a PDF or scan
         "ai/read-swift",
+        # --- #339 a government portal's response file (ADR 0396)
+        "gov-files/import",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
@@ -164,6 +179,11 @@ def create_app() -> FastAPI:
 
     install_drive_sync()
     # --- end #332
+    # --- #350 import lc presentations: paid / reverted by the payment's own events (ADR 0397).
+    from app.services.lc_presentation_hooks import install as install_lc_presentations
+
+    install_lc_presentations()
+    # --- end #350
 
     app = FastAPI(
         title="EximFlow API",
@@ -208,6 +228,12 @@ def create_app() -> FastAPI:
     app.add_middleware(LanguageMiddleware)
     # --- end #338
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    # --- #168 platform operators: `/ops/v1` at the app root, behind its router-level operator
+    # guard (ADR 0269).
+    from app.api.ops.v1.router import ops_router
+
+    app.include_router(ops_router, prefix="/ops/v1")
+    # --- end #168
     install_openapi(app)
 
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
