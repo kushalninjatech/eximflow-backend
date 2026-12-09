@@ -788,6 +788,8 @@ RULES["requirement.owner_changed"] = enquiry_assigned
 
 
 # --- #706 AI credits (ADR 0702)
+from decimal import Decimal, InvalidOperation  # noqa: E402
+
 _AI_CREDIT_STATES = {
     "ai_credits.low": "low",
     "ai_credits.exhausted": "exhausted",
@@ -797,18 +799,24 @@ _AI_CREDIT_STATES = {
 
 def _credits(value: object) -> str:
     """A payload amount ("1500.5") for people ("1,500.5")."""
-    from decimal import Decimal, InvalidOperation
-
     try:
         return format(Decimal(str(value)).normalize(), ",f")
     except (InvalidOperation, ValueError):
         return "0"
 
 
+def _credit_scope(payload: dict[str, object]) -> str:
+    """Low / exhausted: when the notice armed (once per arming); a top-up: its entry."""
+    return str(
+        payload.get("armed_at") or payload.get("cycle_started_at") or payload.get("entry_id")
+    )
+
+
 async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """AI credits ran low (20% left), ran out, or were topped up (ADR 0702) → the members who
     manage settings (owners, admins). Low and exhausted once per grant cycle (key), a top-up
-    once per entry. Reuses the `ai_allowance` kind and its texts."""
+    once per entry; the key carries when the notice armed (`armed_at`), so a re-armed one is told
+    again while a repeated delivery of the same event is not. Reuses the `ai_allowance` kind and its texts."""
     state = _AI_CREDIT_STATES.get(event.type)
     if state is None:
         return []
@@ -825,7 +833,7 @@ async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
             [m.user_id for m in admins],
             "ai_credits",
             event.subject_id,
-            key=f"ai_credits:{payload.get('cycle_started_at') or payload.get('entry_id')}:{state}",
+            key=f"ai_credits:{_credit_scope(payload)}:{state}",
             params={
                 "meter": copy.AI_CREDITS["name"],
                 "state": copy.AI_CREDITS[f"state_{state}"],

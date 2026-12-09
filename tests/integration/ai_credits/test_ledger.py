@@ -136,7 +136,7 @@ async def test_negative_adjustment_cannot_go_below_zero(ws: Workspace) -> None:
     assert row.cycle_credited == D(10)  # a negative entry is not credited
     audit = (await audits(ws))[-1]
     assert audit.action == AuditAction.UPDATE.value
-    assert audit.summary == "AI credits: balance adjusted by 4"
+    assert audit.summary == "AI credits: balance adjusted by -4"
     assert (await credit_events(ws))[-1].type == "ai_credits.adjusted"
     up = await credit(ws, CreditEntryKind.ADJUSTMENT, "2.5", reason="Goodwill")
     assert up.balance_after == D("8.5")

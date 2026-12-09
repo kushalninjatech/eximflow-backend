@@ -10,12 +10,15 @@ from decimal import Decimal
 from app.core.ai_credits import CreditEntryKind
 from app.core.ai_usage import Meter
 from app.core.constants import Role
+from app.db.session import tenant_session
+from app.repositories.activity import EventRepository
 from tests.integration.ai_credits.support import (
     account,
     credit,
     credit_events,
     grant,
     notifications,
+    sys_ctx,
 )
 from tests.integration.ai_usage.support import new_key, record
 from tests.integration.conftest import Workspace
@@ -40,6 +43,8 @@ async def test_low_once_per_cycle(ws: Workspace) -> None:
     await record(ws, PAGES, 1, new_key(PAGES))  # 19 left: already told
     lows = [e for e in await credit_events(ws) if e.type == "ai_credits.low"]
     assert len(lows) == 1
+    armed_at = lows[0].payload.pop("armed_at")
+    assert datetime.fromisoformat(armed_at).tzinfo is not None
     assert lows[0].payload == {
         "balance": "20",
         "cycle_credited": "100",
@@ -92,6 +97,24 @@ async def test_exhausted_once_and_rearmed_by_top_up(ws: Workspace) -> None:
     await record(ws, DRAFTS, 5, new_key(DRAFTS))  # 10 credits: 0 again
     exhausted = [e for e in await credit_events(ws) if e.type == "ai_credits.exhausted"]
     assert len(exhausted) == 2  # re-armed by the top-up
+    assert exhausted[0].payload["armed_at"] != exhausted[1].payload["armed_at"]
+    used_up = [n for n in await notifications(ws) if n.title == "AI credits: used up"]
+    assert len(used_up) == 2  # the settings manager is told again after the re-arm
+    assert {n.recipient_id for n in used_up} == {ws.owner_id}
+
+    # A repeated delivery of the same event notifies nobody twice (same key).
+    ctx = sys_ctx(ws)
+    async with tenant_session(ctx, ws.sessions) as s:
+        await EventRepository(s).append(
+            ctx,
+            type=exhausted[1].type,
+            subject_type=exhausted[1].subject_type,
+            subject_id=exhausted[1].subject_id,
+            payload=dict(exhausted[1].payload),
+        )
+    assert len([e for e in await credit_events(ws) if e.type == "ai_credits.exhausted"]) == 3
+    used_up = [n for n in await notifications(ws) if n.title == "AI credits: used up"]
+    assert len(used_up) == 2
 
 
 async def test_rule_targets_settings_managers(ws: Workspace) -> None:

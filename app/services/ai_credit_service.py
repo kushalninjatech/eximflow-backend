@@ -201,6 +201,9 @@ class CreditLedger:
                 account,
                 {
                     "balance": "0",
+                    # When this exhaustion armed: the notice key, so a later one in the same
+                    # cycle (after a top-up) is told again.
+                    "armed_at": now.isoformat(),
                     "cycle_credited": _q(credited),
                     "cycle_started_at": account.cycle_started_at.isoformat(),
                     "unfunded": _q(unfunded),
@@ -214,6 +217,7 @@ class CreditLedger:
                 account,
                 {
                     "balance": _q(balance),
+                    "armed_at": now.isoformat(),
                     "cycle_credited": _q(credited),
                     "cycle_started_at": account.cycle_started_at.isoformat(),
                     "percent_left": percent_left(balance, credited),
@@ -308,7 +312,9 @@ class CreditLedger:
             action=AuditAction.UPDATE if kind is CreditEntryKind.ADJUSTMENT else AuditAction.CREATE,
             subject_type=SUBJECT,
             subject_id=account.id,
-            summary=copy.AI_CREDITS[f"audit_{kind.value}"].format(amount=_shown(abs(value))),
+            summary=copy.AI_CREDITS[f"audit_{kind.value}"].format(
+                amount=_shown(value if kind is CreditEntryKind.ADJUSTMENT else abs(value))
+            ),
             changes={
                 "kind": kind.value,
                 "amount": _q(value),
