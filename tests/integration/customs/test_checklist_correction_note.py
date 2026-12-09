@@ -14,11 +14,12 @@ from app.core.approval_constants import ActionType, AutomationKey, AutonomyLevel
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
-from app.models.approval import Approval
+from app.models.approval import Approval, AutonomyPolicy
 from app.models.audit import AuditLog, DomainEvent
 from app.models.outbox import OutboxItem
 from app.models.party import Contact
-from tests.integration.approvals.conftest import Recipient, mark_contacted, set_policy
+from app.repositories.approval import ApprovalRepositories
+from tests.integration.approvals.conftest import Recipient, mark_contacted
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import (
     API,
@@ -276,13 +277,19 @@ async def test_scan_flag_beats_an_automatic_policy(
     # An earlier message reached this contact (not a first contact), and the workspace lets
     # requests to a regular forwarder go automatically.
     await mark_contacted(ws, Recipient(uuid.UUID(str(broker_id)), contact.id, "ramesh@cha.example"))
-    await set_policy(
-        ws,
-        automation=AutomationKey.DOCUMENT_CHECK,
-        action_type=ActionType.REQUEST_AMENDMENT,
-        recipient_class=RecipientClass.REGULAR_FORWARDER,
-        level=AutonomyLevel.ACT_THEN_TELL,
-    )
+    # No autonomy gate exists for this action, so the API refuses the policy; store the row as if
+    # it had been allowed (a row from before gates existed), the worst case routing must survive.
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, ws.sessions) as session:
+        await ApprovalRepositories.on(session).policies.add(
+            AutonomyPolicy(
+                tenant_id=ws.tenant_id,
+                automation=AutomationKey.DOCUMENT_CHECK.value,
+                action_type=ActionType.REQUEST_AMENDMENT.value,
+                recipient_class=RecipientClass.REGULAR_FORWARDER.value,
+                level=AutonomyLevel.ACT_THEN_TELL.value,
+            )
+        )
     read = await ok(await client.post(note_url(sid), headers=ws.headers()))
     assert read["route"] == "require_approval"
     assert read["route_reason"] == "risk_flags"
