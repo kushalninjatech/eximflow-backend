@@ -38,7 +38,7 @@ router = APIRouter(tags=["lc presentations received"])
 READ = [Depends(require(Permission.FINANCE_READ))]
 WRITE = [Depends(require(Permission.FINANCE_WRITE))]
 Service = Annotated[LCPresentationReceivedService, Depends(get_lc_presentation_received_service)]
-ON_LC = "/letters-of-credit/{lc_id}/presentations-received"
+ON_LC = "/letters-of-credit/{letter_of_credit_id}/presentations-received"
 ITEM = "/lc-presentations-received/{presentation_id}"
 SCREENS = screens("LC-03f")
 
@@ -57,7 +57,7 @@ def _with_etag(response: Response, p: LCPresentationReceivedRead) -> LCPresentat
     summary="Record a presentation received under an import LC",
 )
 async def create_lc_presentation_received(
-    lc_id: uuid.UUID,
+    letter_of_credit_id: uuid.UUID,
     body: LCPresentationReceivedCreate,
     request: Request,
     response: Response,
@@ -75,7 +75,7 @@ async def create_lc_presentation_received(
         path=request.url.path,
         body=body,
         status=status.HTTP_201_CREATED,
-        call=lambda: service.create(lc_id, body),
+        call=lambda: service.create(letter_of_credit_id, body),
         model=LCPresentationReceivedRead,
     )
     return _with_etag(response, p)
@@ -89,10 +89,10 @@ async def create_lc_presentation_received(
     summary="List the presentations received under an LC",
 )
 async def list_lc_presentations_received(
-    lc_id: uuid.UUID, service: Service
+    letter_of_credit_id: uuid.UUID, service: Service
 ) -> list[LCPresentationReceivedRead]:
     """Newest notice first."""
-    return await service.list_for_lc(lc_id)
+    return await service.list_for_lc(letter_of_credit_id)
 
 
 @router.get(
