@@ -13,7 +13,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.core import bridge_keys, clock, copy
 from app.core.constants import ActorType, AuditAction
@@ -26,6 +26,7 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.core.platform_ops_constants import PlatformHold
 from app.core.tally_constants import (
+    MASTERS_REFRESH_HOURS,
     BridgeKeyStatus,
     ItemOutcome,
     JobStatus,
@@ -35,7 +36,7 @@ from app.core.tally_constants import (
 )
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
-from app.models.tally import TallyBridge, TallyJob, TallySyncItem
+from app.models.tally import TallyBridge, TallyJob, TallySettings, TallySyncItem
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.reliability import TimerRepository
@@ -90,6 +91,15 @@ class BridgeSettings:
     lease_s: int = 600
     max_items: int = 25
     poll_s: int = 30
+
+
+# --- #675 tally read-back
+def _masters_due(settings: TallySettings | None, now: datetime) -> bool:
+    synced = settings.masters_synced_at if settings else None
+    return synced is None or now - synced > timedelta(hours=MASTERS_REFRESH_HOURS)
+
+
+# --- end #675
 
 
 class BridgeAuthenticator:
@@ -273,6 +283,11 @@ class TallyBridgeService:
         company = settings.company_name if settings and settings.company_name else None
         await self.expire_leases()
         now = clock.now()
+        # --- #675 tally read-back: names are re-read once a day while sync is on (an open export
+        # is reused, so asking on every poll is harmless).
+        if mapping is not None and _masters_due(settings, now):
+            await self._engine.ensure_export()
+        # --- end #675
         size = min(limit or self._settings.max_items, self._settings.max_items)
         kinds = None if mapping is not None else [SyncKind.EXPORT_MASTERS.value]
         candidates = await self._r.items.claim_candidates(
@@ -383,6 +398,29 @@ class TallyBridgeService:
             parked=True,
         )
 
+    # --- #675 tally read-back
+    async def _record_readback(self) -> None:
+        """Audit rows and events for what a names export changed (renames, matches, new reviews)."""
+        for change in self._engine.readback_changes:
+            await self._audit.record(
+                self._ctx,
+                action=change.audit_action,
+                subject_type=change.subject_type,
+                subject_id=change.subject_id,
+                summary=change.summary,
+                changes=change.changes,
+            )
+            await self._events.append(
+                self._ctx,
+                type=change.event,
+                subject_type=change.subject_type,
+                subject_id=change.subject_id,
+                payload=change.payload,
+            )
+        self._engine.readback_changes.clear()
+
+    # --- end #675
+
     async def report(self, job_id: uuid.UUID, result: JobResult) -> JobResultRead:
         job = await self._r.jobs.get_one(job_id, lock=True)
         if job is None or job.bridge_id != self._id.bridge_id:
@@ -443,6 +481,7 @@ class TallyBridgeService:
             elif item.status != SyncStatus.PENDING.value:
                 failed += 1
             statuses.append(ItemStatus(id=item.id, status=SyncStatus(item.status)))
+        await self._record_readback()
         released: list[uuid.UUID] = []
         for item in items.values():
             mine = item.job_id == job.id

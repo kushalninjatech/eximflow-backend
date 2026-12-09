@@ -51,6 +51,7 @@ from app.schemas.tally import (
     VoucherItem,
 )
 from app.services.payments.ageing import RateRow, ReportRate, report_rate
+from app.services.tally import readback
 from app.services.tally import vouchers as v
 from app.services.tally.outcomes import transition, what
 from app.services.tally.vouchers import BuildProblemError
@@ -167,6 +168,9 @@ class TallySyncEngine:
     def __init__(self, ctx: TenantContext, repos: TallyRepositories) -> None:
         self._ctx = ctx
         self._r = repos
+        # --- #675 tally read-back: what a names export changed, for the caller's audit rows.
+        self.readback_changes: list[readback.Change] = []
+        # --- end #675
 
     # ============================================================ settings
 
@@ -892,16 +896,8 @@ class TallySyncEngine:
         await self._r.items.flush()
 
     async def _store_masters(self, masters: MastersExport, now: datetime) -> None:
-        for kind in MasterKind:
-            names: dict[str, str | None] = {}
-            for m in getattr(masters, kind.value):
-                names.setdefault(m.name, m.parent or None)
-            await self._r.masters.replace(
-                tenant_id=self._ctx.tenant_id,
-                kind=kind.value,
-                rows=sorted(names.items()),
-                now=now,
-            )
+        # --- #675 tally read-back (ADR 0733): the settings row first (the match rules read its
+        # groups), names with GUIDs per kind that Tally sent, then links follow what changed.
         settings = await self._r.settings.current(lock=True)
         if settings is None:
             # Names arrive before anyone saved a mapping: a default (sync off) row holds the time;
@@ -909,8 +905,21 @@ class TallySyncEngine:
             settings = await self._r.settings.add(
                 TallySettings(tenant_id=self._ctx.tenant_id, version=0, masters_synced_at=now)
             )
-        else:
-            settings.masters_synced_at = now
+        for kind in MasterKind:
+            # An empty list means the bridge didn't export that kind: keep what we have.
+            rows = readback.clean_export(getattr(masters, kind.value))
+            if not rows:
+                continue
+            await self._r.master_store.replace(
+                tenant_id=self._ctx.tenant_id,
+                kind=kind.value,
+                rows=[(r.name, r.parent, r.guid) for r in rows],
+                now=now,
+            )
+        result = await readback.apply_masters(self._r, self._ctx.tenant_id, masters, settings, now)
+        self.readback_changes.extend(result.changes)
+        settings.masters_synced_at = now
+        # --- end #675
 
     # --- #24 skip imported
     async def _imported(self, source_type: str, source_id: uuid.UUID) -> bool:
