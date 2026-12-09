@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-import scripts.verify_report as vr
 from app.core.rules_constants import (
     FactStatus,
     Provider,
@@ -23,6 +22,7 @@ from app.core.rules_constants import (
 )
 from app.rules.requirements import RequiredDocument, RuleSpec, ShipmentFacts, required_documents
 from app.rules.starter import starter_packs, starter_snapshots
+from scripts import verify_report as vr
 
 PACKS = starter_snapshots()
 OURS = ("GCC", "EG", "CN", "IN", "AU", "NG", "KE", "CA", "BR")
@@ -161,11 +161,14 @@ def test_ac3_au_without_wood_does_not(packing: list[str]) -> None:
 def test_ac3_ispm15_is_a_document_until_the_wording_is_confirmed() -> None:
     r = rule("au.dest.ispm15")
     assert (r.requirement_kind, r.document_type_code) == (RequirementKind.DOCUMENT, "FUMIG")
-    assert r.status is FactStatus.TO_VERIFY and r.verify
+    assert r.status is FactStatus.TO_VERIFY
+    assert r.verify
 
 
 def test_ac3_ispm15_is_au_only() -> None:
-    assert "au.dest.ispm15" not in fired(facts(destination_country="AE", packing_materials=["wood"]))
+    assert "au.dest.ispm15" not in fired(
+        facts(destination_country="AE", packing_materials=["wood"])
+    )
 
 
 # ---------------------------------------------------------------- AC4: CN GACC registration
