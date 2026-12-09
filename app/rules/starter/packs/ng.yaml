@@ -1,0 +1,62 @@
+# Starter pack: Nigeria. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: NG
+name: Nigeria
+jurisdiction: NG
+description: Import-side requirements for Nigeria (Form M, PAAR).
+rules:
+  # TODO(verify): NG Form M before import (CBN Foreign Exchange Manual).
+  - rule_key: ng.dest.form_m
+    name: "NG: Form M processed by the importer's bank before shipment"
+    requirement_kind: reference
+    reference_label: Form M
+    side: destination
+    provider: buyer
+    needed_by_stage: booking
+    blocks_stage: docs
+    note: >-
+      Anyone importing goods into Nigeria first processes Form M through an Authorised Dealer bank,
+      whatever the value and whether or not payment is involved. Record the Form M number; the
+      certificate of origin quotes it.
+    source_citation: >-
+      Central Bank of Nigeria, Foreign Exchange Manual, 4th edition, Memorandum 9 (Imports), A.1,
+      https://www.cbn.gov.ng/Out/2026/CCD/The%20new%20Forex%20Manual%20-%204th%20Edition.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Read from the official manual; a Nigerian customs broker confirms that the shipment can't
+      leave before Form M is registered.
+  # TODO(verify): NG certificate of origin content (Form M number, description, destination port).
+  - rule_key: ng.dest.coo
+    name: "NG: certificate of origin quoting the Form M number"
+    document_type_code: COO
+    side: destination
+    provider: authority
+    needed_by_stage: docs
+    note: >-
+      Every import into Nigeria is accompanied by a certificate of origin showing the Form M
+      application number, a detailed description of the goods and the port of destination.
+    source_citation: >-
+      Central Bank of Nigeria, Foreign Exchange Manual, 4th edition, Memorandum 9 (Imports), A.8(a),
+      https://www.cbn.gov.ng/Out/2026/CCD/The%20new%20Forex%20Manual%20-%204th%20Edition.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: Read from the official manual; a Nigerian customs broker confirms.
+  # TODO(verify): NG PAAR issued by the Nigeria Customs Service before clearance.
+  - rule_key: ng.dest.paar
+    name: "NG: Pre-Arrival Assessment Report (PAAR)"
+    requirement_kind: reference
+    reference_label: PAAR
+    side: destination
+    provider: buyer
+    needed_by_stage: arrived
+    note: >-
+      The Nigeria Customs Service issues the PAAR for the clearance of the goods; the importer
+      gives it to the bank with the other clearance documents.
+    source_citation: >-
+      Central Bank of Nigeria, Foreign Exchange Manual, 4th edition, definitions (PAAR) and
+      Memorandum 9 (Imports), I(i),
+      https://www.cbn.gov.ng/Out/2026/CCD/The%20new%20Forex%20Manual%20-%204th%20Edition.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: Read from the official manual; a Nigerian customs broker confirms the timing.
+dependencies: []

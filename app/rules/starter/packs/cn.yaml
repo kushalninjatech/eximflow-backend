@@ -1,0 +1,52 @@
+# Starter pack: China. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: CN
+name: China
+jurisdiction: CN
+description: Import-side requirements for China (registration of overseas food manufacturers).
+rules:
+  # TODO(verify): CN GACC Decree 248 registration of overseas food manufacturers (until 2026-05-31).
+  - rule_key: cn.dest.gacc_248
+    name: "CN: overseas food manufacturer registered with GACC (Decree 248)"
+    requirement_kind: registration
+    registration_type: GACC_FOOD
+    side: destination
+    provider: seller
+    needed_by_stage: planning
+    conditions: {product_flags_any: [food]}
+    effective_from: 2022-01-01
+    effective_to: 2026-05-31
+    note: >-
+      Overseas manufacturers of imported food must be registered with GACC (Art. 4); the
+      registration lasts 5 years (Art. 16) and its number goes on the inner and outer packaging
+      (Art. 15). When the seller is not the manufacturer, the manufacturer must hold it.
+    source_citation: >-
+      GACC Decree No. 248, Provisions on the Registration Administration of Overseas Producers of
+      Imported Food (12 Apr 2021, in force 1 Jan 2022), Arts. 4, 15, 16,
+      https://www.gov.cn/zhengce/2021-03/12/content_5723374.htm (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Read from the official text; a qualified person confirms. Repealed by GACC Decree No. 280
+      from 1 Jun 2026 (rule cn.dest.gacc_280).
+  # TODO(verify): CN GACC Decree 280 registration of overseas food manufacturers (from 2026-06-01).
+  - rule_key: cn.dest.gacc_280
+    name: "CN: overseas food manufacturer registered with GACC (Decree 280)"
+    requirement_kind: registration
+    registration_type: GACC_FOOD
+    side: destination
+    provider: seller
+    needed_by_stage: planning
+    conditions: {product_flags_any: [food]}
+    effective_from: 2026-06-01
+    note: >-
+      Overseas manufacturers of imported food must be registered with GACC (Art. 4); the
+      registration lasts 5 years (Art. 15) and its number goes on the food packaging (Art. 14).
+      When the seller is not the manufacturer, the manufacturer must hold it.
+    source_citation: >-
+      GACC Decree No. 280, Provisions on the Registration Administration of Overseas Manufacturers
+      of Imported Food (14 Oct 2025, in force 1 Jun 2026, repeals Decree No. 248), Arts. 4, 14, 15,
+      https://www.gov.cn/gongbao/2025/issue_12426/202511/content_7049741.html (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Read from the official text; a qualified person confirms which food categories register
+      through the exporting country's authority and which apply directly.
+dependencies: []

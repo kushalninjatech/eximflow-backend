@@ -1,0 +1,28 @@
+# Starter pack: Kenya. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: KE
+name: Kenya
+jurisdiction: KE
+description: Import-side requirements for Kenya (Import Declaration Form).
+rules:
+  # TODO(verify): KE Import Declaration Form (timing and who lodges it).
+  - rule_key: ke.dest.idf
+    name: "KE: Import Declaration Form (IDF)"
+    requirement_kind: reference
+    reference_label: IDF
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    note: >-
+      Imports into Kenya are declared in iCMS with an Import Declaration Form, lodged by the
+      importer or a licensed clearing agent. The IDF fee is charged on the customs value (the
+      rate is not loaded).
+    source_citation: >-
+      Kenya Revenue Authority, Guidelines on levying of IDF and RDL from approved manufacturers
+      (Finance Act 2019 ss. 37-38), part II,
+      https://www.kra.go.ke/images/publications/IDF---RDL-LEVYING-GUIDELINES.pdf (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      The KRA guideline names the IDF as an import document but not when it is lodged; GLOBAL_PLAN
+      §5.7 marks the rates "(U)". Confirm with a Kenyan customs agent whether the IDF must be
+      approved before shipment.
+dependencies: []

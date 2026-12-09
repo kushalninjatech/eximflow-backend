@@ -4072,6 +4072,137 @@ items:
     anchors:
       - {data: "pack:IN:tax_treatment:EXPORT_IGST_PAID:evidence"}
   # --- end #520
+  # --- #133 Destination requirements: GCC/EG/CN/IN/AU/NG/KE/CA/BR (starter rule packs)
+  - id: AE-DEST-MOFA-ATTESTATION
+    country: AE
+    topic: MoFA attestation of the commercial invoice and certificate of origin on imports
+    assumed: Every import into the UAE needs the commercial invoice and the certificate of origin attested by MoFA on eDAS 2.0 (AED 150 each), applied for by the UAE importer; no value threshold is loaded.
+    used_in: Starter rule pack GCC, rules gcc.dest.mofa_ci and gcc.dest.mofa_coo (required documents on shipments to AE).
+    why: A missing attestation holds the goods at clearance; a wrong threshold or applicant sends the request to the wrong party.
+    source: "UAE MoFA eDAS 2.0 attestation (https://www.mofa.gov.ae/Services/EDAS-Attestation-v2), read 2026-12-10: 'commercial companies registered in eDAS 2.0'; commercial invoice and certificate of origin 'issued in the UAE or abroad'; AED 150 per invoice / certificate of origin. Threshold AED 10,000, 14-day payment and AED 500 penalty only in secondary sources (PwC 2022, Dubai Customs Notice 11/2022 not read)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/gcc.yaml, text: "AE MoFA attestation of the commercial invoice"}
+      - {path: app/rules/starter/packs/gcc.yaml, text: "AE MoFA attestation of the certificate of origin"}
+  - id: SA-DEST-SABER
+    country: SA
+    topic: SABER product and shipment certificates of conformity
+    assumed: Regulated products entering Saudi Arabia need a SABER shipment certificate requested by the Saudi importer, recorded as a reference before customs (conditional, no product list loaded).
+    used_in: Starter rule pack GCC, rule gcc.dest.saber_sc (reference on shipments to SA).
+    why: Without the shipment certificate regulated goods are refused at clearance; the product scope decides who sees the requirement.
+    source: "SASO SABER platform (https://saber.sa/), not read on 2026-12-10 (TLS certificate error); research row only, secondary https://www.trade.gov/knowledge-product/saudi-arabia-import-requirements-and-documentation. SFDA food registration not loaded (who registers not found; https://www.sfda.gov.sa/en read 2026-12-10 gives no import steps)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/gcc.yaml, text: "SA SABER shipment certificate"}
+  - id: EG-DEST-ACI
+    country: EG
+    topic: Advance Cargo Information (ACID) and the foreign exporter's CargoX registration
+    assumed: The Egyptian importer requests the ACID on Nafeza before shipment and the shipment can't move past documents without it; the foreign exporter holds a CargoX account. No ACID format check is loaded.
+    used_in: Starter rule pack EG, rules eg.dest.acid (reference, blocks the docs checkpoint) and eg.dest.cargox (registration).
+    why: Goods shipped to Egypt without an ACID are refused entry; a wrong format check would reject real ACIDs.
+    source: "Nafeza (https://www.nafeza.gov.eg/): the ACI FAQ (https://nafeza.gov.eg/en/faq/list/Advance%20Cargo%20Information%20ACI/150) answered 404 on 2026-12-10. Research only: DHL (19-digit ACID, 48 h) and IHK Rostock (6-month validity; air cargo from 1 Jan 2026)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/eg.yaml, text: "EG ACID before shipment"}
+      - {path: app/rules/starter/packs/eg.yaml, text: "EG foreign exporter registration on CargoX"}
+  - id: CN-DEST-GACC-FOOD
+    country: CN
+    topic: Registration of overseas manufacturers of imported food (GACC Decrees 248 and 280)
+    assumed: Every food shipment to China needs the manufacturer's GACC registration (Decree 248 until 31 May 2026, Decree 280 from 1 Jun 2026), held by the seller or the manufacturer; registration valid 5 years.
+    used_in: Starter rule pack CN, rules cn.dest.gacc_248 and cn.dest.gacc_280 (registration GACC_FOOD on food shipments to CN).
+    why: Food from an unregistered manufacturer is refused at the Chinese border.
+    source: "GACC Decree 248 (https://www.gov.cn/zhengce/2021-03/12/content_5723374.htm), read 2026-12-10: Arts. 4, 15, 16. GACC Decree 280 (https://www.gov.cn/gongbao/2025/issue_12426/202511/content_7049741.html), read 2026-12-10: in force 1 Jun 2026, repeals Decree 248; Arts. 4, 14, 15, 21. CCC (SAMR) not loaded: not researched."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/cn.yaml, text: "CN GACC Decree 248 registration"}
+      - {path: app/rules/starter/packs/cn.yaml, text: "CN GACC Decree 280 registration"}
+  - id: IN-DEST-BIS-FMCS
+    country: IN
+    topic: BIS licence or certificate of conformity under FMCS for goods under a Quality Control Order
+    assumed: Every import into India may need a BIS licence/CoC held by the foreign manufacturer (conditional; the QCO product list is not loaded).
+    used_in: Starter rule pack IN, rule in.dest.bis_fmcs (registration on shipments to IN).
+    why: QCO goods without the Standard Mark can't be imported; without the product list every import shows the requirement as conditional.
+    source: "BIS Guidance Document on QCOs (https://www.bis.gov.in/wp-content/uploads/2021/08/Guidance-Document-on-Quality-Control-Orders-QCOs-1.pdf), read 2026-12-10: paras 5.1 and 6.1. Transition Facilitation (QC) Order 2026 and the 2026 chemical QCO suspensions not read."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN BIS licence or CoC under FMCS"}
+  - id: IN-DEST-FSSAI
+    country: IN
+    topic: FSSAI import licence, ReFoM registration and FICS no objection certificate for food imports
+    assumed: Food imports into India need the importer's FSSAI import licence, the foreign manufacturer's ReFoM registration for milk, meat, fish, egg powder, infant food and nutraceuticals, and an FSSAI NOC through FICS before clearance.
+    used_in: Starter rule pack IN, rules in.dest.fssai_licence, in.dest.fssai_refom and in.dest.fssai_noc (food shipments to IN).
+    why: Food without the NOC is not cleared; an unregistered manufacturer's food is refused.
+    source: "FSSAI Food Imports Manual (https://fssai.gov.in/upload/uploadfiles/files/Food%20Imports%20Manual.pdf), read 2026-12-10: Chapter 2 (import licence, FICS clearance, NOC), definition 15, 'Mandatory Registration on ReFom Portal (w.e.f. 01.09.2024)'."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI food import licence"}
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI ReFoM registration"}
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI no objection certificate"}
+  - id: IN-DEST-PQ-PERMIT
+    country: IN
+    topic: Plant quarantine import permit (PQ Order 2003)
+    assumed: Listed plant products imported into India need an import permit obtained by the importer before shipment, plus a phytosanitary certificate.
+    used_in: Starter rule pack IN, rule in.dest.pq_permit (reference on plant-origin shipments to IN).
+    why: Without the permit the consignment can be refused or destroyed on arrival.
+    source: "Plant Quarantine (Regulation of Import into India) Order 2003 under the DIP Act 1914; https://plantquarantineindia.nic.in/ did not resolve on 2026-12-10. Research only (secondary)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN plant quarantine import permit"}
+  - id: AU-DEST-ISPM15
+    country: AU
+    topic: ISPM 15 timber packaging documentation for imports
+    assumed: Shipments to Australia with timber packaging or dunnage need an ISPM 15 compliance statement or treatment evidence from the seller; it is asked for as a document (FUMIG) because the page read gives no prescribed wording.
+    used_in: Starter rule pack AU, rule au.dest.ispm15 (document FUMIG when packing is wood or mixed).
+    why: Non-compliant timber packaging is treated, exported or destroyed at the importer's expense; a statement printed with the wrong wording isn't accepted.
+    source: "DAFF ISPM 15 page (https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15) did not answer on 2026-12-10; read its Internet Archive copy of 2026-09-11 (https://web.archive.org/web/20260911122455/https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15) on 2026-12-10: BICON 'non-commodity' case; 'ISPM 15 compliance statements or evidence of alternative treatment'. Wording to check in BICON and the non-commodity information requirements policy."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/au.yaml, text: "AU ISPM 15 timber packaging documentation"}
+  - id: NG-DEST-FORM-M-PAAR
+    country: NG
+    topic: Form M, certificate of origin content and PAAR for imports
+    assumed: Every import into Nigeria needs Form M processed by the importer's bank before shipment (blocks the docs checkpoint), a certificate of origin quoting the Form M number, and a PAAR from the Nigeria Customs Service. SONCAP is not loaded.
+    used_in: Starter rule pack NG, rules ng.dest.form_m, ng.dest.coo and ng.dest.paar.
+    why: Goods shipped without a registered Form M can't be paid through the official FX market or cleared.
+    source: "CBN Foreign Exchange Manual, 4th edition (https://www.cbn.gov.ng/Out/2026/CCD/The%20new%20Forex%20Manual%20-%204th%20Edition.pdf), read 2026-12-10: definitions (PAAR); Memorandum 9 (Imports) A.1, A.8(a), I(i) and I(xi) ('SONCAP Certificate for SON-regulated products', not loaded: no document type and no product scope)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG Form M before import"}
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG certificate of origin content"}
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG PAAR issued by the Nigeria Customs Service"}
+  - id: KE-DEST-IDF
+    country: KE
+    topic: Import Declaration Form (IDF)
+    assumed: Imports into Kenya carry an IDF lodged in iCMS by the importer or a clearing agent, needed by customs; whether it must be approved before shipment is not loaded. IDF and RDL rates are not loaded.
+    used_in: Starter rule pack KE, rule ke.dest.idf (reference on shipments to KE).
+    why: If the IDF must be approved before shipment, the requirement should block earlier.
+    source: "KRA Guidelines on levying of IDF and RDL (https://www.kra.go.ke/images/publications/IDF---RDL-LEVYING-GUIDELINES.pdf), read 2026-12-10: part II attaches the 'Import Declaration Form'; Finance Act 2019 rates 3.5% / 2% (later rates disagree in secondary sources)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ke.yaml, text: "KE Import Declaration Form"}
+  - id: CA-DEST-ACI-BN
+    country: CA
+    topic: ACI/eManifest by the carrier and the importer's BN with an RM account
+    assumed: Carriers and freight forwarders send ACI/eManifest data before arrival (air 4 h, highway 1 h, rail 2 h, marine 24-96 h); the importer holds a business number with an RM import-export account.
+    used_in: Starter rule pack CA, rules ca.dest.aci_emanifest (reference) and ca.dest.bn_rm (registration).
+    why: Late ACI data holds the goods; an importer without an RM account can't clear them.
+    source: "CBSA eManifest requirements (https://www.cbsa-asfc.gc.ca/prog/aci-manif-ipec/req-exig-eng.html), read 2026-12-10; CBSA CARM (https://www.canada.ca/en/border-services-agency/services/carm.html), read 2026-12-10: 'You need a business number and an import-export program (RM) account before you import or export goods.'"
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ca.yaml, text: "CA ACI/eManifest by the carrier"}
+      - {path: app/rules/starter/packs/ca.yaml, text: "CA importer business number with an RM"}
+  - id: BR-DEST-OPERADOR-LPCO
+    country: BR
+    topic: Operador Estrangeiro registration and LPCO licences
+    assumed: The Brazilian importer registers the foreign manufacturer or exporter as Operador Estrangeiro in the Catálogo de Produtos before customs; controlled goods need an LPCO (no product list loaded).
+    used_in: Starter rule pack BR, rules br.dest.operador_estrangeiro (registration) and br.dest.lpco (reference, conditional).
+    why: A DUIMP can't be registered without the catalogue entries; goods needing an LPCO are held without it.
+    source: "Siscomex Manual do Importador, Operador Estrangeiro, Catálogo de Produtos e Classificação v19 (https://www.gov.br/siscomex/pt-br/informacoes/manual-importador-catalogo-oper-estrang-classif-v19.pdf), read 2026-12-10: sections 1 and 2 (Operador Estrangeiro may be the manufacturer or the exporter; TIN optional; LPCO module). Which goods need an LPCO: not read."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/br.yaml, text: "BR Operador Estrangeiro registration"}
+      - {path: app/rules/starter/packs/br.yaml, text: "BR LPCO licences"}
+  # --- end #133
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

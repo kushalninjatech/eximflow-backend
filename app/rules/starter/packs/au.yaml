@@ -1,0 +1,34 @@
+# Starter pack: Australia. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: AU
+name: Australia
+jurisdiction: AU
+description: Import-side requirements for Australia (timber packaging under ISPM 15).
+rules:
+  # TODO(verify): AU ISPM 15 timber packaging documentation (statement wording not prescribed on the page read).
+  - rule_key: au.dest.ispm15
+    name: "AU: timber packaging ISPM 15 compliance statement or treatment evidence"
+    document_type_code: FUMIG
+    side: destination
+    provider: seller
+    needed_by_stage: docs
+    priority: 50
+    conditions: {packing_materials: [wood, mixed]}
+    note: >-
+      Timber packaging and dunnage must be ISPM 15 treated and marked (or meet the alternative
+      conditions in BICON). In containerised cargo it is declared and accompanied by an ISPM 15
+      compliance statement or evidence of treatment; non-compliant packaging is treated, exported
+      or destroyed at the importer's expense.
+    source_citation: >-
+      Department of Agriculture, Fisheries and Forestry, ISPM 15 for solid wood packaging,
+      https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15
+      (did not answer on 2026-12-10), Internet Archive copy of 2026-09-11,
+      https://web.archive.org/web/20260911122455/https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15
+      (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      The page read refers to "ISPM 15 compliance statements" under BICON and the non-commodity
+      information requirements policy but gives no wording, so the rule asks for the document
+      instead of printing a statement. Confirm the prescribed wording (research: "All timber
+      packaging / dunnage used in the consignment has been treated and marked in compliance with
+      ISPM 15") and which documents may carry it, then make it a statement rule.
+dependencies: []

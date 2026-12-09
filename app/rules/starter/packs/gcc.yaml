@@ -58,5 +58,66 @@ rules:
     needed_by_stage: docs
     conditions: {product_flags_any: [animal_origin]}
     source_citation: GSO 2055-1 (halal food requirements)
+  # --- #133 destination requirements (BM-117, GLOBAL_PLAN §5.7). Keys gcc.dest.*.
+  # TODO(verify): AE MoFA attestation of the commercial invoice (who applies, invoice threshold).
+  - rule_key: gcc.dest.mofa_ci
+    name: "AE: commercial invoice attested by MoFA"
+    document_type_code: CI
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    priority: 50
+    conditions: {destination_countries: [AE]}
+    note: >-
+      The UAE Ministry of Foreign Affairs attests commercial invoices issued in the UAE or abroad
+      through eDAS 2.0, for commercial companies registered there (the UAE importer); AED 150 per
+      invoice.
+    source_citation: >-
+      UAE Ministry of Foreign Affairs, eDAS 2.0 attestation of commercial invoices and certificates
+      of origin, https://www.mofa.gov.ae/Services/EDAS-Attestation-v2 (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Confirm with a UAE customs broker that the UAE importer applies on eDAS 2.0 and whether a
+      value threshold applies (secondary sources say invoices of AED 10,000 or more, fee payable
+      within 14 days of the declaration, AED 500 penalty; the MoFA page names none of these).
+  # TODO(verify): AE MoFA attestation of the certificate of origin (who applies).
+  - rule_key: gcc.dest.mofa_coo
+    name: "AE: certificate of origin attested by MoFA"
+    document_type_code: COO
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    conditions: {destination_countries: [AE]}
+    note: >-
+      The UAE Ministry of Foreign Affairs attests certificates of origin issued in the UAE or
+      abroad through eDAS 2.0, for commercial companies registered there (the UAE importer);
+      AED 150 per certificate.
+    source_citation: >-
+      UAE Ministry of Foreign Affairs, eDAS 2.0 attestation of commercial invoices and certificates
+      of origin, https://www.mofa.gov.ae/Services/EDAS-Attestation-v2 (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Confirm with a UAE customs broker that the UAE importer applies on eDAS 2.0 for the
+      certificate of origin of every import.
+  # TODO(verify): SA SABER shipment certificate (research only; official site not read).
+  - rule_key: gcc.dest.saber_sc
+    name: "SA: SABER shipment certificate of conformity for regulated products"
+    requirement_kind: reference
+    reference_label: SABER shipment certificate
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    level: conditional
+    conditions: {destination_countries: [SA]}
+    note: >-
+      Regulated products need a SABER (SASO) product registration and a shipment certificate of
+      conformity; record the shipment certificate number.
+    source_citation: "https://saber.sa/ (to verify; not read: the site's certificate failed)"
+    status: to_verify
+    verify: >-
+      Research row only (GLOBAL_PLAN §5.7 "(U)"). Confirm with a Saudi customs broker which
+      products SABER covers, that the Saudi importer requests the product and shipment
+      certificates, and when the shipment certificate is needed.
+  # --- end #133
 dependencies:
   - {document_type_code: PHYTO, depends_on_type_code: CI, kind: needs_data}
