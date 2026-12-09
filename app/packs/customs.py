@@ -131,6 +131,9 @@ class DeclarationSchema:
     rules: tuple[DeclarationRule, ...] = ()
     facts: FactsBuilder | None = None
     notes: tuple[str, ...] = ()
+    # Product rule (#650, ADR 0102): once filed, this declaration locks the shipment's export
+    # commercial invoice and its generated CI; changes then cite a recorded amendment.
+    locks_invoice: bool = False
 
     def event(self, code: str) -> EventKind | None:
         key = code.strip().lower()

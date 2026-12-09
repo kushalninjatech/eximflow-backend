@@ -113,7 +113,7 @@ async def revise_document(
     service: DocumentEditorService = Depends(get_document_editor_service),
 ) -> RevisionRead:
     """A new version of a finalised generated document, same number; the old one stays locked."""
-    return await service.revise(document_id, body.reason)
+    return await service.revise(document_id, body.reason, body.declaration_amendment_event_id)
 
 
 @router.get(

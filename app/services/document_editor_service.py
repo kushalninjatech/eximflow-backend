@@ -377,7 +377,12 @@ class DocumentEditorService(ComposeService):
 
     # ================================================================ revise (DOC-07)
 
-    async def revise(self, document_id: uuid.UUID, reason: str) -> RevisionRead:
+    async def revise(
+        self,
+        document_id: uuid.UUID,
+        reason: str,
+        declaration_amendment_event_id: uuid.UUID | None = None,
+    ) -> RevisionRead:
         doc = await self._document(document_id, lock=True)
         ensure_not_archived(doc.archived_at)
         if not doc.is_current:
@@ -393,6 +398,26 @@ class DocumentEditorService(ComposeService):
             raise ConflictError(
                 copy.DOCUMENT_RECORDS["revise_not_final"], details={"code": "not_finalized"}
             )
+        amendment: uuid.UUID | None = None
+        if gen.document_type_code == ComposeDocType.CI.value and gen.shipment_id is not None:
+            # --- #650: the CI must match the shipment's filed export declaration (ADR 0102).
+            from app.services.declaration_lock import (
+                DOCUMENT_LOCKED,
+                check_amendment,
+                lock_for_shipment,
+            )
+
+            db = self._r.generated.db
+            lock = await lock_for_shipment(db, gen.shipment_id)
+            if lock is not None:
+                event = await check_amendment(
+                    db,
+                    lock,
+                    declaration_amendment_event_id,
+                    after=doc.locked_at,
+                    code=DOCUMENT_LOCKED,
+                )
+                amendment = event.id
         doc_type = ComposeDocType(gen.document_type_code)
         template = await self._template_of(gen)
         loaded = await SnapshotLoader(self._r, self._ctx.tenant_id).for_request(
@@ -498,7 +523,14 @@ class DocumentEditorService(ComposeService):
             subject_type=GENERATED_SUBJECT,
             subject_id=new.id,
             summary=line[:500],
-            changes={"revision_reason": {"from": None, "to": reason}},
+            changes={
+                "revision_reason": {"from": None, "to": reason},
+                **(
+                    {"declaration_amendment_event_id": {"from": None, "to": str(amendment)}}
+                    if amendment is not None
+                    else {}
+                ),
+            },
         )
         current = await self._document(stored.id)
         return RevisionRead(
