@@ -1,7 +1,7 @@
 """customs invoice and shipper's letter of instruction: the CUSTOMS_INV and SLI document types
 
 Revision ID: 0715
-Revises: 0701
+Revises: 0700
 Create Date: 2026-12-09
 
 ADR 0710. `CUSTOMS_INV` (the invoice form destination customs ask for) and `SLI` (the shipper's
@@ -35,7 +35,7 @@ INSERT INTO document_types
 VALUES
   ('CUSTOMS_INV', 'Customs invoice', 'customs', NULL, true, ARRAY['export']::varchar[],
    ARRAY['document.date','invoice.number','shipper.name','consignee.text','goods.description',
-         'invoice.total','invoice.currency']::varchar[],
+         'invoice.amount','invoice.currency']::varchar[],
    '_global',
    'Invoice in the form destination customs ask for: origin, HS and value per line, charges shown apart',
    646, true),
