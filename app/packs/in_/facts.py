@@ -83,7 +83,7 @@ _LUT_EXPORT_WINDOW = EvidenceRule(
     provenance=to_verify(
         f"{CGST_RULE_96A} (read 2026-12-05)",
         what=(
-            "Confirm the consequence of r.96A(1)(a) and (3) (tax plus s.50(1) interest within 15 "
+            "Confirm the consequence of Rule 96A(1)(a) and (3) (tax plus s.50(1) interest within 15 "
             "days after the three months, or the longer period the Commissioner allowed; the LUT "
             "is withdrawn and the amount recovered) and that the shipping bill, with its export "
             "confirmation under r.96A(2), is the evidence. Services exports (r.96A(1)(b)) are "
