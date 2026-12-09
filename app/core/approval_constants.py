@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from app.core.constants import Channel
+from app.core.integration_constants import ThreadChannel
+
 
 class ApprovalStatus(StrEnum):
     PENDING = "pending"
@@ -139,6 +142,8 @@ class AutomationKey(StrEnum):
     LOGISTICS_DESK = "logistics_desk"
     COLLECTIONS_DESK = "collections_desk"
     SALES_DESK = "sales_desk"
+    # --- #138 AG4 wave base: replies to a party's AI system over channel `a2a` (ADR 0268).
+    EXTERNAL_AGENTS = "external_agents"
 
 
 # The `automation` of an approval recorded for a message a person sent themselves (ADR 0096). It is
@@ -181,6 +186,10 @@ class ActionType(StrEnum):
     SAVE_TO_DRIVE = "save_to_drive"
     # --- #350 import lc presentations: waiving discrepancies commits payment (ADR 0397 §9).
     ACCEPT_LC_DISCREPANCIES = "accept_lc_discrepancies"
+    # --- #138 AG4 wave base (ADR 0268): a booking request through a carrier's API commits
+    # freight; confirming a party's AI system address decides who we exchange data with.
+    SUBMIT_BOOKING_REQUEST = "submit_booking_request"
+    VERIFY_AGENT_ENDPOINT = "verify_agent_endpoint"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -197,6 +206,9 @@ NEVER_AUTOMATIC: Final = frozenset(
         ActionType.SUBMIT_LC_APPLICATION,
         # --- #350 import lc presentations
         ActionType.ACCEPT_LC_DISCREPANCIES,
+        # --- #138 AG4 wave base (ADR 0268)
+        ActionType.SUBMIT_BOOKING_REQUEST,
+        ActionType.VERIFY_AGENT_ENDPOINT,
     }
 )
 
@@ -297,6 +309,11 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
             decision=True,
             internal=True,
         ),
+        # --- #138 AG4 wave base (ADR 0268): the booking request goes out through the outbox
+        # (`approval.submit_booking_request`, #157); the endpoint check is applied inside our
+        # database by its `ApprovalApplier` (#156).
+        _spec(ActionType.SUBMIT_BOOKING_REQUEST, sends=False, money=True, decision=True),
+        _spec(ActionType.VERIFY_AGENT_ENDPOINT, sends=False, decision=True, internal=True),
     )
 }
 
@@ -339,7 +356,7 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
         }
     ),
     # The four desks (ADR 0210 §4.1, ADR 0456). A government filing is always a proposal a person
-    # approves (`NEVER_AUTOMATIC`). `submit_booking_request` joins the logistics desk with #138.
+    # approves (`NEVER_AUTOMATIC`), and so is a booking request to a carrier (#138, ADR 0268).
     AutomationKey.DOCUMENTATION_DESK: frozenset(
         {
             ActionType.REQUEST_AMENDMENT,
@@ -359,6 +376,8 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
             ActionType.SEND_BUYER_UPDATE,
             ActionType.SELECT_FREIGHT_QUOTE,
             ActionType.APPLY_RECORD_CHANGE,
+            # --- #138 AG4 wave base
+            ActionType.SUBMIT_BOOKING_REQUEST,
         }
     ),
     AutomationKey.COLLECTIONS_DESK: frozenset(
@@ -368,6 +387,10 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
         {ActionType.SEND_MESSAGE, ActionType.SEND_REMINDER, ActionType.SEND_DOCUMENT}
     ),
     AutomationKey.PURSER: frozenset(ActionType),
+    # --- #138 AG4 wave base: replies to a party's AI system, over channel `a2a` only (ADR 0268).
+    AutomationKey.EXTERNAL_AGENTS: frozenset(
+        {ActionType.SEND_MESSAGE, ActionType.SEND_BUYER_UPDATE, ActionType.SEND_DOCUMENT}
+    ),
 }
 
 
@@ -404,6 +427,11 @@ class RiskFlag(StrEnum):
     VOICE_ORIGIN = "voice_origin"
     # The words were machine-translated; a person checks the back-translation (ADR 0463).
     TRANSLATED = "translated"
+    # --- #138 AG4 wave base (ADR 0268)
+    # Drafted by the customer's own AI client over MCP (#152): a person checks it.
+    EXTERNAL_CLIENT_DRAFT = "external_client_draft"
+    # Exchanged with a party's AI system over A2A (#156 decides when it raises this).
+    AGENT_CHANNEL = "agent_channel"
 
 
 class RejectReasonCode(StrEnum):
@@ -455,3 +483,10 @@ class DemotionReason(StrEnum):
 AUTOMATION_ACTIONS[AutomationKey.DOCUMENT_DRAFTING] = AUTOMATION_ACTIONS[
     AutomationKey.DOCUMENT_DRAFTING
 ] | frozenset({ActionType.SAVE_TO_DRIVE})
+
+
+# --- #138 AG4 wave base: every value `approvals.channel` may hold. The message channels, plus
+# `a2a` for an exchange with a party's AI system (ADR 0268). `a2a` is a thread channel, not a
+# `Channel`: parties, contacts and compose never offer it.
+APPROVAL_CHANNELS: Final = (*(c.value for c in Channel), ThreadChannel.A2A.value)
+# --- end #138

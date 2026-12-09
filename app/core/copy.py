@@ -8876,3 +8876,30 @@ TIMER_KIND_LABELS.update(
     {"lc_presentation_received.decision_due": "a reminder before the bank's waiver deadline"}
 )
 # --- end #350
+# --- #138 AG4 wave base (ADR 0268): connected AI systems, booking requests, endpoint checks
+AUTOMATION_NAMES.update({"external_agents": "Connected AI systems"})
+AI_FEATURE_NAMES.update({"external_agents": "Connected AI systems"})
+AI_FEATURE_DESCRIPTIONS.update(
+    {
+        "external_agents": (
+            "Lets your own AI tools and your trading partners' AI systems read and draft work in "
+            "EximFlow. Everything they draft waits in Approvals."
+        ),
+    }
+)
+AI_FEATURE_MANUAL.update(
+    {"external_agents": "Use the web app, or email or WhatsApp the same party."}
+)
+ACTION_LABELS.update(
+    {
+        "submit_booking_request": "Send a booking request to the carrier",
+        "verify_agent_endpoint": "Confirm a party's AI system address",
+    }
+)
+SCAN_FINDING_LABELS.update(
+    {
+        "external_client_draft": "Drafted by an AI tool connected to your account: check it",
+        "agent_channel": "Exchanged with a party's AI system: check it",
+    }
+)
+# --- end #138

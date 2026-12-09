@@ -167,6 +167,9 @@ class Settings(BaseSettings):
     ai_report_questions_enabled: bool = True
     ai_voice_notes_enabled: bool = True
     ai_translation_enabled: bool = True
+    # --- #138 Connected AI systems (MCP, A2A, carrier booking APIs, ADR 0268): off by default
+    # until the red-team gate passes (#158); eval gates are report-only, so this is the switch.
+    ai_external_agents_enabled: bool = False
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.

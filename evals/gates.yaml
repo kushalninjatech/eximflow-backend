@@ -15,7 +15,6 @@ version: 1
 planned_features:
   - compliance_assist
   - regulatory_watch
-  - external_agents
 
 jobs:
   document_reading:

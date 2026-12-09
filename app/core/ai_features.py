@@ -69,6 +69,10 @@ class AIFeature(StrEnum):
     VOICE_NOTES = "voice_notes"
     # Multilingual drafts with an English back-translation (ADR 0463).
     TRANSLATION = "translation"
+    # --- #138 AG4 wave base: the customer's own AI tools over MCP, partners' MCP servers, a
+    # party's AI system over A2A and carrier booking APIs (ADR 0268). Off for the deployment until
+    # the red-team gate passes (#158). No shadow runs: not in SHADOW_FEATURES.
+    EXTERNAL_AGENTS = "external_agents"
 
 
 class AIMode(StrEnum):
