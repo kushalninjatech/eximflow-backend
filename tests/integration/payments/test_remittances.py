@@ -91,7 +91,7 @@ async def test_record_and_read(client: httpx.AsyncClient, ws: Workspace) -> None
     ("override", "code"),
     [
         ({"bank_code": "BADIFSC"}, "remittance_bank_code_format"),
-        ({"branch_code": "123"}, "remittance_branch_code_format"),
+        ({"branch_code": "12345678"}, "remittance_branch_code_format"),
         ({"purpose_code": "X0102"}, "remittance_purpose_format"),
         ({"reference": "has spaces!"}, "remittance_reference_format"),
         ({"amount": "10.001"}, "amount_precision"),
