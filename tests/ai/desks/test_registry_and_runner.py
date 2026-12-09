@@ -23,7 +23,7 @@ CASE = uuid.uuid4()
 
 
 def test_ag1_registers_no_desk() -> None:
-    assert default_registry().all() >= ()
+    assert {d.key for d in default_registry().all()} <= set(DeskKey)
     assert desks.event_types() >= frozenset()
 
 
