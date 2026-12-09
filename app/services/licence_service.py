@@ -48,6 +48,7 @@ from app.repositories.customs import (
 from app.repositories.identity import TenantRepository
 from app.repositories.reliability import TimerRepository
 from app.repositories.relief import ItemUsage, ReliefRepository
+from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.licence import (
     LicenceCreate,
     LicenceDeclarationLink,
@@ -63,7 +64,7 @@ from app.schemas.licence import (
     LicenceUpdate,
 )
 from app.schemas.pagination import Page
-from app.services.licence_timers import closing_due_on, sync_timers
+from app.services.licence_timers import closing_due_on, expire_if_lapsed, sync_timers
 from app.services.payments.money import fits_minor_unit
 from app.services.payments_support import pack_for, tenant_today, tenant_zone
 from app.services.product_units import UnitConverter, UnitFacts
@@ -332,15 +333,15 @@ class LicenceService:
         authorisation.version += 1
         authorisation.updated_by = self._ctx.actor_id
         await self._r.relief.flush()
-        await self._r.audit.record(
-            self._ctx,
-            action=AuditAction.UPDATE,
-            subject_type=SUBJECT,
-            subject_id=authorisation.id,
-            summary=copy.LICENCES["updated"].format(number=authorisation.number)[:500],
-            changes=changes,
-        )
         if changes:
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=authorisation.id,
+                summary=copy.LICENCES["updated"].format(number=authorisation.number)[:500],
+                changes=changes,
+            )
             await licence_event(
                 self._ctx, self._r.events, authorisation, "licence.updated", fields=sorted(changes)
             )
@@ -567,6 +568,7 @@ class LicenceService:
         if data.on < authorisation.issued_on:
             raise _unprocessable("licence_on_date")
         before = authorisation.status
+        before_ref, before_on = authorisation.closing_ref, authorisation.closed_on
         authorisation.status = data.to.value
         authorisation.closing_ref = data.reference
         authorisation.closed_on = data.on
@@ -583,8 +585,12 @@ class LicenceService:
             )[:500],
             changes={
                 "status": {"from": before, "to": authorisation.status},
-                "closing_ref": {"from": None, "to": data.reference},
-                "closed_on": {"from": None, "to": data.on.isoformat()},
+                # Closing after the application replaces its reference: the audit keeps both.
+                "closing_ref": {"from": before_ref, "to": data.reference},
+                "closed_on": {
+                    "from": before_on.isoformat() if before_on else None,
+                    "to": data.on.isoformat(),
+                },
             },
         )
         await licence_event(
@@ -695,12 +701,16 @@ class LicenceService:
     async def _arm_timers(self, authorisation: ReliefAuthorisation) -> None:
         """Reminder and expiry timers for the licence's status and dates (`licence_timers`)."""
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        today = tenant_today(tenant)
         await sync_timers(
             TimerRepository(self._r.relief.db),
             authorisation,
             zone=tenant_zone(tenant),
-            today=tenant_today(tenant),
+            today=today,
         )
+        # A licence that is `active` with both dates already behind it has no "day after" timer
+        # left to arm: it lapses now.
+        await expire_if_lapsed(self._ctx, UnitOfWork(self._r.relief.db), authorisation, today=today)
 
     async def _link_quantity(
         self, authorisation: ReliefAuthorisation, data: LicenceLinkCreate

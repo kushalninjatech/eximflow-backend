@@ -215,7 +215,8 @@ class LicenceRead(BaseModel):
     links: list[LicenceLinkRead]
     status: ReliefStatus
     status_label: str
-    # The closing reference (India: the EODC number) and its date.
+    # The closing reference (India: the EODC number) and its date. While `closure_applied`, they
+    # are the application's reference and date; `closed` replaces them with the authority's.
     eodc_ref: str | None
     closed_on: date | None
     notes: str | None

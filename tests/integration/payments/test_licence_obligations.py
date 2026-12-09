@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -16,9 +17,11 @@ import pytest
 from sqlalchemy import select
 
 from app.core import clock
-from app.core.constants import Role
+from app.core.constants import Role, TradeDirection
+from app.core.customs_constants import DeclarationStatus
 from app.db.session import tenant_session
-from app.models.audit import DomainEvent
+from app.models.audit import AuditLog, DomainEvent
+from app.models.customs import CustomsDeclaration, CustomsDeclarationLine
 from app.models.notification import Notification
 from app.models.outbox import Timer
 from app.models.task import Task
@@ -26,8 +29,8 @@ from app.repositories.unit_of_work import UnitOfWork
 from app.services.licence_timers import handle_licence_timer
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import TimerJob
-from tests.integration.conftest import Workspace
-from tests.integration.customs.conftest import declaration, sb_body
+from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.customs.conftest import declaration, make_party, make_shipment, sb_body
 from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import API, NOW, customer, if_match, ok, shipment
 from tests.integration.payments.test_licences_api import (
@@ -553,3 +556,150 @@ async def test_ac7_request_shapes(client: httpx.AsyncClient, ws: Workspace) -> N
         assert r.status_code == 422, bad
     stale = if_match(ws.headers(), lic["version"] + 3)
     assert (await client.post(url, json=good, headers=stale)).status_code == 412
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def test_closing_audit_keeps_the_application_reference(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lic = await create(client, ws)
+    applied = ok(await _transition(client, ws, lic, "closure_applied"))
+    ok(await _transition(client, ws, applied, "closed", "EODC-2028-77", "2028-03-15"))
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        stmt = select(AuditLog).where(AuditLog.subject_id == uuid.UUID(lic["id"]))
+        rows = list((await s.execute(stmt)).scalars().all())
+    [closing] = [r for r in rows if r.changes.get("status", {}).get("to") == "closed"]
+    assert closing.changes["closing_ref"] == {"from": "EODC-APP-2028-0012", "to": "EODC-2028-77"}
+    assert closing.changes["closed_on"] == {"from": "2028-02-10", "to": "2028-03-15"}
+
+
+async def test_a_licence_recorded_after_its_dates_expires_at_once(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lic = await create(
+        client,
+        ws,
+        import_valid_until="2026-11-20",
+        eo_due_on="2026-11-25",
+        eo_required_value="900.00",
+    )
+    assert lic["status"] == "expired"
+    assert len(await _events(ws, lic["id"], "licence.expired")) == 1
+    assert [t for t in await _tasks(ws, lic["id"]) if "expired" in t.title]
+    assert await _pending(ws, lic["id"]) == {}
+
+
+async def test_removing_a_link_after_the_due_date_expires_the_licence(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lic = await create(
+        client,
+        ws,
+        import_valid_until="2026-12-15",
+        eo_due_on="2026-12-20",
+        eo_required_value="900.00",
+    )
+    lic = ok(await link(client, ws, lic, **export_line("900.00")), 201)
+    assert lic["status"] == "obligation_fulfilled"
+    with clock.frozen_at(datetime(2026, 12, 25, 10, 0, tzinfo=UTC)):
+        r = await client.delete(
+            f"{LICENCES}/{lic['id']}/links/{lic['links'][0]['id']}",
+            headers=if_match(ws.headers(), lic["version"]),
+        )
+        assert ok(r)["status"] == "expired"
+    assert len(await _events(ws, lic["id"], "licence.expired")) == 1
+
+
+async def test_raising_the_required_value_after_the_due_date_expires_the_licence(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lic = await create(
+        client,
+        ws,
+        import_valid_until="2026-12-15",
+        eo_due_on="2026-12-20",
+        eo_required_value="900.00",
+    )
+    lic = ok(await link(client, ws, lic, **export_line("900.00")), 201)
+    with clock.frozen_at(datetime(2026, 12, 25, 10, 0, tzinfo=UTC)):
+        r = await client.patch(
+            f"{LICENCES}/{lic['id']}",
+            json={"eo_required_value": "5000.00"},
+            headers=if_match(ws.headers(), lic["version"]),
+        )
+        assert ok(r)["status"] == "expired"
+
+
+async def test_another_workspaces_declaration_is_not_found(
+    client: httpx.AsyncClient, ws: Workspace, make_workspace: WorkspaceFactory
+) -> None:
+    other = await make_workspace()
+    theirs = await _filed_export(client, other)
+    lic = await create(client, ws, currency="USD")
+    r = await _from_declaration(client, ws, lic, theirs["id"])
+    await refused(r, 422, "declaration_not_found")
+
+
+async def _import_declaration(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
+    """A filed bill of entry (ORM, synthetic) with two lines worth 1000 USD each."""
+    supplier = await make_party(client, ws, name="Synthetic Supplier GmbH")
+    ship = await make_shipment(
+        client,
+        ws,
+        supplier,
+        trade_direction="import",
+        origin_country="DE",
+        destination_country="IN",
+        pol="DEHAM",
+        pod="INNSA",
+    )
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        decl = CustomsDeclaration(
+            tenant_id=ws.tenant_id,
+            shipment_id=uuid.UUID(ship["id"]),
+            country="IN",
+            type_code="BILL_OF_ENTRY",
+            trade_direction=TradeDirection.IMPORT,
+            status=DeclarationStatus.FILED,
+            status_since=NOW,
+            number="BE-7654321",
+            declaration_date=NOW.date(),
+            currency="USD",
+            value=Decimal("2000.00"),
+            base_currency="INR",
+            value_basis="CIF",
+        )
+        s.add(decl)
+        await s.flush()
+        s.add_all(
+            CustomsDeclarationLine(
+                tenant_id=ws.tenant_id,
+                declaration_id=decl.id,
+                line_no=n,
+                description=f"Synthetic resin grade {n}",
+                value=Decimal("1000.00"),
+            )
+            for n in (1, 2)
+        )
+        await s.flush()
+        return {"id": str(decl.id), "number": "BE-7654321"}
+
+
+async def test_import_declaration_lines_debit_the_chosen_item(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lic = await create(client, ws, currency="USD")
+    boe = await _import_declaration(client, ws)
+    # An import declaration names the item it uses.
+    r = await _from_declaration(client, ws, lic, boe["id"])
+    await refused(r, 422, "declaration_direction_import")
+    item = lic["items"][0]
+    made = ok(await _from_declaration(client, ws, lic, boe["id"], item_id=item["id"]), 201)
+    assert sorted((lk["kind"], lk["source"], lk["line_no"]) for lk in made["links"]) == [
+        ("import", "declaration", 1),
+        ("import", "declaration", 2),
+    ]
+    assert made["items"][0]["used_value"] == "2000.0000"
+    assert made["eo_fulfilled_value"] == "0.0000"
