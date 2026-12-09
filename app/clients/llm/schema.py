@@ -67,7 +67,9 @@ _BOUND_KEYWORDS = frozenset(
         "default",
     }
 )
-# An enum longer than this becomes a hint in the description instead of a decoding constraint.
+# An enum with more values than this becomes a hint in the description instead of a decoding
+# constraint. Counted before an optional field's `null` is added, so a kept enum has at most 16
+# values plus null.
 MAX_DECODING_ENUM = 16
 
 
@@ -75,7 +77,7 @@ def decoding_json_schema(schema: JsonSchema, *, max_enum: int = MAX_DECODING_ENU
     """A copy of `schema` that keeps only its structure, for constrained decoders with a size cap.
 
     Keeps objects, properties, `required`, `additionalProperties`, arrays' `items`, `$defs`/`$ref`,
-    types, descriptions and short enums. Drops length, count, range and pattern bounds, turns a
+    types, descriptions and short enums (at most `max_enum` values, plus null when optional). Drops length, count, range and pattern bounds, turns a
     long enum into a description hint and `const` into a one-value enum, and folds the
     `anyOf: [<scalar>, null]` Pydantic emits for optional scalars into `type: [<scalar>, "null"]`.
     The result accepts a superset of what `schema` accepts, so the caller must validate.
@@ -122,7 +124,12 @@ def _fold_nullable(node: JsonSchema) -> JsonSchema:
     if not isinstance(kind, str) or kind in ("object", "array", "null") or "$ref" in scalar:
         return node
     folded = {k: v for k, v in node.items() if k != "anyOf"}
+    outer, inner = node.get("description"), scalar.get("description")
     folded.update(scalar)
+    if outer and inner and outer != inner:
+        folded["description"] = f"{outer} {inner}"
+    elif outer:
+        folded["description"] = outer
     folded["type"] = [kind, "null"]
     if isinstance(folded.get("enum"), list) and None not in folded["enum"]:
         folded["enum"] = [*folded["enum"], None]

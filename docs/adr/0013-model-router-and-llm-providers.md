@@ -230,7 +230,7 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    state machine, and array counts (`maxItems` repeats the item schema per position), long enums,
    numeric bounds and `anyOf` branches all add states. #625 fixed it in the Google adapter only:
    it sends a structure-only schema (`decoding_json_schema`: objects, `required`, `items`,
-   `$defs`/`$ref`, types, descriptions, enums of at most 16 values; long enums become a
+   `$defs`/`$ref`, types, descriptions, enums of at most 16 values plus null; longer ones become a
    description hint) and every dropped bound is still validated client-side by the Pydantic
    model, so an over-long answer fails validation and takes the retry and escalation path.
    Re-recorded on the 60 synthetic scans: 60/60 answered, high-confidence precision 1.0,

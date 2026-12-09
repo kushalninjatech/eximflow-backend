@@ -8,6 +8,8 @@ production cap (`VISION_CONFIDENCE_CAP`) would hide every value.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -15,13 +17,30 @@ from typing import Any
 
 from app.ai.drafts import checks
 from app.ai.drafts.kinds import KINDS, DraftKind, Parser
+from app.ai.readers.form_draft import output_type_for
 from app.ai.router import escalation
 from app.ai.router.config import EscalationSpec
 from app.ai.schemas.form_draft import FormDraft
+from app.clients.llm.schema import decoding_json_schema, strict_json_schema
 from evals.suites.low_cost.samples import Sample
 
 HIGH_CONFIDENCE = 0.90
 PRICE_ACCOUNT_KINDS = ("quotation", "party", "contact")
+# The representative kind and source ref whose provider-side schema the recording is bound to.
+SCHEMA_KIND = DraftKind.QUOTATION
+SCHEMA_SOURCE_REF = "doc:schema-hash"
+
+
+def decoding_schema_hash() -> str:
+    """sha256 of the schema the Google adapter sends for one fixed kind (#625).
+
+    A change to `decoding_json_schema` or to the narrowed `FormDraft` changes what Gemini decodes
+    against, so the recording must be redone. Computed locally; no model call.
+    """
+    output = output_type_for(KINDS[SCHEMA_KIND].read_paths(), [SCHEMA_SOURCE_REF])
+    schema = decoding_json_schema(strict_json_schema(output))
+    canonical = json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

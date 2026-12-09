@@ -229,3 +229,29 @@ async def test_google_form_draft_over_its_evidence_cap_fails_validation() -> Non
     assert resp.parsed is None
     assert resp.validation_error is not None
     assert "evidence" in resp.validation_error
+
+
+def test_folding_a_nullable_scalar_keeps_both_descriptions() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "both": {
+                "description": "Outer.",
+                "anyOf": [{"type": "string", "description": "Inner."}, {"type": "null"}],
+            },
+            "outer": {"description": "Outer.", "anyOf": [{"type": "string"}, {"type": "null"}]},
+            "inner": {"anyOf": [{"type": "string", "description": "Inner."}, {"type": "null"}]},
+        },
+    }
+    props = decoding_json_schema(schema)["properties"]
+    assert props["both"] == {"description": "Outer. Inner.", "type": ["string", "null"]}
+    assert props["outer"] == {"description": "Outer.", "type": ["string", "null"]}
+    assert props["inner"] == {"description": "Inner.", "type": ["string", "null"]}
+
+
+def test_a_kept_enum_has_at_most_max_values_plus_null() -> None:
+    values = [f"v{i}" for i in range(MAX_DECODING_ENUM)]
+    schema = {"anyOf": [{"type": "string", "enum": values}, {"type": "null"}]}
+    out = decoding_json_schema(schema)
+    assert out["enum"] == [*values, None]
+    assert len(out["enum"]) == MAX_DECODING_ENUM + 1

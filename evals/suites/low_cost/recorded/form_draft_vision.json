@@ -1,4 +1,5 @@
 {
+ "decoding_schema_hash": "79452e6e5c1483adabc239b144b0802080d795be1bd0e218d8cbacaaa5e191a2",
  "model": "gemini-3.5-flash-lite",
  "prompt_hash": "d5a3839b2030151b6031eb6cc66c28960c75142d7fb6f0605802b39398d5edfd",
  "prompt_version": "v2",

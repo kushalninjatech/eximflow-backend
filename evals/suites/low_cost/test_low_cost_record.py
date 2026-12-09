@@ -35,6 +35,7 @@ from app.clients.llm.google import GoogleProvider
 from app.core import clock
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
+from evals.suites.low_cost.grade import decoding_schema_hash
 from evals.suites.low_cost.samples import generate, render
 
 pytestmark = pytest.mark.eval
@@ -97,6 +98,7 @@ async def test_record_form_draft_vision() -> None:
     RECORDED.write_text(
         json.dumps(
             {
+                "decoding_schema_hash": decoding_schema_hash(),
                 "model": primary,
                 "prompt_version": spec.prompt_version,
                 "prompt_hash": prompt.content_hash,
