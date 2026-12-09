@@ -46,13 +46,14 @@ async def test_workspace_people_and_settings(api: DemoClient) -> None:
 
 async def test_parties_contacts_and_products(api: DemoClient) -> None:
     parties = {p["legal_name"]: p for p in (await api.get("parties", limit=200))["items"]}
-    assert set(parties) == {p.legal_name for p in PARTIES}
+    core = {p.legal_name for p in PARTIES}
+    assert set(parties) >= core  # seed modules add their own parties (#272)
     assert parties["Shah & Co. Customs Brokers"]["roles"] == ["customs_broker"]
     assert parties["Coastal Bank Ltd."]["roles"] == ["bank"]
     carriers = {p["display_name"] for p in parties.values() if "shipping_line" in p["roles"]}
     assert carriers == {"Hapag-Lloyd", "Maersk", "MSC", "CMA CGM", "ONE"}
-    for p in parties.values():
-        assert await api.get(f"parties/{p['id']}/contacts"), p["legal_name"]
+    for name in core:
+        assert await api.get(f"parties/{parties[name]['id']}/contacts"), name
     products = {p["sku"]: p for p in (await api.get("products", limit=200))["items"]}
     dg = {sku for sku, p in products.items() if p["is_dg"]}
     assert dg == {"CHM-ACE-995", "CHM-ETAC-IBC"}
