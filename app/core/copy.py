@@ -9162,3 +9162,14 @@ DOCUMENT_RECORDS["document_locked_by_declaration"] = (
     "Record the declaration's amendment first, then revise it citing that amendment."
 )
 # --- end #650
+
+
+
+# --- #649 out-of-date documents
+EVENT_LINES["document.out_of_date_changed"] = (
+    "Document {document_type_code} checked against its source data: out of date is {out_of_date}"
+)
+TIMER_KIND_LABELS["compose.staleness_check"] = (
+    "a check of issued documents against their source data"
+)
+# --- end #649

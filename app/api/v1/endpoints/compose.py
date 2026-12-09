@@ -80,6 +80,10 @@ async def list_generated_documents(
         uuid.UUID | None, Query(description="Certificates of analysis of one quality check.")
     ] = None,
     type: ComposeDocType | None = None,
+    out_of_date: Annotated[
+        bool | None,
+        Query(description="Only documents whose source data changed since (true) or not (false)."),
+    ] = None,  # --- #649
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: ComposeService = Depends(get_compose_service),
@@ -91,6 +95,7 @@ async def list_generated_documents(
         purchase_order_id=purchase_order_id,
         inspection_id=inspection_id,
         document_type_code=type,
+        out_of_date=out_of_date,  # --- #649
         cursor=cursor,
         limit=limit,
     )
