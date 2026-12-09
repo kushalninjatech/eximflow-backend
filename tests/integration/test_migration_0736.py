@@ -280,7 +280,7 @@ def test_upgrade_creates_tables_and_checks(empty_db: Config) -> None:
         for r in run(
             dsn,
             "SELECT c.conrelid::regclass::text, a.attname, c.confrelid::regclass::text,"
-            " c.confdeltype FROM pg_constraint c JOIN pg_attribute a"
+            " c.confdeltype::text FROM pg_constraint c JOIN pg_attribute a"
             " ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]"
             " WHERE c.contype = 'f' AND c.conrelid::regclass::text = ANY(:names)",
             names=list(TABLES),
