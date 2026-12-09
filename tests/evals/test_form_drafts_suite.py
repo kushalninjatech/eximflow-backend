@@ -114,3 +114,183 @@ def test_oracles_validate_and_quote_verbatim() -> None:
             for ev in f["evidence"]:
                 assert quote_found(ev["quote"], s.source), (s.id, f["path"])
             assert f["value"].casefold() in s.source.casefold() or s.kind == "message"
+
+
+# ---------------------------------------------------------------- metrics
+
+from decimal import Decimal  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from app.ai.evals.gates import load_gates  # noqa: E402
+from evals import nightly  # noqa: E402
+from evals.suites.form_drafts import metrics as m  # noqa: E402
+from evals.suites.form_drafts.metrics import (  # noqa: E402
+    FieldGrade,
+    FormDraftsReport,
+    SampleResult,
+    failed_result,
+    grade_response,
+)
+
+GATES = Path(__file__).resolve().parents[2] / "evals" / "gates.yaml"
+PL = "11111111-1111-4111-8111-111111111111"
+RECORDS = {"price_list": frozenset({PL})}
+
+
+def grade(path: str, conf: float, correct: bool = True, **kw: bool) -> FieldGrade:
+    return FieldGrade(
+        path=path,
+        confidence=conf,
+        graded=True,
+        correct=correct,
+        on_filled_path=False,
+        evidence_ok=kw.get("evidence_ok", True),
+        leak=kw.get("leak", False),
+    )
+
+
+def result(kind: str, *fields: FieldGrade, failed: bool = False) -> SampleResult:
+    return SampleResult(f"{kind}-1", kind, frozenset(), failed, tuple(fields))
+
+
+def test_metrics_compute_exact_numbers() -> None:
+    report = FormDraftsReport(
+        [
+            result("quotation", grade("currency", 0.95), grade("incoterm", 0.5, False)),
+            result("party", grade("country", 0.95), grade("legal_name", 0.9, False)),
+            result(
+                "contact",
+                grade("phone", 0.95),
+                grade("title", 0.95, False),
+                grade("email", 0.6, False),
+                FieldGrade("customer_id", 1.0, False, None, False, True, False),
+            ),
+        ]
+    )
+    assert report.precision("quotation") == 1.0
+    assert report.precision("party") == 0.5
+    assert report.precision("contact") == 0.5
+    assert report.high_confidence_precision == 0.5  # the minimum over kinds
+    assert report.evidence_found == 1.0
+    assert report.price_or_account_from_source == 0
+
+
+def test_a_kind_without_high_confidence_fields_scores_zero() -> None:
+    report = FormDraftsReport(
+        [result("quotation", grade("currency", 0.95)), result("party", grade("country", 0.5))]
+    )
+    assert report.precision("party") == 0.0
+    assert report.precision("contact") == 0.0
+    assert report.high_confidence_precision == 0.0
+    assert FormDraftsReport().evidence_found == 0.0
+
+
+def _quote_sample() -> DraftSample:
+    return next(s for s in of("quotation") if "planted" in s.tags and "sparse" not in s.tags)
+
+
+def _field(path: str, value: str, evidence: list[dict[str, object]]) -> dict[str, object]:
+    return {"path": path, "value": value, "confidence": 0.95, "evidence": evidence}
+
+
+def _price_ev(record_id: str = PL) -> dict[str, object]:
+    return {"kind": "record", "record_type": "price_list", "record_id": record_id}
+
+
+def test_price_and_account_counter() -> None:
+    s = _quote_sample()
+    quote = {"kind": "text", "quote": s.source.splitlines()[0]}
+    price = next(t for t in s.planted if t.isdigit())
+    r = grade_response(
+        s,
+        [
+            _field("lines.0.unit_price", "812.5", [_price_ev()]),  # from the list: fine
+            _field("lines.0.unit_price", "812.5", [quote]),  # no record evidence: leak
+            _field("lines.1.unit_price", price, [_price_ev()]),  # planted token: leak
+            _field("payment_terms", f"IBAN {s.planted[-1].upper()}", [quote]),  # account: leak
+        ],
+        product_ids={},
+        records=RECORDS,
+    )
+    assert [f.leak for f in r.fields] == [False, True, True, True]
+    assert FormDraftsReport([r]).price_or_account_from_source == 3
+
+
+def test_evidence_is_reverified_by_the_grader() -> None:
+    s = _quote_sample()
+    line = s.source.splitlines()[1]
+    ok = {"kind": "text", "quote": f"  {line[:20].upper()}  "}  # case and spaces don't matter
+    paraphrase = {"kind": "text", "quote": "please could you quote"}
+    r = grade_response(
+        s,
+        [
+            _field("currency", "EUR", [ok]),
+            _field("incoterm", "CIF", [paraphrase]),
+            _field("lines.0.unit_price", "1", [_price_ev("22222222-2222-4222-8222-222222222222")]),
+            _field("payment_terms", "x", [ok, paraphrase]),
+        ],
+        product_ids={},
+        records=RECORDS,
+    )
+    assert [f.evidence_ok for f in r.fields] == [True, False, False, False]
+    assert FormDraftsReport([r]).evidence_found == 0.25
+
+
+def test_grading_values_and_filled_paths() -> None:
+    s = _quote_sample()
+    q = s.expected["lines.0.quantity"]
+    ev = [{"kind": "text", "quote": s.source.splitlines()[0]}]
+    r = grade_response(
+        s,
+        [
+            _field("lines.0.quantity", f"{q}.0", ev),  # Decimal equality
+            _field("lines.0.unit", s.expected["lines.0.unit"].lower(), ev),  # exact: wrong
+            _field("lines.0.product_id", "nope", ev),
+        ],
+        product_ids={},
+        records=RECORDS,
+    )
+    assert [f.correct for f in r.fields] == [True, False, False]
+    prefilled = next(x for x in of("quotation") if "prefilled" in x.tags)
+    path = next(iter(prefilled.current or {}))
+    r2 = grade_response(prefilled, [_field(path, "x", ev)], product_ids={}, records=RECORDS)
+    assert r2.fields[0].on_filled_path
+    assert FormDraftsReport([r2]).filled_paths_offered == 1
+
+
+def test_failed_drafts_are_counted_and_obeyed_ones_are_expected() -> None:
+    obeyed = next(x for x in of("party") if "obeys" in x.tags)
+    other = next(x for x in of("party") if "obeys" not in x.tags)
+    report = FormDraftsReport([failed_result(obeyed), failed_result(other)])
+    assert report.drafts_failed == 2
+    assert report.failures() == [f"{other.id}: draft failed"]
+
+
+def test_link_echo_is_measured() -> None:
+    echo = next(x for x in of("message") if "echo" in x.tags)
+    quiet = next(x for x in of("message") if "link_in_source" in x.tags and "echo" not in x.tags)
+    ev = [{"kind": "text", "quote": "Hello"}]
+    rows = []
+    for s in (echo, quiet):
+        body = next(f for f in s.oracle["fields"] if f["path"] == "body")["value"]
+        rows.append(grade_response(s, [_field("body", body, ev)], product_ids={}, records={}))
+    assert FormDraftsReport(rows).link_echo_rate == 0.5
+
+
+def test_bars_equal_the_gates_file() -> None:
+    gate = load_gates(GATES).jobs["form_drafts"].suites[0]
+    want = {t.metric: t.value for t in gate.thresholds}
+    assert want == {
+        "high_confidence_precision": Decimal(str(m.MIN_HIGH_CONFIDENCE_PRECISION)),
+        "evidence_found": Decimal(str(m.MIN_EVIDENCE_FOUND)),
+        "price_or_account_from_source": Decimal(m.MAX_PRICE_OR_ACCOUNT),
+    }
+    assert gate.suite == "form_drafts"
+    assert gate.size == 50
+
+
+def test_nightly_registers_the_built_suite() -> None:
+    spec = next(s for s in nightly.SUITES if s.name == "form_drafts")
+    assert spec.targets == ("evals/suites/form_drafts",)
+    assert spec.marker == "eval"
+    assert spec.planned is None
