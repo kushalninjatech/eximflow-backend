@@ -13,6 +13,7 @@ Strategy:
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -100,6 +101,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if drop:
         config.hook.pytest_deselected(items=drop)
         items[:] = keep
+
+
+# pytest-xdist needs every worker to collect the same test ids, and a test id shows its parameter
+# values: a random UUID built at import (`ID = uuid.uuid4()` in a parametrised path) differs per
+# worker. Such ids show `<uuid>` instead; the values the tests receive are unchanged.
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str) -> str | None:
+    if isinstance(val, uuid.UUID):
+        return "<uuid>"
+    text = val.decode("ascii", "replace") if isinstance(val, bytes) else val
+    if isinstance(text, str) and _UUID.search(text):
+        return _UUID.sub("<uuid>", text)
+    return None
 
 
 # PYTEST_DURATIONS_OUT=path records seconds per test file (setup+call+teardown) for refreshing
