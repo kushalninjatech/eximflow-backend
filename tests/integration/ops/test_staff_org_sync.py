@@ -7,8 +7,10 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.core.platform_ops_constants import OperatorRole
@@ -16,6 +18,8 @@ from app.db.session import system_session
 from app.models.tenant import Tenant
 from app.repositories.identity import AuthIdentityRepository, UserRepository
 from app.services.clerk_sync_service import ClerkSyncService
+from app.services.platform_ops_service import staff_org_workspace
+from tests.integration.conftest import Workspace
 from tests.integration.ops.conftest import PersonFactory
 
 
@@ -86,7 +90,7 @@ async def test_ac6_staff_token_refused_on_tenant_api(
     for path in ("/api/v1/me", "/api/v1/shipments", "/api/v1/parties"):
         r = await client.get(path, headers=headers)
         assert r.status_code == 403, (path, r.text)
-        assert r.json()["detail"] == "This workspace isn't set up yet."
+        assert r.json()["details"] == {"code": "staff_org_not_a_workspace"}
     # Still true after the staff org's membership webhook arrives.
     sync = ClerkSyncService(api_sessions, get_settings())
     data = {
@@ -95,3 +99,33 @@ async def test_ac6_staff_token_refused_on_tenant_api(
     }
     assert await sync.handle("organizationMembership.created", data) is False
     assert (await client.get("/api/v1/me", headers=headers)).status_code == 403
+
+
+async def test_ac6_workspace_carrying_the_staff_org_id_is_refused(
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    ws: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Defence in depth: even if a tenant somehow carries the staff organisation's id, its
+    members' tokens never act on `/api/v1`, and startup reports the tenant."""
+    assert (await client.get("/api/v1/me", headers=ws.headers())).status_code == 200
+    monkeypatch.setenv("OPS_STAFF_ORG_ID", ws.org)
+    get_settings.cache_clear()
+    try:
+        for headers in (
+            ws.headers(),
+            {"Authorization": f"Bearer fake:{ws.org}:{ws.owner_subject}:mfa"},
+        ):
+            r = await client.get("/api/v1/me", headers=headers)
+            assert r.status_code == 403, r.text
+            assert r.json()["details"] == {"code": "staff_org_not_a_workspace"}
+        with capture_logs() as logs:
+            found = await staff_org_workspace(api_sessions, get_settings())
+        assert found == ws.tenant_id
+        assert [e for e in logs if e["event"] == "staff_org_is_a_workspace"]
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+    assert (await client.get("/api/v1/me", headers=ws.headers())).status_code == 200
+    assert await staff_org_workspace(api_sessions, get_settings()) is None

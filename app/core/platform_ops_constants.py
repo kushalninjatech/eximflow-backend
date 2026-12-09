@@ -19,6 +19,8 @@ PLATFORM_HOME_CELL: Final = "platform"
 # Problem `details.code` values (§2 decision 2). #171 uses `operator_only` for tenant tokens.
 OPERATOR_ONLY_CODE: Final = "operator_only"
 OPS_STEP_UP_CODE: Final = "step_up_required"
+# A staff-organisation token on the tenant API (`/api/v1`): staff are never workspace members.
+STAFF_ORG_NOT_A_WORKSPACE_CODE: Final = "staff_org_not_a_workspace"
 
 # `ops_audit.actor_label` for changes made from the command line (no signed-in operator).
 CLI_ACTOR_LABEL: Final = "cli"

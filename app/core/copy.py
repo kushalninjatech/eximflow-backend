@@ -8962,5 +8962,6 @@ OPS: Final[dict[str, str]] = {
     "no_such_user": "No such user: they must sign in once (Clerk creates the user)",
     "already_operator": "This person is already a platform operator.",
     "not_an_operator": "This person isn't a platform operator.",
+    "staff_org_not_a_workspace": "EximFlow staff sign-ins can't open a workspace.",
 }
 # --- end #168

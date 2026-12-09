@@ -40,7 +40,7 @@ from app.core.platform_ops_constants import (
 )
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session
-from app.repositories.identity import AuthIdentityRepository, UserRepository
+from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.platform_ops import PlatformOpsRepository
 from app.schemas.platform_ops import (
     Operator,
@@ -79,6 +79,21 @@ def step_up_required(max_age_minutes: int) -> UnauthorizedError:
 def refuse(reason: str, *, org: str | None) -> PermissionDeniedError:
     log.warning("ops_access_refused", reason=reason, org=org)
     return operator_only()
+
+
+async def staff_org_workspace(sessions: SessionMaker, settings: Settings) -> uuid.UUID | None:
+    """The tenant carrying the staff organisation's id, if one exists (it never should: staff
+    organisation webhooks are ignored). Logged as an error-level warning at startup; its tokens
+    are refused on `/api/v1` either way (`AuthService.resolve`)."""
+    staff = staff_org_id(settings)
+    if staff is None:
+        return None
+    async with system_session(sessions) as s:
+        tenant = await TenantRepository(s).get_by_external_org_id(staff)
+        found = tenant.id if tenant is not None else None
+    if found is not None:
+        log.warning("staff_org_is_a_workspace", org=staff, tenant_id=str(found))
+    return found
 
 
 class PlatformOpsService:

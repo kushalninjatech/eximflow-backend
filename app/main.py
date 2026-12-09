@@ -66,6 +66,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         )
     except Exception:  # noqa: BLE001
         log.warning("vector_collections_not_ensured")
+    # --- #168 platform operators: warn when a workspace carries the staff organisation's id
+    # (its tokens are refused on /api/v1 anyway). A database that isn't up yet is /readyz's job.
+    from app.db.session import SessionFactory
+    from app.services.platform_ops_service import staff_org_workspace
+
+    try:
+        await staff_org_workspace(SessionFactory, settings)
+    except Exception:  # noqa: BLE001
+        log.warning("staff_org_workspace_not_checked")
+    # --- end #168
     log.info("startup", cell_id=settings.cell_id, app_env=settings.app_env.value)
     try:
         yield
