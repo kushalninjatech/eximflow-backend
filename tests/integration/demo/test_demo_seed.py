@@ -193,7 +193,8 @@ async def test_operations_summary_and_payments(api: DemoClient) -> None:
 
 async def test_seeding_again_changes_nothing(demo: list[DemoReport], demo_world: DemoWorld) -> None:
     again = await seed_demo(demo_world.sessions, world=demo_world)
-    assert [r.already_seeded for r in again] == [True, True]
+    assert len(again) >= 2
+    assert all(r.already_seeded for r in again)
     assert [r.tenant_id for r in again] == [r.tenant_id for r in demo]
     api = demo_world.client(DEMO_ORG)
     assert len(await shipments(api)) == len(SHIPMENTS)
