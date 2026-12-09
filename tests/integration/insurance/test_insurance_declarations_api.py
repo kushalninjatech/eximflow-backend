@@ -502,13 +502,13 @@ async def test_ac4_policy_usage_and_in_use(client: httpx.AsyncClient, ws: Worksp
     two = await add(client, ws, pol, s2, invoice_value=money("10000.00"), freight=money("0.01"))
     two = await move(client, ws, two, {"to": "declared"})
     await move(client, ws, two, {"to": "certified", "certificate_no": "CERT-2"})
-    assert await usage() == ("125400.11", 2)  # 114,400.00 + (10,000.01 x 1.10 = 11,000.01)
+    assert await usage() == ("125400.01", 2)  # 114,400.00 + (10,000.01 x 1.10 = 11,000.01)
     # Cancelled ones don't count.
     three = await add(client, ws, pol, s3)
     three = await move(client, ws, three, {"to": "declared"})
-    assert await usage() == ("239800.11", 3)
+    assert await usage() == ("239800.01", 3)
     await move(client, ws, three, {"to": "cancelled", "reason": "Shipment dropped"})
-    assert await usage() == ("125400.11", 2)
+    assert await usage() == ("125400.01", 2)
     # The list carries the same figures per policy.
     listed = ok(await client.get(POLICIES, headers=ws.headers()))["items"]
     assert listed[0]["declarations_count"] == 2
