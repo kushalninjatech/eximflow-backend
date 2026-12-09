@@ -217,9 +217,9 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    `eximflow.ai.escalations` (`{run}`, attributes `task`, `reason`) counts one per escalation run.
 6. **Tasks moved** (tier `fast`, `gemini-3.5-flash-lite`, then `gpt-6-luna`, then
    `claude-haiku-5-5`; ceiling old -> new; the escalation keeps the old frontier ceiling):
-   `document_fields_vision` 2.00 -> 0.20 (escalate below 0.7, more than 2 weak) and `hs_suggest`
-   0.30 -> 0.05 (0.6, 0, `suggestion` required). `form_draft_vision` (decided: 1.00 -> 0.15, 0.7,
-   2) is **not switched yet**: its live recording was rejected by Google (HTTP 400, "the specified
+   `hs_suggest` 0.30 -> 0.05 (escalate below 0.6, any weak, `suggestion` required). The two vision
+   tasks are **not switched yet** (decided: `form_draft_vision` 1.00 -> 0.15, `document_fields_vision`
+   2.00 -> 0.20, both 0.7 / 2 weak). For `form_draft_vision`: its live recording was rejected by Google (HTTP 400, "the specified
    schema produces a constraint that has too many states for serving": the narrowed `FormDraft`
    schema is too complex for Gemini's constrained decoding). It stays on the frontier tier until
    the Google adapter sends a schema Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,

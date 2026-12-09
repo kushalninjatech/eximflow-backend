@@ -98,13 +98,6 @@ def rows(h: Harness) -> list[Any]:
 
 def test_config_parses_escalation() -> None:
     c = get_router_config()
-    esc = c.task("document_fields_vision").escalation
-    assert esc == EscalationSpec(
-        tier=ModelTier.FRONTIER,
-        cost_ceiling_usd=Decimal("2.00"),
-        min_confidence=Decimal("0.7"),
-        max_weak=2,
-    )
     assert c.task("hs_suggest").escalation == EscalationSpec(
         tier=ModelTier.FRONTIER,
         cost_ceiling_usd=Decimal("0.30"),
@@ -142,42 +135,36 @@ def test_config_refuses_bad_escalation(case: str) -> None:
 
 def test_low_cost_routing_as_decided() -> None:
     c = get_router_config()
-    low = ["gemini-3.5-flash-lite", "gpt-6-luna", "claude-haiku-5-5"]
-    expect = {
-        "document_fields_vision": ("0.20", ("2.00", "0.7", 2, ())),
-        "hs_suggest": ("0.05", ("0.30", "0.6", 0, ("suggestion",))),
-    }
-    for name, (ceiling, (esc_ceiling, floor, weak, required)) in expect.items():
-        t = c.task(name)
-        assert t.tier is ModelTier.FAST, name
-        assert c.candidates(name) == low, name
-        assert t.cost_ceiling_usd == Decimal(ceiling), name
-        e = t.escalation
-        assert e is not None
-        assert (e.tier, e.cost_ceiling_usd, e.min_confidence, e.max_weak, e.required) == (
-            ModelTier.FRONTIER,
-            Decimal(esc_ceiling),
-            Decimal(floor),
-            weak,
-            required,
-        ), name
-        assert t.allow_bank_details is False
+    t = c.task("hs_suggest")
+    assert t.tier is ModelTier.FAST
+    assert c.candidates("hs_suggest") == ["gemini-3.5-flash-lite", "gpt-6-luna", "claude-haiku-5-5"]
+    assert t.cost_ceiling_usd == Decimal("0.05")
+    assert t.allow_bank_details is False
+    assert t.escalation is not None
+    assert (t.escalation.cost_ceiling_usd, t.escalation.min_confidence, t.escalation.max_weak) == (
+        Decimal("0.30"),
+        Decimal("0.6"),
+        0,
+    )
 
 
-def test_form_draft_vision_is_not_switched_yet() -> None:
-    """#615 stop condition: the recorded gate could not run (the Google adapter's schema request
-    was rejected), so the task stays on the frontier tier as on dev."""
+@pytest.mark.parametrize(
+    ("name", "ceiling"), [("form_draft_vision", "1.00"), ("document_fields_vision", "2.00")]
+)
+def test_vision_tasks_are_not_switched_yet(name: str, ceiling: str) -> None:
+    """#615 stop condition: Gemini rejects these schemas (400 too many states), so they stay on
+    the frontier tier as on dev until the adapter fix ticket lands."""
     c = get_router_config()
-    t = c.task("form_draft_vision")
+    t = c.task(name)
     assert t.tier is ModelTier.FRONTIER
     assert t.escalation is None
-    assert t.cost_ceiling_usd == Decimal("1.00")
-    assert c.candidates("form_draft_vision")[0] == "claude-opus-5-5"
+    assert t.cost_ceiling_usd == Decimal(ceiling)
+    assert c.candidates(name)[0] == "claude-opus-5-5"
 
 
 def test_untouched_tasks_have_no_escalation() -> None:
     c = get_router_config()
-    moved = {"document_fields_vision", "hs_suggest"}
+    moved = {"hs_suggest"}
     for name, t in c.tasks.items():
         if name not in moved:
             assert t.escalation is None, name
@@ -197,7 +184,7 @@ def _worst(c: RouterConfig, model: str, t: TaskSpec, chars: int, images: int) ->
 
 def test_ceilings_admit_low_cost_and_frontier_candidates() -> None:
     c = get_router_config()
-    for name in ("document_fields_vision", "hs_suggest"):
+    for name in ("hs_suggest",):
         t = c.task(name)
         esc = t.escalation
         assert esc is not None
