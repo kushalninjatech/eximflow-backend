@@ -1,21 +1,79 @@
 name: ci
 
+# What runs when (#719; ORCHESTRATOR.md §3i):
+# - pull request: static checks, api-coverage, audit, secrets, plus the tests the change affects
+#   (`plan` runs scripts/ci/select_tests.py: affected tests, the full suite, or none for docs only).
+#   The label `ci:full` runs the full suite on the pull request.
+# - push to dev / stage / main, the merge queue (`merge_group`), nightly and by hand: the full suite.
+# `check` is the one result to watch: green only when everything that ran passed.
+
 on:
   pull_request:
+    # `labeled` so that adding `ci:full` starts a full run; other labels start nothing (see `plan`).
+    types: [opened, synchronize, reopened, labeled]
   push:
     # dev and stage too: squash merges combine on these branches without a PR run of the result.
     branches: [main, stage, dev]
+  merge_group:
+  schedule:
+    - cron: "30 21 * * *" # nightly, 03:00 IST, on dev
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A label other than ci:full gets a group of its own, so it can't cancel the checks in progress.
+  group: >-
+    ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full'
+    && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
+env:
+  # The nightly run tests dev (schedules always start on the default branch); empty = the event's ref.
+  CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+
 jobs:
+  # Decides the tests: full | selective (with paths and shard count) | none.
+  plan:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.pick.outputs.mode }}
+      reason: ${{ steps.pick.outputs.reason }}
+      paths: ${{ steps.pick.outputs.paths }}
+      shards: ${{ steps.pick.outputs.shards }}
+      shard_total: ${{ steps.pick.outputs.shard_total }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      - name: Pick the tests
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        # Standard library only: no uv sync needed.
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 scripts/ci/select_tests.py --base "origin/$BASE" --labels "$LABELS" \
+              --github-output "$GITHUB_OUTPUT" > plan.json
+          else
+            printf 'mode=full\nreason=%s\npaths=\nshards=[0,1,2,3,4,5]\nshard_total=6\n' \
+              "$EVENT on ${GITHUB_REF#refs/heads/}" >> "$GITHUB_OUTPUT"
+            echo "{\"mode\": \"full\", \"reason\": \"$EVENT\"}" > plan.json
+          fi
+          cat plan.json
+          { echo '### Tests for this run'; echo '```json'; head -c 60000 plan.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   static:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -27,10 +85,10 @@ jobs:
       - name: Import boundaries
         run: uv run lint-imports
       - name: Export OpenAPI
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: make openapi
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: openapi
           path: openapi.json
@@ -41,6 +99,8 @@ jobs:
   # inside a shard `--dist loadfile` hands whole files to workers, heaviest first. Every worker is
   # its own pytest session with its own containers and migrated database (tests/integration/conftest.py).
   tests:
+    needs: plan
+    if: needs.plan.outputs.mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -53,6 +113,8 @@ jobs:
       PYTEST_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -60,21 +122,70 @@ jobs:
       - name: Tests (shard ${{ matrix.shard }}/6)
         run: uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=15
 
-  # The single required result: green only when static checks and every test shard passed.
+  # A pull request's affected tests (see `plan`), packed the same way onto as few shards as their
+  # measured time needs (scripts/ci/select_tests.py SHARD_BUDGET_S).
+  affected-tests:
+    needs: plan
+    if: needs.plan.outputs.mode == 'selective'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      EXIMFLOW_REQUIRE_DOCKER: "1"
+      PYTEST_SHARD_TOTAL: ${{ needs.plan.outputs.shard_total }}
+      PYTEST_SHARD_INDEX: ${{ matrix.shard }}
+      TEST_PATHS: ${{ needs.plan.outputs.paths }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Affected tests (shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total }})
+        # TEST_PATHS: space-separated test files (no spaces inside a path), split on purpose.
+        run: uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=15 $TEST_PATHS
+
+  # The single required result: green only when every job that had to run passed, and the tests
+  # that ran are the ones `plan` asked for.
   check:
-    if: always()
-    needs: [static, tests]
+    if: always() && needs.plan.result != 'skipped'
+    needs: [plan, static, api-coverage, audit, secrets, tests, affected-tests]
     runs-on: ubuntu-latest
     steps:
-      - run: '[ "${{ needs.static.result }}" = success ] && [ "${{ needs.tests.result }}" = success ]'
+      - env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          REASON: ${{ needs.plan.outputs.reason }}
+          PLAN: ${{ needs.plan.result }}
+          STATIC: ${{ needs.static.result }}
+          COVERAGE: ${{ needs.api-coverage.result }}
+          AUDIT: ${{ needs.audit.result }}
+          SECRETS: ${{ needs.secrets.result }}
+          TESTS: ${{ needs.tests.result }}
+          AFFECTED: ${{ needs.affected-tests.result }}
+        run: |
+          echo "tests: ${MODE} (${REASON}); plan=${PLAN} static=${STATIC} api-coverage=${COVERAGE}" \
+            "audit=${AUDIT} secrets=${SECRETS} tests=${TESTS} affected-tests=${AFFECTED}"
+          for r in "$PLAN" "$STATIC" "$COVERAGE" "$AUDIT" "$SECRETS"; do [ "$r" = success ] || exit 1; done
+          case "$MODE" in
+            full) [ "$TESTS" = success ] && [ "$AFFECTED" = skipped ] ;;
+            selective) [ "$AFFECTED" = success ] && [ "$TESTS" = skipped ] ;;
+            none) [ "$TESTS" = skipped ] && [ "$AFFECTED" = skipped ] ;;
+            *) exit 1 ;;
+          esac
 
   # The product's API plan must not claim routes the API doesn't have (ADR 0081). Builds the
   # OpenAPI in-process; no database or services needed.
   api-coverage:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -85,10 +196,13 @@ jobs:
   # Known vulnerabilities in the locked dependency set (ADR 0066). Bandit-equivalent checks run in
   # the Lint step: ruff's `S` (flake8-bandit) rules are selected for app/.
   audit:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -99,11 +213,13 @@ jobs:
   # Secrets committed anywhere in the history (gitleaks; config and reviewed allowlist in
   # .gitleaks.toml). Runs as the checkout's user so git accepts the repository.
   secrets:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.CHECKOUT_REF }}
           fetch-depth: 0
       - name: gitleaks
         run: >
