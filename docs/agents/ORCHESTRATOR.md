@@ -10,7 +10,8 @@ For the lead Claude session that dispatches ticket agents, reviews, and merges. 
 | Frontend main checkout | `/Users/kushaldulani/Documents/projects/nt/eximflow/eximflow-frontend` |
 | Ticket worktrees | backend `eximflow-wt/t-<issue#>`, frontend `eximflow-frontend-wt/t-<issue#>`, branch `t/<issue#>-<slug>` from `origin/dev` |
 | Backend contract for the frontend | `eximflow-wt/dev-contract` (detached at `origin/dev`); refresh after every backend merge: `git -C eximflow-wt/dev-contract fetch -q origin && git -C eximflow-wt/dev-contract checkout -q --detach origin/dev && (cd eximflow-wt/dev-contract && make openapi)` |
-| Docker gate (max 3 heavy test runs at once) | `scripts/agents/docker-gate.sh <command>` (in any backend worktree) |
+| Cloud gate (default; #664, FE #240) | `scripts/agents/cloud-gate.sh <pytest args>` (backend) / `scripts/agents/cloud-gate.sh "<vitest args>" "<playwright args>"` (frontend): runs the ticket's gate on GitHub's runners from a throwaway `gate/*` branch; prints PASSED/FAILED + run URL |
+| Docker gate (local fallback only, max 3 heavy test runs at once) | `scripts/agents/docker-gate.sh <command>` (in any backend worktree) |
 
 GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over SSH). Orchestrator may merge PRs (`mcp__github__merge_pull_request` is allowed). Build agents never push or merge; they commit, the orchestrator pushes and opens the PR.
 
@@ -19,7 +20,7 @@ GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over 
 1. **Pick** from `label:status:agent-ready -label:status:blocked -label:type:epic`, highest priority first (see §6). Check *Owns* doesn't overlap a ticket in progress.
 2. **Prepare:** `git -C <repo> worktree add -q -b t/<n>-<slug> <wt path> origin/dev`; `gh issue edit <n> --add-label status:in-progress --remove-label status:agent-ready`.
 3. **Dispatch** a fresh agent (not a fork) with the template in §4. Model: the ticket's `model:` label (`model:haiku`, `model:sonnet`, `model:opus`); `risk:high` always means Opus. Never dispatch a `type:epic` issue: epics are never built, so their `model:` label is always `model:haiku`. **Always pass the model explicitly** (Agent tool `model`, workflow `agent({model})`): an omitted model falls back to the session model (Opus), which is how most Sonnet tickets ran on Opus before 2026-12-05. `batch-wave.workflow.js` resolves the model from the labels, skips tickets with no `model:` label, and caps a wave at 6 tickets.
-4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through the gate. Frontend: `pnpm typecheck && pnpm lint && pnpm check:wording && pnpm vitest run <paths>`.
+4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through `scripts/agents/cloud-gate.sh` (never locally). Frontend: `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"` (Playwright runs there, not on the Mac).
 5. **Review:** blind Opus review (template §5) for every `M`, every `risk:high`, and every Sonnet-built ticket except small mechanical ones; docs-only: orchestrator mechanical checks (paths exist, fields covered, `tests/scripts`).
 6. **Fix round:** `SendMessage` to the *same* agent with the numbered defects (it keeps its context). Repeat 4–5 only for what changed.
 7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`down_revision` = current head); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge when GitHub CI is green** (CI runs the full suite: lint, types, boundaries, unit + integration via testcontainers); then refresh `dev-contract` if the API changed.
@@ -128,8 +129,8 @@ You are a senior <backend|frontend> engineer on EximFlow. Implement GitHub issue
 2. Read docs/AGENT_BRIEF.md and the docs/lessons/ files matching the ticket (index docs/lessons/README.md) in your worktree. The ticket wins where they differ.
 3. Worktree: <path>, already on branch <branch> from dev. Work only there. Run `uv sync` / `pnpm install --frozen-lockfile --prefer-offline` first.
 4. Migrations: keep the reserved revision id; down_revision = current head (`uv run alembic heads`).
-5. Run Docker/integration pytest only through `scripts/agents/docker-gate.sh <command>`; never the full suite (CI runs it). Always run `make lint` and `uv run pytest -q -p no:cacheprovider tests/scripts`.
-6. Commit on your branch (message ends with the Co-Authored-By line). Do not push, merge or rebase.
+5. Commit, then run the gate on GitHub's runners: backend `scripts/agents/cloud-gate.sh <the ticket's test paths/-k>`, frontend `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"`. Never Docker tests or Playwright on this Mac; never the full suite (CI runs it). Fix and rerun until PASSED.
+6. Commit on your branch (message ends with the Co-Authored-By line). Do not push your ticket branch, merge or rebase (cloud-gate.sh pushes only a temporary `gate/*` branch and deletes it).
 7. Final message = the PR description (.github/pull_request_template.md) with branch, final sha, and the tail of every verification command. If you stop on a stop condition, put the issue comment text in your final message.
 Keep going until every AC is proven by a passing test you ran.
 ```
