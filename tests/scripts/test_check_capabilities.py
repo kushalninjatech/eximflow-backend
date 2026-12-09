@@ -192,3 +192,84 @@ def test_an_explicit_frontend_that_is_not_a_checkout_exits_2(tmp_path: Path) -> 
     reg = tmp_path / "register.md"
     reg.write_text(register(), encoding="utf-8")
     assert cc.main([str(reg), "--openapi", str(openapi), "--frontend", str(tmp_path)]) == 2
+
+
+# --- #226: part 2 (`--ids extended`) ---------------------------------------------------------------------------
+# One marked block, appended: ids N1-N20, G-<name>, G-pack-<ISO2> for every owner Deep country, S-<screen id>.
+
+
+def ext_row(key: str, **over: str) -> str:
+    cells = {
+        "ID": key,
+        "Layer": "Global",
+        "Capability": f"Capability {key}",
+        "Tier": "G1",
+        "Backend": "done",
+        "Evidence (backend)": "create_letter_of_credit; tests/scripts/test_check_capabilities.py",
+        "Frontend": "n/a",
+        "Evidence (frontend)": "—",
+        "Pack data": "n/a",
+        "AI twin": "n/a",
+        "Proof (AI-off e2e)": "n/a",
+        "Owner epic": "E06",
+        "Notes": "—",
+    }
+    cells.update(over)
+    return "| " + " | ".join(cells[c] for c in cc.COLUMNS) + " |"
+
+
+def ext_register(skip: str | None = None, extra: tuple[str, ...] = ()) -> str:
+    keys = [f"N{i}" for i in range(1, 21)]
+    keys += [f"G-pack-{c}" for c in cc.EXTENDED_PACKS]
+    keys += ["G-calendars", "S-AI-11"]
+    head = "| " + " | ".join(cc.COLUMNS) + " |\n|" + "---|" * len(cc.COLUMNS) + "\n"
+    body = [ext_row(k) for k in keys if k != skip] + [ext_row(k) for k in extra]
+    return "intro\n\n" + head + "\n".join(body) + "\n"
+
+
+def run_ext(text: str) -> list[str]:
+    return cc.check(text, KNOWN, cc.REPO, None, extended=True)
+
+
+def test_extended_complete_register_passes() -> None:
+    assert run_ext(ext_register()) == []
+
+
+def test_extended_missing_n_and_pack_rows_fail() -> None:
+    assert any("missing rows: N7" in e for e in run_ext(ext_register(skip="N7")))
+    assert any("missing rows: G-pack-HK" in e for e in run_ext(ext_register(skip="G-pack-HK")))
+
+
+def test_extended_duplicate_and_out_of_range_ids_fail() -> None:
+    assert any("appears twice" in e for e in run_ext(ext_register(extra=("G-calendars",))))
+    assert any("outside N1-N20" in e for e in run_ext(ext_register(extra=("N21",))))
+    assert any(
+        "not an owner Deep country" in e for e in run_ext(ext_register(extra=("G-pack-KE",)))
+    )
+
+
+def test_extended_ids_outside_the_patterns_are_not_rows() -> None:
+    # `X-1` matches no id pattern, so it is skipped like any other table row
+    assert run_ext(ext_register(extra=("X-1",))) == []
+
+
+def test_extended_rows_get_the_same_cell_rules() -> None:
+    text = (
+        ext_register(skip="S-AI-11")
+        + ext_row("S-AI-11", **{"Backend": "done", "Evidence (backend)": "—"})
+        + "\n"
+    )
+    assert any("Backend is done but 'Evidence (backend)' is empty" in e for e in run_ext(text))
+
+
+def test_extended_main_accepts_the_ids_option(tmp_path: Path) -> None:
+    reg = tmp_path / "beyond.md"
+    reg.write_text(ext_register(), encoding="utf-8")
+    spec = tmp_path / "openapi.json"
+    spec.write_text(
+        json.dumps({"paths": {"/lc": {"post": {"operationId": "create_letter_of_credit"}}}}),
+        encoding="utf-8",
+    )
+    argv = [str(reg), "--openapi", str(spec), "--ids", "extended"]
+    assert cc.main(argv) == 0
+    assert cc.main([str(reg), "--openapi", str(spec)]) == 1  # the default mode wants rows 1-215
