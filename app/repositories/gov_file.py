@@ -92,7 +92,7 @@ class GovFileRepository(BaseRepository[GovFileRun]):
             .where(SalesOrderLine.sales_order_id.in_(list(sales_order_ids)))
             .order_by(SalesOrderLine.sales_order_id, SalesOrderLine.line_no)
         )
-        for line, hs_code in (await self.db.execute(stmt)).tuples():
+        for line, hs_code in (await self.db.execute(stmt)).all():
             out[line.sales_order_id].append((line, hs_code))
         return out
 

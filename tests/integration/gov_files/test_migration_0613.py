@@ -81,7 +81,7 @@ def test_ac8_round_trip(empty_db: Config) -> None:
     dsn = empty_db.attributes["dsn"]
     assert isinstance(dsn, SecretStr)
     url = dsn.get_secret_value()
-    assert PARENT is not None
+    assert isinstance(PARENT, str)
     command.upgrade(empty_db, PARENT)
     assert _codes(url) == []
     assert _table(url) == []
