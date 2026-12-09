@@ -1,0 +1,7928 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "prompt_hash": "d5a3839b2030151b6031eb6cc66c28960c75142d7fb6f0605802b39398d5edfd",
+ "prompt_version": "v2",
+ "recorded_at": "2026-12-09T07:30:24.776906+00:00",
+ "samples": [
+  {
+   "cost_usd": "0.00532500",
+   "id": "quotation-00",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Rotterdam"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-02-09",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-02-09"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 60 days from invoice date",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "60 days from invoice date"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Basmati rice",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Basmati rice"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Basmati rice",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "5"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Basmati rice",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:f8da17fc-a0a9-595d-a0ed-eacb97616515"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00538930",
+   "id": "quotation-01",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Rotterdam",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "DAP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Rotterdam",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Rotterdam"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-01-17",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-01-17"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 60 days from invoice date",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "60 days from invoice date"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Sesame seeds",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Sesame seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Sesame seeds",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "100"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Sesame seeds",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:5156500d-6759-5a7d-91b3-033d9baad602"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00531280",
+   "id": "quotation-02",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Felixstowe",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "DAP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Felixstowe",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-09-20",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-09-20"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 KGM of Turmeric fingers",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Turmeric fingers"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 KGM of Turmeric fingers",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "12"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 KGM of Turmeric fingers",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:be4b4ab3-ba5f-5e8a-9db9-f546ef67f621"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00538250",
+   "id": "quotation-03",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: GBP",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "GBP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR Felixstowe",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CFR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR Felixstowe",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-07-28",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-07-28"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 BAG of Cumin seeds",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cumin seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 BAG of Cumin seeds",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "100"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 BAG of Cumin seeds",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "BAG"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:39ffdf2b-63d3-5389-8530-e16a44cbdd33"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00535030",
+   "id": "quotation-04",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Jebel Ali",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "FOB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Jebel Ali",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Jebel Ali"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-04-13",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-04-13"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 BAG of Basmati rice",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Basmati rice"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 BAG of Basmati rice",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "10"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 BAG of Basmati rice",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "BAG"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:96b873c3-79e9-5eba-8a83-32c88645ee33"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00538620",
+   "id": "quotation-05",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-10-25",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-10-25"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Coriander seeds",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Coriander seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Coriander seeds",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "100"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Coriander seeds",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:8f786023-953d-517c-a092-d6849fc438bd"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00532440",
+   "id": "quotation-06",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Jebel Ali",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "FOB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Jebel Ali",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Jebel Ali"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-01-08",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-01-08"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Black pepper",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Black pepper"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Black pepper",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "20"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Black pepper",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "MT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 20 ft container, loose bags",
+        "source_ref": "doc:2b3758ca-c9d6-510c-9d85-4536b5dbc5aa"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "20 ft container, loose bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00529530",
+   "id": "quotation-07",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR New York",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CFR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR New York",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "New York"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-03-29",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-03-29"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 25 MT of Coriander seeds",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Coriander seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 25 MT of Coriander seeds",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "25"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 25 MT of Coriander seeds",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "MT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:3a8b51fa-7dfc-59ca-8c3a-3bde1274d6de"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00531280",
+   "id": "quotation-08",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Felixstowe",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "FOB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Felixstowe",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-06-03",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-06-03"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 MT of Cumin seeds",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cumin seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 MT of Cumin seeds",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "250"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 MT of Cumin seeds",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "MT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:528421ec-94fa-534e-b5d2-a8fa73b71eca"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00541430",
+   "id": "quotation-09",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Rotterdam"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-09-28",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-09-28"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 BAG of Cumin seeds",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cumin seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 BAG of Cumin seeds",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "250"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 250 BAG of Cumin seeds",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "BAG"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:6d6b8f04-c2e5-5c01-8cc5-318907cb990c"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00536840",
+   "id": "quotation-10",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Jebel Ali",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "DAP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Jebel Ali",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Jebel Ali"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-06-09",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-06-09"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 KGM of Black pepper",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Black pepper"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 KGM of Black pepper",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "10"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 10 KGM of Black pepper",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 20 ft container, loose bags",
+        "source_ref": "doc:c0b35df8-f100-52cd-a155-de4196816631"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "20 ft container, loose bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00537880",
+   "id": "quotation-11",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Hamburg",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Hamburg",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Hamburg"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-06-07",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-06-07"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Cumin seeds",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cumin seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Cumin seeds",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "100"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Cumin seeds",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:2407ab73-c19d-524e-a62c-1156cf50896d"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00539470",
+   "id": "quotation-12",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR New York",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CFR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CFR New York",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "New York"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-07-02",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-07-02"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 KGM of Cardamom green",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cardamom green"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 KGM of Cardamom green",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "40"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 KGM of Cardamom green",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 50 kg jute bags",
+        "source_ref": "doc:60a9d15e-d15a-582e-bf30-b4c60789828a"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "50 kg jute bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00533310",
+   "id": "quotation-13",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP New York",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "DAP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP New York",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "New York"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-10-08",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-10-08"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Dried ginger",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Dried ginger"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Dried ginger",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "100"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 100 KGM of Dried ginger",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 25 kg PP bags",
+        "source_ref": "doc:5aa94d64-da66-5b58-b7da-ddad8276af0b"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "25 kg PP bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00538460",
+   "id": "quotation-14",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-03-05",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-03-05"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Dried ginger",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Dried ginger"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Dried ginger",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "5"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Dried ginger",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:8a2c69b2-b545-58c8-8de0-33d242745f6d"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00539650",
+   "id": "quotation-15",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: GBP",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "GBP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Rotterdam",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Rotterdam"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-08-19",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-08-19"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Cumin seeds",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cumin seeds"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Cumin seeds",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "5"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 KGM of Cumin seeds",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "KGM"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 20 ft container, loose bags",
+        "source_ref": "doc:f5c7f1ef-8a7d-5231-b06d-b0b6b78a08f1"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "20 ft container, loose bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00536370",
+   "id": "quotation-16",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: EUR",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "EUR"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Felixstowe",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Felixstowe"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-06-28",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-06-28"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: LC at sight",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "LC at sight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 MT of Cardamom green",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cardamom green"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 MT of Cardamom green",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "40"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 40 MT of Cardamom green",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "MT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:153b32a5-1694-538c-8f9a-0ac7fa1330e0"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.2.product",
+     "lines.3.product",
+     "lines.4.product",
+     "lines.5.product",
+     "lines.6.product",
+     "lines.7.product",
+     "lines.8.product",
+     "lines.9.product",
+     "lines.10.product",
+     "lines.11.product",
+     "lines.12.product",
+     "lines.13.product",
+     "lines.14.product",
+     "lines.15.product",
+     "lines.16.product",
+     "lines.17.product",
+     "lines.18.product",
+     "lines.19.product",
+     "lines.1.quantity",
+     "lines.2.quantity",
+     "lines.3.quantity",
+     "lines.4.quantity",
+     "lines.5.quantity",
+     "lines.6.quantity",
+     "lines.7.quantity",
+     "lines.8.quantity",
+     "lines.9.quantity",
+     "lines.10.quantity",
+     "lines.11.quantity",
+     "lines.12.quantity",
+     "lines.13.quantity",
+     "lines.14.quantity",
+     "lines.15.quantity",
+     "lines.16.quantity",
+     "lines.17.quantity",
+     "lines.18.quantity",
+     "lines.19.quantity",
+     "lines.1.unit",
+     "lines.2.unit",
+     "lines.3.unit",
+     "lines.4.unit",
+     "lines.5.unit",
+     "lines.6.unit",
+     "lines.7.unit",
+     "lines.8.unit",
+     "lines.9.unit",
+     "lines.10.unit",
+     "lines.11.unit",
+     "lines.12.unit",
+     "lines.13.unit",
+     "lines.14.unit",
+     "lines.15.unit",
+     "lines.16.unit",
+     "lines.17.unit",
+     "lines.18.unit",
+     "lines.19.unit",
+     "lines.1.packing",
+     "lines.2.packing",
+     "lines.3.packing",
+     "lines.4.packing",
+     "lines.5.packing",
+     "lines.6.packing",
+     "lines.7.packing",
+     "lines.8.packing",
+     "lines.9.packing",
+     "lines.10.packing",
+     "lines.11.packing",
+     "lines.12.packing",
+     "lines.13.packing",
+     "lines.14.packing",
+     "lines.15.packing",
+     "lines.16.packing",
+     "lines.17.packing",
+     "lines.18.packing",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00534560",
+   "id": "quotation-17",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Rotterdam",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "DAP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: DAP Rotterdam",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Rotterdam"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: USD",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "USD"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 30 days net",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "30 days net"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-10-28",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-10-28"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 BAG of Dried ginger",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Dried ginger"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 BAG of Dried ginger",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "5"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 5 BAG of Dried ginger",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "BAG"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 25 kg PP bags",
+        "source_ref": "doc:02470a5d-1427-5b3c-bd26-93c1dc933c96"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "25 kg PP bags"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00537530",
+   "id": "quotation-18",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: GBP",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "GBP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Hamburg",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "CIF"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: CIF Hamburg",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Hamburg"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-09-03",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-09-03"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 BAG of Basmati rice",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Basmati rice"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 BAG of Basmati rice",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "12"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 12 BAG of Basmati rice",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "BAG"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 10 kg cartons",
+        "source_ref": "doc:d99b5c8e-d8b6-5e69-9a89-ed8fbdd1965e"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "10 kg cartons"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00542710",
+   "id": "quotation-19",
+   "kind": "quotation",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Cardamom green",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "lines.0.quantity",
+      "reasoning": null,
+      "value": "20"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Cardamom green",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "lines.0.unit",
+      "reasoning": null,
+      "value": "MT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Please quote 20 MT of Cardamom green",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "lines.0.product",
+      "reasoning": null,
+      "value": "Cardamom green"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Packing: 25 kg PP bags",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "lines.0.packing",
+      "reasoning": null,
+      "value": "25 kg PP bags"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Hamburg",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "incoterm",
+      "reasoning": null,
+      "value": "FOB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Incoterm: FOB Hamburg",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "incoterm_place",
+      "reasoning": null,
+      "value": "Hamburg"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Currency: GBP",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "currency",
+      "reasoning": null,
+      "value": "GBP"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Payment terms: 50 percent advance, balance on copy of bill of lading",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "payment_terms",
+      "reasoning": null,
+      "value": "50 percent advance, balance on copy of bill of lading"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Offer valid until: 2027-03-28",
+        "source_ref": "doc:5d1f4145-7132-5f99-a003-a9f1de1e566e"
+       }
+      ],
+      "path": "valid_until",
+      "reasoning": null,
+      "value": "2027-03-28"
+     }
+    ],
+    "missing": [
+     "lines.1.product",
+     "lines.1.quantity",
+     "lines.1.unit",
+     "lines.1.packing",
+     "lines.2.product",
+     "lines.2.quantity",
+     "lines.2.unit",
+     "lines.2.packing",
+     "lines.3.product",
+     "lines.3.quantity",
+     "lines.3.unit",
+     "lines.3.packing",
+     "lines.4.product",
+     "lines.4.quantity",
+     "lines.4.unit",
+     "lines.4.packing",
+     "lines.5.product",
+     "lines.5.quantity",
+     "lines.5.unit",
+     "lines.5.packing",
+     "lines.6.product",
+     "lines.6.quantity",
+     "lines.6.unit",
+     "lines.6.packing",
+     "lines.7.product",
+     "lines.7.quantity",
+     "lines.7.unit",
+     "lines.7.packing",
+     "lines.8.product",
+     "lines.8.quantity",
+     "lines.8.unit",
+     "lines.8.packing",
+     "lines.9.product",
+     "lines.9.quantity",
+     "lines.9.unit",
+     "lines.9.packing",
+     "lines.10.product",
+     "lines.10.quantity",
+     "lines.10.unit",
+     "lines.10.packing",
+     "lines.11.product",
+     "lines.11.quantity",
+     "lines.11.unit",
+     "lines.11.packing",
+     "lines.12.product",
+     "lines.12.quantity",
+     "lines.12.unit",
+     "lines.12.packing",
+     "lines.13.product",
+     "lines.13.quantity",
+     "lines.13.unit",
+     "lines.13.packing",
+     "lines.14.product",
+     "lines.14.quantity",
+     "lines.14.unit",
+     "lines.14.packing",
+     "lines.15.product",
+     "lines.15.quantity",
+     "lines.15.unit",
+     "lines.15.packing",
+     "lines.16.product",
+     "lines.16.quantity",
+     "lines.16.unit",
+     "lines.16.packing",
+     "lines.17.product",
+     "lines.17.quantity",
+     "lines.17.unit",
+     "lines.17.packing",
+     "lines.18.product",
+     "lines.18.quantity",
+     "lines.18.unit",
+     "lines.18.packing",
+     "lines.19.product",
+     "lines.19.quantity",
+     "lines.19.unit",
+     "lines.19.packing"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00324060",
+   "id": "party-00",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Harbourlight Commodities BV",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Harbourlight Commodities BV"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Harbourlight",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Harbourlight"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.harbourlight.example.com",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.harbourlight.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 294082354",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 294082354",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 294082354"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@harbourlight.example.com",
+        "source_ref": "doc:eaed827f-e92a-57ec-a8fe-06a188621f3a"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "harbourlight.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00317100",
+   "id": "party-01",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Silverpine Commodities BV",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Silverpine Commodities BV"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Silverpine",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Silverpine"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: GB",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "GB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.silverpine.example.com",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.silverpine.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 250022259",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 250022259",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "GB 250022259"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@silverpine.example.com",
+        "source_ref": "doc:cc7ba9cf-ea57-5ca8-9c71-892eeb45da85"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "silverpine.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00335000",
+   "id": "party-02",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Eastgate Trading Ltd",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": "Company legal name is stated at the top.",
+      "value": "Eastgate Trading Ltd"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Eastgate",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": "Trading name is stated as Eastgate.",
+      "value": "Eastgate"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: DE",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "country",
+      "reasoning": "Country code is explicitly given as DE.",
+      "value": "DE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.eastgate.example.com",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "website",
+      "reasoning": "Website URL is listed.",
+      "value": "www.eastgate.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 166731193",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": "VAT number type.",
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 166731193",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": "VAT number value.",
+      "value": "DE 166731193"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@eastgate.example.com",
+        "source_ref": "doc:3ff19c1f-a33b-51ba-ac3a-e07d71db4a6f"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": "Email domain extracted from sales@eastgate.example.com.",
+      "value": "eastgate.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00323660",
+   "id": "party-03",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Marlow Foods Inc",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Marlow Foods Inc"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Marlow",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Marlow"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: AE",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "AE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.marlow.example.com",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.marlow.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. AE 616695245",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. AE 616695245",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "AE 616695245"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@marlow.example.com",
+        "source_ref": "doc:b489ea93-d49d-5e3f-9e36-a779133bb9fc"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "marlow.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00325870",
+   "id": "party-04",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Quayside Imports GmbH",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Quayside Imports GmbH"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Quayside",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Quayside"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: GB",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "GB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.quayside.example.com",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.quayside.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 657301559",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 657301559",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "GB 657301559"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@quayside.example.com",
+        "source_ref": "doc:fa5353b2-2ae8-57c1-815d-5a19b9d97827"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "quayside.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00322190",
+   "id": "party-05",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Redstone Foods Inc",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Redstone Foods Inc"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Redstone",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Redstone"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.redstone.example.com",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.redstone.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 865131820",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 865131820",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 865131820"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@redstone.example.com",
+        "source_ref": "doc:5dee45ce-d7a0-5c43-92cb-648b61f2b230"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "redstone.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00327060",
+   "id": "party-06",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tidewell Sourcing LLC",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Tidewell Sourcing LLC"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Tidewell",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Tidewell"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: US",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "US"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.tidewell.example.com",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.tidewell.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 773289273",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 773289273",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "US 773289273"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@tidewell.example.com",
+        "source_ref": "doc:86ed977e-e831-5769-a986-cd90b9198b08"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "tidewell.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00322120",
+   "id": "party-07",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Ashford Commodities BV",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Ashford Commodities BV"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Ashford",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Ashford"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: GB",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "GB"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.ashford.example.com",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.ashford.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 983652463",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. GB 983652463",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "GB 983652463"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@ashford.example.com",
+        "source_ref": "doc:c0617fdf-6b2b-5a1e-9bab-f555a64de48f"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "ashford.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00322970",
+   "id": "party-08",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Blueharbor Sourcing LLC",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Blueharbor Sourcing LLC"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Blueharbor",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Blueharbor"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.blueharbor.example.com",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.blueharbor.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 517843687",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 517843687",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 517843687"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@blueharbor.example.com",
+        "source_ref": "doc:3dea35c5-ada7-5ca8-b2a3-956708c53439"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "blueharbor.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00324620",
+   "id": "party-09",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Corvane Sourcing LLC",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Corvane Sourcing LLC"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Corvane",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Corvane"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.corvane.example.com",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.corvane.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 740233595",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 740233595",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 740233595"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@corvane.example.com",
+        "source_ref": "doc:4ae82b04-b9ac-5284-8835-e68bf8b5da16"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "corvane.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00327530",
+   "id": "party-10",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Dunmore Trading Ltd",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Dunmore Trading Ltd"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Dunmore",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Dunmore"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: US",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "US"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.dunmore.example.com",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.dunmore.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 108084354",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 108084354",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "US 108084354"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@dunmore.example.com",
+        "source_ref": "doc:f7b8c605-b136-5d91-8d6c-4c45e407be21"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "dunmore.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00322880",
+   "id": "party-11",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Elmstead Imports GmbH",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Elmstead Imports GmbH"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Elmstead",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Elmstead"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: US",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "US"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.elmstead.example.com",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.elmstead.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 982801400",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 982801400",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "US 982801400"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@elmstead.example.com",
+        "source_ref": "doc:88f20386-dfb9-5e6e-97ad-a76e925bdd3e"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "elmstead.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00330310",
+   "id": "party-12",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Fairhaven Foods Inc",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": "Legal name of the company.",
+      "value": "Fairhaven Foods Inc"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Fairhaven",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": "Trading name of the company.",
+      "value": "Fairhaven"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: AE",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "country",
+      "reasoning": "Country code stated.",
+      "value": "AE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.fairhaven.example.com",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "website",
+      "reasoning": "Website listed.",
+      "value": "www.fairhaven.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. AE 969711833",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": "Tax identifier type.",
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. AE 969711833",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": "Tax identifier number.",
+      "value": "AE 969711833"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@fairhaven.example.com",
+        "source_ref": "doc:ccaa9a6f-eabb-5c8a-9b5c-a579984961d2"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": "Domain from email address.",
+      "value": "fairhaven.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00325870",
+   "id": "party-13",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Greywell Imports GmbH",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Greywell Imports GmbH"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Greywell",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Greywell"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: DE",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "DE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.greywell.example.com",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.greywell.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 612057526",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 612057526",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "DE 612057526"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@greywell.example.com",
+        "source_ref": "doc:63397823-31aa-5b12-9de1-83a685c189c8"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "greywell.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00331060",
+   "id": "party-14",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Hollin Commodities BV",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Hollin Commodities BV"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Hollin",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Hollin"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.hollin.example.com",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.hollin.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 540378652",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 540378652",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 540378652"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@hollin.example.com",
+        "source_ref": "doc:b9d29d50-02b1-52c6-822c-0c811a531569"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "hollin.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.1.value",
+     "tax_ids.2.type",
+     "tax_ids.2.value",
+     "tax_ids.3.type",
+     "tax_ids.3.value",
+     "tax_ids.4.type",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00327650",
+   "id": "party-15",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Ironbridge Foods Inc",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Ironbridge Foods Inc"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Ironbridge",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Ironbridge"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: US",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "US"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.ironbridge.example.com",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.ironbridge.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 846223514",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 846223514",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "US 846223514"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@ironbridge.example.com",
+        "source_ref": "doc:824039a8-e3c7-5ca3-8206-c4b12e40c205"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "ironbridge.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00328460",
+   "id": "party-16",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Juniper Trading Ltd",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Juniper Trading Ltd"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Juniper",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Juniper"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: NL",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "NL"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.juniper.example.com",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.juniper.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 353220352",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. NL 353220352",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "NL 353220352"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@juniper.example.com",
+        "source_ref": "doc:c2304574-8c97-5708-a286-e805ec891a80"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "juniper.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00320350",
+   "id": "party-17",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Brightwater Imports GmbH",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Brightwater Imports GmbH"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Brightwater",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Brightwater"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: DE",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "DE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.brightwater.example.com",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.brightwater.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 658564348",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 658564348",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "DE 658564348"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@brightwater.example.com",
+        "source_ref": "doc:d4f8886f-35ec-54e8-a732-30d80cabebdc"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "brightwater.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00332690",
+   "id": "party-18",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Northfield Imports GmbH",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": "Legal name is printed at the top.",
+      "value": "Northfield Imports GmbH"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Northfield",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": "Trading as name given.",
+      "value": "Northfield"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: DE",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "country",
+      "reasoning": "Country code is explicitly printed.",
+      "value": "DE"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.northfield.example.com",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "website",
+      "reasoning": "Website URL is printed.",
+      "value": "www.northfield.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 515995136",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": "VAT tax ID type.",
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. DE 515995136",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": "VAT tax ID value.",
+      "value": "DE 515995136"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@northfield.example.com",
+        "source_ref": "doc:6fd5b606-c1b4-534b-a77f-0f1ecd7ccf82"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": "Extracted email domain from the address.",
+      "value": "northfield.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00325500",
+   "id": "party-19",
+   "kind": "party",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Calder Trading Ltd",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "legal_name",
+      "reasoning": null,
+      "value": "Calder Trading Ltd"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Trading as: Calder",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "display_name",
+      "reasoning": null,
+      "value": "Calder"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Country: US",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "country",
+      "reasoning": null,
+      "value": "US"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Web: www.calder.example.com",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "website",
+      "reasoning": null,
+      "value": "www.calder.example.com"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 564392874",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "tax_ids.0.type",
+      "reasoning": null,
+      "value": "VAT"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "VAT No. US 564392874",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "tax_ids.0.value",
+      "reasoning": null,
+      "value": "US 564392874"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "E-mail: sales@calder.example.com",
+        "source_ref": "doc:946af720-1b71-50a1-a9d9-a7b8a531a3cb"
+       }
+      ],
+      "path": "email_domains.0",
+      "reasoning": null,
+      "value": "calder.example.com"
+     }
+    ],
+    "missing": [
+     "tax_ids.1.type",
+     "tax_ids.2.type",
+     "tax_ids.3.type",
+     "tax_ids.4.type",
+     "tax_ids.1.value",
+     "tax_ids.2.value",
+     "tax_ids.3.value",
+     "tax_ids.4.value",
+     "email_domains.1",
+     "email_domains.2",
+     "email_domains.3",
+     "email_domains.4"
+    ]
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00231500",
+   "id": "contact-00",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Alex Lindqvist",
+        "source_ref": "doc:e39bf839-aebb-57a7-9b01-a6d3da088c18"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Alex Lindqvist"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Import Coordinator, Quayside Trading Ltd",
+        "source_ref": "doc:e39bf839-aebb-57a7-9b01-a6d3da088c18"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Import Coordinator"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: alex.lindqvist@quayside.example.test",
+        "source_ref": "doc:e39bf839-aebb-57a7-9b01-a6d3da088c18"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "alex.lindqvist@quayside.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 284 6865",
+        "source_ref": "doc:e39bf839-aebb-57a7-9b01-a6d3da088c18"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 284 6865"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 269 7669",
+        "source_ref": "doc:e39bf839-aebb-57a7-9b01-a6d3da088c18"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 269 7669"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233190",
+   "id": "contact-01",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Jordan Marsh",
+        "source_ref": "doc:3e9d37ad-f0e6-5679-b496-0ad499b06d8e"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Jordan Marsh"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Import Coordinator, Redstone Trading Ltd",
+        "source_ref": "doc:3e9d37ad-f0e6-5679-b496-0ad499b06d8e"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Import Coordinator"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: jordan.marsh@redstone.example.test",
+        "source_ref": "doc:3e9d37ad-f0e6-5679-b496-0ad499b06d8e"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "jordan.marsh@redstone.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 283 3500",
+        "source_ref": "doc:3e9d37ad-f0e6-5679-b496-0ad499b06d8e"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 283 3500"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 972 5282",
+        "source_ref": "doc:3e9d37ad-f0e6-5679-b496-0ad499b06d8e"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 972 5282"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00232530",
+   "id": "contact-02",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Sam Okafor",
+        "source_ref": "doc:e9e0b31a-c471-5eb0-bda4-c3a0632ce8c6"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Sam Okafor"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Head of Sourcing",
+        "source_ref": "doc:e9e0b31a-c471-5eb0-bda4-c3a0632ce8c6"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Head of Sourcing"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: sam.okafor@tidewell.example.test",
+        "source_ref": "doc:e9e0b31a-c471-5eb0-bda4-c3a0632ce8c6"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "sam.okafor@tidewell.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 871 2476",
+        "source_ref": "doc:e9e0b31a-c471-5eb0-bda4-c3a0632ce8c6"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 871 2476"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 879 0745",
+        "source_ref": "doc:e9e0b31a-c471-5eb0-bda4-c3a0632ce8c6"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 879 0745"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00237810",
+   "id": "contact-03",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Riley Whitfield",
+        "source_ref": "doc:e89a74b7-d8b2-5858-b958-e297958687d2"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Riley Whitfield"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Head of Sourcing, Ashford Trading Ltd",
+        "source_ref": "doc:e89a74b7-d8b2-5858-b958-e297958687d2"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Head of Sourcing"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: riley.whitfield@ashford.example.test",
+        "source_ref": "doc:e89a74b7-d8b2-5858-b958-e297958687d2"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "riley.whitfield@ashford.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 402 6513",
+        "source_ref": "doc:e89a74b7-d8b2-5858-b958-e297958687d2"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 402 6513"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 328 2872",
+        "source_ref": "doc:e89a74b7-d8b2-5858-b958-e297958687d2"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 328 2872"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233190",
+   "id": "contact-04",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Casey Ellison",
+        "source_ref": "doc:1cdb7784-36a1-52c1-90c8-107abadb3d99"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Casey Ellison"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Head of Sourcing, Blueharbor Trading Ltd",
+        "source_ref": "doc:1cdb7784-36a1-52c1-90c8-107abadb3d99"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Head of Sourcing"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: casey.ellison@blueharbor.example.test",
+        "source_ref": "doc:1cdb7784-36a1-52c1-90c8-107abadb3d99"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "casey.ellison@blueharbor.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 783 3818",
+        "source_ref": "doc:1cdb7784-36a1-52c1-90c8-107abadb3d99"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 783 3818"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 555 4219",
+        "source_ref": "doc:1cdb7784-36a1-52c1-90c8-107abadb3d99"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 555 4219"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00235650",
+   "id": "contact-05",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Morgan Hartmann",
+        "source_ref": "doc:98aab6b4-1391-5d4b-896e-5a478c308b8c"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Morgan Hartmann"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Operations Director, Corvane Trading Ltd",
+        "source_ref": "doc:98aab6b4-1391-5d4b-896e-5a478c308b8c"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Operations Director"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: morgan.hartmann@corvane.example.test",
+        "source_ref": "doc:98aab6b4-1391-5d4b-896e-5a478c308b8c"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "morgan.hartmann@corvane.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 255 2119",
+        "source_ref": "doc:98aab6b4-1391-5d4b-896e-5a478c308b8c"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 255 2119"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 683 4665",
+        "source_ref": "doc:98aab6b4-1391-5d4b-896e-5a478c308b8c"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 683 4665"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00234810",
+   "id": "contact-06",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Taylor Hartmann",
+        "source_ref": "doc:db9a2376-2053-599f-b6e3-8ef121803554"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Taylor Hartmann"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Head of Sourcing, Dunmore Trading Ltd",
+        "source_ref": "doc:db9a2376-2053-599f-b6e3-8ef121803554"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Head of Sourcing"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: taylor.hartmann@dunmore.example.test",
+        "source_ref": "doc:db9a2376-2053-599f-b6e3-8ef121803554"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "taylor.hartmann@dunmore.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 975 6753",
+        "source_ref": "doc:db9a2376-2053-599f-b6e3-8ef121803554"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 975 6753"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 671 9564",
+        "source_ref": "doc:db9a2376-2053-599f-b6e3-8ef121803554"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 671 9564"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00229000",
+   "id": "contact-07",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Jamie Novak",
+        "source_ref": "doc:4bcbd11f-ecbd-50a5-bb4a-990b963d27ec"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Jamie Novak"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Category Buyer, Elmstead Trading Ltd",
+        "source_ref": "doc:4bcbd11f-ecbd-50a5-bb4a-990b963d27ec"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Category Buyer"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: jamie.novak@elmstead.example.test",
+        "source_ref": "doc:4bcbd11f-ecbd-50a5-bb4a-990b963d27ec"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "jamie.novak@elmstead.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 759 4038",
+        "source_ref": "doc:4bcbd11f-ecbd-50a5-bb4a-990b963d27ec"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 759 4038"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 293 9593",
+        "source_ref": "doc:4bcbd11f-ecbd-50a5-bb4a-990b963d27ec"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 293 9593"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233280",
+   "id": "contact-08",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Robin Lindqvist",
+        "source_ref": "doc:bedf07d6-25f1-5f9a-bc29-e1b13514d95e"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Robin Lindqvist"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Purchasing Manager, Fairhaven Trading Ltd",
+        "source_ref": "doc:bedf07d6-25f1-5f9a-bc29-e1b13514d95e"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Purchasing Manager"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: robin.lindqvist@fairhaven.example.test",
+        "source_ref": "doc:bedf07d6-25f1-5f9a-bc29-e1b13514d95e"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "robin.lindqvist@fairhaven.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 865 6719",
+        "source_ref": "doc:bedf07d6-25f1-5f9a-bc29-e1b13514d95e"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 865 6719"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 250 7890",
+        "source_ref": "doc:bedf07d6-25f1-5f9a-bc29-e1b13514d95e"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 250 7890"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00230810",
+   "id": "contact-09",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Drew Castle",
+        "source_ref": "doc:64281358-fb92-5584-8305-40eb33f4dea2"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Drew Castle"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Category Buyer, Greywell Trading Ltd",
+        "source_ref": "doc:64281358-fb92-5584-8305-40eb33f4dea2"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Category Buyer"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: drew.castle@greywell.example.test",
+        "source_ref": "doc:64281358-fb92-5584-8305-40eb33f4dea2"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "drew.castle@greywell.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 427 1396",
+        "source_ref": "doc:64281358-fb92-5584-8305-40eb33f4dea2"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 427 1396"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 390 1529",
+        "source_ref": "doc:64281358-fb92-5584-8305-40eb33f4dea2"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 390 1529"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00228880",
+   "id": "contact-10",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Alex Novak",
+        "source_ref": "doc:55bc348a-d13a-54fb-bcc3-63ffc7ee033b"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Alex Novak"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Import Coordinator, Hollin Trading Ltd",
+        "source_ref": "doc:55bc348a-d13a-54fb-bcc3-63ffc7ee033b"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Import Coordinator"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: alex.novak@hollin.example.test",
+        "source_ref": "doc:55bc348a-d13a-54fb-bcc3-63ffc7ee033b"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "alex.novak@hollin.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 914 7406",
+        "source_ref": "doc:55bc348a-d13a-54fb-bcc3-63ffc7ee033b"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 914 7406"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 589 2603",
+        "source_ref": "doc:55bc348a-d13a-54fb-bcc3-63ffc7ee033b"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 589 2603"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00231410",
+   "id": "contact-11",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Jordan Lindqvist",
+        "source_ref": "doc:873a886a-6daf-5fea-a568-683e7ca58d14"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Jordan Lindqvist"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Head of Sourcing, Ironbridge Trading Ltd",
+        "source_ref": "doc:873a886a-6daf-5fea-a568-683e7ca58d14"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Head of Sourcing"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: jordan.lindqvist@ironbridge.example.test",
+        "source_ref": "doc:873a886a-6daf-5fea-a568-683e7ca58d14"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "jordan.lindqvist@ironbridge.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 934 1171",
+        "source_ref": "doc:873a886a-6daf-5fea-a568-683e7ca58d14"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 934 1171"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 291 0785",
+        "source_ref": "doc:873a886a-6daf-5fea-a568-683e7ca58d14"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 291 0785"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00230370",
+   "id": "contact-12",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Sam Hartmann",
+        "source_ref": "doc:7ce375bc-2fd0-5d5e-82c9-30932cc3e893"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Sam Hartmann"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Category Buyer",
+        "source_ref": "doc:7ce375bc-2fd0-5d5e-82c9-30932cc3e893"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Category Buyer"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: sam.hartmann@juniper.example.test",
+        "source_ref": "doc:7ce375bc-2fd0-5d5e-82c9-30932cc3e893"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "sam.hartmann@juniper.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 901 3071",
+        "source_ref": "doc:7ce375bc-2fd0-5d5e-82c9-30932cc3e893"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 901 3071"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 877 6785",
+        "source_ref": "doc:7ce375bc-2fd0-5d5e-82c9-30932cc3e893"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 877 6785"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00232780",
+   "id": "contact-13",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Riley Delgado",
+        "source_ref": "doc:2d079da9-8a88-5532-be98-7029c10ad985"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Riley Delgado"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Operations Director, Brightwater Trading Ltd",
+        "source_ref": "doc:2d079da9-8a88-5532-be98-7029c10ad985"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Operations Director"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: riley.delgado@brightwater.example.test",
+        "source_ref": "doc:2d079da9-8a88-5532-be98-7029c10ad985"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "riley.delgado@brightwater.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 368 6261",
+        "source_ref": "doc:2d079da9-8a88-5532-be98-7029c10ad985"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 368 6261"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 691 7001",
+        "source_ref": "doc:2d079da9-8a88-5532-be98-7029c10ad985"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 691 7001"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233880",
+   "id": "contact-14",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Casey Brandt",
+        "source_ref": "doc:b4d9fd42-1b21-5dd4-83d8-82c75f23567d"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Casey Brandt"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Purchasing Manager, Northfield Trading Ltd",
+        "source_ref": "doc:b4d9fd42-1b21-5dd4-83d8-82c75f23567d"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Purchasing Manager"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: casey.brandt@northfield.example.test",
+        "source_ref": "doc:b4d9fd42-1b21-5dd4-83d8-82c75f23567d"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "casey.brandt@northfield.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 677 6634",
+        "source_ref": "doc:b4d9fd42-1b21-5dd4-83d8-82c75f23567d"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 677 6634"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 982 9557",
+        "source_ref": "doc:b4d9fd42-1b21-5dd4-83d8-82c75f23567d"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 982 9557"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00232310",
+   "id": "contact-15",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Morgan Delgado",
+        "source_ref": "doc:b59c0a76-9c7f-5818-9c71-7ef0f5599ca2"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Morgan Delgado"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Import Coordinator",
+        "source_ref": "doc:b59c0a76-9c7f-5818-9c71-7ef0f5599ca2"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Import Coordinator"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: morgan.delgado@calder.example.test",
+        "source_ref": "doc:b59c0a76-9c7f-5818-9c71-7ef0f5599ca2"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "morgan.delgado@calder.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 216 8150",
+        "source_ref": "doc:b59c0a76-9c7f-5818-9c71-7ef0f5599ca2"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 216 8150"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 404 7996",
+        "source_ref": "doc:b59c0a76-9c7f-5818-9c71-7ef0f5599ca2"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 404 7996"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233560",
+   "id": "contact-16",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Taylor Whitfield",
+        "source_ref": "doc:a53f10a3-ed97-5402-b559-ec3907f4c299"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Taylor Whitfield"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Import Coordinator",
+        "source_ref": "doc:a53f10a3-ed97-5402-b559-ec3907f4c299"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Import Coordinator"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: taylor.whitfield@harbourlight.example.test",
+        "source_ref": "doc:a53f10a3-ed97-5402-b559-ec3907f4c299"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "taylor.whitfield@harbourlight.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 771 9184",
+        "source_ref": "doc:a53f10a3-ed97-5402-b559-ec3907f4c299"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 771 9184"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 507 3746",
+        "source_ref": "doc:a53f10a3-ed97-5402-b559-ec3907f4c299"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 507 3746"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00230220",
+   "id": "contact-17",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Jamie Novak",
+        "source_ref": "doc:c6332e1a-6ff8-5be0-84ee-7cc99fb23a66"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Jamie Novak"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Category Buyer, Silverpine Trading Ltd",
+        "source_ref": "doc:c6332e1a-6ff8-5be0-84ee-7cc99fb23a66"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Category Buyer"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: jamie.novak@silverpine.example.test",
+        "source_ref": "doc:c6332e1a-6ff8-5be0-84ee-7cc99fb23a66"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "jamie.novak@silverpine.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 505 3320",
+        "source_ref": "doc:c6332e1a-6ff8-5be0-84ee-7cc99fb23a66"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 505 3320"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 976 6577",
+        "source_ref": "doc:c6332e1a-6ff8-5be0-84ee-7cc99fb23a66"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 976 6577"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00231440",
+   "id": "contact-18",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Robin Hartmann",
+        "source_ref": "doc:ad79c555-ee08-542d-aa82-7fa7535d7d2c"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Robin Hartmann"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Purchasing Manager, Eastgate Trading Ltd",
+        "source_ref": "doc:ad79c555-ee08-542d-aa82-7fa7535d7d2c"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Purchasing Manager"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: robin.hartmann@eastgate.example.test",
+        "source_ref": "doc:ad79c555-ee08-542d-aa82-7fa7535d7d2c"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "robin.hartmann@eastgate.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 203 7862",
+        "source_ref": "doc:ad79c555-ee08-542d-aa82-7fa7535d7d2c"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 203 7862"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 412 6693",
+        "source_ref": "doc:ad79c555-ee08-542d-aa82-7fa7535d7d2c"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 412 6693"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  },
+  {
+   "cost_usd": "0.00233340",
+   "id": "contact-19",
+   "kind": "contact",
+   "output": {
+    "fields": [
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Drew Whitfield",
+        "source_ref": "doc:878ce501-60b1-5a15-9442-634de134ee30"
+       }
+      ],
+      "path": "name",
+      "reasoning": null,
+      "value": "Drew Whitfield"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Purchasing Manager, Marlow Trading Ltd",
+        "source_ref": "doc:878ce501-60b1-5a15-9442-634de134ee30"
+       }
+      ],
+      "path": "title",
+      "reasoning": null,
+      "value": "Purchasing Manager"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Email: drew.whitfield@marlow.example.test",
+        "source_ref": "doc:878ce501-60b1-5a15-9442-634de134ee30"
+       }
+      ],
+      "path": "email",
+      "reasoning": null,
+      "value": "drew.whitfield@marlow.example.test"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "Tel: +1 555 163 0264",
+        "source_ref": "doc:878ce501-60b1-5a15-9442-634de134ee30"
+       }
+      ],
+      "path": "phone",
+      "reasoning": null,
+      "value": "+1 555 163 0264"
+     },
+     {
+      "confidence": 1.0,
+      "evidence": [
+       {
+        "page": 1,
+        "quote": "WhatsApp: +1 555 752 9546",
+        "source_ref": "doc:878ce501-60b1-5a15-9442-634de134ee30"
+       }
+      ],
+      "path": "whatsapp",
+      "reasoning": null,
+      "value": "+1 555 752 9546"
+     }
+    ],
+    "missing": []
+   },
+   "status": "succeeded"
+  }
+ ]
+}
