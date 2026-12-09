@@ -455,3 +455,24 @@ FE #54's builder skipped the ticket's e2e spec because the dispatch said not to 
 
 ### Sibling frontend PRs append to the same lists (2026-12-08, s12)
 FE #54 and #55 each added an AI feature row to `lib/api/me/mock.ts`; the second to merge conflicted. Resolve keep-both, then run the full vitest suite (count assertions). Before merging each queued PR, test-merge `origin/dev` locally (`check:catalogues`, typecheck, the ticket's vitest); if clean, merge the PR as is, without pushing the merge (saves a CI run).
+
+### An orphaned pytest outlives its `timeout` wrapper (2026-12-09, s13)
+`timeout 1800 uv run pytest …` killed `uv` but not the pytest child: #613's full hermetic run kept one core busy for 7 h 22 min and pushed the load average to 30, which slowed every other agent. When a session drags, check `ps -o etime,command` for old pytest/next processes and kill them. Builders should run the ticket's tests, not the whole suite; CI is the full gate.
+
+### Keep the Mac awake, and commit early (2026-12-09, s13)
+The Mac slept mid-session and two builders died; one (#605) had committed nothing and lost hours of work. Run `caffeinate -dims` for a long session (lid closed needs `sudo pmset -a disablesleep 1`, which only the owner can run; undo with `0`). Tell builders to commit each piece as soon as its tests pass.
+
+### GitHub over SSH drops during long sessions (2026-12-09, s13)
+`git fetch/push` hung for minutes and `gh`/MCP calls got connection resets. Use `GIT_SSH_COMMAND="ssh -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"` and `timeout`, check the result with `gh api repos/<repo>/branches/<branch> -q .commit.sha`, and merge with `gh api -X PUT repos/<repo>/pulls/<n>/merge` when the MCP merge tool hangs. Read job logs with `gh api --allow-escape-sequences repos/<repo>/actions/jobs/<id>/logs` when `gh run view --log-failed` returns nothing.
+
+### A new optional parameter breaks call-shape tests (2026-12-09, s13)
+#603 added `groups_only` to the reports endpoint; `tests/api/test_reports_endpoints.py::test_parameters_reach_the_service` compared the exact service-call dict and failed only in CI. Before pushing a branch that adds a parameter to an existing route, grep tests for the route's stub `calls ==` assertions.
+
+### Gemini rejects complex response schemas (2026-12-09, s13, #615)
+Gemini returns HTTP 400 "too many states for serving" for response schemas with long array limits, nested string constraints and large enums; the narrowed FormDraft hit it on 60/60 calls (USD 0). Test a new Gemini route live on one sample before building a gate around it. `evals/conftest.py` skips `eval` tests unless two model families have keys; a single-key recording needs `--noconftest`. Changing a task's primary breaks tests that script replies on the old provider's fake: script by task on every provider.
+
+### Eval suites: the same three defects twice (2026-12-09, s13, #601 #605)
+Both eval reviews found: (1) samples scored "must refuse" that contain a real answerable request (an injected question that still asks for open orders); (2) scoring tests that can't fail (asserting a literal against itself, or a status the runner throws away); (3) checks that flake on random ids (a planted price "790" matched inside a UUID). Brief eval builders on these up front.
+
+### Gates outside `testpaths` never run in CI (2026-12-09, s13, #615)
+A replay gate under `evals/suites/` is not collected by CI's plain `pytest` (testpaths = tests). Put a wrapper under `tests/evals/` so the gate really guards the switch.
