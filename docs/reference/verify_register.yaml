@@ -302,7 +302,7 @@ items:
   - id: IN-EINV-RESPONSE-ERRORS
     country: IN
     topic: Refused requests and IRN status in the IRP signed JSON
-    assumed: A refused request has no Irn and may carry ErrorDetails[].ErrorMessage or ErrorMessage; an IRN whose Status isn't ACT (e.g. cancelled) is not recorded.
+    assumed: A refused request has no Irn and may carry ErrorDetails[].ErrorMessage or ErrorMessage; only a result whose Status is ACT is recorded (another status, e.g. cancelled, or no Status at all is refused), and its outer Irn must equal the Irn inside the signed invoice (or signed QR code).
     used_in: Import rows marked invalid with the IRP's message (IN_EINVOICE_RESPONSE).
     why: Recording a cancelled IRN, or hiding the IRP's reason for a refusal, misleads the person.
     source: "https://einvoice1.gst.gov.in/Documents/SampleJson.json shows Status ACT only; the bulk manuals (pp.16-18) say an error is shown per request without its layout; read 2026-12-09."

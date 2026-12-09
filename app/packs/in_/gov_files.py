@@ -38,6 +38,7 @@ import base64
 import binascii
 import json
 import re
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Final
@@ -68,8 +69,13 @@ INV_01: Final = (
 _IRN: Final = re.compile(r"[0-9a-fA-F]{64}")
 # [S1] "AckDt": "2020-08-05 22:55:00" (IRP local time; only the date is kept).
 _ACK_DT: Final = re.compile(r"(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}")
-# [S1] "Status": "ACT". TODO(verify): IRP status codes in the signed JSON besides "ACT".
+# [S1] "Status": "ACT". Only an active IRN is recorded; a result without a status is refused.
+# TODO(verify): IRP status codes in the signed JSON besides "ACT".
 _ACTIVE: Final = "ACT"
+# [S4] FORM GST INV-01 field 1.3 / schema `DocDtls.Typ`: INV, CRN (credit note), DBN (debit note).
+INVOICE_TYPE: Final = "INV"
+# [S4] / [S1] `DocDtls.Dt` and [S3] `DocDt`: "DD/MM/YYYY".
+_DOC_DT: Final = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 # Guards against a hostile file: a JWT segment and a decoded payload this large aren't the IRP's.
 _MAX_TOKEN: Final = 200_000
 _KEYS: Final = frozenset({"Irn", "AckNo", "AckDt", "SignedInvoice", "SignedQRCode", "Status"})
@@ -77,6 +83,9 @@ _KEYS: Final = frozenset({"Irn", "AckNo", "AckDt", "SignedInvoice", "SignedQRCod
 NO_IRN: Final = "The IRP gave no IRN for this document."
 BAD_IRN: Final = "The IRN in this result isn't 64 hexadecimal characters."
 NOT_ACTIVE: Final = "The IRP reports this IRN as {status}, not active."
+NO_STATUS: Final = "The result doesn't say the IRN is active."
+IRN_MISMATCH: Final = "The IRN doesn't match the one in the IRP's signed invoice."
+UNSIGNED: Final = "The result holds no readable signed invoice or QR code to check the IRN against."
 REFUSED: Final = "The IRP didn't register this document: {detail}"
 
 
@@ -121,16 +130,54 @@ def _text(value: object) -> str | None:
     return None
 
 
-def _document_number(result: dict[str, object]) -> str | None:
-    """Our invoice number: `DocDtls.No` of the signed invoice ([S1]), else `DocNo` of the signed
-    QR code ([S3])."""
+@dataclass(frozen=True, slots=True)
+class _Signed:
+    """What the signed invoice ([S1]) or, failing that, the signed QR code ([S3]) says."""
+
+    irn: str | None
+    number: str | None
+    seller: str | None
+    doc_type: str | None
+    doc_date: date | None
+
+
+def _doc_date(value: object) -> date | None:
+    match = _DOC_DT.fullmatch(_text(value) or "")
+    if match is None:
+        return None
+    day, month, year = (int(g) for g in match.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _signed(result: dict[str, object]) -> _Signed | None:
+    """The document as the IRP signed it: `Irn`, `DocDtls.No/Typ/Dt` and `SellerDtls.Gstin` of the
+    signed invoice ([S1]), else `Irn`, `DocNo`, `DocTyp`, `DocDt`, `SellerGstin` of the signed QR
+    code ([S3]). None when neither can be read."""
     invoice = _data(result.get("SignedInvoice"))
     if invoice is not None:
         details = invoice.get("DocDtls")
-        if isinstance(details, dict) and (number := _text(details.get("No"))):
-            return number
+        seller = invoice.get("SellerDtls")
+        doc = details if isinstance(details, dict) else {}
+        return _Signed(
+            irn=_text(invoice.get("Irn")),
+            number=_text(doc.get("No")),
+            seller=_text(seller.get("Gstin")) if isinstance(seller, dict) else None,
+            doc_type=_text(doc.get("Typ")),
+            doc_date=_doc_date(doc.get("Dt")),
+        )
     qr = _data(result.get("SignedQRCode"))
-    return _text(qr.get("DocNo")) if qr is not None else None
+    if qr is None:
+        return None
+    return _Signed(
+        irn=_text(qr.get("Irn")),
+        number=_text(qr.get("DocNo")),
+        seller=_text(qr.get("SellerGstin")),
+        doc_type=_text(qr.get("DocTyp")),
+        doc_date=_doc_date(qr.get("DocDt")),
+    )
 
 
 def _ack_date(value: object) -> date | None:
@@ -164,8 +211,9 @@ def _refusal(result: dict[str, object]) -> str | None:
 
 
 def _row(line: int, result: dict[str, object]) -> GovFileResponseRow:
-    identifier = _document_number(result)
-    reference = _text(result.get("Irn"))
+    signed = _signed(result)
+    # IRNs are hexadecimal; stored lower-case as the IRP issues them ([S1]).
+    reference = (_text(result.get("Irn")) or "").lower() or None
     status = _text(result.get("Status"))
     problem: str | None = None
     if reference is None:
@@ -173,16 +221,26 @@ def _row(line: int, result: dict[str, object]) -> GovFileResponseRow:
         problem = REFUSED.format(detail=refusal) if refusal else NO_IRN
     elif not _IRN.fullmatch(reference):
         problem = BAD_IRN
-    elif status is not None and status.upper() != _ACTIVE:
+    elif status is None:
+        problem = NO_STATUS
+    elif status.upper() != _ACTIVE:
         problem = NOT_ACTIVE.format(status=status)
+    elif signed is None:
+        problem = UNSIGNED
+    elif (signed.irn or "").lower() != reference:
+        # The outer IRN must be the one the IRP signed: never trust an edited file's outer field.
+        problem = IRN_MISMATCH
     return GovFileResponseRow(
         line=line,
-        identifier=identifier,
+        identifier=signed.number if signed is not None else None,
         reference=reference if problem is None else None,
         qr=_text(result.get("SignedQRCode")) if problem is None else None,
         acknowledged_on=_ack_date(result.get("AckDt")),
         acknowledgement=_text(result.get("AckNo")),
         problem=problem,
+        seller_tax_id=signed.seller if signed is not None else None,
+        document_date=signed.doc_date if signed is not None else None,
+        document_type=signed.doc_type if signed is not None else None,
     )
 
 
@@ -215,6 +273,9 @@ EINVOICE_RESPONSE: Final = GovFileKind(
     schema_version="1.1",  # [S4] FORM GST INV-01 "Schema (Version 1.1)"
     parse=parse_einvoice_response,
     e_invoice_scheme="IRN",
+    # The core checks each row against the invoice: the seller's GSTIN, an INV document ([S4]).
+    seller_tax_id_type="GSTIN",
+    invoice_document_types=(INVOICE_TYPE,),
     notes=(
         "Upload the signed JSON downloaded after a bulk upload on the e-invoice portal; each "
         "registered invoice gets its IRN and signed QR code.",

@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 
 from app.core.customs_constants import DeclarationStatus
 from app.core.payment_constants import InvoiceStatus
+from app.models.company import CompanyRegistration  # --- #340
 from app.models.customs import CustomsDeclaration
 from app.models.gov_file import GovFileRun
 from app.models.inland_trip import InlandTrip
@@ -149,3 +150,14 @@ class GovFileRepository(BaseRepository[GovFileRun]):
             .order_by(InlandTrip.created_at.desc(), InlandTrip.id.desc())
         )
         return {t.shipment_id: t for t in (await self.db.execute(stmt)).scalars()}
+
+    # --- #340 checking a response row's seller
+    async def registered_tax_ids(self, entity_id: uuid.UUID, type_code: str) -> set[str]:
+        """The live registration numbers of `type_code` the entity holds (any location),
+        upper-cased."""
+        stmt = select(CompanyRegistration.number).where(
+            CompanyRegistration.entity_id == entity_id,
+            CompanyRegistration.type_code == type_code,
+            CompanyRegistration.archived_at.is_(None),
+        )
+        return {n.strip().upper() for n in (await self.db.execute(stmt)).scalars()}

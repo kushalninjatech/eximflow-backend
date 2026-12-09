@@ -166,6 +166,11 @@ class GovFileResponseRow:
     acknowledged_on: date | None = None
     acknowledgement: str | None = None
     problem: str | None = None
+    # --- #340: what the portal says about the document, checked by the core against the invoice
+    # when given (the kind's `seller_tax_id_type` and `invoice_document_types` make them required).
+    seller_tax_id: str | None = None  # the seller's tax id on the registered document
+    document_date: date | None = None  # the document's own date (the invoice date)
+    document_type: str | None = None  # the portal's document type code ("INV")
 
 
 class GovFileFormatError(ValueError):
@@ -227,6 +232,11 @@ class GovFileKind(PackFact):
     # Response kinds: the code of the pack's `EInvoiceScheme` whose references the file carries.
     e_invoice_scheme: str | None = None
     notes: tuple[str, ...] = ()
+    # --- #340 response kinds: the registration type (`CompanyRegistration.type_code`) a row's
+    # `seller_tax_id` must be one of the invoice entity's, and the `document_type` codes that mean
+    # an invoice (empty: not checked).
+    seller_tax_id_type: str | None = None
+    invoice_document_types: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
@@ -253,3 +263,13 @@ class GovFileKind(PackFact):
         for path in self.required_fields:
             if (error := field_path_error(path)) is not None:
                 raise ValueError(f"{error}: {path!r}")
+        # --- #340
+        if self.direction is GovFileDirection.EXPORT_FILE and (
+            self.seller_tax_id_type is not None or self.invoice_document_types
+        ):
+            raise ValueError("only a response kind checks the seller and document type")
+        if self.seller_tax_id_type is not None:
+            _code(self.seller_tax_id_type, "a registration type")
+        _unique(self.invoice_document_types, "invoice document types")
+        for code in self.invoice_document_types:
+            _code(code, "a document type code")

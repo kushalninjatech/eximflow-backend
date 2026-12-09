@@ -34,6 +34,7 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
+from app.models.entity import LegalEntity  # --- #340
 from app.models.gov_file import GovFileRun
 from app.models.payments import Invoice
 from app.models.shipment import Shipment
@@ -471,8 +472,9 @@ class GovFileService:
             entity_id: get_pack(entity.country) for entity_id, entity in entities.items()
         }
         out: list[GovFileRowRead] = []
+        registered: dict[tuple[uuid.UUID, str], set[str]] = {}  # --- #340
         for row in rows:
-            out.append(await self._apply(kind, row, invoices, packs, today))
+            out.append(await self._apply(kind, row, invoices, packs, today, entities, registered))
 
         applied = [r for r in out if r.outcome is GovFileOutcome.APPLIED]
         problems = [r for r in out if r.outcome in PROBLEM_OUTCOMES]
@@ -503,6 +505,8 @@ class GovFileService:
         invoices: dict[str, Invoice],
         packs: dict[uuid.UUID | None, CountryPack],
         today: date,
+        entities: dict[uuid.UUID | None, LegalEntity] | None = None,
+        registered: dict[tuple[uuid.UUID, str], set[str]] | None = None,
     ) -> GovFileRowRead:
         if row.problem is not None:
             return _row(row, GovFileOutcome.INVALID, message=row.problem)
@@ -520,6 +524,9 @@ class GovFileService:
             return _row(row, GovFileOutcome.NOT_FOUND, message=copy.GOV_FILES["row_not_found"])
         if own.direction is not GovFileDirection.IMPORT_RESPONSE or own.e_invoice_scheme is None:
             return _row(row, GovFileOutcome.INVALID, invoice.id, copy.GOV_FILES["row_other_kind"])
+        # --- #340: the document the portal registered must be this invoice, not a namesake.
+        if (mismatch := await self._mismatch(own, row, invoice, entities, registered)) is not None:
+            return _row(row, GovFileOutcome.INVALID, message=copy.GOV_FILES[mismatch])
         reference = (row.reference or "").strip()
         if not reference:
             return _row(row, GovFileOutcome.INVALID, invoice.id, copy.GOV_FILES["row_no_reference"])
@@ -536,7 +543,8 @@ class GovFileService:
                     )
                 if locked.e_invoice_reference is not None:
                     same = (
-                        locked.e_invoice_reference == reference
+                        # --- #340: references compare without case (IRNs are hexadecimal)
+                        locked.e_invoice_reference.casefold() == reference.casefold()
                         and (locked.e_invoice_scheme or "").upper() == record.scheme
                     )
                     if same:
@@ -557,6 +565,36 @@ class GovFileService:
         except UnprocessableError as err:
             return _row(row, GovFileOutcome.INVALID, invoice.id, err.message)
         return _row(row, GovFileOutcome.APPLIED, invoice.id)
+
+    # --- #340
+    async def _mismatch(
+        self,
+        own: GovFileKind,
+        row: GovFileResponseRow,
+        invoice: Invoice,
+        entities: dict[uuid.UUID | None, LegalEntity] | None,
+        registered: dict[tuple[uuid.UUID, str], set[str]] | None,
+    ) -> str | None:
+        """Why the row's document isn't this invoice (a copy key), or None. Generic: the kind
+        names which document types are invoices and which registration identifies the seller."""
+        if own.invoice_document_types and (
+            (row.document_type or "").strip().upper() not in own.invoice_document_types
+        ):
+            return "row_not_invoice"
+        if own.seller_tax_id_type is not None:
+            entity = (entities or {}).get(invoice.entity_id)
+            ids: set[str] = set()
+            if entity is not None:
+                key = (entity.id, own.seller_tax_id_type)
+                cache = registered if registered is not None else {}
+                if key not in cache:
+                    cache[key] = await self._runs.registered_tax_ids(*key)
+                ids = cache[key]
+            if (row.seller_tax_id or "").strip().upper() not in ids:
+                return "row_other_seller"
+        if row.document_date is not None and row.document_date != invoice.issue_date:
+            return "row_other_date"
+        return None
 
     # ================================================================ runs
 

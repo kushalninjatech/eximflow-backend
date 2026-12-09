@@ -25,6 +25,7 @@ from app.packs.gov_files import (
     GovFileDirection,
     GovFileFormat,
     GovFileFormatError,
+    GovFileKind,
     GovFileRecordType,
     GovFileUpload,
 )
@@ -32,7 +33,10 @@ from app.packs.in_.gov_files import (
     BAD_IRN,
     EINVOICE_RESPONSE,
     GOV_FILE_KINDS,
+    IRN_MISMATCH,
     NO_IRN,
+    NO_STATUS,
+    UNSIGNED,
     parse_einvoice_response,
 )
 from app.packs.registry import get_pack
@@ -57,9 +61,24 @@ def jwt(data: dict[str, Any]) -> str:
     )
 
 
-def result(number: str | None, seed: str, **kw: Any) -> dict[str, Any]:
+SELLER = "24KCNJD4522E4Z1"  # tests/packs/synth.py gstin(random.Random(340), "24")
+
+
+def result(
+    number: str | None,
+    seed: str,
+    *,
+    typ: str = "INV",
+    dt: str = "09/12/2026",
+    signed_irn: str | None = None,
+    **kw: Any,
+) -> dict[str, Any]:
     reference = irn(seed)
-    invoice: dict[str, Any] = {"Irn": reference, "DocDtls": {"Typ": "INV", "Dt": "09/12/2026"}}
+    invoice: dict[str, Any] = {
+        "Irn": signed_irn or reference,
+        "DocDtls": {"Typ": typ, "Dt": dt},
+        "SellerDtls": {"Gstin": SELLER},
+    }
     if number is not None:
         invoice["DocDtls"]["No"] = number
     return {
@@ -88,16 +107,33 @@ def test_ac3_parse_response() -> None:
     assert first.qr is not None
     assert first.qr.count(".") == 2
     assert first.problem is None
+    assert (first.seller_tax_id, first.document_type) == (SELLER, "INV")
+    assert first.document_date == date(2026, 12, 9)
     assert rows[1].identifier == "EXP/26-27/0101"
 
     # One object on its own (the published single-document shape) is read too.
     [single] = parse_einvoice_response(upload(result("EXP/26-27/0200", "single")))
     assert (single.identifier, single.reference) == ("EXP/26-27/0200", irn("single"))
 
-    # No document number in the signed invoice: the signed QR code's DocNo is used.
+    # No signed invoice: the signed QR code's DocNo, DocTyp, DocDt, SellerGstin and Irn are used.
     fallback = result(None, "qr")
-    fallback["SignedQRCode"] = jwt({"DocNo": "EXP/26-27/0300", "Irn": irn("qr")})
-    assert parse_einvoice_response(upload([fallback]))[0].identifier == "EXP/26-27/0300"
+    del fallback["SignedInvoice"]
+    fallback["SignedQRCode"] = jwt(
+        {
+            "DocNo": "EXP/26-27/0300",
+            "DocTyp": "CRN",
+            "DocDt": "08/12/2026",
+            "SellerGstin": SELLER,
+            "Irn": irn("qr"),
+        }
+    )
+    [qr_row] = parse_einvoice_response(upload([fallback]))
+    assert (qr_row.identifier, qr_row.reference) == ("EXP/26-27/0300", irn("qr"))
+    assert (qr_row.document_type, qr_row.document_date) == ("CRN", date(2026, 12, 8))
+
+    # An upper-case IRN is stored lower-case.
+    upper = result("EXP/26-27/0301", "upper", Irn=irn("upper").upper())
+    assert parse_einvoice_response(upload([upper]))[0].reference == irn("upper")
 
 
 def test_ac3_refused_and_odd_results_are_problems() -> None:
@@ -109,7 +145,10 @@ def test_ac3_refused_and_odd_results_are_problems() -> None:
     bare = {"Irn": None, "Status": None}
     bad = result("EXP/26-27/0400", "bad", Irn="not-an-irn")
     cancelled = result("EXP/26-27/0401", "cnl", Status="CNL")
-    rows = parse_einvoice_response(upload([refused, bare, bad, cancelled]))
+    no_status = result("EXP/26-27/0402", "nostatus")
+    del no_status["Status"]
+    swapped = result("EXP/26-27/0403", "outer", signed_irn=irn("inner"))
+    rows = parse_einvoice_response(upload([refused, bare, bad, cancelled, no_status, swapped]))
     assert rows[0].problem is not None
     assert "Duplicate IRN" in rows[0].problem
     assert rows[1].problem == NO_IRN
@@ -117,14 +156,18 @@ def test_ac3_refused_and_odd_results_are_problems() -> None:
     assert rows[2].identifier == "EXP/26-27/0400"
     assert rows[3].problem is not None
     assert "CNL" in rows[3].problem
+    assert rows[4].problem == NO_STATUS
+    assert rows[5].problem == IRN_MISMATCH
+    assert rows[5].identifier == "EXP/26-27/0403"
     assert all(r.reference is None and r.qr is None for r in rows)
 
 
-def test_ac3_garbled_tokens_leave_the_identifier_empty() -> None:
+def test_ac3_garbled_tokens_are_a_problem() -> None:
     odd = result("EXP/26-27/0500", "odd", SignedInvoice="a.%%%.b", SignedQRCode="nope")
     [row] = parse_einvoice_response(upload([odd]))
     assert row.identifier is None
-    assert row.reference == irn("odd")
+    assert row.reference is None
+    assert row.problem == UNSIGNED
 
 
 @pytest.mark.parametrize(
@@ -162,6 +205,8 @@ def test_ac5_kinds_to_verify() -> None:
     assert kind.record_type is GovFileRecordType.INVOICE
     assert kind.format is GovFileFormat.JSON
     assert kind.e_invoice_scheme == "IRN"
+    assert kind.seller_tax_id_type == "GSTIN"
+    assert kind.invoice_document_types == ("INV",)
     assert kind.status is FactStatus.TO_VERIFY
     sources = kind.provenance.sources
     assert sources
@@ -171,3 +216,24 @@ def test_ac5_kinds_to_verify() -> None:
     )
     keys = {key for key, _ in get_pack("IN").keyed_facts()}
     assert "gov_file:IN_EINVOICE_RESPONSE" in keys  # register anchor: pack:IN:gov_file:<CODE>
+
+
+def test_only_response_kinds_check_seller_and_type() -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="response kind"):
+        GovFileKind(
+            code="SYN_EXPORT",
+            name="Synthetic",
+            direction=GovFileDirection.EXPORT_FILE,
+            record_type=GovFileRecordType.INVOICE,
+            format=GovFileFormat.JSON,
+            schema_version="1",
+            build=lambda inputs, on: b"",
+            seller_tax_id_type="GSTIN",
+            provenance=EINVOICE_RESPONSE.provenance,
+        )
+    with pytest.raises(ValueError, match="listed once"):
+        replace(EINVOICE_RESPONSE, invoice_document_types=("INV", "INV"))
+    with pytest.raises(ValueError, match="UPPER_SNAKE"):
+        replace(EINVOICE_RESPONSE, seller_tax_id_type="gstin")
