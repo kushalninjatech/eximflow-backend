@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.desks.logistics.desk import LogisticsDesk
 from app.ai.desks.registry import desks
+from app.ai.desks.runner import DeskTurnRunner
 from app.ai.desks.runtime import DeskRuntime
 from app.ai.desks.selection import ModelDeskSelector
 from app.ai.prompts.registry import PromptRegistry
@@ -32,6 +33,7 @@ from app.clients.budget.fake import MemoryBudgetStore
 from app.clients.llm.base import LLMRequest
 from app.clients.llm.fake import FakeLLMProvider, FakeReply
 from app.clients.llmtrace.fake import RecordingTracer
+from app.clients.locks.fake import MemoryLockStore
 from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
 from app.core.constants import ModelTier, Role
@@ -42,15 +44,17 @@ from app.models.approval import Approval
 from app.models.document import Document, DocumentField
 from app.models.outbox import Timer
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
+from app.repositories.desk import DeskRepositories
 from app.repositories.si_draft import SiDraftRepository
 from app.schemas.shipment import ShipmentUpdate
 from app.services.ai_run_service import AIRunService
 from app.services.desk_events import install
 from app.services.shipments.proposals import DetailsUpdated
+from app.services.timer_handlers import TimerHandlerRegistry
 from tests.ai.conftest import config, task
 from tests.desk_support import offered
 from tests.integration.conftest import Workspace
-from tests.integration.desks.support import case_of, system
+from tests.integration.desks.support import case_of, fire_wakes, run_enqueued, system, wakes
 from tests.integration.desks.test_desk_ai_off import cases_in, switch
 from tests.integration.e2e.test_c2_shipment_execution import (
     test_fcl_shipment_booked_stuffed_and_sailed_by_hand as c2_exit_flow,
@@ -117,6 +121,11 @@ def desk_runtime(
     return DeskRuntime(
         api_sessions, registry=desks, selector=ModelDeskSelector(router), queue=queue
     )
+
+
+@pytest.fixture
+def desk_runner(desk_runtime: DeskRuntime) -> DeskTurnRunner:
+    return DeskTurnRunner(desk_runtime, MemoryLockStore())
 
 
 def pick(*texts: str) -> Callable[[LLMRequest], FakeReply]:
@@ -491,3 +500,82 @@ async def test_ac7_no_trade_read_403(
     ops = await ws.add_member(Role.OPERATIONS)
     r = await client.get(f"{SHIP}/{shipment['id']}/next-steps", headers=ops)
     assert r.status_code == 200, r.text
+
+
+# ---------------------------------------------------------------- wakes
+
+
+async def ready_export(
+    client: httpx.AsyncClient, ws: Workspace, etd: datetime
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """An export with its ETD and cargo ready (so no other item asks for anything)."""
+    shipment, _, _ = await export_shipment(client, ws, etd=etd.isoformat())
+    r = await client.post(
+        f"{SHIP}/{shipment['id']}/milestones",
+        json={"code": "CARGO_READY", "actual_at": clock.now().isoformat()},
+        headers=ws.headers(),
+    )
+    assert r.status_code == 200, r.text
+    sid = uuid.UUID(shipment["id"])
+    case = await case_of(ws, sid)
+    assert case is not None
+    return sid, case.id
+
+
+async def test_a_booking_confirmation_read_later_wakes_the_case(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    desk_runner: DeskTurnRunner,
+    timers: TimerHandlerRegistry,
+    queue: FakeTaskQueue,
+) -> None:
+    etd = clock.now().replace(microsecond=0) + timedelta(days=20)
+    sid, case_id = await ready_export(client, ws, etd)
+    await fire_wakes(ws, timers)
+    first = await run_enqueued(queue, desk_runner)
+    assert first
+    assert {o.status for o in first} == {TurnStatus.COMPLETED}
+    assert await approvals(ws, case_id) == []
+
+    # The confirmation arrives after that turn; the reader's event names only the document.
+    read = (etd + timedelta(days=2)).astimezone(ZoneInfo("Asia/Kolkata")).date()
+    doc = await document(ws, sid, "BKG", {"transport.etd": (read.isoformat(), read.isoformat())})
+    async with tenant_session(system(ws), ws.sessions) as s:
+        await DeskRepositories.on(s).events.append(
+            system(ws),
+            type="document.fields_extracted",
+            subject_type="document",
+            subject_id=doc,
+            payload={"written": 1, "auto_accepted": 0, "needs_review": 1},
+        )
+    report = await fire_wakes(ws, timers)
+    assert report.fired >= 1
+    outcomes = await run_enqueued(queue, desk_runner)
+    assert outcomes
+    assert {o.status for o in outcomes} == {TurnStatus.COMPLETED}
+    [approval] = await approvals(ws, case_id)
+    assert approval.action_type == "apply_record_change"
+
+
+async def test_the_case_wakes_when_the_booking_window_opens(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    desk_runner: DeskTurnRunner,
+    timers: TimerHandlerRegistry,
+    queue: FakeTaskQueue,
+) -> None:
+    etd = clock.now().replace(microsecond=0) + timedelta(days=15)
+    sid, case_id = await ready_export(client, ws, etd)
+    await fire_wakes(ws, timers)
+    first = await run_enqueued(queue, desk_runner)
+    assert first
+    assert {o.status for o in first} == {TurnStatus.COMPLETED}
+    opens = etd - timedelta(days=10)  # Nhava Sheva keeps no DST
+    assert [w.due_at for w in await wakes(ws, case_id)] == [opens]
+    [item] = await steps(client, ws, str(sid), desk="logistics")
+    assert item["key"] == "booking_window"
+    # Nothing is due before the window opens; at the window the case wakes.
+    assert (await fire_wakes(ws, timers)).fired == 0
+    report = await fire_wakes(ws, timers, at=opens + timedelta(minutes=1))
+    assert report.fired == 1
+    assert len(queue.enqueued) == 1

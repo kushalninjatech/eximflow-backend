@@ -9283,6 +9283,7 @@ DESK_DOCUMENTATION: Final[dict[str, str]] = {
 # Open item titles; `{at}` is a time in the port's own zone ("Fri 12 Dec 14:00 (Nhava Sheva)").
 DESK_LOGISTICS_ITEMS: Final[dict[str, str]] = {
     "no_booking_near_etd": "No booking yet; ETD {at}",
+    "booking_window": "No booking yet; book from {at} (10 days before ETD)",
     "booking_unconfirmed": "Booking not confirmed by the carrier yet",
     "booking_confirmation_to_apply": "Booking confirmation differs from the shipment",
     "si_cutoff": "SI cut-off {at}; SI not sent",
@@ -9326,6 +9327,7 @@ DESK_LOGISTICS_LABELS: Final[dict[str, str]] = {
     "remind_rolled": "Ask {party} to confirm the new sailing and cut-offs",
     "ask_late": "Ask a person: the cut-off has passed",
     "ask_booking": "Ask a person to get the booking confirmed",
+    "wait_window": "Wait until 10 days before ETD",
 }
 # Task titles for questions to a person (`AskPerson`).
 DESK_LOGISTICS_TASKS: Final[dict[str, str]] = {
@@ -9436,6 +9438,11 @@ DESK_LOGISTICS_REASONING: Final[dict[str, dict[str, str]]] = {
         "reasoning": "The new vessel and cut-offs must be confirmed by the forwarder.",
         "if_approved": "{party} gets a templated request to confirm the new sailing.",
     },
+}
+# A time on the port's clock; without the port's own zone, the zone used is named instead.
+DESK_LOGISTICS_PORT_CLOCK: Final[dict[str, str]] = {
+    "exact": "{time} ({port})",
+    "approximate": "{time} ({zone} time; the port's own zone is unknown)",
 }
 DESK_LOGISTICS_WEEKDAYS: Final = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 DESK_LOGISTICS_MONTHS: Final = (

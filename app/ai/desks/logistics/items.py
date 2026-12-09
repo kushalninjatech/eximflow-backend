@@ -45,13 +45,17 @@ def days_before(at: datetime, days: int, zone: ZoneInfo) -> datetime:
 
 
 def port_time(at: datetime, snapshot: Snapshot) -> str:
-    """ "Fri 12 Dec 14:00 (Nhava Sheva)": the port's own clock, never the reader's locale."""
-    local = at.astimezone(port_zone(snapshot))
+    """ "Sat 12 Dec 14:00 (Nhava Sheva)": the port's own clock, never the reader's locale. When
+    the port's own zone is unknown (country zone or UTC), the title names the zone used."""
+    zone = port_zone(snapshot)
+    local = at.astimezone(zone)
     day = copy.DESK_LOGISTICS_WEEKDAYS[local.weekday()]
     month = copy.DESK_LOGISTICS_MONTHS[local.month - 1]
     text = f"{day} {local.day:02d} {month} {local.hour:02d}:{local.minute:02d}"
     port = snapshot.value("port.pol.name") or snapshot.value("port.pol.code")
-    return f"{text} ({port})" if port else text
+    if port and snapshot.value("port.pol.zone_exact") is True:
+        return copy.DESK_LOGISTICS_PORT_CLOCK["exact"].format(time=text, port=port)
+    return copy.DESK_LOGISTICS_PORT_CLOCK["approximate"].format(time=text, zone=zone.key)
 
 
 def port_date(day: date) -> str:
@@ -155,13 +159,26 @@ def _booking_items(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
     if not _flag(snapshot, "booking.present"):
         if etd is not None:
             due = days_before(etd, NO_BOOKING_DAYS, zone)
-            if now >= due:
+            if now < due:
+                # Before the window: an item due when it opens, so the case wakes then.
+                out.append(
+                    _item(
+                        snapshot,
+                        "booking_window",
+                        _title("booking_window", at=port_time(due, snapshot)),
+                        facts=("booking.present", "shipment.etd"),
+                        deadline=due,
+                        priority=90,
+                        waiting_on="person",
+                    )
+                )
+            else:
                 out.append(
                     _item(
                         snapshot,
                         "no_booking_near_etd",
                         _title("no_booking_near_etd", at=port_time(etd, snapshot)),
-                        facts=("booking.present", "shipment.etd", "quotes.count"),
+                        facts=("booking.present", "shipment.etd", "quotes.count", "quote.amount"),
                         deadline=due,
                         priority=10,
                         waiting_on="person",

@@ -47,6 +47,10 @@ def parties() -> dict[str, Any]:
         out[f"{role}.contact_id"] = str(contact)
         out[f"{role}.channel"] = "email"
         out[f"{role}.name"] = name
+    # The supplier of the shipment's purchase orders, also as one of its distinct suppliers.
+    out["suppliers"] = [SUPPLIER.hex]
+    for key in ("party_id", "contact_id", "channel", "name"):
+        out[f"supplier.{SUPPLIER.hex}.{key}"] = out[f"supplier.{key}"]
     return out
 
 
@@ -61,6 +65,7 @@ def base(**overrides: Any) -> dict[str, Any]:
         "port.pol.code": "INNSA",
         "port.pol.name": "Nhava Sheva",
         "port.pol.time_zone": "Asia/Kolkata",
+        "port.pol.zone_exact": True,
         "booking.present": True,
         "booking.id": str(BOOKING),
         "booking.status": "confirmed",
@@ -268,3 +273,20 @@ def test_untrusted_reading_marks_the_item() -> None:
     assert item.provenance is Provenance.AI_UNTRUSTED_INPUT
     same = base(**{"bc.document_id": str(BC_DOC), "bc.etd": date(2026, 12, 20)})
     assert "booking_confirmation_to_apply" not in items(same)
+
+
+def test_a_port_without_its_own_zone_says_so() -> None:
+    facts = base(**{"cutoff.si": SI_AT, "port.pol.zone_exact": False})
+    item = items(facts)["si_cutoff"]
+    assert item.title == (
+        "SI cut-off Sat 12 Dec 14:00 (Asia/Kolkata time; the port's own zone is unknown); "
+        "SI not sent"
+    )
+    assert item.deadline == SI_AT
+
+
+def test_before_the_booking_window_an_item_is_due_when_it_opens() -> None:
+    etd = NOW + timedelta(days=11)
+    found = items(base(**{"booking.present": False, "shipment.etd": etd}))
+    assert list(found) == ["booking_window"]
+    assert found["booking_window"].deadline == NOW + timedelta(days=1)

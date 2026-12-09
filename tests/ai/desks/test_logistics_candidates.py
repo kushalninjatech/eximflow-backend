@@ -17,11 +17,16 @@ from app.ai.desks.candidates import (
     ProposeApproval,
     StartJob,
     SubmitCommand,
+    Wait,
     check_plan,
 )
 from app.ai.desks.logistics.desk import LogisticsDesk
+from app.ai.desks.logistics.snapshot import cheapest_quote, selectable_quote
+from app.ai.desks.snapshot import fact
 from app.core import copy
 from app.core.approval_constants import ActionType, AutomationKey, may_propose
+from app.core.desk_constants import Provenance
+from app.models.freight import FreightQuote
 from app.schemas.approval import ProposalCreate
 from tests.ai.desks.test_logistics_items import (
     BC_DOC,
@@ -51,7 +56,14 @@ ALLOWED_ACTIONS = frozenset(
         ActionType.APPLY_RECORD_CHANGE,
     }
 )
-RECIPIENTS = {FORWARDER: FORWARDER_CONTACT, BUYER: BUYER_CONTACT, SUPPLIER: SUPPLIER_CONTACT}
+SECOND_SUPPLIER = uuid.UUID("01900000-0000-7000-8000-0000000000a2")
+SECOND_CONTACT = uuid.UUID("01900000-0000-7000-8000-0000000000c4")
+RECIPIENTS = {
+    FORWARDER: FORWARDER_CONTACT,
+    BUYER: BUYER_CONTACT,
+    SUPPLIER: SUPPLIER_CONTACT,
+    SECOND_SUPPLIER: SECOND_CONTACT,
+}
 HEX = [uuid.UUID(int=i).hex for i in range(1, 9)]
 
 
@@ -165,12 +177,24 @@ def snapshots(draw: st.DrawFn) -> dict[str, Any]:
         )
     for role in draw(st.sets(st.sampled_from(["forwarder", "buyer", "supplier"]))):
         facts.pop(f"{role}.contact_id")
+        facts.pop(f"{role}.{SUPPLIER.hex}.contact_id", None)
     return facts
 
 
+ZONES = ["Asia/Kolkata", "Europe/Amsterdam", "America/New_York", "Australia/Sydney", "UTC"]
+
+
 @settings(max_examples=150, deadline=None)
-@given(facts=snapshots(), hours=st.integers(-48, 24 * 40))
-def test_ac2_candidates_stay_in_bounds(facts: dict[str, Any], hours: int) -> None:
+@given(
+    facts=snapshots(),
+    hours=st.integers(-48, 24 * 40),
+    zone=st.sampled_from(ZONES),
+    exact=st.booleans(),
+)
+def test_ac2_candidates_stay_in_bounds(
+    facts: dict[str, Any], hours: int, zone: str, exact: bool
+) -> None:
+    facts = {**facts, "port.pol.time_zone": zone, "port.pol.zone_exact": exact}
     now = NOW + timedelta(hours=hours)
     candidates = plan(facts, now)
     assert_in_bounds(candidates)
@@ -277,3 +301,88 @@ def test_tracking_alert_refreshes_risk_or_asks() -> None:
     command = found[0]
     assert isinstance(command, SubmitCommand)
     assert command.command == "shipment.risk_refresh"
+
+
+def test_cargo_ready_reminders_go_to_each_distinct_supplier() -> None:
+    h = SECOND_SUPPLIER.hex
+    facts = base(
+        **{
+            "milestone.cargo_ready": False,
+            "cutoff.si": SI_AT,
+            "suppliers": [SUPPLIER.hex, h],
+            f"supplier.{h}.party_id": str(SECOND_SUPPLIER),
+            f"supplier.{h}.contact_id": str(SECOND_CONTACT),
+            f"supplier.{h}.channel": "email",
+            f"supplier.{h}.name": "Delta Spinners",
+        }
+    )
+    found = [c for c in plan(facts) if c.item_key == "cargo_ready_unknown"]
+    assert all(isinstance(c, ProposeApproval) for c in found)
+    assert {c.proposal.recipient_party_id for c in found if isinstance(c, ProposeApproval)} == {
+        SUPPLIER,
+        SECOND_SUPPLIER,
+    }
+    assert_in_bounds(found)
+
+
+def test_before_the_booking_window_the_desk_waits_until_it_opens() -> None:
+    etd = NOW + timedelta(days=11)
+    [only] = plan(base(**{"booking.present": False, "shipment.etd": etd}))
+    assert isinstance(only, Wait)
+    assert only.until == NOW + timedelta(days=1)
+
+
+def test_ai_read_quote_marks_the_item_untrusted() -> None:
+    facts = base(
+        **{
+            "booking.present": False,
+            "shipment.etd": NOW + timedelta(days=5),
+            "quote.id": str(QUOTE),
+            "quote.amount": Decimal("900"),
+            "quote.currency": "USD",
+            "quote.provider_party_id": str(FORWARDER),
+        }
+    )
+    snap = snapshot(facts)
+    typed = dict(snap.facts)
+    typed["quote.amount"] = fact(Decimal("900"), Provenance.AI_UNTRUSTED_INPUT)
+    snap = snap.model_copy(update={"facts": typed})
+    [item] = DESK.open_items(snap, now=NOW)
+    assert item.provenance is Provenance.AI_UNTRUSTED_INPUT
+
+
+def _quote(**kw: Any) -> FreightQuote:
+    base_kw: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "status": "received",
+        "needs_review": False,
+        "valid_until": None,
+        "landed_amount": Decimal("1000"),
+        "landed_currency": "USD",
+        "created_at": NOW,
+    }
+    base_kw.update(kw)
+    return FreightQuote(**base_kw)
+
+
+def test_only_quotes_a_person_could_select_are_offered() -> None:
+    today = NOW.date()
+    assert selectable_quote(_quote(), today=today)
+    assert not selectable_quote(_quote(needs_review=True), today=today)
+    assert not selectable_quote(_quote(valid_until=today - timedelta(days=1)), today=today)
+    assert selectable_quote(_quote(valid_until=today), today=today)
+    assert not selectable_quote(_quote(status="selected"), today=today)
+    assert not selectable_quote(_quote(landed_amount=None), today=today)
+
+
+def test_the_one_currency_check_counts_selectable_quotes_only() -> None:
+    today = NOW.date()
+    cheap = _quote(landed_amount=Decimal("800"))
+    eur_under_review = _quote(
+        landed_amount=Decimal("500"), landed_currency="EUR", needs_review=True
+    )
+    dear = _quote(landed_amount=Decimal("1200"))
+    selectable = [q for q in (cheap, eur_under_review, dear) if selectable_quote(q, today=today)]
+    assert cheapest_quote(selectable) is cheap
+    eur_ok = _quote(landed_amount=Decimal("500"), landed_currency="EUR")
+    assert cheapest_quote([cheap, eur_ok]) is None

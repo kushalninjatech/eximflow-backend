@@ -12,7 +12,7 @@ plan stays inside the selector's limits (`MAX_ITEMS`, `MAX_CANDIDATES`).
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -21,6 +21,7 @@ from app.ai.desks.snapshot import CODE, Fact, RecordVersion, Snapshot, fact
 from app.core.constants import TradeDirection
 from app.core.delivery import COUNTRY_TIME_ZONES
 from app.core.desk_constants import DeskKey, Provenance
+from app.core.document_constants import HUMAN_FIELD_STATUSES
 from app.core.shipment_constants import (
     REQUIREMENT_DONE,
     BookingStatus,
@@ -28,6 +29,7 @@ from app.core.shipment_constants import (
 )
 from app.core.tracking_constants import ExceptionStatus, FreightQuoteSource, FreightQuoteStatus
 from app.models.document import Document
+from app.models.freight import FreightQuote
 from app.models.party import Contact
 from app.models.reference import Port
 from app.models.shipment import Booking, Shipment
@@ -57,19 +59,19 @@ CONFIRMED_BOOKINGS = frozenset({BookingStatus.CONFIRMED.value, BookingStatus.COM
 # Cut-off kinds the desk plans with, by booking column.
 CUTOFF_COLUMNS = {"si": "si_cutoff", "vgm": "vgm_cutoff", "cy": "cy_cutoff", "doc": "doc_cutoff"}
 # Document field statuses a person decided (the value is then the person's).
-PERSON_FIELD_STATUSES = frozenset({"confirmed", "corrected"})
+PERSON_FIELD_STATUSES = frozenset(s.value for s in HUMAN_FIELD_STATUSES)
 _MD, _P, _D = Provenance.MASTER_DATA, Provenance.PERSON, Provenance.DETERMINISTIC
 
 
-def zone_for(code: str | None, ports: Mapping[str, Port]) -> str:
-    """The port's IANA zone (the reference seed's), else its country's (from the UN/LOCODE)."""
+def zone_for(code: str | None, ports: Mapping[str, Port]) -> tuple[str, bool]:
+    """`(zone, exact)`: the port's IANA zone (the reference seed's), else its country's (from the
+    UN/LOCODE, not exact), else UTC (not exact)."""
     if not code:
-        return "UTC"
+        return "UTC", False
     port = ports.get(code)
     if port is not None:
-        zone, _exact = port_time_zone(port)
-        return zone
-    return COUNTRY_TIME_ZONES.get(code[:2].upper(), "UTC")
+        return port_time_zone(port)
+    return COUNTRY_TIME_ZONES.get(code[:2].upper(), "UTC"), False
 
 
 def _norm(text: str | None) -> str:
@@ -139,7 +141,9 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
     pol = ports.get(shipment.pol) if shipment.pol else None
     facts["port.pol.code"] = fact(shipment.pol, _P, src)
     facts["port.pol.name"] = fact(pol.name[:120] if pol else shipment.pol, _MD)
-    facts["port.pol.time_zone"] = fact(zone_for(shipment.pol, ports), _D)
+    zone, exact = zone_for(shipment.pol, ports)
+    facts["port.pol.time_zone"] = fact(zone, _D)
+    facts["port.pol.zone_exact"] = fact(exact, _D)
 
     booking = await scope.repo(BookingRepository).current_for(sid)
     live = booking if booking is not None and booking.status not in DEAD_BOOKINGS else None
@@ -174,7 +178,7 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
 
     # The supplier and the cargo-ready date: the shipment's planned milestone, else the latest
     # date on the linked purchase orders (cargo is ready when every order is).
-    supplier_id: uuid.UUID | None = None
+    suppliers: list[uuid.UUID] = []
     ready: date | None = None
     ready_source = None
     if planned_ready is not None:
@@ -185,7 +189,10 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
             ListFilters(sales_order_id=shipment.sales_order_id), cursor=None, limit=20
         )
         if orders:
-            supplier_id = orders[0].supplier_id
+            for o in sorted(orders, key=lambda o: (o.created_at, str(o.id))):
+                if o.supplier_id not in suppliers:
+                    suppliers.append(o.supplier_id)
+            suppliers = suppliers[:PER_RECORD_CAP]
             dates = [o.cargo_ready_date for o in orders if o.cargo_ready_date is not None]
             if ready is None and dates and len(dates) == len(orders):
                 ready, ready_source = max(dates), "purchase_order"
@@ -196,12 +203,17 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
     buyer_id = (
         shipment.customer_id if shipment.trade_direction == TradeDirection.EXPORT.value else None
     )
-    names = await ships.party_names([p for p in (forwarder_id, buyer_id, supplier_id) if p])
+    names = await ships.party_names([p for p in (forwarder_id, buyer_id, *suppliers) if p])
     await _party(scope, facts, "forwarder", forwarder_id, names)
     await _party(scope, facts, "buyer", buyer_id, names)
-    await _party(scope, facts, "supplier", supplier_id, names)
+    # The first purchase order's supplier hauls to the gate; every distinct supplier is asked
+    # for its cargo-ready date.
+    await _party(scope, facts, "supplier", suppliers[0] if suppliers else None, names)
+    facts["suppliers"] = fact([p.hex for p in suppliers], _MD)
+    for p in suppliers:
+        await _party(scope, facts, f"supplier.{p.hex}", p, names)
 
-    await _quote_facts(scope, facts, shipment, names)
+    await _quote_facts(scope, facts, shipment, names, now=now)
     await _tracking_facts(scope, facts, sid)
     await _rollover_facts(scope, facts, live)
     await _booking_confirmation_facts(scope, facts, shipment, live)
@@ -233,20 +245,43 @@ async def _booking_facts(facts: dict[str, Fact], booking: Booking | None) -> Non
         facts[f"cutoff.{kind}"] = fact(getattr(booking, column), _P, src)
 
 
+def selectable_quote(quote: FreightQuote, *, today: date) -> bool:
+    """A quote `FreightQuoteService.ensure_selectable` accepts and nobody chose yet: received,
+    checked by a person, still valid, with a landed total."""
+    return (
+        quote.status == FreightQuoteStatus.RECEIVED.value
+        and not quote.needs_review
+        and (quote.valid_until is None or quote.valid_until >= today)
+        and quote.landed_amount is not None
+        and bool(quote.landed_currency)
+    )
+
+
+def cheapest_quote(selectable: Sequence[FreightQuote]) -> FreightQuote | None:
+    """The cheapest selectable quote, only when they all share one currency (no FX guesses)."""
+    if not selectable or len({q.landed_currency for q in selectable}) != 1:
+        return None
+    return min(selectable, key=lambda q: (q.landed_amount or 0, q.created_at, str(q.id)))
+
+
 async def _quote_facts(
-    scope: DeskScope, facts: dict[str, Fact], shipment: Shipment, names: dict[uuid.UUID, str]
+    scope: DeskScope,
+    facts: dict[str, Fact],
+    shipment: Shipment,
+    names: dict[uuid.UUID, str],
+    *,
+    now: datetime,
 ) -> None:
     quotes, _ = await scope.repo(FreightQuoteRepository).search(
-        QuoteFilters(shipment_id=shipment.id, status=FreightQuoteStatus.RECEIVED.value),
+        QuoteFilters(shipment_id=shipment.id),
         cursor=None,
         limit=20,
     )
-    priced = [q for q in quotes if q.landed_amount is not None and q.landed_currency]
-    facts["quotes.count"] = fact(len(priced), _D)
-    # Cheapest only when every priced quote is in one currency: no FX guesses.
-    if not priced or len({q.landed_currency for q in priced}) != 1:
+    selectable = [q for q in quotes if selectable_quote(q, today=now.date())]
+    facts["quotes.count"] = fact(len(selectable), _D)
+    best = cheapest_quote(selectable)
+    if best is None:
         return
-    best = min(priced, key=lambda q: (q.landed_amount, q.created_at, str(q.id)))
     prov = _P if best.source == FreightQuoteSource.MANUAL.value else Provenance.AI_UNTRUSTED_INPUT
     src = f"freight_quote:{best.id}"
     facts["quote.id"] = fact(str(best.id), _D, src)

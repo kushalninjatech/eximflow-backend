@@ -24,6 +24,7 @@ from app.ai.desks.candidates import (
     ask_person,
     propose,
     submit_command,
+    wait,
 )
 from app.ai.desks.logistics.items import (
     bc_etd_differs,
@@ -359,16 +360,40 @@ def _gate_in(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[Candidat
 
 
 def _cargo_unknown(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[CandidateType]:
-    remind = message(
-        snapshot,
-        item,
-        template="remind_cargo_ready",
-        reasoning="remind_cargo_ready",
-        role="supplier",
-        action=ActionType.SEND_REMINDER,
-        values={"at": _at(snapshot, earliest_cutoff(snapshot))},
+    """One request per distinct supplier on the shipment's purchase orders."""
+    at = _at(snapshot, earliest_cutoff(snapshot))
+    suppliers = snapshot.value("suppliers")
+    roles = (
+        [f"supplier.{h}" for h in suppliers if isinstance(h, str)]
+        if isinstance(suppliers, list)
+        else []
     )
-    return [remind] if remind is not None else [ask(snapshot, item, "ask_cargo_ready")]
+    reminders = _some(
+        *(
+            message(
+                snapshot,
+                item,
+                template="remind_cargo_ready",
+                reasoning="remind_cargo_ready",
+                role=role,
+                action=ActionType.SEND_REMINDER,
+                values={"at": at},
+            )
+            for role in roles
+        )
+    )
+    return reminders or [ask(snapshot, item, "ask_cargo_ready")]
+
+
+def _booking_window(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[CandidateType]:
+    return [
+        wait(
+            item,
+            reason="booking_window",
+            label=_label("wait_window"),
+            until=item.deadline,
+        )
+    ]
 
 
 def _cargo_late(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[CandidateType]:
@@ -414,6 +439,7 @@ def _rolled(snapshot: Snapshot, item: OpenItem, now: datetime) -> list[Candidate
 
 BUILDERS: dict[str, Builder] = {
     "no_booking_near_etd": _no_booking,
+    "booking_window": _booking_window,
     "booking_unconfirmed": _booking_unconfirmed,
     "booking_confirmation_to_apply": _confirmation,
     "si_cutoff": _si,
