@@ -36,11 +36,12 @@
   {% endfor %}
 </table>
 <table class="totals grid">
-  {% if charges.freight or charges.insurance or charges.other %}
+  {% if charges.freight or charges.insurance or charges.other or charges.discount %}
   <tr><th>{{ t.customs_inv.goods_value | fill(currency=terms.currency) }}</th><td class="num">{{ totals.subtotal }}</td></tr>
   {% if charges.freight %}<tr><th>{{ t.customs_inv.freight | fill(currency=terms.currency) }}</th><td class="num">{{ charges.freight }}</td></tr>{% endif %}
   {% if charges.insurance %}<tr><th>{{ t.customs_inv.insurance | fill(currency=terms.currency) }}</th><td class="num">{{ charges.insurance }}</td></tr>{% endif %}
   {% if charges.other %}<tr><th>{{ t.customs_inv.other_charges | fill(currency=terms.currency) }}</th><td class="num">{{ charges.other }}</td></tr>{% endif %}
+  {% if charges.discount %}<tr><th>{{ t.customs_inv.discount | fill(currency=terms.currency) }}</th><td class="num">-{{ charges.discount }}</td></tr>{% endif %}
   {% endif %}
   <tr><th>{{ t.customs_inv.total_value | fill(currency=terms.currency) }}</th><td class="num"><strong>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</strong></td></tr>
   {% if totals.net_weight_kg %}<tr><th>{{ t.totals.net_weight_kg }}</th><td class="num">{{ totals.net_weight_kg }}</td></tr>{% endif %}

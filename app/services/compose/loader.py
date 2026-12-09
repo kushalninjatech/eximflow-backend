@@ -1287,22 +1287,9 @@ class SnapshotLoader:
         if doc_type is ComposeDocType.CUSTOMS_INV:
             number, on = await self._invoice(shipment.id)
             update: dict[str, object] = {"invoice_number": number, "invoice_date": on}
-            order = loaded.sales_order
-            cur = master.currency
-            freight = order.freight_amount if order is not None else None
-            insurance = order.insurance_total if order is not None else None
-            if cur and (freight or insurance):
-                goods = sum(
-                    (fmt.round_money(line.amount, cur) for line in master.lines if line.amount),
-                    Decimal(0),
-                )
-                update["totals"] = OrderTotalsSnap(
-                    subtotal=goods,
-                    goods=goods,
-                    freight=freight or None,
-                    insurance=insurance or None,
-                    total=goods + (freight or Decimal(0)) + (insurance or Decimal(0)),
-                )
+            totals = await self._order_charges(loaded)
+            if totals is not None:
+                update["totals"] = totals
             return replace(loaded, master=master.model_copy(update=update))
         # SLI
         addressee = await self.party(shipment.forwarder_id)
@@ -1320,6 +1307,41 @@ class SnapshotLoader:
         if draft is not None:
             master = apply_edits(master, dict(draft.edits))
         return replace(loaded, master=master.model_copy(update={"addressee": addressee}))
+
+    async def _order_charges(self, loaded: Loaded) -> OrderTotalsSnap | None:
+        """The order's freight, insurance and header discount for the shipment's share of the
+        order: as they are when the shipment's lines cover the whole order, else each pro-rated by
+        the shipment's share of the order's line value, rounded once to the currency's minor unit
+        (ADR 0710). None when there is nothing to show or the currencies differ."""
+        order, master = loaded.sales_order, loaded.master
+        cur = master.currency
+        if order is None or not cur or order.currency != cur:
+            return None
+        freight, insurance, discount = (
+            order.freight_amount or Decimal(0),
+            order.insurance_total or Decimal(0),
+            order.discount_total or Decimal(0),
+        )
+        if not (freight or insurance or discount):
+            return None
+        goods = sum((fmt.round_money(x.amount, cur) for x in master.lines if x.amount), Decimal(0))
+        order_value = sum(
+            (x.line_total or Decimal(0) for x in await self._r.lookups.sales_order_lines(order.id)),
+            Decimal(0),
+        )
+        if order_value > 0 and goods < order_value:
+            share = goods / order_value
+            freight, insurance, discount = (
+                fmt.round_money(v * share, cur) for v in (freight, insurance, discount)
+            )
+        return OrderTotalsSnap(
+            subtotal=goods,
+            discount_total=discount or None,
+            goods=goods,
+            freight=freight or None,
+            insurance=insurance or None,
+            total=goods + freight + insurance - discount,
+        )
 
     # --- end #646
 

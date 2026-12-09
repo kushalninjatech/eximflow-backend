@@ -92,12 +92,16 @@ def test_freight_payable_by(incoterm: str | None, expected: str) -> None:
 
 @pytest.mark.parametrize("doc_type", NEW)
 def test_view_keys_are_always_present(doc_type: ComposeDocType) -> None:
-    ctx = sample_context(ComposeDocType.CI)
-    view = build_view(ctx)
-    assert view["charges"] == {"freight": "", "insurance": "", "other": ""}
+    view = build_view(sample_context(doc_type))
+    assert set(view["charges"]) == {"freight", "insurance", "other", "discount"}
     assert view["documents_requested"] == []
-    assert view["addressee"] is None
     assert view["freight_payable_by"] == "shipper"
+    if doc_type is ComposeDocType.CUSTOMS_INV:
+        assert view["charges"]["freight"] == "1,200.00"
+        assert view["addressee"] is None
+    else:
+        assert view["charges"] == {"freight": "", "insurance": "", "other": "", "discount": ""}
+        assert view["addressee"]["name"] == "BlueWave Synthetic Logistics"
 
 
 def test_other_languages_print_english_labels() -> None:

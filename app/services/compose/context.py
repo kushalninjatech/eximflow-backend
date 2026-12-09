@@ -1131,18 +1131,18 @@ def _charges_view(m: MasterSnapshot) -> dict[str, str]:
         "freight": fmt.money(t.freight, cur) if t and t.freight and cur else "",
         "insurance": fmt.money(t.insurance, cur) if t and t.insurance and cur else "",
         "other": "",
+        "discount": fmt.money(t.discount_total, cur) if t and t.discount_total and cur else "",
     }
 
 
 def freight_payable_by(incoterm: str | None) -> str:
     """Who pays the main carriage under the Incoterm: the shipper under the C and D rules, else
     the consignee; empty when the Incoterm is unknown."""
-    from app.validators.incoterms import INCOTERMS_2020
+    from app.validators.incoterms import INCOTERMS_2020, includes_main_carriage
 
-    rule = INCOTERMS_2020.get(incoterm or "")
-    if rule is None:
+    if (incoterm or "").strip().upper() not in INCOTERMS_2020:
         return ""
-    return "shipper" if rule.seller_pays_main_carriage else "consignee"
+    return "shipper" if includes_main_carriage(incoterm or "") else "consignee"
 
 
 # --- end #646

@@ -28,9 +28,13 @@ shipment documents we did not have. V1 must match it. The work is split in four 
    `wrong_subject` path, as for the commercial invoice.
 3. **Customs invoice.** Built from the same master snapshot as the commercial invoice, with its own
    number series. Every line needs an amount (409 `unvalued_lines`, as for CI). Per line: origin,
-   HS code, quantity, price, amount. Freight and insurance print as separate rows when the sales
-   order has them (a charge it does not have prints no row, never a zero); the total is the lines
-   plus those charges. The commercial invoice number and date print as a reference when the
+   HS code, quantity, price, amount. Freight, insurance and the header discount print as separate
+   rows when the sales order has them (a charge it does not have prints no row, never a zero); the
+   total is the lines plus freight and insurance less the discount. When the shipment's lines cover
+   the whole order (line value equal to the order's line value) the order's amounts print as they
+   are; otherwise each of the three is pro-rated by the shipment's share of the order's line value,
+   rounded once to the currency's minor unit (ADR 0023). An order in another currency than the
+   shipment's prints no charges. The commercial invoice number and date print as a reference when the
    shipment has a current CI. The declaration is generic English wording from the label catalog;
    a country that needs its own statutory form adds it through its pack later.
 4. **SLI.** Addressed to the shipment's forwarder, else the booking's forwarder or carrier; none:

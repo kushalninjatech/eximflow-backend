@@ -14,7 +14,7 @@ from sqlalchemy import update
 
 from app.core.constants import Role
 from app.db.session import tenant_session
-from app.models.orders import SalesOrder
+from app.models.orders import SalesOrder, SalesOrderLine
 from tests.integration.compose.support import (
     GEN,
     GENERATED,
@@ -48,6 +48,33 @@ async def order_charges(ws: Workspace, sales_order_id: str, freight: str, insura
         )
 
 
+async def order_values(
+    ws: Workspace,
+    sales_order_id: str,
+    *,
+    freight: str,
+    insurance: str,
+    discount: str,
+    line_total: str | None = None,
+) -> None:
+    async with tenant_session(ctx_for(ws), ws.sessions) as s:
+        await s.execute(
+            update(SalesOrder)
+            .where(SalesOrder.id == uuid.UUID(sales_order_id))
+            .values(
+                freight_amount=Decimal(freight),
+                insurance_total=Decimal(insurance),
+                discount_total=Decimal(discount),
+            )
+        )
+        if line_total is not None:
+            await s.execute(
+                update(SalesOrderLine)
+                .where(SalesOrderLine.sales_order_id == uuid.UUID(sales_order_id))
+                .values(line_total=Decimal(line_total))
+            )
+
+
 async def party_name(client: httpx.AsyncClient, ws: Workspace, party_id: str) -> str:
     return str((await get(client, ws, f"{API}/parties/{party_id}"))["legal_name"])
 
@@ -70,9 +97,10 @@ async def test_customs_invoice_from_a_shipment(
     assert gen["template_ref"].startswith("builtin:CUSTOMS_INV:")
     html = await html_of(client, ws, gen)
     line = w.lines[0]
-    assert line["description"] in html
-    assert line["hs_code"] in html
-    assert "India" in html  # the line's origin
+    row = next(r for r in re.findall(r"<tr>.*?</tr>", html, re.S) if line["description"] in r)
+    assert line["hs_code"] in row
+    assert "India" in row  # the line's origin
+    assert "20,000.00" in row
     assert "20,000.00" in html
     assert "USD" in html
     assert "1,200.00" in html
@@ -243,3 +271,65 @@ async def test_generate_needs_documents_write(client: httpx.AsyncClient, ws: Wor
     assert (await client.post(GEN, json=body, headers=viewer)).status_code == 403
     gen = await generate(client, ws, "SLI", shipment_id=w.shipment["id"])
     assert (await client.get(f"{GENERATED}/{gen['id']}", headers=viewer)).status_code == 200
+
+
+async def test_customs_invoice_charges_of_a_full_shipment_are_the_orders(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)  # the shipment's line is the whole order (20,000.00)
+    await order_values(
+        ws, w.sales_order["id"], freight="1200.00", insurance="286.55", discount="500.00"
+    )
+    gen = await generate(client, ws, "CUSTOMS_INV", shipment_id=w.shipment["id"])
+    html = await html_of(client, ws, gen)
+    for text in ("1,200.00", "286.55", "500.00", "20,986.55"):
+        assert text in html
+
+
+async def test_customs_invoice_charges_of_a_partial_shipment_are_pro_rated(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    # The order is worth twice the shipment: half of each amount, rounded once (143.275 -> 143.28).
+    await order_values(
+        ws,
+        w.sales_order["id"],
+        freight="1201.00",
+        insurance="286.55",
+        discount="500.00",
+        line_total="40000.00",
+    )
+    gen = await generate(client, ws, "CUSTOMS_INV", shipment_id=w.shipment["id"])
+    html = await html_of(client, ws, gen)
+    for text in ("600.50", "143.28", "250.00", "20,493.78"):
+        assert text in html
+    assert "1,201.00" not in html
+
+
+async def test_sli_prints_the_si_draft(client: httpx.AsyncClient, ws: Workspace) -> None:
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    url = f"{API}/shipments/{sid}/shipping-instructions"
+    read = await client.get(url, headers=ws.headers())
+    assert read.status_code == 200, read.text
+    put = await client.put(
+        url,
+        json={
+            "shipper": "Edited Shipper Synthetic\nDock 9, Vapi",
+            "shipping_marks": "SI/MARKS/1-9",
+            "special_instructions": "Keep upright",
+            "lc_clauses": "Invoice in 3 originals",
+        },
+        headers={**ws.headers(), "If-Match": read.headers["ETag"]},
+    )
+    assert put.status_code == 200, put.text
+    gen = await generate(client, ws, "SLI", shipment_id=sid)
+    html = await html_of(client, ws, gen)
+    for text in (
+        "Edited Shipper Synthetic",
+        "SI/MARKS/1-9",
+        "Keep upright",
+        "Invoice in 3 originals",  # documents to prepare
+    ):
+        assert text in html
+    assert "Documents to prepare" in html

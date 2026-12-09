@@ -480,6 +480,7 @@ customs_inv:
   commercial_invoice_no: "Commercial invoice no."
   commercial_invoice_date: "Commercial invoice date"
   goods_value: "Value of goods {currency}"
+  discount: "Less discount {currency}"
   freight: "Freight {currency}"
   insurance: "Insurance {currency}"
   other_charges: "Other charges {currency}"
