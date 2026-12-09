@@ -55,6 +55,7 @@ def test_grant_parses_workspace_amount_reason() -> None:
         ["set-rate", "--meter", "ai_drafts", "--credits-per-unit", "abc"],
         ["set-rate", "--meter", "ai_drafts", "--credits-per-unit", "1", "--from", "soon"],
         ["set-rate", "--credits-per-unit", "1"],
+        ["set-rate", "--meter", "ai_drafts", "--credits-per-unit", "1", "--from", "2020-01-01"],
         ["grant", "--workspace", "w", "--amount", "0", "--reason", "x"],
         ["grant", "--workspace", "w", "--amount", "-5", "--reason", "x"],
         ["grant", "--workspace", "w", "--amount", "1000001", "--reason", "x"],

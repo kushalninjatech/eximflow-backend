@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """The operator's top-up request queue (#711, ADR 0702): list across workspaces, grant,
 decline, closed and stale requests, and workspace isolation."""
 
@@ -9,9 +8,13 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
+from sqlalchemy import select
 
 from app.core.ai_credits import CreditEntryKind
+from app.core.constants import Role
 from app.core.platform_ops_constants import OperatorRole
+from app.db.session import system_session
+from app.models.user import User
 from tests.integration.ai_credits.ops_support import (
     add_request,
     get_request,
@@ -21,7 +24,7 @@ from tests.integration.ai_credits.ops_support import (
 )
 from tests.integration.ai_credits.support import balance, entries, notifications
 from tests.integration.conftest import Workspace
-from tests.integration.ops.conftest import PersonFactory, staff_org  # noqa: F401
+from tests.integration.ops.conftest import PersonFactory
 
 D = Decimal
 QUEUE = "/ops/v1/credits/requests"
@@ -68,6 +71,7 @@ async def test_grant_tops_up_and_resolves(
     client: httpx.AsyncClient, ws: Workspace, staff_org: str, make_person: PersonFactory
 ) -> None:
     operator = await make_person(OperatorRole.OPERATOR)
+    admin = await ws.add_member(Role.ADMIN)
     req = await add_request(ws)
     r = await client.post(
         url(ws, req.id, "grant"),
@@ -104,10 +108,15 @@ async def test_grant_tops_up_and_resolves(
     assert ops.actor_label == operator.email
     assert ops.details == {"request_id": str(req.id), "amount": "1000"}
     notes = await notifications(ws)
-    assert any(
-        n.recipient_id == ws.owner_id and "1,000 AI credits were added" in (n.body or "")
-        for n in notes
-    )
+    # The requester hears the answer (#711's notice) and the credits (#706's); the settings
+    # managers hear the credits once.
+    answered = [n for n in notes if n.title == "AI credits: request approved"]
+    assert [n.recipient_id for n in answered] == [ws.owner_id]
+    assert "1,000 AI credits were added" in (answered[0].body or "")
+    added = [n for n in notes if n.title == "AI credits: credits added"]
+    assert len(added) == 2  # owner and admin
+    admin_id = await _admin_ids(ws, admin)
+    assert sum(1 for n in notes if n.recipient_id == admin_id) == 1
 
 
 async def test_decline_resolves_without_credit(
@@ -132,9 +141,9 @@ async def test_decline_resolves_without_credit(
     [ops] = await ops_audits(ws)
     assert ops.action == "credit_request.declined"
     notes = await notifications(ws)
-    assert any(
-        n.recipient_id == ws.owner_id and "was not approved" in (n.body or "") for n in notes
-    )
+    declined = [n for n in notes if n.title == "AI credits: request declined"]
+    assert [n.recipient_id for n in declined] == [ws.owner_id]
+    assert "was not approved" in (declined[0].body or "")
     # A decline needs a note.
     again = await add_request(ws)
     r = await client.post(
@@ -155,7 +164,11 @@ async def test_closed_request_409(
         url(ws, req.id, "decline"), headers={**headers, **etag(1)}, json={"note": "No"}
     )
     assert ok.status_code == 200
+    # Closed wins over stale: the racing operator's old If-Match (1) still gets 409.
     for action, payload in (("grant", {"amount": "10"}), ("decline", {"note": "Again"})):
+        r = await client.post(url(ws, req.id, action), headers={**headers, **etag(1)}, json=payload)
+        assert r.status_code == 409, r.text
+        assert r.json()["details"]["code"] == "credit_request_closed"
         r = await client.post(url(ws, req.id, action), headers={**headers, **etag(2)}, json=payload)
         assert r.status_code == 409, r.text
         assert r.json()["details"]["code"] == "credit_request_closed"
@@ -204,3 +217,12 @@ async def test_request_under_other_workspace_404(
     assert await balance(other_ws) is None
     assert (await get_request(ws, req.id)).status == "open"
     assert await ops_audits(other_ws) == []
+
+
+async def _admin_ids(ws: Workspace, headers: dict[str, str]) -> uuid.UUID:
+    """The user id behind a member's fake token (`fake:<org>:<subject>`; email `<subject>@…`)."""
+    subject = headers["Authorization"].rsplit(":", 1)[1]
+    async with system_session(ws.sessions) as s:
+        return (
+            await s.execute(select(User.id).where(User.email == f"{subject}@example.test"))
+        ).scalar_one()

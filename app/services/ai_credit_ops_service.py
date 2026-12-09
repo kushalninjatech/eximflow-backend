@@ -200,11 +200,13 @@ class AICreditOpsService:
         row = await AICreditOpsRepository(db).request(request_id, lock=True)
         if row is None:
             raise request_not_found()
-        ensure_version(expected_version, row.version)
+        # Closed before stale: a second operator racing on the same request is told it was
+        # answered (409), not asked to reload (412).
         if row.status != CreditRequestStatus.OPEN.value:
             raise ConflictError(
                 copy.OPS_CREDITS["request_closed"], details={"code": "credit_request_closed"}
             )
+        ensure_version(expected_version, row.version)
         return row
 
     async def _resolved(

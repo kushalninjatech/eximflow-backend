@@ -128,7 +128,8 @@ async def change_credits(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> OpsCreditEntryRead:
     """A top-up adds credits; an adjustment corrects the balance (a deduction is negative and
-    can't take it below 0). Needs an `Idempotency-Key`."""
+    can't take it below 0). Needs an `Idempotency-Key`; the same key again returns the first
+    entry, whatever the body says (nothing is written)."""
     entry, created = await service.change(
         operator, tenant_id, body, idempotency_key=idempotency_key
     )

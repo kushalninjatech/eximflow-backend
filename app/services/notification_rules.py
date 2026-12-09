@@ -856,7 +856,8 @@ RULES["ai_credits.topped_up"] = ai_credits
 # --- #711 ops credits: an operator answered a credit request
 async def ai_credit_request_resolved(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """An operator granted or declined a workspace's request for AI credits → the person who
-    asked and the members who manage settings (once each, by request)."""
+    asked and the members who manage settings (once each, by request). A grant tells the requester only: the
+    top-up it posts already sends #706's notice to the settings managers."""
     payload = event.payload
     status = payload.get("status")
     if status not in ("granted", "declined") or event.subject_id is None:
@@ -891,6 +892,9 @@ async def ai_credit_request_resolved(rc: RuleContext, event: DomainEvent) -> lis
                 params=params,
             )
         )
+    if status == "granted":
+        # #706's "credits added" notice already tells the settings managers.
+        return drafts
     drafts.append(
         Draft(
             NotificationKind.AI_ALLOWANCE,

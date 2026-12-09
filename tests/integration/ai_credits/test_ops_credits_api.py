@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """Operator credit changes, account and rate card reads, workspace targeting and permissions
 (#711, ADR 0702)."""
 
@@ -8,13 +7,16 @@ import uuid
 from decimal import Decimal
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.ai_credits import CreditEntryKind
+from app.core.ai_credits import DEFAULT_RATES, CreditEntryKind
 from app.core.platform_ops_constants import PLATFORM_TENANT_ID, OperatorRole
+from app.db.session import system_session
+from app.models.tenant import Tenant
 from tests.integration.ai_credits.ops_support import add_request, ops_audits
 from tests.integration.ai_credits.support import balance, entries, grant
 from tests.integration.conftest import Workspace
-from tests.integration.ops.conftest import PersonFactory, staff_org  # noqa: F401
+from tests.integration.ops.conftest import PersonFactory
 
 D = Decimal
 
@@ -42,6 +44,14 @@ async def test_top_up_and_replay(
     again = await client.post(credits_url(ws), headers=headers, json=body)
     assert again.status_code == 200, again.text
     assert again.json() == first
+    # Same key, different body: still the first entry, nothing written.
+    other = await client.post(
+        credits_url(ws),
+        headers=headers,
+        json={"kind": "top_up", "amount": "999", "reason": "Different"},
+    )
+    assert other.status_code == 200
+    assert other.json() == first
     assert await balance(ws) == D(250)
     assert len(await entries(ws, CreditEntryKind.TOP_UP)) == 1
     [ops] = await ops_audits(ws)
@@ -130,15 +140,21 @@ async def test_rates_read(
     r = await client.get("/ops/v1/credits/rates", headers=reviewer.headers(staff_org))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert len(body["current"]) >= 9
+    assert len(body["current"]) == len(DEFAULT_RATES)  # the seeded card: one per meter
     assert {x["meter"] for x in body["current"]} >= {"document_pages_read", "ai_drafts"}
     assert len(body["history"]) >= len(body["current"])
 
 
 async def test_platform_and_unknown_workspace_404(
-    client: httpx.AsyncClient, staff_org: str, make_person: PersonFactory
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    staff_org: str,
+    make_person: PersonFactory,
 ) -> None:
     operator = await make_person(OperatorRole.OPERATOR)
+    async with system_session(api_sessions) as s:
+        platform = await s.get(Tenant, PLATFORM_TENANT_ID)
+    assert platform is not None  # it exists, and is still refused
     for tenant in (PLATFORM_TENANT_ID, uuid.uuid4()):
         target = f"/ops/v1/workspaces/{tenant}/credits"
         r = await client.get(target, headers=operator.headers(staff_org))

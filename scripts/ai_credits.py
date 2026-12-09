@@ -100,7 +100,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         choices=list(CreditRequestStatus),
         default=CreditRequestStatus.OPEN,
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if (
+        args.command == "set-rate"
+        and args.effective_from is not None
+        and args.effective_from < clock.now()
+    ):
+        parser.error("--from can't be in the past: past debits never change (ADR 0702)")
+    return args
 
 
 async def set_rate(
