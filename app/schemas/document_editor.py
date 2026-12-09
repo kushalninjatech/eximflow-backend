@@ -80,6 +80,8 @@ class FinalizeResult(BaseModel):
 
 class ReviseRequest(StrictModel):
     reason: Reason
+    # --- #650: the declaration amendment that allows revising a declaration-locked CI.
+    declaration_amendment_event_id: uuid.UUID | None = None
 
 
 class RevisionRead(BaseModel):

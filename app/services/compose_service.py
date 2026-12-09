@@ -118,6 +118,10 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.CUSTOMS_INV: "customs_invoice",
     ComposeDocType.SLI: "shipper_letter_of_instruction",
     # --- end #646
+    # --- #678 shipper declarations
+    ComposeDocType.NON_HAZ: "non_hazardous_declaration",
+    ComposeDocType.NWPD: "wood_packaging_declaration",
+    # --- end #678 shipper declarations
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(

@@ -48,6 +48,10 @@ class ComposeDocType(StrEnum):
     CUSTOMS_INV = "CUSTOMS_INV"
     SLI = "SLI"
     # --- end #646
+    # --- #678 shipper declarations (migration 0716, ADR 0710)
+    NON_HAZ = "NON_HAZ"
+    NWPD = "NWPD"
+    # --- end #678 shipper declarations
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

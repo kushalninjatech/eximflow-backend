@@ -30,6 +30,7 @@ from app.services.compose.context import (
     StatementSnap,
     TaxIdSnap,
     TransportDocSnap,
+    WoodPackagingSnap,  # --- #678
 )
 
 
@@ -371,6 +372,14 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
     elif doc_type is ComposeDocType.SLI:  # --- #646
         master = master.model_copy(
             update={"addressee": PartySnap(name="BlueWave Synthetic Logistics", country="IN")}
+        )
+    elif doc_type is ComposeDocType.NON_HAZ:  # --- #678
+        master = master.model_copy(
+            update={"lines": [x.model_copy(update={"dg": None}) for x in master.lines]}
+        )
+    elif doc_type is ComposeDocType.NWPD:  # --- #678
+        master = master.model_copy(
+            update={"wood_packaging": WoodPackagingSnap(statement="ispm15_treated")}
         )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(

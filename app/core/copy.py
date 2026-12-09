@@ -9162,3 +9162,34 @@ CUSTOMS["broker_contact_missing"] = (
 )
 CUSTOMS["correction_note_too_long"] = "The note is too long to send. Shorten the corrections."
 # --- end #702
+
+# --- #678 shipper declarations (ADR 0710)
+SHIPMENT_DOCUMENTS.update(
+    {
+        "packing_material_required": "Set the shipment's packing material (wood treated to ISPM 15,"
+        " or no wood) before drafting the wood packaging declaration.",
+        "dangerous_goods_present": "This shipment has dangerous goods, so it can't be declared"
+        " non-hazardous. Use the dangerous goods declaration instead.",
+    }
+)
+# NWPD is both statements now (no wood, or ISPM 15 wood), so its name is the wider one.
+DOCUMENT_TYPES.update(
+    {"NON_HAZ": "Non-hazardous cargo declaration", "NWPD": "Wood packaging declaration"}
+)
+# --- end #678 shipper declarations
+
+
+# --- #650 declaration lock (ADR 0102 "Declaration lock")
+PAYMENTS["invoice_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this invoice can't change. Record the "
+    "declaration's amendment first, or use a credit or debit note once the invoice is issued."
+)
+PAYMENTS["declaration_amendment_invalid"] = (
+    "Choose an amendment recorded on the filed export declaration after this record last "
+    "changed: each amendment allows one change."
+)
+DOCUMENT_RECORDS["document_locked_by_declaration"] = (
+    "Export declaration {number} is filed, so this commercial invoice can't get a new version. "
+    "Record the declaration's amendment first, then revise it citing that amendment."
+)
+# --- end #650
