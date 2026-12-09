@@ -85,7 +85,8 @@ def test_ac2_einvoice_scope_dated() -> None:
     }
     for day, threshold in expected.items():
         phase = _phase_on(scheme, day)
-        assert phase is not None and phase.threshold == threshold, day
+        assert phase is not None, day
+        assert phase.threshold == threshold, day
         assert "exports" in phase.scope, day
 
     assert scheme.status is FactStatus.VERIFIED
@@ -130,7 +131,8 @@ def test_ac1_endorsement_by_lut() -> None:
     pack = get_pack("IN")
     lut = pack.tax_treatment("EXPORT_LUT")
     igst = pack.tax_treatment("EXPORT_IGST_PAID")
-    assert lut is not None and igst is not None
+    assert lut is not None
+    assert igst is not None
     assert lut.legend == LUT_LEGEND
     assert lut.required_registrations == ("LUT",)
     assert igst.legend == IGST_LEGEND
@@ -166,7 +168,8 @@ def test_ac4_lut_window_and_retention() -> None:
     assert records[0].status is FactStatus.VERIFIED
 
     lut = pack.tax_treatment("EXPORT_LUT")
-    assert lut is not None and lut.evidence is not None
+    assert lut is not None
+    assert lut.evidence is not None
     deadline = lut.evidence.deadline
     assert deadline is not None
     assert deadline.months == 3
