@@ -23,7 +23,7 @@ GitHub: owner `kushalninjatech` (gh CLI logged in as kushalninjatech; push over 
 4. **On report:** rerun yourself in the worktree: `make lint`, `uv run mypy`, `uv run lint-imports`, `uv run pytest -q -p no:cacheprovider tests/scripts <the ticket's hermetic tests>`, and the ticket's Docker tests through `scripts/agents/cloud-gate.sh` (never locally). Frontend: `scripts/agents/cloud-gate.sh "<vitest paths>" "<e2e specs>"` (Playwright runs there, not on the Mac).
 5. **Review:** blind Opus review (template §5) for every `M`, every `risk:high`, and every Sonnet-built ticket except small mechanical ones; docs-only: orchestrator mechanical checks (paths exist, fields covered, `tests/scripts`).
 6. **Fix round:** `SendMessage` to the *same* agent with the numbered defects (it keeps its context). Repeat 4–5 only for what changed.
-7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`down_revision` = current head); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge when GitHub CI is green** (CI runs the full suite: lint, types, boundaries, unit + integration via testcontainers); then refresh `dev-contract` if the API changed.
+7. **Merge:** `git fetch && git rebase origin/dev` in the worktree; resolve adjacent-append conflicts by keeping both blocks; re-chain migrations if two heads (`down_revision` = current head); add an `API_PLAN.md` row for any new route with `x-screens` (else `tests/scripts/test_api_coverage.py` fails); push; open PR (body: what changed, AC evidence, review outcome, verification); **merge when GitHub CI's `check` is green** (on a PR: lint, types, boundaries, api-coverage, audit, secrets and the *affected* tests; the full suite runs on the push to `dev`; see §3i); then refresh `dev-contract` if the API changed.
 8. **Unblock:** relabel tickets whose blockers merged (`status:blocked` → `status:agent-ready`) with a comment.
 
 Per batch (or daily): one full gate on `dev` through the docker gate (`EXIMFLOW_REQUIRE_DOCKER=1 make check`, ~50 min) unless CI already covers it.
@@ -121,6 +121,16 @@ Details are in `docs/agents/LESSONS.md`.
 - **Siblings that remove register entries must not be resolved keep-both.** It re-adds what each sibling deleted (#525–#527). Run tests/packs after every stack_fix and drop the re-added ids.
 - **Wave cost:** ~25 builds with review ≈ 9M subagent tokens over ~3 h. Most wall-clock went to CI queueing, not building.
 
+## 3i. CI after #719 (2026-12-09): what runs when
+
+- **Pull request:** `plan` (scripts/ci/select_tests.py) + `static`, `api-coverage`, `audit`, `secrets`, and `affected-tests` (1–6 jobs, 4 xdist workers each). `plan` maps the diff against the base branch to tests: changed tests, tests importing the changed modules (through app imports, not through `deps.py`/`router.py`/`main.py`), tests filed under the change's domain (folder or file name), tests that name a changed data file, the OpenAPI contract tests for `app/api`/`app/schemas` changes, the migration round trips only when `alembic/` or `app/models/` changed, and always `tests/scripts` + the RLS-on-every-table test. The **full suite** runs instead when the PR touches `app/core/`, `app/db/`, `app/api/deps.py`, `app/main.py`, any `conftest.py`, `pyproject.toml`, `uv.lock`, `alembic/env.py`/`alembic.ini`, `infra/postgres/init.sql`, `tests/sharding.py`, `.github/workflows/`, the selector itself, or when the selection exceeds 40% of the test files. Docs-only PRs (`docs/**`, `*.md` outside `app/` and `tests/`) run no tests unless a test names the changed file; `check` is still green. The job summary of `plan` lists the chosen files and the reason.
+- **`ci:full` label** on a PR forces the full suite (adding the label starts the run; other labels start nothing and cancel nothing). Use it for train tails, for anything risky the selector can't see (behaviour reached only through the app, a shared helper used by name), and before merging a PR whose selective run looks too small.
+- **Push to `dev`/`stage`/`main`, `merge_group`, nightly (03:00 IST, on `dev`) and `workflow_dispatch`:** the full suite, 6 shards × 4 xdist workers (~13 min a shard). Every merge therefore gets exactly one full run (on `dev`), not two. A red `dev` run is the new signal that a selective PR missed something: fix forward first.
+- **`check`** is the one result to watch: green only when every job that had to run passed and the tests that ran are the ones `plan` asked for. Job names stay `static`, `tests (N)`, `api-coverage`, `audit`, `secrets`, `check`; new are `plan` and `affected-tests (N)`. The number of checks per run now varies (a docs PR has 6, a selective PR ~7–12, a full run 12): wait for `check`, never for a fixed count (the old "at least 17 completed checks").
+- **Merge queue ready:** `merge_group:` runs the full suite, so when the repos move to an organisation, turning on the queue with `check` required makes every merge tested on the combined head.
+- **Durations:** full runs upload `durations-<shard>` artifacts; `test-durations.yml` (weekly) merges them into `tests/shard_durations.json` for packing and for the selector's shard count.
+- **Agent gates** (`cloud-gate.sh`) run both pytest steps on 4 xdist workers.
+
 ## 4. Dispatch prompt template (build agent)
 
 ```
@@ -155,6 +165,8 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
 7. Trials pending owner OK: Ponytail plugin (minimal-code), LSP/Serena code navigation, output-trimming hook. A/B on ~10 tickets each before adopting.
 
 ## 7. Current state (update before every restart)
+
+**CI (#719, 2026-12-09):** PRs run the affected tests (or the full suite when `plan` says so, or with the `ci:full` label); every push to `dev` runs the full suite once, in 6 shards × 4 xdist workers. Watch `check`, not a check count. Details in §3i.
 
 *As of 2026-12-05 01:15 IST (end of orchestrator session 4). Three orchestrator sessions ran in parallel from ~18:40: this one (trains 5–7 + singles), eximflow-b5 (country packs) and eximflow-de (E08/E10/E11/E12 backend batch). Each owns its tickets; see #351 for theirs.*
 
