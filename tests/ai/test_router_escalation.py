@@ -98,10 +98,10 @@ def rows(h: Harness) -> list[Any]:
 
 def test_config_parses_escalation() -> None:
     c = get_router_config()
-    esc = c.task("form_draft_vision").escalation
+    esc = c.task("document_fields_vision").escalation
     assert esc == EscalationSpec(
         tier=ModelTier.FRONTIER,
-        cost_ceiling_usd=Decimal("1.00"),
+        cost_ceiling_usd=Decimal("2.00"),
         min_confidence=Decimal("0.7"),
         max_weak=2,
     )
@@ -144,7 +144,6 @@ def test_low_cost_routing_as_decided() -> None:
     c = get_router_config()
     low = ["gemini-3.5-flash-lite", "gpt-6-luna", "claude-haiku-5-5"]
     expect = {
-        "form_draft_vision": ("0.15", ("1.00", "0.7", 2, ())),
         "document_fields_vision": ("0.20", ("2.00", "0.7", 2, ())),
         "hs_suggest": ("0.05", ("0.30", "0.6", 0, ("suggestion",))),
     }
@@ -165,9 +164,20 @@ def test_low_cost_routing_as_decided() -> None:
         assert t.allow_bank_details is False
 
 
+def test_form_draft_vision_is_not_switched_yet() -> None:
+    """#615 stop condition: the recorded gate could not run (the Google adapter's schema request
+    was rejected), so the task stays on the frontier tier as on dev."""
+    c = get_router_config()
+    t = c.task("form_draft_vision")
+    assert t.tier is ModelTier.FRONTIER
+    assert t.escalation is None
+    assert t.cost_ceiling_usd == Decimal("1.00")
+    assert c.candidates("form_draft_vision")[0] == "claude-opus-5-5"
+
+
 def test_untouched_tasks_have_no_escalation() -> None:
     c = get_router_config()
-    moved = {"form_draft_vision", "document_fields_vision", "hs_suggest"}
+    moved = {"document_fields_vision", "hs_suggest"}
     for name, t in c.tasks.items():
         if name not in moved:
             assert t.escalation is None, name
@@ -187,7 +197,7 @@ def _worst(c: RouterConfig, model: str, t: TaskSpec, chars: int, images: int) ->
 
 def test_ceilings_admit_low_cost_and_frontier_candidates() -> None:
     c = get_router_config()
-    for name in ("form_draft_vision", "document_fields_vision", "hs_suggest"):
+    for name in ("document_fields_vision", "hs_suggest"):
         t = c.task(name)
         esc = t.escalation
         assert esc is not None

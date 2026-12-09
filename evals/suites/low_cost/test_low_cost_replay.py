@@ -25,6 +25,13 @@ RECORDED = Path(__file__).parent / "recorded" / "form_draft_vision.json"
 TASK = "form_draft_vision"
 REREC = "re-record with evals/suites/low_cost/test_low_cost_record.py"
 
+# The gate guards the switch: it applies once `form_draft_vision` runs on a low-cost primary with
+# an escalation block. Until then (#615 stop condition) there is nothing to grade.
+pytestmark = pytest.mark.skipif(
+    get_router_config().task(TASK).escalation is None,
+    reason="form_draft_vision is not switched to the low-cost tier (see ADR 0013 Amendment 2)",
+)
+
 
 def _load() -> dict[str, Any]:
     if not RECORDED.exists():

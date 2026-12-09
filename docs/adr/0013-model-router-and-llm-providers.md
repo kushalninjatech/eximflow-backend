@@ -217,14 +217,19 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    `eximflow.ai.escalations` (`{run}`, attributes `task`, `reason`) counts one per escalation run.
 6. **Tasks moved** (tier `fast`, `gemini-3.5-flash-lite`, then `gpt-6-luna`, then
    `claude-haiku-5-5`; ceiling old -> new; the escalation keeps the old frontier ceiling):
-   `form_draft_vision` 1.00 -> 0.15 (escalate below 0.7, more than 2 weak),
-   `document_fields_vision` 2.00 -> 0.20 (0.7, 2), `hs_suggest` 0.30 -> 0.05 (0.6, 0, `suggestion`
-   required). Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
+   `document_fields_vision` 2.00 -> 0.20 (escalate below 0.7, more than 2 weak) and `hs_suggest`
+   0.30 -> 0.05 (0.6, 0, `suggestion` required). `form_draft_vision` (decided: 1.00 -> 0.15, 0.7,
+   2) is **not switched yet**: its live recording was rejected by Google (HTTP 400, "the specified
+   schema produces a constraint that has too many states for serving": the narrowed `FormDraft`
+   schema is too complex for Gemini's constrained decoding). It stays on the frontier tier until
+   the Google adapter sends a schema Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
    `gpt-6.2-astra`), `purser_planner` and `purser_chat` (tool use, Claude only), and every other
    task.
 7. **Gates.** `form_draft_vision`: the recorded gate in `evals/suites/low_cost/` (60 synthetic
    scans, answers recorded from the primary, graded offline against the `form_drafts` bars of
    `evals/gates.yaml`; a model, prompt or sample change fails the replay test until re-recorded).
+   The replay test is skipped while the task has no `escalation` block and runs as soon as the
+   switch lands together with a passing `recorded/form_draft_vision.json`.
    `hs_suggest`: gated by #97 (`hs_suggestions`, `top3_accuracy >= 0.9`) before its caller ships;
    its switch is inert until then. `document_fields_vision`: the `document_reading` nightly (#63);
    its values are never auto-accepted without calibrated tenant thresholds.

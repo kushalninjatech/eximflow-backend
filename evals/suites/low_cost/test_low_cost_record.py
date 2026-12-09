@@ -49,6 +49,8 @@ async def test_record_form_draft_vision() -> None:
         pytest.skip("recording needs LLM_PROVIDER_MODE=live and GOOGLE_API_KEY")
     cfg = get_router_config()
     spec = cfg.task(TASK)
+    if spec.escalation is None:
+        pytest.skip("form_draft_vision is not on a low-cost tier in tasks.yaml yet")
     primary = cfg.candidates(TASK)[0]
     assert cfg.models[primary].provider == "google"
     # Same task, no escalation, the primary alone: what the gate measures is the low-cost model.
