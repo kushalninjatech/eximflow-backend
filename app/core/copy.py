@@ -9932,6 +9932,8 @@ TALLY.update(
         "tally_name_unknown": "That name isn't in the latest list read from Tally.",
         "resolve_target_required": "Say which record to link, or choose to ignore this name.",
         "product_not_found": "Choose a product from this workspace.",
+        "ledger_already_linked": "That Tally ledger already belongs to another party.",
+        "stock_item_already_linked": "That Tally stock item already belongs to another product.",
     }
 )
 # --- end #675

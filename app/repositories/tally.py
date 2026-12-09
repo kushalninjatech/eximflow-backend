@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import case, delete, func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.payment_constants import InvoiceNoteStatus
@@ -663,6 +664,14 @@ class TallyMasterStore(BaseRepository[TallyMaster]):
                 .on_conflict_do_nothing()
             )
 
+    async def export_requested_since(self, since: datetime) -> bool:
+        """A names export was queued at or after `since`, whatever became of it (a rejected or
+        unanswered export must not make every poll queue another)."""
+        stmt = select(TallySyncItem.id).where(
+            TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value, TallySyncItem.created_at >= since
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
+
     async def by_name(self, kind: str, name: str) -> TallyMaster | None:
         stmt = select(TallyMaster).where(TallyMaster.kind == kind, TallyMaster.name == name)
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -684,6 +693,14 @@ class TallyLinkRepository(BaseRepository[TallyPartyLedger]):
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def other_with_name(
+        self, name: str, *, except_party: uuid.UUID
+    ) -> TallyPartyLedger | None:
+        stmt = select(TallyPartyLedger).where(
+            TallyPartyLedger.ledger_name == name, TallyPartyLedger.party_id != except_party
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
 
     async def add_if_absent(
         self,
@@ -727,6 +744,15 @@ class TallyStockItemLinkRepository(BaseRepository[TallyStockItemLink]):
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def other_with_name(
+        self, name: str, *, except_product: uuid.UUID
+    ) -> TallyStockItemLink | None:
+        stmt = select(TallyStockItemLink).where(
+            TallyStockItemLink.stock_item_name == name,
+            TallyStockItemLink.product_id != except_product,
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
 
     async def add_if_absent(
         self,
@@ -783,22 +809,30 @@ class TallyReviewRepository(BaseRepository[TallyMasterReview]):
             TallyMasterReview.kind == kind,
             TallyMasterReview.reason == reason,
             TallyMasterReview.tally_name == tally_name,
+            TallyMasterReview.party_id.is_not_distinct_from(party_id),
+            TallyMasterReview.product_id.is_not_distinct_from(product_id),
         )
         if (await self.db.execute(seen.limit(1))).scalar_one_or_none() is not None:
             return None
-        return await self.add(
-            TallyMasterReview(
-                tenant_id=tenant_id,
-                kind=kind,
-                reason=reason,
-                tally_name=tally_name,
-                tally_parent=tally_parent,
-                tally_guid=tally_guid,
-                candidates=candidates,
-                party_id=party_id,
-                product_id=product_id,
-            )
-        )
+        try:
+            # A savepoint: two linked records sharing one Tally name hit the open-row unique
+            # index; the first row already says it.
+            async with self.db.begin_nested():
+                return await self.add(
+                    TallyMasterReview(
+                        tenant_id=tenant_id,
+                        kind=kind,
+                        reason=reason,
+                        tally_name=tally_name,
+                        tally_parent=tally_parent,
+                        tally_guid=tally_guid,
+                        candidates=candidates,
+                        party_id=party_id,
+                        product_id=product_id,
+                    )
+                )
+        except IntegrityError:
+            return None
 
     async def search(
         self, *, status: str, kind: str | None, cursor: str | None, limit: int | None

@@ -400,6 +400,7 @@ async def test_resolve_link_ignore_and_errors(client: httpx.AsyncClient, ws: Wor
     done = await _resolve(client, ws, patel["id"], {"action": "link", "party_id": p2})
     assert (done["status"], done["resolved_by"]) == ("linked", str(ws.owner_id))
     assert done["resolved_at"] is not None
+    assert done["party_id"] == p2
     assert await _link_row(ws, p2) == ("Patel Traders", "g-p", False)
     assert await _events(ws, "tally.review_resolved") == 1
     assert (
@@ -458,7 +459,8 @@ async def test_resolve_a_stock_item_review(client: httpx.AsyncClient, ws: Worksp
     [review] = await _reviews(client, ws, kind="stock_item")
     # A party id is no answer to a stock item.
     await _resolve(client, ws, review["id"], {"action": "link", "party_id": roll_1}, 422)
-    await _resolve(client, ws, review["id"], {"action": "link", "product_id": roll_2})
+    done = await _resolve(client, ws, review["id"], {"action": "link", "product_id": roll_2})
+    assert done["product_id"] == roll_2
     sql = "SELECT {} FROM tally_stock_item_links WHERE product_id = :p"
     assert await scalar(ws, sql.format("matched_by"), p=roll_2) == "person"
     assert await scalar(ws, sql.format("tally_guid"), p=roll_2) == "s-r"
@@ -477,6 +479,7 @@ async def test_lease_queues_a_daily_names_export(client: httpx.AsyncClient, ws: 
     await execute(ws, "UPDATE tally_settings SET masters_synced_at = now() - interval '23 hours'")
     assert (await lease(client, token))["jobs"] == []
 
+    await execute(ws, "UPDATE tally_sync_items SET created_at = now() - interval '26 hours'")
     await execute(ws, "UPDATE tally_settings SET masters_synced_at = now() - interval '25 hours'")
     [job] = (await lease(client, token))["jobs"]
     assert [i["op"] for i in job["items"]] == ["masters.export"]
@@ -492,9 +495,60 @@ async def test_lease_queues_a_daily_names_export(client: httpx.AsyncClient, ws: 
     assert (await lease(client, token))["jobs"] == []
 
     # Never read at all (NULL): asked for too.
+    await execute(ws, "UPDATE tally_sync_items SET created_at = now() - interval '26 hours'")
     await execute(ws, "UPDATE tally_settings SET masters_synced_at = NULL")
     [again] = (await lease(client, token))["jobs"]
     assert [i["op"] for i in again["items"]] == ["masters.export"]
+
+
+async def test_a_rejected_export_is_not_asked_for_again_until_the_window_passes(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token = await ready(client, ws)
+    await execute(ws, "UPDATE tally_sync_items SET created_at = now() - interval '26 hours'")
+    await execute(ws, "UPDATE tally_settings SET masters_synced_at = now() - interval '25 hours'")
+    [job] = (await lease(client, token))["jobs"]
+    [item] = job["items"]
+    assert item["op"] == "masters.export"
+    await report(
+        client, token, job["id"], [{"id": item["id"], "outcome": "rejected", "message": "no"}]
+    )
+    # Tally said no: later polls do not queue another one.
+    for _ in range(2):
+        assert (await lease(client, token))["jobs"] == []
+    count = "SELECT count(*) FROM tally_sync_items WHERE kind = 'export_masters'"
+    before = int(await scalar(ws, count))
+    # After the window, one new export (the rejected one is finished, not reused).
+    await execute(ws, "UPDATE tally_sync_items SET created_at = now() - interval '26 hours'")
+    [again] = (await lease(client, token))["jobs"]
+    assert [i["op"] for i in again["items"]] == ["masters.export"]
+    assert int(await scalar(ws, count)) == before + 1
+
+
+async def test_a_name_already_another_partys_ledger_is_not_repointed_to(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token = await ready(client, ws)
+    gone = await _supplier(client, ws, "Vanished Synthetic")
+    other = await _supplier(client, ws, "Holder Synthetic")
+    twin = await _supplier(client, ws, "Twin Synthetic")
+    await _link(ws, gone, "Vanished Ledger", "g-v")
+    await _link(ws, other, "Held Ledger")
+    await _link(ws, twin, "Vanished Ledger")  # two records on one Tally name
+    await _read_back(
+        client, ws, token, ledger=[_name("Held Ledger", CREDITORS), _name("Else", CREDITORS)]
+    )
+    # One missing row per linked record, though they share the name.
+    rows = await _reviews(client, ws)
+    assert sorted(r["party_id"] for r in rows) == sorted([gone, twin])
+    [review] = [r for r in rows if r["party_id"] == gone]
+    clash = await _resolve(
+        client, ws, review["id"], {"action": "link", "tally_name": "Held Ledger"}, 409
+    )
+    assert clash["details"]["code"] == "ledger_already_linked"
+    assert (await _link_row(ws, gone))[0] == "Vanished Ledger"
+    await _resolve(client, ws, review["id"], {"action": "link", "tally_name": "Else"})
+    assert (await _link_row(ws, gone))[0] == "Else"
 
 
 async def test_no_daily_export_while_sync_is_off(client: httpx.AsyncClient, ws: Workspace) -> None:

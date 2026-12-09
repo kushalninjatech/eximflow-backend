@@ -285,7 +285,7 @@ class TallyBridgeService:
         # --- #675 tally read-back: names are re-read once a day while sync is on (an open export
         # is reused, so asking on every poll is harmless). Before `now` is taken, so the export
         # just queued is already due when candidates are claimed.
-        if mapping is not None and _masters_due(settings, clock.now()):
+        if mapping is not None and await self._export_due(settings):
             await self._engine.ensure_export()
         # --- end #675
         now = clock.now()
@@ -400,6 +400,16 @@ class TallyBridgeService:
         )
 
     # --- #675 tally read-back
+    async def _export_due(self, settings: TallySettings | None) -> bool:
+        """Due when the last export is older than a day AND none was queued within that day,
+        whatever became of it: a rejected or unanswered export waits out the window instead of
+        being asked for again on every poll."""
+        now = clock.now()
+        if not _masters_due(settings, now):
+            return False
+        since = now - timedelta(hours=MASTERS_REFRESH_HOURS)
+        return not await self._r.master_store.export_requested_since(since)
+
     async def _record_readback(self) -> None:
         """Audit rows and events for what a names export changed (renames, matches, new reviews)."""
         for change in self._engine.readback_changes:

@@ -502,6 +502,7 @@ class TallyService:
                 ledger_name=name,
                 tally_guid=master.guid or review.tally_guid,
             )
+            review.party_id = data.party_id
             return {"party_id": str(data.party_id)}
         if data.product_id is None:
             raise self._target_required()
@@ -523,6 +524,7 @@ class TallyService:
             tally_guid=master.guid or review.tally_guid,
             matched_by=TallyMatchedBy.PERSON.value,
         )
+        review.product_id = data.product_id
         return {"product_id": str(data.product_id)}
 
     async def _repoint(
@@ -540,6 +542,14 @@ class TallyService:
         if master is None:
             raise self._name_unknown()
         if ledger and review.party_id is not None:
+            overrides = (settings.party_ledgers if settings else None) or {}
+            other = await self._r.links.other_with_name(master.name, except_party=review.party_id)
+            held = any(v == master.name and k != str(review.party_id) for k, v in overrides.items())
+            if other is not None or held:
+                raise ConflictError(
+                    copy.TALLY["ledger_already_linked"],
+                    details={"code": "ledger_already_linked"},
+                )
             link = await self._r.links.for_party(review.party_id, lock=True)
             if link is None:
                 await self._r.links.add_if_absent(
@@ -559,6 +569,16 @@ class TallyService:
                     settings.version += 1
             return {"party_id": str(review.party_id), "tally_name": master.name}
         if review.product_id is not None:
+            if (
+                await self._r.stock_links.other_with_name(
+                    master.name, except_product=review.product_id
+                )
+                is not None
+            ):
+                raise ConflictError(
+                    copy.TALLY["stock_item_already_linked"],
+                    details={"code": "stock_item_already_linked"},
+                )
             stock = await self._r.stock_links.for_product(review.product_id, lock=True)
             if stock is None:
                 await self._r.stock_links.add_if_absent(
