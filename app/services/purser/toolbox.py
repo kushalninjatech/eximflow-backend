@@ -166,6 +166,11 @@ class PurserToolbox:
         )
 
     @property
+    def ctx(self) -> TenantContext:
+        """This call's tenant context, always limited to the acting member's entities (ADR 0130 §3)."""
+        return self.tc.ctx.model_copy(update={"entity_scope": self.tc.actor.entity_ids})
+
+    @property
     def _perms(self) -> frozenset[Permission]:
         return frozenset(self.tc.actor.permissions)
 
@@ -184,31 +189,31 @@ class PurserToolbox:
             return ToolOutcome.fail(ToolStatus.ERROR, msg[:1000])
 
     def _repos(self) -> AbstractAsyncContextManager[PurserToolRepositories]:
-        return self.scope(self.tc.ctx)
+        return self.scope(self.ctx)
 
     # ================================================================ services on a session
 
     async def _shipments(self, r: PurserToolRepositories) -> ShipmentService:
-        tenant = await r.tenants.get(self.tc.ctx.tenant_id)
+        tenant = await r.tenants.get(self.ctx.tenant_id)
         numbering = NumberingService(
-            self.tc.ctx,
+            self.ctx,
             r.numbering,
             r.audit,
             fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
         )
         return ShipmentService(
-            self.tc.ctx,
+            self.ctx,
             r.shipments,
-            ShipmentCoordinator(self.tc.ctx, r.shipments, numbering),
+            ShipmentCoordinator(self.ctx, r.shipments, numbering),
             r.tenants,
         )
 
     def _approvals(self, r: PurserToolRepositories) -> ApprovalService:
-        return ApprovalService(self.tc.ctx, r.approvals, settings=self.approval_settings)
+        return ApprovalService(self.ctx, r.approvals, settings=self.approval_settings)
 
     def _memory(self, r: PurserToolRepositories) -> MemoryService:
         return MemoryService(
-            self.tc.ctx,
+            self.ctx,
             r.memory,
             r.parties,
             r.products,
@@ -221,9 +226,7 @@ class PurserToolbox:
 
     async def _run_report(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, RunReportInput)
-        # The Purser context carries no entity scope; a restricted member's reports must not
-        # show other legal entities (ADR 0130 section 3).
-        ctx = self.tc.ctx.model_copy(update={"entity_scope": self.tc.actor.entity_ids})
+        ctx = self.ctx
         async with self.scope(ctx) as r:
             service = ReportService(
                 ctx,
@@ -477,6 +480,15 @@ class PurserToolbox:
         }
         if metric in finance and Permission.FINANCE_READ not in self._perms:
             return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
+        if (
+            metric is Metric.PENDING_APPROVALS_BY_AUTOMATION
+            and self.tc.actor.entity_ids is not None
+        ):
+            # Approvals belong to no entity (#101 precedent): an empty list would read as "nothing
+            # is pending" for a member limited to some entities.
+            return ToolOutcome.fail(
+                ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["approvals_all_entities"]
+            )
         if metric in {
             Metric.FREIGHT_QUOTE_COMPARISON,
             Metric.INCENTIVE_CLAIMS_PENDING,
@@ -545,14 +557,14 @@ class PurserToolbox:
             # Quotes are what we pay: cost access (ADR 0025).
             if not field_visible(self.tc.actor.policy, FieldClass.COST, SensitiveResource.FREIGHT):
                 return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
-            result = await self.sources.freight_comparison(self.tc.ctx)
+            result = await self.sources.freight_comparison(self.ctx)
         elif metric is Metric.INCENTIVE_CLAIMS_PENDING:
             result = await self.sources.incentives_pending(
-                self.tc.ctx, period_from=a.period_from, period_to=a.period_to
+                self.ctx, period_from=a.period_from, period_to=a.period_to
             )
         else:
             result = await self.sources.receivables(
-                self.tc.ctx, party_id=a.customer_id, overdue_only=False
+                self.ctx, party_id=a.customer_id, overdue_only=False
             )
             result.data["metric"] = metric.value
         return ToolOutcome.ok(result.data, result.records)
@@ -564,7 +576,7 @@ class PurserToolbox:
                 ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["receivables"]
             )
         result = await self.sources.receivables(
-            self.tc.ctx, party_id=a.party_id, overdue_only=a.overdue_only
+            self.ctx, party_id=a.party_id, overdue_only=a.overdue_only
         )
         return ToolOutcome.ok(result.data, result.records)
 
@@ -572,7 +584,7 @@ class PurserToolbox:
         assert isinstance(a, GetTrackingInput)
         if self.sources is None:
             return ToolOutcome.fail(ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["tracking"])
-        result = await self.sources.tracking(self.tc.ctx, a.shipment_id)
+        result = await self.sources.tracking(self.ctx, a.shipment_id)
         return ToolOutcome.ok(result.data, result.records)
 
     async def _search_documents(self, a: ToolInput) -> ToolOutcome:
@@ -698,6 +710,10 @@ class PurserToolbox:
             party = await r.parties.get_live(a.party_id)
             if party is None:
                 raise NotFoundError(copy.PURSER["not_found"])
+            if a.shipment_id is not None:
+                # Read through the entity-scoped session: another entity's (or an unknown)
+                # shipment is not found, and no approval is raised about it.
+                await (await self._shipments(r)).get(a.shipment_id)
             channel = Channel(a.channel or party.preferred_channel or Channel.EMAIL.value)
             if channel not in (Channel.EMAIL, Channel.WHATSAPP):
                 channel = Channel.EMAIL
@@ -783,7 +799,7 @@ class PurserToolbox:
             prices = {**general, **prices}
         currency = a.currency or _most_common([p.currency for p in prices.values()])
         if currency is None:
-            tenant = await r.tenants.get(self.tc.ctx.tenant_id)
+            tenant = await r.tenants.get(self.ctx.tenant_id)
             currency = tenant.base_currency if tenant else "USD"
         lines: list[JsonValue] = []
         for p in products:
@@ -886,7 +902,7 @@ class PurserToolbox:
         assert isinstance(a, ProposeRuleInput)
         async with self._repos() as r:
             rules = RulePackService(
-                self.tc.ctx,
+                self.ctx,
                 r.rule_packs,
                 r.rule_pack_versions,
                 r.doc_rules,

@@ -145,3 +145,10 @@ one). A location must be live and belong to the record's entity
   registrations and its default bank account of the document's currency, and they are numbered in
   its series. Printing a bill-from location's address and registrations (a GSTIN per state) is
   the documents team's next step (`ship_from_location_id`/`bill_from_location_id` are in place).
+- **Purser (#613).** `human_ctx` carries the member's `entity_id` and `entity_scope`, and the
+  toolbox opens every tool session and module-source call with the acting member's entities, so a
+  hand-built tool context can't widen access. Purser's reads of tables without an entity
+  (documents, message threads, discrepancies) keep a row only when every record it links to is in
+  scope; an unlinked row (or one linked only to a party) stays visible. Pending approvals have no
+  entity, so that metric is not available to a restricted member (as on the owner dashboard, #101),
+  while parties, rule packs, memory items and freight quotes stay workspace-wide.

@@ -22,12 +22,13 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.purser_constants import ConversationStatus
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
+from app.db.entities import entity_scope
 from app.db.session import tenant_session
 from app.models.approval import Approval
 from app.models.check import Discrepancy
 from app.models.document import Document, DocumentField
 from app.models.message import MessageThread
-from app.models.orders import Quotation, QuotationLine
+from app.models.orders import PurchaseOrder, Quotation, QuotationLine, SalesOrder
 from app.models.party import Contact, Party
 from app.models.product import Product
 from app.models.purser import PurserConversation, PurserMessage
@@ -148,11 +149,32 @@ class QuotedPrice:
     quoted_at: datetime
 
 
+type _EntityModel = type[Shipment] | type[SalesOrder] | type[PurchaseOrder] | type[Quotation]
+
+
 class PurserLookupRepository:
     """Read-only queries for Purser's tools."""
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    def _linked_in_scope(
+        self, *links: tuple[InstrumentedAttribute[uuid.UUID | None], _EntityModel]
+    ) -> builtins.list[ColumnElement[bool]]:
+        """For a member limited to some legal entities (ADR 0130 §3): a row of a table without an
+        entity is kept only when every record it links to is in scope (an unset link is fine).
+        Unrestricted readers get no extra predicate."""
+        scope = entity_scope(self.db.sync_session)
+        if scope is None:
+            return []
+        allowed = sorted(scope)
+        return [
+            or_(
+                column.is_(None),
+                column.in_(select(model.id).where(model.entity_id.in_(allowed))),
+            )
+            for column, model in links
+        ]
 
     # ---------------------------------------------------------------- shipments
 
@@ -224,7 +246,15 @@ class PurserLookupRepository:
         limit: int,
         exclude_cost_bearing: bool = False,
     ) -> builtins.list[Document]:
-        stmt = select(Document).where(Document.is_current.is_(True))
+        stmt = select(Document).where(
+            Document.is_current.is_(True),
+            *self._linked_in_scope(
+                (Document.shipment_id, Shipment),
+                (Document.sales_order_id, SalesOrder),
+                (Document.purchase_order_id, PurchaseOrder),
+                (Document.quotation_id, Quotation),
+            ),
+        )
         if exclude_cost_bearing:
             # Supplier-cost documents stay out for roles that can't see them (ADR 0025, 0145).
             stmt = stmt.where(~cost_bearing())
@@ -260,7 +290,11 @@ class PurserLookupRepository:
         party_id: uuid.UUID | None,
         limit: int,
     ) -> builtins.list[MessageThread]:
-        stmt = select(MessageThread)
+        stmt = select(MessageThread).where(
+            *self._linked_in_scope(
+                (MessageThread.shipment_id, Shipment), (MessageThread.order_id, SalesOrder)
+            )
+        )
         if shipment_id is not None:
             stmt = stmt.where(MessageThread.shipment_id == shipment_id)
         if party_id is not None:
@@ -385,6 +419,14 @@ class PurserLookupRepository:
         self, *, customer_id: uuid.UUID | None
     ) -> builtins.list[CountRow]:
         stmt = select(Discrepancy.severity, func.count()).where(Discrepancy.status == "open")
+        scope = entity_scope(self.db.sync_session)
+        if scope is not None:
+            # A discrepancy always belongs to a shipment: count only the member's entities'.
+            stmt = stmt.where(
+                Discrepancy.shipment_id.in_(
+                    select(Shipment.id).where(Shipment.entity_id.in_(sorted(scope)))
+                )
+            )
         if customer_id is not None:
             stmt = stmt.join(Shipment, Shipment.id == Discrepancy.shipment_id).where(
                 Shipment.customer_id == customer_id
