@@ -3,6 +3,7 @@ the same transaction; a refused grant writes nothing; a revoked operator is refu
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import httpx
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.session import system_session
 from app.models.platform_ops import OpsAudit, PlatformOperator
+from app.repositories.platform_ops import PlatformOpsRepository
 from app.services.platform_ops_service import PlatformOpsService
 from scripts import ops_operators
 from tests.integration.ops.conftest import PersonFactory
@@ -128,3 +130,45 @@ async def test_ac3_revoked_operator_is_refused(
     r = await client.get(ME, headers=person.headers(staff_org))
     assert r.status_code == 403
     assert r.json()["details"] == {"code": "operator_only"}
+
+
+async def test_concurrent_duplicate_grant_is_already_an_operator(
+    api_sessions: async_sessionmaker[AsyncSession],
+    make_person: PersonFactory,
+    ops_service: PlatformOpsService,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The race the row lock can't see (no active row yet in either transaction): the partial
+    unique index refuses the second insert, which answers exit 1 like a plain duplicate."""
+    person = await make_person()
+    # Simulate losing the race: the pre-check sees no active row, then the insert collides with
+    # the row another grant committed meanwhile.
+    real = PlatformOpsRepository.active_operator_for_update
+
+    async def blind(self: PlatformOpsRepository, user_id: uuid.UUID) -> None:
+        return None
+
+    assert (
+        await ops_operators.main(
+            ["grant", person.email, "--role", "operator"], sessions=api_sessions
+        )
+        == 0
+    )
+    monkeypatch.setattr(PlatformOpsRepository, "active_operator_for_update", blind)
+    argv = ["grant", person.email, "--role", "reviewer"]
+    assert await ops_operators.main(argv, sessions=api_sessions) == 1
+    assert "already a platform operator" in capsys.readouterr().err
+    monkeypatch.setattr(PlatformOpsRepository, "active_operator_for_update", real)
+    assert await _rows(api_sessions, person.user_id) == (1, 1)
+
+    # And two real grants at once: exactly one wins, whichever check refuses the other.
+    other = await make_person()
+    results = await asyncio.gather(
+        *(
+            ops_operators.main(["grant", other.email, "--role", "operator"], sessions=api_sessions)
+            for _ in range(2)
+        )
+    )
+    assert sorted(results) == [0, 1]
+    assert await _rows(api_sessions, other.user_id) == (1, 1)

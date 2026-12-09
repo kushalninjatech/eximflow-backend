@@ -41,7 +41,7 @@ from app.core.platform_ops_constants import (
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
-from app.repositories.platform_ops import PlatformOpsRepository
+from app.repositories.platform_ops import DuplicateOperatorError, PlatformOpsRepository
 from app.schemas.platform_ops import (
     Operator,
     OperatorGrantRead,
@@ -170,12 +170,15 @@ class PlatformOpsService:
             repo = PlatformOpsRepository(s)
             if await repo.active_operator_for_update(user.id) is not None:
                 raise ConflictError(copy.OPS["already_operator"])
-            row = await repo.grant(
-                user_id=user.id,
-                role=role.value,
-                added_by=actor.user_id if actor else None,
-                note=note,
-            )
+            try:
+                row = await repo.grant(
+                    user_id=user.id,
+                    role=role.value,
+                    added_by=actor.user_id if actor else None,
+                    note=note,
+                )
+            except DuplicateOperatorError as exc:  # a concurrent grant won; nothing is written
+                raise ConflictError(copy.OPS["already_operator"]) from exc
             await self.audit(
                 repo,
                 actor=actor,

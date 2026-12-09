@@ -13,10 +13,17 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.models.platform_ops import OpsAudit, PlatformOperator
 from app.models.user import User
 from app.repositories.base import BaseRepository
+
+ACTIVE_OPERATOR_INDEX = "uq_platform_operators_active"
+
+
+class DuplicateOperatorError(Exception):
+    """The person already has an active operator row (a concurrent grant won)."""
 
 
 class PlatformOpsRepository(BaseRepository[PlatformOperator]):
@@ -53,9 +60,16 @@ class PlatformOpsRepository(BaseRepository[PlatformOperator]):
         added_by: uuid.UUID | None,
         note: str | None,
     ) -> PlatformOperator:
+        """Raises `DuplicateOperatorError` when a concurrent grant made them an operator first
+        (`uq_platform_operators_active`); the transaction must then end."""
         row = PlatformOperator(user_id=user_id, role=role, added_by=added_by, note=note)
         self.db.add(row)
-        await self.db.flush()
+        try:
+            await self.db.flush()
+        except IntegrityError as exc:
+            if ACTIVE_OPERATOR_INDEX in str(exc.orig):
+                raise DuplicateOperatorError from exc
+            raise
         await self.db.refresh(row)
         return row
 
