@@ -456,6 +456,7 @@ class AccountingService:
         item.error_message = None
         item.updated_by = self._ctx.actor_id
         await self._log.flush()
+        await self._log.refresh(item)  # server-set `updated_at`, read before the response
         refs = await self._log.record_refs([item])
         what = b.describe(item.record_type, refs.get(item.record_id))
         label = b.provider_label(provider.value)

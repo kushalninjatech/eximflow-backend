@@ -88,11 +88,12 @@ async def pushes(ws: Workspace) -> list[OutboxItem]:
 
 
 async def ready(client: httpx.AsyncClient, ws: Workspace) -> None:
-    """Connected books, a full mapping and a USD invoice: a contact and an invoice to send."""
+    """Connected books, a full mapping and a USD invoice: a contact and an invoice pending."""
     await post(client, FX, USD_RATE, ws.headers())
     await connect_books(client, ws)
     await map_all(ws)
     await usd_invoice(client, ws)
+    await items(ws)  # the worker's reconcile timers queue the contact and the invoice
 
 
 def calls(provider: FakeAccountingProvider, method: str) -> int:
