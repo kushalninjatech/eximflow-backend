@@ -4702,3 +4702,38 @@ def get_lc_presentation_received_service(
 
 
 # --- end #350
+# --- #339 government files
+from app.repositories.gov_file import GovFileRepository  # noqa: E402
+from app.repositories.unit_of_work import UnitOfWork  # noqa: E402
+from app.services.compose.loader import SnapshotLoader  # noqa: E402
+from app.services.gov_files.inputs import InputAssembler  # noqa: E402
+from app.services.gov_files.service import GovFileService  # noqa: E402
+
+
+def get_gov_file_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    access: SubjectAccess = Depends(get_subject_access),
+    documents: DocumentService = Depends(get_document_service),
+    files: FileService = Depends(get_file_service),
+    invoice_tax: InvoiceTaxService = Depends(get_invoice_tax_service),
+) -> GovFileService:
+    """Government data files (ADR 0396): drafted from records, responses read back."""
+    runs = GovFileRepository(db)
+    entities = LegalEntityRepository(db)
+    return GovFileService(
+        ctx,
+        access,
+        runs,
+        entities,
+        InputAssembler(runs, entities, SnapshotLoader(ComposeRepositories.on(db), ctx.tenant_id)),
+        documents,
+        files,
+        invoice_tax,
+        UnitOfWork(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #339

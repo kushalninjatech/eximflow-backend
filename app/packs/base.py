@@ -39,6 +39,7 @@ from app.packs.facts import (
     RetentionRule,
     TaxTreatment,
 )
+from app.packs.gov_files import GovFileKind  # --- #339 government files
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -904,6 +905,9 @@ class CountryPack:
         # --- #109 export-control contracts: after #21's, so no other fact's key changes.
         for regime in self.export_control_regimes:
             yield key(regime, "export_control_regime", regime.code), regime
+        # --- #339 government files: last, so no other fact's key changes (`gov_file:<CODE>`).
+        for kind in self.gov_file_kinds:
+            yield key(kind, "gov_file", kind.code), kind
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -945,6 +949,7 @@ class CountryPack:
             numbering=keep(self.numbering),
             no_rules=keep(self.no_rules),  # --- #21 pack tiers
             export_control_regimes=keep(self.export_control_regimes),  # --- #109
+            gov_file_kinds=keep(self.gov_file_kinds),  # --- #339 government files
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -1108,6 +1113,20 @@ class CountryPack:
         return list(self.job_work_document_types)
 
     # --- end #301
+
+    # --- #339 government files (ADR 0396): files the jurisdiction's portals take or return.
+    # Empty: the pack declares none yet.
+    gov_file_kinds: tuple[GovFileKind, ...] = ()
+
+    def gov_file_kind(self, code: str, on: date | None = None) -> GovFileKind | None:
+        """The government file kind with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (k for k in self.gov_file_kinds if k.code == key and (on is None or k.in_force(on))),
+            None,
+        )
+
+    # --- end #339
 
 
 # ---------------------------------------------------------------------------------------------

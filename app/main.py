@@ -35,6 +35,7 @@ from app.db.session import engine
 from app.db.vectors import ensure_vector_collections
 from app.services.customs_links import install as install_customs_links
 from app.services.desk_events import install as install_desk_events
+from app.services.gov_files.service import MAX_BYTES as GOV_FILE_MAX_BYTES  # --- #339
 from app.services.lc_read_service import MAX_BYTES as LC_READ_MAX_BYTES
 from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
@@ -93,6 +94,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/bridge/tally/jobs/[^/]+/result", settings.tally_result_max_bytes),
         # --- #56 an LC read from a PDF or scan: 10 MB file
         BodyLimit.of(rf"{p}/ai/read-swift", LC_READ_MAX_BYTES + extra),
+        # --- #339 a government portal's response file (ADR 0396): 5 MB
+        BodyLimit.of(rf"{p}/gov-files/import", GOV_FILE_MAX_BYTES + extra),
     ]
 
 
@@ -114,6 +117,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "company/signatories/[^/]+/signing-certificate",
         # --- #56 an LC read from a PDF or scan
         "ai/read-swift",
+        # --- #339 a government portal's response file (ADR 0396)
+        "gov-files/import",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
