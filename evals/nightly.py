@@ -89,7 +89,7 @@ SUITES: tuple[SuiteSpec, ...] = (
         )
         for desk in ("documentation", "logistics", "collections", "sales")
     ),
-    SuiteSpec("form_drafts", EvalLevel.L1, True, planned="Draft with AI arrives in AG2"),
+    SuiteSpec("form_drafts", EvalLevel.L1, True, ("evals/suites/form_drafts",), "eval"),
     SuiteSpec("report_questions", EvalLevel.L1, True, ("evals/suites/report_questions",), "eval"),
     SuiteSpec("translation", EvalLevel.L1, True, planned="multilingual drafts arrive in AG3"),
     SuiteSpec("voice", EvalLevel.L1, True, planned="voice notes arrive in AG3"),
