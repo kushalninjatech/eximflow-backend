@@ -50,6 +50,13 @@ country-neutral: each country's formats come in pack tickets (India: #340).
 10. The identifier is our invoice number (`invoices.ref`); a draft without one is incomplete.
 11. An invoice's lines are its shipment's lines, else its sales order's (with the product's HS
     code), else none (`missing: ["lines"]` when a kind needs lines).
+    **11a. Only the invoice's own lines.** Lines from a shipment or order are used only when the
+    shipment (or order) carries no other invoice that isn't cancelled, they are in the invoice's
+    currency (and the shipment's `value_currency`, when set, is too), and their amounts add up to
+    `total_amount` within one minor unit of the currency per line (packs state no rounding
+    tolerance today, so this is the core's). The shipment's lines are tried first, then the
+    order's; if neither reconciles, the record fails completeness with code
+    `lines_not_reconciled` and a message saying why, instead of a file with the wrong lines.
 12. Permissions through `SubjectAccess`: invoice kinds need `finance:*`, shipment kinds
     `trade:*` (403 by kind), each record must be visible (404). Kind and run lists show only
     record types the caller can read.
@@ -58,8 +65,20 @@ country-neutral: each country's formats come in pack tickets (India: #340).
 15. Limits: 1–100 records per run; response file ≤ 5 MB and ≤ 1000 rows; kind codes ≤ 48
     characters, UPPER_SNAKE.
 
+**Untrusted response files.** Any exception a pack's `parse` raises on an uploaded file (a
+`GovFileFormatError`, a defusedxml refusal of entities, an XML parse error, a `RecursionError`
+from deep nesting, a `KeyError`) is answered 422 `gov_file_unreadable`; only the exception's class
+is logged, never the content. A response file is parsed with the kind of the first entity pack
+(default entity first) that declares the code; each row then applies with the kind as the
+matched invoice's own entity pack declares it (its `e_invoice_scheme`). Drafting likewise uses
+the kind of the first record's own pack.
+
+**Formula injection.** The core neutralises spreadsheet formulas in generated `csv` and `xlsx`
+files (OWASP "CSV injection"): a text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage
+return gets a leading `'`; plain numbers (a negative amount) are left as they are.
+
 Error details follow the codebase's problem shape: `details.code` plus `details.records`
-(`[{record_id, record_ref, missing, message}]`) or `details.reason` for unreadable files.
+(`[{record_id, record_ref, missing, message, code}]`) or `details.reason` for unreadable files.
 
 The import route is registered as an upload path and body limit in `app/main.py`.
 
