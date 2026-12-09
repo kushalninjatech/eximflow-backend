@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from app.core.constants import TradeDirection
+from app.core.customs_constants import DeclarationStatus
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
@@ -171,6 +172,8 @@ class InvoiceUpdate(StrictModel):
     notes: Notes | None = None
     # --- #53 invoice tax treatment (ADR 0281): drafts only; null clears it.
     tax_treatment_code: TreatmentCode | None = None
+    # --- #650: the declaration amendment that allows editing a declaration-locked draft.
+    declaration_amendment_event_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _terms(self) -> InvoiceUpdate:
@@ -184,6 +187,8 @@ class InvoiceFinalize(StrictModel):
     when it was computed from payment terms)."""
 
     issue_date: date | None = None
+    # --- #650: needed only when a declaration-locked draft gets a new issue date.
+    declaration_amendment_event_id: uuid.UUID | None = None
 
 
 class InvoiceTransitionRequest(StrictModel):
@@ -329,6 +334,16 @@ class ReminderRead(BaseModel):
     approval_status: str | None
 
 
+class DeclarationLockRead(BaseModel):
+    """The filed export declaration that locks this invoice (#650, ADR 0102)."""
+
+    declaration_id: uuid.UUID
+    number: str | None
+    type_code: str
+    status: DeclarationStatus
+    href: str  # the shipment's customs screen
+
+
 class InvoiceDetail(InvoiceRead):
     allocations: list[AllocationRead]
     reminders: list[ReminderRead]
@@ -341,6 +356,8 @@ class InvoiceDetail(InvoiceRead):
     # realised (ADR 0123); null without finance access.
     booked_rate: FxRateUsed | None = None
     realised_fx: RealisedFx | None = None
+    # --- #650: set while a filed export declaration locks this export commercial invoice.
+    declaration_lock: DeclarationLockRead | None = None
 
 
 class InvoiceGroup(BaseModel):
