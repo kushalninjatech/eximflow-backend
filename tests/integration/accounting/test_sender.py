@@ -33,6 +33,7 @@ from tests.integration.accounting.test_reconcile import (
     in_tx,
     items,
     map_all,
+    tax_key,
     usd_invoice,
 )
 from tests.integration.conftest import Workspace
@@ -91,8 +92,8 @@ async def ready(client: httpx.AsyncClient, ws: Workspace) -> None:
     """Connected books, a full mapping and a USD invoice: a contact and an invoice pending."""
     await post(client, FX, USD_RATE, ws.headers())
     await connect_books(client, ws)
-    await map_all(ws)
-    await usd_invoice(client, ws)
+    _, inv = await usd_invoice(client, ws)
+    await map_all(ws, tax_keys=tuple({"default", await tax_key(ws, inv["id"])}))
     await items(ws)  # the worker's reconcile timers queue the contact and the invoice
 
 
