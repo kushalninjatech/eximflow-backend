@@ -1,7 +1,7 @@
 """government data files: gov_file_runs and the GOV_FILE document type
 
 Revision ID: 0613
-Revises: 0603
+Revises: 0612
 Create Date: 2026-12-09
 
 Written by hand (#339, ADR 0396).
@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0613"
-down_revision: str | None = "0603"
+down_revision: str | None = "0612"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
