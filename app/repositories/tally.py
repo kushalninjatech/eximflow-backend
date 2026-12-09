@@ -6,19 +6,24 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, delete, func, select, text, true, update
+from sqlalchemy import case, delete, exists, func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.payment_constants import InvoiceNoteStatus
+from app.core.constants import TimerStatus
+from app.core.integration_constants import ImportedSubject
+from app.core.payment_constants import InvoiceKind, InvoiceNoteStatus
 from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, SyncStatus
+from app.db.after_commit import after_commit
 from app.models.company import CompanyBankAccount
+from app.models.imports import ImportedRecord
+from app.models.outbox import Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.payments import (
     FxRateRecord,
@@ -605,6 +610,9 @@ class TallyRepositories:
     readback: TallyReadbackSourceRepository
     master_store: TallyMasterStore
     # --- end #675
+    # --- #29 sync now
+    backfill: TallyBackfillRepository
+    # --- end #29
 
     @classmethod
     def on(cls, db: AsyncSession) -> TallyRepositories:
@@ -624,6 +632,9 @@ class TallyRepositories:
             readback=TallyReadbackSourceRepository(db),
             master_store=TallyMasterStore(db),
             # --- end #675
+            # --- #29 sync now
+            backfill=TallyBackfillRepository(db),
+            # --- end #29
         )
 
 
@@ -879,3 +890,109 @@ class TallyReadbackSourceRepository:
 
 
 # --- end #675
+
+
+# --- #29 sync now
+class TallyBackfillRepository:
+    """Candidate ids for "Sync now": finalised records with no sync item yet (ids only, oldest
+    first), and the marker that says a queued run has not finished. RLS keeps every query to the
+    caller's workspace."""
+
+    MARKER_KIND = "tally.sync_now"
+    # A marker never comes due: no timer claimer takes it, the worker's finish call settles it.
+    _NEVER = timedelta(days=3650)
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    def after_commit(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Run `callback` once this request's transaction has committed."""
+        after_commit(self.db, callback)
+
+    @staticmethod
+    def _unsent(kind: SyncKind, source_type: str, source_id: Any) -> Any:
+        return ~exists().where(
+            TallySyncItem.kind == kind.value,
+            TallySyncItem.source_type == source_type,
+            TallySyncItem.source_id == source_id,
+        )
+
+    async def invoice_ids(
+        self, *, statuses: Collection[str], sync_from: date | None
+    ) -> builtins.list[uuid.UUID]:
+        stmt = select(Invoice.id).where(
+            Invoice.kind == InvoiceKind.COMMERCIAL.value,
+            Invoice.status.in_(list(statuses)),
+            Invoice.ref.is_not(None),
+            self._unsent(SyncKind.SALES_VOUCHER, "invoice", Invoice.id),
+            ~exists().where(
+                ImportedRecord.subject_type == ImportedSubject.INVOICE.value,
+                ImportedRecord.subject_id == Invoice.id,
+            ),
+        )
+        if sync_from is not None:
+            stmt = stmt.where(Invoice.issue_date >= sync_from)
+        stmt = stmt.order_by(Invoice.issue_date, Invoice.id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def note_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
+        stmt = select(InvoiceNote.id).where(
+            InvoiceNote.status == InvoiceNoteStatus.ISSUED.value,
+            ~exists().where(
+                TallySyncItem.source_type == "invoice_note",
+                TallySyncItem.source_id == InvoiceNote.id,
+            ),
+        )
+        if sync_from is not None:
+            stmt = stmt.where(InvoiceNote.note_date >= sync_from)
+        stmt = stmt.order_by(InvoiceNote.note_date, InvoiceNote.id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def payment_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
+        """Payments with a live allocation that has no receipt item yet."""
+        stmt = (
+            select(PaymentReceived.id, PaymentReceived.value_date)
+            .join(PaymentAllocation, PaymentAllocation.payment_id == PaymentReceived.id)
+            .where(
+                PaymentAllocation.reversed_at.is_(None),
+                self._unsent(SyncKind.RECEIPT_VOUCHER, "payment_allocation", PaymentAllocation.id),
+            )
+            .group_by(PaymentReceived.id, PaymentReceived.value_date)
+            .order_by(PaymentReceived.value_date, PaymentReceived.id)
+        )
+        if sync_from is not None:
+            stmt = stmt.where(PaymentReceived.value_date >= sync_from)
+        return [row[0] for row in (await self.db.execute(stmt)).all()]
+
+    async def queued_marker(self, now: datetime, *, stale_after: timedelta) -> Timer | None:
+        stmt = select(Timer).where(
+            Timer.kind == self.MARKER_KIND,
+            Timer.status == TimerStatus.PENDING.value,
+            Timer.created_at > now - stale_after,
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+
+    async def add_marker(
+        self, tenant_id: uuid.UUID, subject_id: uuid.UUID, now: datetime, count: int
+    ) -> Timer:
+        timer = Timer(
+            tenant_id=tenant_id,
+            kind=self.MARKER_KIND,
+            subject_type="tally_settings",
+            subject_id=subject_id,
+            due_at=now + self._NEVER,
+            payload={"candidates": count},
+        )
+        self.db.add(timer)
+        await self.db.flush()
+        return timer
+
+    async def finish_markers(self, now: datetime) -> None:
+        await self.db.execute(
+            update(Timer)
+            .where(Timer.kind == self.MARKER_KIND, Timer.status == TimerStatus.PENDING.value)
+            .values(status=TimerStatus.FIRED.value, fired_at=now)
+        )
+
+
+# --- end #29
