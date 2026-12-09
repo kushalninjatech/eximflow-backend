@@ -154,12 +154,18 @@ def _present(url: str) -> set[str]:
     return {r[0] for r in rows}
 
 
+def _at_parent(cfg: Config) -> None:
+    """`empty_db` is shared by this module's tests: start from the parent whatever ran before."""
+    assert PARENT is not None
+    command.upgrade(cfg, REVISION)
+    command.downgrade(cfg, PARENT)
+
+
 def test_downgrade_restores_lists(empty_db: Config) -> None:
     """`empty_db` is a database of its own (never the shared test DB), so it may round-trip."""
     url = _url(empty_db)
     assert PARENT is not None
-    # empty_db is shared by this module's tests: start from the parent whatever ran before.
-    command.downgrade(empty_db, PARENT)
+    _at_parent(empty_db)
     before = _lists(url)  # what the parent leaves, read from the database
     assert set(before) == set(TYPES)
     assert _present(url) == set()
@@ -200,8 +206,7 @@ SEED_FIELD = (
 def test_downgrade_keeps_used_keys(empty_db: Config) -> None:
     url = _url(empty_db)
     assert PARENT is not None
-    # empty_db is shared by this module's tests: start from the parent whatever ran before.
-    command.downgrade(empty_db, PARENT)
+    _at_parent(empty_db)
     before = _lists(url)
     command.upgrade(empty_db, REVISION)
     superuser = make_url(url).set(username="postgres", password="postgres")
