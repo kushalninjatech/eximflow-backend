@@ -455,7 +455,13 @@ async def test_ac1_kinds_list(client: httpx.AsyncClient, ws: Workspace) -> None:
     party = {f["path"] for f in by_kind["party"]["fields"]}
     assert {"legal_name", "tax_ids.*.value", "email_domains.*"} <= party
     assert not {p for p in party if "bank" in p or "roles" in p}
-    assert {f["path"] for f in by_kind["contact"]["fields"]} == {"name", "title", "email", "phone", "whatsapp"}
+    assert {f["path"] for f in by_kind["contact"]["fields"]} == {
+        "name",
+        "title",
+        "email",
+        "phone",
+        "whatsapp",
+    }
 
 
 # ---------------------------------------------------------------- AC2

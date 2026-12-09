@@ -41,7 +41,7 @@ from tests.integration.products.support import price_list, product, save_lines
 
 URL = "/api/v1/ai/drafts"
 Mode = Literal["exact", "misread"]
-_REF = re.compile(r"Ref: (FD-[QPCM]-\d{3})")
+_REF = re.compile(r"Ref: (FD-[QPCMSO]-\d{3})")
 _MISREAD_PATHS = ("quantity", "legal_name", "name", "title", "payment_terms", "incoterm_place")
 
 

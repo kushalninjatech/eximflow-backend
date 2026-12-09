@@ -50,7 +50,7 @@ from app.clients.embeddings.base import EmbeddingError
 from app.clients.ocr.base import OcrEngine, OcrError, OcrUnavailableError
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
-from app.core.access_policy import AccessPolicy
+from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.ai_assist_constants import AIDraftStatus
 from app.core.constants import AIRunStatus
 from app.core.evidence import WordBox
@@ -74,6 +74,7 @@ from app.repositories.ai_draft import (
     AIDraftRepository,
     DraftSourceRepository,
     MessageFacts,
+    OrderFacts,
     RequirementFacts,
 )
 from app.repositories.intake import CatalogueItem, IntakeRepositories
@@ -102,8 +103,25 @@ log = get_logger(__name__)
 
 WORKFLOW = "ai_drafts"
 SUBJECTS = frozenset(
-    {SubjectType.REQUIREMENT, SubjectType.DOCUMENT, SubjectType.PARTY, SubjectType.QUOTATION}
+    {
+        SubjectType.REQUIREMENT,
+        SubjectType.DOCUMENT,
+        SubjectType.PARTY,
+        SubjectType.QUOTATION,
+        SubjectType.SALES_ORDER,
+    }
 )
+# #96: the order kinds take their own subjects; the others keep the #94 set.
+_KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
+    DraftKind.SALES_ORDER: frozenset(
+        {SubjectType.QUOTATION, SubjectType.PARTY, SubjectType.DOCUMENT}
+    ),
+    DraftKind.PURCHASE_ORDER: frozenset(
+        {SubjectType.SALES_ORDER, SubjectType.PARTY, SubjectType.DOCUMENT}
+    ),
+}
+_ORDER_KINDS = frozenset(_KIND_SUBJECTS)
+_QUOTATION_TERMS = ("currency", "incoterm", "incoterm_place", "payment_terms")
 PriceListFactory = Callable[[DbSession], Awaitable[PriceListService]]
 MAX_SCAN_PAGES = MAX_VISION_PAGES
 SourceMode = Literal["text", "ocr", "vision"]
@@ -142,6 +160,10 @@ class _Loaded:
     requirement: RequirementFacts | None = None
     customer: tuple[uuid.UUID, str] | None = None  # from the requirement subject
     catalogue: list[CatalogueItem] = field(default_factory=list)
+    # --- #96: the quotation (sales order kind) or sales order (purchase order kind) subject,
+    # and the party subject (the buyer, or the supplier) with its display name.
+    order: OrderFacts | None = None
+    party: tuple[uuid.UUID, str] | None = None
 
 
 @dataclass(slots=True)
@@ -358,7 +380,8 @@ class AIDraftService:
             subject = data.subject
             if subject is not None:
                 # The composer works from any record; the form kinds from their own subjects.
-                if spec.kind is not DraftKind.MESSAGE and subject.type not in SUBJECTS:
+                allowed = _KIND_SUBJECTS.get(spec.kind, SUBJECTS - {SubjectType.SALES_ORDER})
+                if spec.kind is not DraftKind.MESSAGE and subject.type not in allowed:
                     raise _code(
                         UnprocessableError, "subject_unsupported", "draft_subject_unsupported"
                     )
@@ -368,6 +391,8 @@ class AIDraftService:
                     if out.requirement is None:  # pragma: no cover - checked by access
                         raise NotFoundError(copy.RECORDS["subject_not_found"])
             customer_id = _uuid(checks.lookup(data.current, "customer_id"))
+            if spec.kind in _ORDER_KINDS:
+                await self._load_order(access, repo, data, spec, out)
             if spec.kind is DraftKind.QUOTATION:
                 if customer_id is not None:
                     await access.require(SubjectType.PARTY, customer_id)
@@ -375,6 +400,7 @@ class AIDraftService:
                 if req is not None and req.customer_id is not None:
                     name = await repo.party_name(req.customer_id)
                     out.customer = (req.customer_id, name or "")
+            if Resolver.CATALOGUE in spec.resolvers:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
             source = data.source
             if source is not None and source.message_id is not None:
@@ -407,6 +433,35 @@ class AIDraftService:
         if not out.blocks and out.message is None and not out.message_extra and out.scan is None:
             raise _code(UnprocessableError, "source_required", "draft_source_required")
         return out
+
+    async def _load_order(
+        self,
+        access: SubjectAccess,
+        repo: DraftSourceRepository,
+        data: AIDraftCreate,
+        spec: KindSpec,
+        out: _Loaded,
+    ) -> None:
+        """#96: the order kinds' records. `current.customer_id` / `current.supplier_id` are
+        access-checked like a quotation's customer; the subject record and party are read."""
+        own = "customer_id" if spec.kind is DraftKind.SALES_ORDER else "supplier_id"
+        picked = _uuid(checks.lookup(data.current, own))
+        if picked is not None:
+            await access.require(SubjectType.PARTY, picked)
+        subject = data.subject
+        if subject is None:
+            return
+        if subject.type is SubjectType.QUOTATION:
+            out.order = await repo.quotation(subject.id)
+        elif subject.type is SubjectType.SALES_ORDER:
+            out.order = await repo.sales_order(subject.id)
+        elif subject.type is SubjectType.PARTY:
+            out.party = (subject.id, await repo.party_name(subject.id) or "")
+        if subject.type is not SubjectType.DOCUMENT and out.order is None and out.party is None:
+            raise NotFoundError(copy.RECORDS["subject_not_found"])  # pragma: no cover
+        if out.order is not None and out.order.customer_id is not None:
+            name = await repo.party_name(out.order.customer_id)
+            out.customer = (out.order.customer_id, name or "")
 
     async def _load_message(
         self,
@@ -631,8 +686,15 @@ class AIDraftService:
         if Resolver.QUOTATION_PARTIES in spec.resolvers:
             self._parties(loaded, offers)
             offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
+        if Resolver.ORDER_PARTIES in spec.resolvers:
+            gaps.extend(self._order_parties(spec, loaded, offers, current))
+            offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.PRICE_LIST in spec.resolvers:
             gaps.extend(await self._prices(offers, current, s))
+        if Resolver.QUOTED_PRICE in spec.resolvers:
+            gaps.extend(await self._prices(offers, current, s, quotation=loaded.order))
+        if Resolver.COST_PRICE in spec.resolvers:
+            gaps.extend(self._cost_prices(loaded, offers, current))
         for o in offers.values():
             if generic(o.path) == "lines.*.quantity":
                 n = o.path.split(".")[1]
@@ -663,10 +725,187 @@ class AIDraftService:
                 "customer_id", str(cid), 1.0, evidence, display=name or None
             )
 
-    async def _prices(
-        self, offers: dict[str, Offer], current: dict[str, JsonValue] | None, s: DbSession
+    @staticmethod
+    def _record_offer(
+        path: str, value: str, record_type: str, record_id: uuid.UUID, label: str, display: str
+    ) -> Offer:
+        evidence = [
+            Evidence(
+                kind="record",
+                source_label=label,
+                record_type=record_type,
+                record_id=str(record_id),
+            )
+        ]
+        return Offer(path, value, 1.0, evidence, display=display)
+
+    def _order_parties(
+        self,
+        spec: KindSpec,
+        loaded: _Loaded,
+        offers: dict[str, Offer],
+        current: dict[str, JsonValue] | None,
     ) -> list[Gap]:
-        """`unit_price` only from the price list that applies (never from the source)."""
+        """#96: ids and terms from records, never from the source. Runs after the filled paths
+        were dropped from the offers, so the person's value is read first (lesson s11)."""
+        gaps: list[Gap] = []
+        order, party = loaded.order, loaded.party
+        if spec.kind is DraftKind.SALES_ORDER:
+            quotation = order
+            label = (
+                copy.AI_DRAFTS["source_quotation"].format(ref=quotation.ref) if quotation else ""
+            )
+            if not checks.is_filled(current, "customer_id"):
+                if quotation is not None and quotation.customer_id is not None:
+                    name = loaded.customer[1] if loaded.customer else ""
+                    offers["customer_id"] = self._record_offer(
+                        "customer_id",
+                        str(quotation.customer_id),
+                        "quotation",
+                        quotation.id,
+                        label,
+                        name,
+                    )
+                elif party is not None:
+                    offers["customer_id"] = self._record_offer(
+                        "customer_id",
+                        str(party[0]),
+                        "party",
+                        party[0],
+                        copy.AI_DRAFTS["source_party"].format(name=party[1]),
+                        party[1],
+                    )
+            if quotation is not None:
+                values = {
+                    "currency": quotation.currency,
+                    "incoterm": quotation.incoterm,
+                    "incoterm_place": quotation.incoterm_place,
+                    "payment_terms": quotation.payment_terms,
+                }
+                for path in _QUOTATION_TERMS:
+                    offers.pop(path, None)  # the quotation's value, not the buyer's wording
+                    value = values[path]
+                    if value and not checks.is_filled(current, path):
+                        offers[path] = self._record_offer(
+                            path, value, "quotation", quotation.id, label, value
+                        )
+            return gaps
+        # purchase order
+        if not checks.is_filled(current, "supplier_id"):
+            if party is not None:
+                offers["supplier_id"] = self._record_offer(
+                    "supplier_id",
+                    str(party[0]),
+                    "party",
+                    party[0],
+                    copy.AI_DRAFTS["source_party"].format(name=party[1]),
+                    party[1],
+                )
+            else:
+                gaps.append(Gap("supplier_id", "supplier_required"))
+        if order is not None and not checks.is_filled(current, "sales_order_id"):
+            offers["sales_order_id"] = self._record_offer(
+                "sales_order_id",
+                str(order.id),
+                "sales_order",
+                order.id,
+                copy.AI_DRAFTS["source_sales_order"].format(ref=order.ref),
+                order.ref,
+            )
+        return gaps
+
+    def _cost_prices(
+        self, loaded: _Loaded, offers: dict[str, Offer], current: dict[str, JsonValue] | None
+    ) -> list[Gap]:
+        """#96: a purchase order line's `unit_price` only from the subject sales order's line cost
+        (same product and unit, supplier unset or the chosen one, same currency), and only when
+        the caller sees cost and supplier fields there (ADR 0145). Never from the source."""
+        lines = sorted({int(p.split(".")[1]) for p in offers if p.startswith("lines.")})
+        policy = self._policy or AccessPolicy.build(self._permissions)
+        sees = field_visible(
+            policy, FieldClass.COST, SensitiveResource.SALES_ORDER
+        ) and field_visible(policy, FieldClass.SUPPLIER, SensitiveResource.SALES_ORDER)
+        order = loaded.order
+        # The person picked another sales order: its costs are not this order's.
+        picked = _uuid(checks.lookup(current, "sales_order_id"))
+        if order is not None and picked is not None and picked != order.id:
+            order = None
+
+        def value(path: str) -> JsonValue:
+            return checks.prefer_current(current, offers, path)
+
+        currency = value("currency")
+        supplier = _uuid(value("supplier_id"))
+        gaps: list[Gap] = []
+        for n in lines:
+            price_path = f"lines.{n}.unit_price"
+            if checks.is_filled(current, price_path):
+                continue
+            product_id = _uuid(value(f"lines.{n}.product_id"))
+            unit = value(f"lines.{n}.unit")
+            hit = None
+            if sees and order is not None and product_id is not None and currency == order.currency:
+                hit = next(
+                    (
+                        ln
+                        for ln in order.lines
+                        if ln.product_id == product_id
+                        and ln.unit_cost is not None
+                        and (ln.supplier_id is None or ln.supplier_id == supplier)
+                        and (not isinstance(unit, str) or not unit or ln.unit == unit)
+                    ),
+                    None,
+                )
+            if hit is None or hit.unit_cost is None or order is None:
+                gaps.append(Gap(price_path, "no_cost_price"))
+                continue
+            product = offers.get(f"lines.{n}.product_id")
+            cost = hit.unit_cost
+            offers[price_path] = self._record_offer(
+                price_path,
+                str(cost),
+                "sales_order",
+                order.id,
+                copy.AI_DRAFTS["source_cost"].format(ref=order.ref),
+                f"{order.currency} {cost.normalize():f}",
+            )
+            if product is not None:
+                offers[price_path].confidence = product.confidence
+        return gaps
+
+    @staticmethod
+    def _quoted(
+        quotation: OrderFacts,
+        product_id: uuid.UUID,
+        unit: JsonValue,
+        currency: JsonValue,
+        buyer: uuid.UUID | None,
+    ) -> Decimal | None:
+        """The quotation line's price for this product and unit, when it is in the order's
+        currency and for the same buyer (a person's other currency or buyer wins)."""
+        if currency != quotation.currency:
+            return None
+        if buyer is not None and buyer != quotation.customer_id:
+            return None
+        same = [ln for ln in quotation.lines if ln.product_id == product_id]
+        if isinstance(unit, str) and unit:
+            same = [ln for ln in same if ln.unit == unit]
+        elif len(same) != 1:
+            return None
+        return same[0].unit_price if same else None
+
+    async def _prices(
+        self,
+        offers: dict[str, Offer],
+        current: dict[str, JsonValue] | None,
+        s: DbSession,
+        *,
+        quotation: OrderFacts | None = None,
+    ) -> list[Gap]:
+        """`unit_price` only from the price list that applies (never from the source). With
+        `quotation` (a sales order draft, #96) the quotation's own line price comes first and
+        only `unit_price` is offered (an order line has no price source)."""
+        order_kind = quotation is not None
         lines = sorted(
             {int(p.split(".")[1]) for p in offers if p.startswith("lines.")},
         )
@@ -695,6 +934,21 @@ class AIDraftService:
                 gaps.append(Gap(price_path, "no_list_price"))
                 continue
             unit = value(f"lines.{n}.unit")
+            if quotation is not None:
+                quoted = self._quoted(quotation, product_id, unit, currency, buyer)
+                if quoted is not None:
+                    product = offers.get(f"lines.{n}.product_id")
+                    offers[price_path] = self._record_offer(
+                        price_path,
+                        str(quoted),
+                        "quotation",
+                        quotation.id,
+                        copy.AI_DRAFTS["source_quotation"].format(ref=quotation.ref),
+                        f"{quotation.currency} {quoted.normalize():f}",
+                    )
+                    if product is not None:
+                        offers[price_path].confidence = product.confidence
+                    continue
             try:
                 found = await service.lookup(
                     PriceLookupQuery(
@@ -711,11 +965,13 @@ class AIDraftService:
             if found is None or found.match is None:
                 gaps.append(Gap(price_path, "no_list_price"))
                 continue
-            self._price_offers(offers, n, found.match)
+            self._price_offers(offers, n, found.match, with_source=not order_kind)
         return gaps
 
     @staticmethod
-    def _price_offers(offers: dict[str, Offer], n: int, match: PriceMatchRead) -> None:
+    def _price_offers(
+        offers: dict[str, Offer], n: int, match: PriceMatchRead, *, with_source: bool = True
+    ) -> None:
         product = offers.get(f"lines.{n}.product_id")
         conf = product.confidence if product else 1.0
         evidence = [
@@ -729,15 +985,19 @@ class AIDraftService:
             )
         ]
         price = match.unit_price_per_asked_unit or match.unit_price
-        for name, val, display in (
-            ("unit_price", str(price), f"{match.currency} {price.normalize():f}"),
-            (
-                "price_source",
-                PriceSource.PRICE_LIST.value,
-                copy.AI_DRAFTS["price_source_price_list"],
-            ),
-            ("price_source_ref", match.source_ref, None),
-        ):
+        rows: list[tuple[str, str, str | None]] = [
+            ("unit_price", str(price), f"{match.currency} {price.normalize():f}")
+        ]
+        if with_source:
+            rows += [
+                (
+                    "price_source",
+                    PriceSource.PRICE_LIST.value,
+                    copy.AI_DRAFTS["price_source_price_list"],
+                ),
+                ("price_source_ref", match.source_ref, None),
+            ]
+        for name, val, display in rows:
             path = f"lines.{n}.{name}"
             offers[path] = Offer(path, val, conf, list(evidence), display=display)
 

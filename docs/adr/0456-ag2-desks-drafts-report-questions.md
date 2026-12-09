@@ -145,6 +145,34 @@ kinds `quotation`, `party`, `contact`; #96 and #97 add kinds to `app/ai/drafts/k
    text, enquiries, documents with words), `ocr` or `vision`. `run.prompt_version` is the version
    of the task that ran.
 
+**Order kinds (#96).** `sales_order` (from a buyer's PO) and `purchase_order` (from a supplier's
+offer), validated by `SalesOrderCreate` / `PurchaseOrderCreate`:
+
+11. **Subjects.** `sales_order`: `quotation`, `party` (the buyer), `document`; `purchase_order`:
+    `sales_order`, `party` (the supplier), `document`; any other subject is 422
+    `draft_subject_unsupported`. `current.customer_id` / `current.supplier_id` are access-checked
+    like a quotation's customer. A subject alone is not a source: text, message or document is
+    still required.
+12. **Parties and terms from records** (`Resolver.ORDER_PARTIES`). `customer_id` from `current`,
+    else the quotation's, else the `party` subject; `supplier_id` from `current` or the `party`
+    subject (else `missing` `supplier_required`); `sales_order_id` from the `sales_order` subject.
+    With a quotation subject, `currency`, `incoterm`, `incoterm_place` and `payment_terms` are
+    offered from the quotation (`record` evidence) and the model's values for them are dropped.
+    Offers on filled paths are dropped before any resolver runs.
+13. **Sales order prices** (`Resolver.QUOTED_PRICE`). The quotation line with the same product
+    and unit (record evidence `quotation`), only when its currency is the one in force (the
+    person's, else the offered) and the buyer is the quotation's; else the price list lookup
+    (`unit_price` only: an order line has no price source); else `no_list_price`.
+14. **Purchase order prices** (`Resolver.COST_PRICE`). The subject sales order's line with the
+    same product (and unit when known) whose `unit_cost` is set and whose `supplier_id` is null or
+    the resolved supplier, only when the sales order's currency is the one in force and the
+    person did not pick another sales order; record evidence `sales_order`. Never from the
+    supplier's text. The cost is offered only to a caller who sees cost and supplier fields on
+    sales orders (`field_visible`, ADR 0145); otherwise `no_cost_price`.
+15. **New missing reasons** (append-only): `supplier_required`, `no_cost_price`. The golden set
+    gains 50 samples per kind (`FD-S-`, `FD-O-`), both gated; the run has no subjects, so ids
+    and prices are graded only for leaks.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
