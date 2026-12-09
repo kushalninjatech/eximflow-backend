@@ -50,11 +50,25 @@ class HolidayItem(BaseModel):
     override_id: uuid.UUID | None
 
 
+class HolidayOverrideItem(BaseModel):
+    """Every live override of the year, so a person can always find and undo one."""
+
+    override_id: uuid.UUID
+    day: dt.date
+    kind: HolidayOverrideKind
+    subdivision: str | None
+    reason: str
+    # False when it changes nothing: an `add` on a day the library already lists, a `remove` on
+    # a day that is no holiday, or a change for a subdivision this calendar does not use.
+    effective: bool
+
+
 class HolidayList(BaseModel):
     country: str
     year: int
     calendar_known: bool
     items: list[HolidayItem]
+    overrides: list[HolidayOverrideItem]
 
 
 class BusinessDay(BaseModel):

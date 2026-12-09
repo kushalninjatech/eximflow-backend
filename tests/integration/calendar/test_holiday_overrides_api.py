@@ -64,7 +64,9 @@ async def test_ac1_added_holiday_skipped(client: httpx.AsyncClient, ws: Workspac
     assert created.json()["archived_at"] is None
     got = await after(client, ws, "SA", "2027-03-09")
     assert got["calendar_known"] is True
-    assert got["date"] != "2027-03-10"
+    # The library already lists Eid for SA (9-12 March, estimated), so this request is 201 and
+    # the answer is the library's own; the override alone is proven below with the US.
+    assert got["date"] == "2027-03-15"
     # The library has no holiday on 2027-03-10 for the US: the override alone moves the answer.
     assert (await after(client, ws, "US", "2027-03-09"))["date"] == "2027-03-10"
     await add(client, ws)
@@ -114,10 +116,9 @@ async def test_ac4_duplicate_409_and_delete_archives(
     dup = await client.post(URL, json=body(kind="remove"), headers=ws.headers())
     assert dup.status_code == 409, dup.text
     assert dup.json()["details"]["code"] == "holiday_override_exists"
-    # another subdivision is another slot
-    assert (
-        await client.post(URL, json=body(subdivision="CA"), headers=ws.headers())
-    ).status_code == 201
+    # a region the pack uses is another slot
+    gb = await client.post(URL, json=body(country="GB", subdivision="ENG"), headers=ws.headers())
+    assert gb.status_code == 201, gb.text
 
     gone = await client.delete(f"{URL}/{first['id']}", headers=ws.headers())
     assert gone.status_code == 204
@@ -221,3 +222,61 @@ async def test_business_days_without_a_pack_calendar(
     # A real country with no calendar row: Saturday-Sunday only, and it says so.
     got = await after(client, ws, "NZ", "2027-03-12")  # a Friday
     assert got == {"date": "2027-03-15", "calendar_known": False}
+
+
+async def test_subdivision_is_stored_in_one_form(client: httpx.AsyncClient, ws: Workspace) -> None:
+    h = ws.headers()
+    first = await client.post(URL, json=body(country="GB", subdivision="eng"), headers=h)
+    assert first.status_code == 201, first.text
+    assert first.json()["subdivision"] == "GB-ENG"
+    again = await client.post(URL, json=body(country="GB", subdivision="GB-ENG"), headers=h)
+    assert again.status_code == 409, again.text
+    assert again.json()["details"]["code"] == "holiday_override_exists"
+    # a region the pack does not use, or one of another country: 422
+    for country, sub in (("US", "CA"), ("GB", "NIR"), ("GB", "US-ENG"), ("GB", "-")):
+        r = await client.post(URL, json=body(country=country, subdivision=sub), headers=h)
+        assert r.status_code == 422, (country, sub, r.text)
+        assert r.json()["details"]["code"] == "subdivision_unknown"
+
+
+async def test_list_shows_every_live_override(client: httpx.AsyncClient, ws: Workspace) -> None:
+    h = ws.headers()
+    wide = await add(client, ws, country="GB", day="2027-03-10", reason="Wide")
+    regional = await add(
+        client, ws, country="GB", subdivision="ENG", day="2027-03-10", reason="England"
+    )
+    on_holiday = await add(
+        client, ws, country="GB", day="2027-03-29", reason="Redundant"
+    )  # Easter Monday
+    no_holiday = await add(
+        client, ws, country="GB", day="2027-04-05", kind="remove", reason="Nothing"
+    )
+    real = await add(
+        client, ws, country="GB", day="2027-03-26", kind="remove", reason="Open"
+    )  # Good Friday
+    r = await client.get(URL, params={"country": "GB", "year": 2027}, headers=h)
+    data = r.json()
+    effective = {o["override_id"]: o["effective"] for o in data["overrides"]}
+    assert effective == {
+        wide["id"]: True,
+        regional["id"]: True,
+        on_holiday["id"]: False,
+        no_holiday["id"]: False,
+        real["id"]: True,
+    }
+    # both overrides of the same day show in the calendar view
+    march10 = [i for i in data["items"] if i["day"] == "2027-03-10"]
+    assert sorted(i["override_id"] for i in march10) == sorted([wide["id"], regional["id"]])
+    # every one of them can be undone
+    for oid in effective:
+        assert (await client.delete(f"{URL}/{oid}", headers=h)).status_code == 204
+    again = await client.get(URL, params={"country": "GB", "year": 2027}, headers=h)
+    assert again.json()["overrides"] == []
+
+
+async def test_business_days_contract_example(client: httpx.AsyncClient, ws: Workspace) -> None:
+    # Thanksgiving (26 Nov 2026) is skipped: 10 business days after Fri 20 Nov is Mon 7 Dec.
+    assert await after(client, ws, "US", "2026-11-20", 10) == {
+        "date": "2026-12-07",
+        "calendar_known": True,
+    }

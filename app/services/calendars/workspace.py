@@ -32,13 +32,18 @@ class OverrideSource(Protocol):
     async def live_for(self, country: str) -> Sequence[OverrideRow]: ...
 
 
+def subdivision_suffix(subdivision: str) -> str:
+    """`GB-NIR` and `NIR` both give `NIR`."""
+    return subdivision.rsplit("-", 1)[-1]
+
+
 def applies(subdivision: str | None, calendar: CountryCalendar) -> bool:
     """A country-wide override (no subdivision) always applies; a subdivision one only to the
-    calendar of that subdivision (matched as `NIR` or `GB-NIR`)."""
+    calendar of that subdivision (stored as `GB-NIR`; `NIR` is read the same)."""
     if subdivision is None:
         return True
     own = calendar.holiday_subdivision
-    return own is not None and subdivision in (own, f"{calendar.country}-{own}")
+    return own is not None and subdivision_suffix(subdivision) == own
 
 
 def apply_overrides(base: CountryCalendar, rows: Sequence[OverrideRow]) -> CountryCalendar:

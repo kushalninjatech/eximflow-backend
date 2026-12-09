@@ -5,14 +5,18 @@ uses for every deadline."""
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
+
+from sqlalchemy.exc import IntegrityError
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.tenancy import TenantContext
 from app.models.calendar import HolidayOverride, HolidayOverrideKind
+from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.calendar import HolidayOverrideRepository
 from app.schemas.calendar import (
@@ -20,10 +24,11 @@ from app.schemas.calendar import (
     HolidayItem,
     HolidayList,
     HolidayOverrideCreate,
+    HolidayOverrideItem,
     HolidayOverrideRead,
 )
 from app.services.calendars import calendar_for
-from app.services.calendars.workspace import WorkspaceCalendars, applies
+from app.services.calendars.workspace import WorkspaceCalendars, applies, subdivision_suffix
 from app.validators.iso import is_country
 
 SUBJECT = "holiday_override"
@@ -38,6 +43,28 @@ def _clean_country(country: str) -> str:
             details={"code": "country_unknown"},
         )
     return code
+
+
+def _canonical_subdivision(country: str, subdivision: str | None) -> str | None:
+    """One stored form, `GB-NIR`, so the unique slot cannot be sidestepped with `NIR`. Only a
+    region the country's pack calendar uses is accepted: any other would never apply."""
+    if subdivision is None:
+        return None
+    raw = subdivision.strip().upper()
+    prefix, _, suffix = raw.rpartition("-")
+    known = {
+        subdivision_suffix(c.holiday_subdivision)
+        for c in get_pack(country).calendar
+        if c.holiday_subdivision
+    }
+    if (prefix and prefix != country) or not suffix or suffix not in known:
+        raise UnprocessableError(
+            copy.HOLIDAY_OVERRIDES["subdivision_unknown"].format(
+                country=country, subdivision=subdivision
+            ),
+            details={"code": "subdivision_unknown"},
+        )
+    return f"{country}-{suffix}"
 
 
 class HolidayOverrideService:
@@ -55,26 +82,36 @@ class HolidayOverrideService:
 
     async def create(self, data: HolidayOverrideCreate) -> HolidayOverrideRead:
         country = _clean_country(data.country)
-        if await self._overrides.find_live(country, data.subdivision, data.day) is not None:
-            raise ConflictError(
-                copy.HOLIDAY_OVERRIDES["exists"].format(day=data.day.isoformat(), country=country),
-                details={"code": "holiday_override_exists"},
-            )
-        row = await self._overrides.add(
-            HolidayOverride(
-                tenant_id=self._ctx.tenant_id,
-                country=country,
-                subdivision=data.subdivision,
-                day=data.day,
-                kind=data.kind.value,
-                reason=data.reason,
-                created_by=self._ctx.actor_id,
-                updated_by=self._ctx.actor_id,
-            )
+        subdivision = _canonical_subdivision(country, data.subdivision)
+        exists = ConflictError(
+            copy.HOLIDAY_OVERRIDES["exists"].format(day=data.day.isoformat(), country=country),
+            details={"code": "holiday_override_exists"},
         )
+        if await self._overrides.find_live(country, subdivision, data.day) is not None:
+            raise exists
+        try:
+            row = await self._overrides.add(self._new(country, subdivision, data))
+        except IntegrityError as error:  # two requests raced for the same slot
+            if "uq_holiday_overrides_live" not in str(error.orig):
+                raise
+            raise exists from error
         key = "added" if data.kind is HolidayOverrideKind.ADD else "removed"
         await self._log(row, AuditAction.CREATE, key, "created")
         return HolidayOverrideRead.model_validate(row)
+
+    def _new(
+        self, country: str, subdivision: str | None, data: HolidayOverrideCreate
+    ) -> HolidayOverride:
+        return HolidayOverride(
+            tenant_id=self._ctx.tenant_id,
+            country=country,
+            subdivision=subdivision,
+            day=data.day,
+            kind=data.kind.value,
+            reason=data.reason,
+            created_by=self._ctx.actor_id,
+            updated_by=self._ctx.actor_id,
+        )
 
     async def archive(self, override_id: uuid.UUID) -> None:
         row = await self._overrides.get_live(override_id, lock=True)
@@ -89,40 +126,58 @@ class HolidayOverrideService:
         code = _clean_country(country)
         first, last = date(year, 1, 1), date(year, 12, 31)
         base = calendar_for(code, first)
-        rows = [
-            r
-            for r in await self._overrides.live_for(code, start=first, end=last)
-            if applies(r.subdivision, base)
-        ]
-        by_day = {r.day: r for r in rows}
+        live = await self._overrides.live_for(code, start=first, end=last)
+        mine: dict[date, list[HolidayOverride]] = defaultdict(list)
+        for r in live:
+            if applies(r.subdivision, base):
+                mine[r.day].append(r)
         items: list[HolidayItem] = []
         day = first
         while day <= last:
             name = base.holiday_name(day)
-            override = by_day.get(day)
+            here = mine.get(day, [])
+            removal = next((r for r in here if r.kind == HolidayOverrideKind.REMOVE), None)
             if name is not None:
-                removed = override is not None and override.kind == HolidayOverrideKind.REMOVE
                 items.append(
                     HolidayItem(
                         day=day,
                         name=name,
-                        source="workspace" if removed else "library",
-                        kind=HolidayOverrideKind.REMOVE if removed else None,
-                        override_id=override.id if removed and override else None,
+                        source="workspace" if removal else "library",
+                        kind=HolidayOverrideKind.REMOVE if removal else None,
+                        override_id=removal.id if removal else None,
                     )
                 )
-            if override is not None and override.kind == HolidayOverrideKind.ADD:
-                items.append(
-                    HolidayItem(
-                        day=day,
-                        name=override.reason,
-                        source="workspace",
-                        kind=HolidayOverrideKind.ADD,
-                        override_id=override.id,
-                    )
+            items.extend(
+                HolidayItem(
+                    day=day,
+                    name=r.reason,
+                    source="workspace",
+                    kind=HolidayOverrideKind.ADD,
+                    override_id=r.id,
                 )
+                for r in here
+                if r.kind == HolidayOverrideKind.ADD
+            )
             day += timedelta(days=1)
-        return HolidayList(country=code, year=year, calendar_known=base.calendar_known, items=items)
+        overrides = [
+            HolidayOverrideItem(
+                override_id=r.id,
+                day=r.day,
+                kind=HolidayOverrideKind(r.kind),
+                subdivision=r.subdivision,
+                reason=r.reason,
+                effective=applies(r.subdivision, base)
+                and (base.holiday_name(r.day) is None) == (r.kind == HolidayOverrideKind.ADD),
+            )
+            for r in live
+        ]
+        return HolidayList(
+            country=code,
+            year=year,
+            calendar_known=base.calendar_known,
+            items=items,
+            overrides=overrides,
+        )
 
     async def business_days(self, country: str, start: date, days: int) -> BusinessDay:
         code = _clean_country(country)
