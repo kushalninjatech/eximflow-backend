@@ -66,6 +66,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         )
     except Exception:  # noqa: BLE001
         log.warning("vector_collections_not_ensured")
+    # --- #168 platform operators: warn when a workspace carries the staff organisation's id
+    # (its tokens are refused on /api/v1 anyway). A database that isn't up yet is /readyz's job.
+    from app.db.session import SessionFactory
+    from app.services.platform_ops_service import staff_org_workspace
+
+    try:
+        await staff_org_workspace(SessionFactory, settings)
+    except Exception:  # noqa: BLE001
+        log.warning("staff_org_workspace_not_checked")
+    # --- end #168
     log.info("startup", cell_id=settings.cell_id, app_env=settings.app_env.value)
     try:
         yield
@@ -218,6 +228,12 @@ def create_app() -> FastAPI:
     app.add_middleware(LanguageMiddleware)
     # --- end #338
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    # --- #168 platform operators: `/ops/v1` at the app root, behind its router-level operator
+    # guard (ADR 0269).
+    from app.api.ops.v1.router import ops_router
+
+    app.include_router(ops_router, prefix="/ops/v1")
+    # --- end #168
     install_openapi(app)
 
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor

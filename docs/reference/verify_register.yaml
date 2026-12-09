@@ -3826,6 +3826,19 @@ items:
     anchors:
       - {path: docs/adr/0397-*.md, text: "the waiver period and refusal-notice"}
   # --- end #350
+  # --- #168 platform operators
+  - id: ENG-CLERK-STRICT-MFA-WINDOW
+    country: global
+    topic: Clerk `strict_mfa` reverification window for platform operators
+    assumed: Clerk's `strict_mfa` reverification preset accepts a second factor verified within the last 10 minutes, so `/ops/v1` treats an `fva` second-factor age of at most `OPS_STEP_UP_MAX_AGE_MINUTES` (default 10) as a recent step-up; a token with `amr` only (no age) is not recent.
+    used_in: The `/ops/v1` operator guard (ADR 0269); staff re-verify in the operator console when refused with `step_up_required`.
+    why: A longer real window would make the console ask for re-verification too often; a shorter one would let an older second factor through.
+    source: Clerk reverification docs (`strict_mfa` preset) and session token `fva` claim docs.
+    expert: engineer
+    anchors:
+      - {path: app/core/config.py, text: "the preset's window is 10 minutes"}
+      - {path: docs/adr/0269-*.md, text: "the `strict_mfa` window"}
+  # --- end #168
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

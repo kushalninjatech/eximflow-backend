@@ -27,6 +27,7 @@ from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.localization import use_member_language
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import STAFF_ORG_NOT_A_WORKSPACE_CODE
 from app.core.tenancy import TenantContext
 from app.db.entities import EntityForbiddenError
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
@@ -38,6 +39,7 @@ from app.repositories.platform_access import CustomRoleRepository
 from app.repositories.screening import SignupScreeningRepository
 from app.schemas.auth import CurrentUser
 from app.services.clerk_sync_service import ensure_membership, ensure_user, full_name
+from app.services.platform_ops_service import staff_org_id
 
 log = get_logger("auth")
 
@@ -173,6 +175,15 @@ class AuthService:
         if not principal.org_external_id:
             raise PermissionDeniedError("Choose a workspace to continue.")
         org = principal.org_external_id
+        # --- #168 platform operators: a staff-organisation token is never a workspace member,
+        # even if a tenant somehow carries the staff organisation's id (ADR 0269).
+        if org == staff_org_id(get_settings()):
+            log.warning("staff_org_token_on_tenant_api", org=org)
+            raise PermissionDeniedError(
+                copy.OPS["staff_org_not_a_workspace"],
+                details={"code": STAFF_ORG_NOT_A_WORKSPACE_CODE},
+            )
+        # --- end #168
 
         async with system_session(self._sessions) as s:
             identity = await AuthIdentityRepository(s).find(principal.provider, principal.subject)

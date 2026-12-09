@@ -99,8 +99,26 @@ class ClerkSyncService:
         # Must equal the `Principal.provider` our token verifier reports for Clerk tokens.
         self._provider = settings.auth_provider
         self._cell = settings.cell_id
+        # --- #168 platform operators: the staff organisation is never a workspace (ADR 0269).
+        self._staff_org = (settings.ops_staff_org_id or "").strip() or None
+        # --- end #168
 
     async def handle(self, event_type: str, data: Mapping[str, Any]) -> bool:
+        # --- #168 platform operators: organisation and membership events of the EximFlow staff
+        # organisation create no tenant or membership (its tokens stay off `/api/v1`); user
+        # events still sync, so operators have a user and an identity (ADR 0269).
+        if self._staff_org is not None and event_type.startswith(
+            ("organization.", "organizationMembership.")
+        ):
+            org = (
+                data.get("organization")
+                if event_type.startswith("organizationMembership.")
+                else data
+            )
+            if isinstance(org, Mapping) and _s(org.get("id"), 255) == self._staff_org:
+                log.info("clerk_sync_staff_org_ignored", event_type=event_type)
+                return False
+        # --- end #168
         match event_type:
             case "organization.created" | "organization.updated":
                 return await self._organization(data) is not None

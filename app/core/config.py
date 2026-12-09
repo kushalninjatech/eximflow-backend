@@ -529,6 +529,14 @@ class Settings(BaseSettings):
     signing_certificate_max_bytes: int = Field(default=256 * 1024, ge=1024)
     # --- end #331
 
+    # --- #168 platform operators (ADR 0269): the Clerk organisation id of the EximFlow staff
+    # organisation; unset or blank closes `/ops/v1` (every caller gets 403 `operator_only`).
+    ops_staff_org_id: str | None = None
+    # A second factor verified at most this many minutes ago counts as a recent step-up (Clerk's
+    # `strict_mfa` reverification preset). TODO(verify): the preset's window is 10 minutes.
+    ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
+    # --- end #168
+
 
 class DcsaCarrierSettings(BaseModel):
     """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).

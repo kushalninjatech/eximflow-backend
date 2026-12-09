@@ -38,6 +38,11 @@ class SignupScreeningRepository(BaseRepository[SignupScreening]):
         return list((await self.db.execute(stmt)).scalars())
 
     async def live_tenants(self) -> list[Tenant]:
-        """Every workspace that isn't deleted, for the daily re-screen (global table)."""
-        stmt = select(Tenant).where(Tenant.status != TenantStatus.DELETED.value).order_by(Tenant.id)
+        """Every workspace that isn't deleted, for the daily re-screen (global table). Never the
+        platform system workspace (#168, ADR 0269): it is EximFlow's own and is never flagged."""
+        stmt = (
+            select(Tenant)
+            .where(Tenant.status != TenantStatus.DELETED.value, Tenant.is_platform.is_(False))
+            .order_by(Tenant.id)
+        )
         return list((await self.db.execute(stmt)).scalars())

@@ -96,6 +96,8 @@ def error_statuses(route: APIRoute | RouteContext, *, multipart: bool) -> list[s
         codes.add("401")
     if authed:
         codes.add("403")
+    if "ops" in tags:  # --- #168 platform operators: the `/ops/v1` operator guard (ADR 0269)
+        codes.update({"401", "403"})
     if path_params:
         codes.add("404")
     if methods & WRITE_METHODS:
