@@ -19,13 +19,13 @@ they belong to). Base path `/books/v3`; every call carries `?organization_id=<id
   https://accounts.zoho.com/oauth/serverinfo, accessed 2026-12-10): accounts.zoho.com, .eu, .in,
   .com.au, .jp, .sa, .ae and accounts.zohocloud.ca (Canada).
 - Contacts, https://www.zoho.com/books/api/v3/contacts/ (accessed 2026-12-10): `POST /contacts`,
-  `PUT /contacts/{contact_id}`, `GET /contacts` (filter `contact_name`).
+  `PUT /contacts/{contact_id}`, `GET /contacts` (filter `contact_name`), `GET /contacts/{id}`.
 - Invoices, https://www.zoho.com/books/api/v3/invoices/ (accessed 2026-12-10): `POST /invoices`
   (query `ignore_auto_number_generation`; body `customer_id`, `currency_id`, `invoice_number`,
   `reference_number`, `date`, `due_date`, `is_inclusive_tax`, `exchange_rate`, `line_items[]` with
   `item_id`, `name`, `description`, `rate`, `quantity`, `unit`, `tax_id`), `GET /invoices` (filters
   `invoice_number`, `reference_number`), `GET /invoices/{id}`, `POST /invoices/{id}/status/sent`,
-  `POST /invoices/{id}/status/void`.
+  `POST /invoices/{id}/status/void`, `DELETE /invoices/{id}` (clean-up of a draft we just made).
 - Credit notes, https://www.zoho.com/books/api/v3/credit-notes/ (accessed 2026-12-10):
   `POST /creditnotes` (body `customer_id`, `date`, `creditnote_number`, `reference_number`,
   `currency_id`, `exchange_rate`, `is_inclusive_tax`, `line_items[]` with `item_id`, `account_id`,
@@ -61,7 +61,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Final, cast
+from typing import Any, Final, NoReturn, cast
 
 import httpx
 
@@ -69,6 +69,7 @@ from app.clients.accounting.base import (
     AccountingAuthError,
     AccountingContact,
     AccountingCreditNote,
+    AccountingError,
     AccountingInvoice,
     AccountingLine,
     AccountingPayment,
@@ -178,8 +179,17 @@ class ZohoCredentials:
 CredentialsCallback = Callable[[ConnectionRef, str], Awaitable[None]]
 
 
-def _num(value: Decimal) -> float:
-    return float(value)
+def _dumps(value: Any) -> str:
+    """JSON with money as exact decimal numbers (never floats): `Decimal("0.30")` -> `0.30`."""
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise AccountingValidationError("An amount is not a finite number.")
+        return format(value, "f")
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{json.dumps(str(k))}:{_dumps(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list | tuple):
+        return "[" + ",".join(_dumps(v) for v in value) + "]"
+    return json.dumps(value)
 
 
 def _cents(value: Decimal) -> Decimal:
@@ -224,6 +234,9 @@ class ZohoBooksProvider:
         self._cache: dict[uuid.UUID, ZohoCredentials] = {}
         self._locks: dict[uuid.UUID, asyncio.Lock] = {}
         self._currencies: dict[str, dict[str, str]] = {}
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     # ------------------------------------------------------------------ credentials and tokens
 
@@ -320,7 +333,7 @@ class ZohoBooksProvider:
     ) -> dict[str, Any]:
         creds = await self._fresh(conn)
         query = {**(params or {}), "organization_id": self._org(conn, creds)}
-        content = json.dumps(body).encode() if body is not None else None
+        content = _dumps(body).encode() if body is not None else None
         resp: httpx.Response | None = None
         for attempt in (0, 1):
             headers = {"Authorization": f"Zoho-oauthtoken {creds.access_token}"}
@@ -369,7 +382,8 @@ class ZohoBooksProvider:
         creds = self._credentials(conn)
         scope = f"{creds.data_centre}:{self._org(conn, creds)}"
         table = self._currencies.get(scope)
-        if table is None:
+        found = table.get(code.upper()) if table is not None else None
+        if found is None:  # not cached, or a currency added in Zoho since: read the list again
             rows = await self._list(conn, "/settings/currencies", "currencies")
             table = {
                 str(r["currency_code"]).upper(): str(r["currency_id"])
@@ -377,7 +391,7 @@ class ZohoBooksProvider:
                 if r.get("currency_code") and r.get("currency_id")
             }
             self._currencies[scope] = table
-        found = table.get(code.upper())
+            found = table.get(code.upper())
         if found is None:
             raise AccountingValidationError(
                 f"Currency {code} is not enabled in Zoho Books; add it under Settings, Currencies."
@@ -388,8 +402,8 @@ class ZohoBooksProvider:
         out: dict[str, Any] = {
             "name": line.description[:100] or "Item",
             "description": line.description,
-            "rate": _num(line.unit_price),
-            "quantity": _num(line.quantity),
+            "rate": line.unit_price,
+            "quantity": line.quantity,
             "unit": line.unit,
             "tax_id": line.tax_ref,
         }
@@ -410,6 +424,7 @@ class ZohoBooksProvider:
             "contact_type": "customer",
             "customer_sub_type": "business",
         }
+        marker = f"EximFlow ref: {contact.local_id}"
         notes: list[str] = []
         for kind, value in contact.tax_ids:
             key = kind.strip().lower()
@@ -421,8 +436,7 @@ class ZohoBooksProvider:
                 body["vat_reg_no"] = value
             else:
                 notes.append(f"{kind}: {value}")
-        if notes:
-            body["notes"] = "Tax ids: " + "; ".join(notes)
+        body["notes"] = marker + ("\nTax ids: " + "; ".join(notes) if notes else "")
         if contact.currency:
             body["currency_id"] = await self._currency_id(conn, contact.currency)
         if contact.email:
@@ -443,8 +457,9 @@ class ZohoBooksProvider:
             got = _as_dict(data.get("contact"))
             return ExternalRef(ExternalKind.CONTACT, str(got.get("contact_id") or eid))
         wanted = str(body["contact_name"])
-        # Zoho refuses a second contact with the same name, so a retry (or a contact made by
-        # hand) is reused rather than created again.
+        # Zoho refuses a second contact with the same name, so a retry is found by name and
+        # reused only when it carries our marker; a contact someone made by hand is never taken
+        # over (it could be a different customer).
         for row in _as_list(
             (
                 await self._call(
@@ -457,6 +472,14 @@ class ZohoBooksProvider:
         ):
             if str(row.get("contact_name", "")).strip().lower() == wanted.strip().lower():
                 cid = str(row["contact_id"])
+                detail = _as_dict(
+                    (await self._call(conn, "GET", f"/contacts/{cid}")).get("contact")
+                )
+                if marker not in str(detail.get("notes") or ""):
+                    raise AccountingValidationError(
+                        f"A Zoho Books contact named {wanted} already exists; link it to the "
+                        "EximFlow customer instead."
+                    )
                 await self._call(conn, "PUT", f"/contacts/{cid}", body=body)
                 return ExternalRef(ExternalKind.CONTACT, cid)
         data = await self._call(conn, "POST", "/contacts", body=body)
@@ -478,6 +501,29 @@ class ZohoBooksProvider:
             if str(row.get(field_, "")) == number:
                 return row
         return None
+
+    @staticmethod
+    async def _unfinished(
+        exc: AccountingError,
+        *,
+        created: bool,
+        what: str,
+        cleanup: Callable[[], Awaitable[Any]],
+    ) -> NoReturn:
+        """A document is in Zoho Books but could not be finished. Never report it as refused (the
+        sender would treat it as certainly not in the books): remove what we just made and then
+        refuse, or, when that fails or the document was not ours to remove, say it may be there."""
+        if created:
+            try:
+                await cleanup()
+            except AccountingError as cleanup_error:
+                raise ZohoUnavailableError(
+                    f"{what} may be in Zoho Books and could not be removed ({exc}); check it"
+                ) from cleanup_error
+            raise exc
+        raise ZohoUnavailableError(
+            f"{what} is in Zoho Books but cannot be finished: {exc}"
+        ) from exc
 
     @staticmethod
     def _check_total(kind: str, row: dict[str, Any], total: Decimal) -> None:
@@ -506,6 +552,7 @@ class ZohoBooksProvider:
             "invoice_number",
             invoice.number,
         )
+        created = row is None
         if row is None:
             body: dict[str, Any] = {
                 "customer_id": invoice.contact.external_id,
@@ -518,7 +565,7 @@ class ZohoBooksProvider:
                 "line_items": [self._line(x, with_account=True) for x in invoice.lines],
             }
             if invoice.exchange_rate is not None:
-                body["exchange_rate"] = _num(invoice.exchange_rate)
+                body["exchange_rate"] = invoice.exchange_rate
             if invoice.reference:
                 body["notes"] = f"Reference: {invoice.reference}"
             data = await self._call(
@@ -529,11 +576,19 @@ class ZohoBooksProvider:
                 body=body,
             )
             row = _as_dict(data.get("invoice"))
-        self._check_total("invoice", row, invoice.total)
         invoice_id = str(row["invoice_id"])
-        if str(row.get("status", "")) == "draft":
-            # An API-made invoice is a draft; only a sent one is in the ledger and can be voided.
-            await self._call(conn, "POST", f"/invoices/{invoice_id}/status/sent")
+        try:
+            self._check_total("invoice", row, invoice.total)
+            if str(row.get("status", "")) == "draft":
+                # An API-made invoice is a draft; only a sent one is in the ledger and can be voided.
+                await self._call(conn, "POST", f"/invoices/{invoice_id}/status/sent")
+        except (AccountingValidationError, AccountingAuthError) as exc:
+            await self._unfinished(
+                exc,
+                created=created,
+                what=f"invoice {invoice.number}",
+                cleanup=lambda: self._call(conn, "DELETE", f"/invoices/{invoice_id}"),
+            )
         return ExternalRef(
             ExternalKind.INVOICE, invoice_id, str(row.get("invoice_number") or invoice.number)
         )
@@ -551,6 +606,7 @@ class ZohoBooksProvider:
             "creditnote_number",
             note.number,
         )
+        created = row is None
         if row is None:
             body: dict[str, Any] = {
                 "customer_id": note.contact.external_id,
@@ -565,7 +621,7 @@ class ZohoBooksProvider:
                 "line_items": [self._line(x, with_account=True) for x in note.lines],
             }
             if note.exchange_rate is not None:
-                body["exchange_rate"] = _num(note.exchange_rate)
+                body["exchange_rate"] = note.exchange_rate
             data = await self._call(
                 conn,
                 "POST",
@@ -574,22 +630,30 @@ class ZohoBooksProvider:
                 body=body,
             )
             row = _as_dict(data.get("creditnote"))
-        self._check_total("credit note", row, note.total)
         note_id = str(row["creditnote_id"])
-        balance = Decimal(str(row.get("balance", note.total)))
-        if balance > 0:
-            await self._call(
-                conn,
-                "POST",
-                f"/creditnotes/{note_id}/invoices",
-                body={
-                    "invoices": [
-                        {
-                            "invoice_id": note.applies_to.external_id,
-                            "amount_applied": _num(min(balance, note.total)),
-                        }
-                    ]
-                },
+        try:
+            self._check_total("credit note", row, note.total)
+            balance = Decimal(str(row.get("balance", note.total)))
+            if balance > 0:
+                await self._call(
+                    conn,
+                    "POST",
+                    f"/creditnotes/{note_id}/invoices",
+                    body={
+                        "invoices": [
+                            {
+                                "invoice_id": note.applies_to.external_id,
+                                "amount_applied": min(balance, note.total),
+                            }
+                        ]
+                    },
+                )
+        except (AccountingValidationError, AccountingAuthError) as exc:
+            await self._unfinished(
+                exc,
+                created=created,
+                what=f"credit note {note.number}",
+                cleanup=lambda: self._call(conn, "POST", f"/creditnotes/{note_id}/status/void"),
             )
         return ExternalRef(
             ExternalKind.CREDIT_NOTE, note_id, str(row.get("creditnote_number") or note.number)
@@ -600,6 +664,13 @@ class ZohoBooksProvider:
     async def record_payment(self, conn: ConnectionRef, payment: AccountingPayment) -> ExternalRef:
         # Our own unique reference, never the bank's: two payments may share a bank reference and
         # one must not swallow the other.
+        if payment.bank_charges > 0 or payment.bank_charges_account_ref:
+            # TODO(verify): whether Zoho's `amount` is gross or net of `bank_charges`, in which
+            # currency the charges are, and how to choose their account; until then refuse rather
+            # than risk booking the charges twice.
+            raise AccountingValidationError(
+                "Payments with bank charges can't be sent to Zoho Books yet."
+            )
         reference = f"EXF-{payment.local_id}"
         invoice = _as_dict(
             (await self._call(conn, "GET", f"/invoices/{payment.invoice.external_id}")).get(
@@ -623,7 +694,7 @@ class ZohoBooksProvider:
             body: dict[str, Any] = {
                 "customer_id": customer_id,
                 "payment_mode": "banktransfer",
-                "amount": _num(payment.amount),
+                "amount": payment.amount,
                 "date": payment.paid_on.isoformat(),
                 "reference_number": reference,
                 "description": f"Payment received{' (' + payment.reference + ')' if payment.reference else ''}",
@@ -631,17 +702,12 @@ class ZohoBooksProvider:
                 "invoices": [
                     {
                         "invoice_id": payment.invoice.external_id,
-                        "amount_applied": _num(payment.amount),
+                        "amount_applied": payment.amount,
                     }
                 ],
             }
             if payment.exchange_rate is not None:
-                body["exchange_rate"] = _num(payment.exchange_rate)
-            if payment.bank_charges > 0:
-                # TODO(verify): Zoho takes no account for bank charges (it posts them to its own
-                # bank-charges account) and does not say whether the amount is in the invoice or
-                # the base currency; `bank_charges_account_ref` is not sent.
-                body["bank_charges"] = _num(payment.bank_charges)
+                body["exchange_rate"] = payment.exchange_rate
             data = await self._call(conn, "POST", "/customerpayments", body=body)
             found = _as_dict(data.get("payment"))
         return ExternalRef(ExternalKind.PAYMENT, str(found["payment_id"]), reference)
@@ -649,14 +715,21 @@ class ZohoBooksProvider:
     # ------------------------------------------------------------------------------------- void
 
     async def void_document(self, conn: ConnectionRef, ref: ExternalRef, reason: str) -> None:
-        # Zoho's void calls take no reason; it is kept on our side (the sync item's log).
+        # Zoho's void calls take no reason; it is kept on our side (the sync item's log). A
+        # document that is gone counts as void.
         if ref.kind == ExternalKind.INVOICE:
-            current = await self._call(conn, "GET", f"/invoices/{ref.external_id}")
+            try:
+                current = await self._call(conn, "GET", f"/invoices/{ref.external_id}")
+            except ZohoNotFoundError:
+                return  # nothing there to void
             if _as_dict(current.get("invoice")).get("status") == "void":
                 return
             await self._call(conn, "POST", f"/invoices/{ref.external_id}/status/void")
         elif ref.kind == ExternalKind.CREDIT_NOTE:
-            current = await self._call(conn, "GET", f"/creditnotes/{ref.external_id}")
+            try:
+                current = await self._call(conn, "GET", f"/creditnotes/{ref.external_id}")
+            except ZohoNotFoundError:
+                return
             if _as_dict(current.get("creditnote")).get("status") == "void":
                 return
             await self._call(conn, "POST", f"/creditnotes/{ref.external_id}/status/void")
@@ -747,7 +820,9 @@ def _check(resp: httpx.Response) -> dict[str, Any]:
         raise AccountingAuthError(
             f"Zoho Books denied access{': ' + message if message else ''}; reconnect it."
         )
-    if status == 404:
+    # TODO(verify): that a missing record is always HTTP 404; the Zoho error table also lists
+    # code 1002 ("does not exist") and some modules may answer it with a 400.
+    if status == 404 or code == 1002:
         raise ZohoNotFoundError(message or "Zoho Books has no such record.")
     if status >= 400 or (code not in (None, 0)):
         raise AccountingValidationError(message or f"Zoho Books refused the request ({status}).")

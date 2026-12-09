@@ -186,13 +186,6 @@ async def test_ac2_invoice_and_retry_lookup() -> None:
     assert z2.calls("GET", "/invoices")[0].url.params["reference_number"] == "EXP-INV-0098"
 
 
-async def test_invoice_total_mismatch_is_refused() -> None:
-    z = Zoho()
-    invoice_routes(z, existing=True)
-    with pytest.raises(AccountingValidationError, match="not 999"):
-        await provider(z).create_invoice(conn(), invoice(total=Decimal("999")))
-
-
 @pytest.mark.parametrize(
     ("dc", "api", "accounts"),
     [
@@ -329,20 +322,36 @@ async def test_upsert_contact_create_reuse_and_update() -> None:
     # retry: found by name, updated, not created again
     z2 = Zoho()
     z2.on("GET", "/settings/currencies", fx("currencies"))
+    assert f"EximFlow ref: {contact.local_id}" in body["notes"]
+    listed = httpx.Response(
+        200,
+        json={
+            "code": 0,
+            "contacts": [{"contact_id": "55", "contact_name": "synthetic imports llc"}],
+        },
+    )
+    z2.on("GET", "/contacts", listed)
     z2.on(
         "GET",
-        "/contacts",
+        "/contacts/55",
         httpx.Response(
-            200,
-            json={
-                "code": 0,
-                "contacts": [{"contact_id": "55", "contact_name": "synthetic imports llc"}],
-            },
+            200, json={"code": 0, "contact": {"notes": f"EximFlow ref: {contact.local_id}"}}
         ),
     )
     z2.on("PUT", "/contacts/55", fx("contact_created"))
     assert (await provider(z2).upsert_contact(conn(), contact)).external_id == "55"
     assert z2.calls("POST", "/contacts") == []
+    # a same-name contact without our marker is never taken over
+    z4 = Zoho()
+    z4.on("GET", "/settings/currencies", fx("currencies"))
+    z4.on("GET", "/contacts", listed)
+    z4.on(
+        "GET", "/contacts/55", httpx.Response(200, json={"code": 0, "contact": {"notes": "mine"}})
+    )
+    with pytest.raises(AccountingValidationError, match="already exists"):
+        await provider(z4).upsert_contact(conn(), contact)
+    assert z4.calls("PUT", "/contacts/55") == []
+    assert z4.calls("POST", "/contacts") == []
     # explicit update
     z3 = Zoho()
     z3.on("GET", "/settings/currencies", fx("currencies"))
@@ -417,8 +426,6 @@ async def test_record_payment() -> None:
         exchange_rate=Decimal("83.40"),
         amount=Decimal("1180.00"),
         deposit_account_ref="982000000000401",
-        bank_charges=Decimal("20"),
-        bank_charges_account_ref="982000000000402",
         reference="UTR-123",
     )
     z = Zoho()
@@ -434,7 +441,7 @@ async def test_record_payment() -> None:
     assert body["reference_number"] == f"EXF-{local}"
     assert body["invoices"] == [{"invoice_id": "982000000123456", "amount_applied": 1180.0}]
     assert body["account_id"] == "982000000000401"
-    assert body["bank_charges"] == 20.0
+    assert "bank_charges" not in body
     assert body["exchange_rate"] == 83.4
     assert "UTR-123" in body["description"]
     # retry: found by our reference, not created again
@@ -542,3 +549,197 @@ def test_factory_builds_zoho_and_needs_client_settings() -> None:
     got = build_accounting_provider(ready, AccountingProviderKey.ZOHO_BOOKS)
     assert isinstance(got, ZohoBooksProvider)
     assert got.name is AccountingProviderKey.ZOHO_BOOKS
+
+
+def _payment(**kw: Any) -> AccountingPayment:
+    base: dict[str, Any] = {
+        "local_id": uuid.uuid4(),
+        "invoice": ExternalRef(ExternalKind.INVOICE, "982000000123456", "EXP-INV-0098"),
+        "paid_on": date(2026, 12, 8),
+        "currency": "USD",
+        "base_currency": "INR",
+        "exchange_rate": None,
+        "amount": Decimal("1180.00"),
+        "deposit_account_ref": "982000000000401",
+    }
+    return AccountingPayment(**{**base, **kw})
+
+
+async def test_payment_with_bank_charges_is_refused_before_any_call() -> None:
+    z = Zoho()
+    for kw in (
+        {"bank_charges": Decimal("20")},
+        {"bank_charges_account_ref": "982000000000402"},
+    ):
+        with pytest.raises(AccountingValidationError, match="bank charges can't be sent"):
+            await provider(z).record_payment(conn(), _payment(**kw))
+    assert z.requests == []
+
+
+async def test_invoice_total_mismatch_removes_what_it_created() -> None:
+    z = Zoho()
+    invoice_routes(z, existing=False)
+    z.on("DELETE", "/invoices/982000000123456", httpx.Response(200, json={"code": 0}))
+    with pytest.raises(AccountingValidationError, match="not 999"):
+        await provider(z).create_invoice(conn(), invoice(total=Decimal("999")))
+    assert len(z.calls("DELETE", "/invoices/982000000123456")) == 1
+    assert z.calls("POST", "/invoices/982000000123456/status/sent") == []
+
+
+async def test_invoice_refused_on_send_is_removed_or_flagged_as_maybe_there() -> None:
+    z = Zoho()
+    invoice_routes(z, existing=False)
+    z.on(
+        "POST",
+        "/invoices/982000000123456/status/sent",
+        httpx.Response(400, json={"code": 5, "message": "Cannot send"}),
+    )
+    z.on("DELETE", "/invoices/982000000123456", httpx.Response(200, json={"code": 0}))
+    with pytest.raises(AccountingValidationError, match="Cannot send"):
+        await provider(z).create_invoice(conn(), invoice())
+    assert len(z.calls("DELETE", "/invoices/982000000123456")) == 1
+    # clean-up fails: not "refused" but "may be in the books"
+    z.on(
+        "DELETE",
+        "/invoices/982000000123456",
+        httpx.Response(400, json={"code": 9, "message": "no"}),
+    )
+    with pytest.raises(AccountingUnavailableError, match="may be in Zoho Books"):
+        await provider(z).create_invoice(conn(), invoice())
+
+
+async def test_found_invoice_that_cannot_be_finished_is_not_reported_as_refused() -> None:
+    z = Zoho()
+    invoice_routes(z, existing=True)
+    with pytest.raises(AccountingUnavailableError, match="is in Zoho Books"):
+        await provider(z).create_invoice(conn(), invoice(total=Decimal("999")))
+    assert z.calls("DELETE", "/invoices/982000000123456") == []
+
+
+async def test_credit_note_refused_on_apply_is_voided() -> None:
+    z = Zoho()
+    z.on("GET", "/settings/currencies", fx("currencies"))
+    z.on("GET", "/creditnotes", fx("creditnotes_empty"))
+    z.on("POST", "/creditnotes", fx("creditnote_created", 201))
+    z.on(
+        "POST",
+        "/creditnotes/982000000222222/invoices",
+        httpx.Response(400, json={"code": 7, "message": "Invoice is void"}),
+    )
+    z.on("POST", "/creditnotes/982000000222222/status/void", httpx.Response(200, json={"code": 0}))
+    note = AccountingCreditNote(
+        local_id=uuid.uuid4(),
+        number="EXP-CN-0007",
+        contact=CUSTOMER,
+        note_date=date(2026, 12, 5),
+        currency="USD",
+        base_currency="INR",
+        exchange_rate=None,
+        lines=(line(unit_price=Decimal("100")),),
+        total=Decimal("100.00"),
+        applies_to=ExternalRef(ExternalKind.INVOICE, "982000000123456", "EXP-INV-0098"),
+        reason="Damaged",
+    )
+    with pytest.raises(AccountingValidationError, match="Invoice is void"):
+        await provider(z).create_credit_note(conn(), note)
+    assert len(z.calls("POST", "/creditnotes/982000000222222/status/void")) == 1
+    z.on("POST", "/creditnotes/982000000222222/status/void", httpx.Response(500, text="x"))
+    with pytest.raises(AccountingUnavailableError, match="may be in Zoho Books"):
+        await provider(z).create_credit_note(conn(), note)
+
+
+async def test_money_goes_as_exact_decimals() -> None:
+    z = Zoho()
+    z.on("GET", "/settings/currencies", fx("currencies"))
+    z.on("GET", "/invoices", fx("invoice_list_empty"))
+    z.on("POST", "/invoices", fx("invoice_created", 201))
+    z.on("POST", "/invoices/982000000123456/status/sent", httpx.Response(200, json={"code": 0}))
+    inv = invoice(
+        exchange_rate=Decimal("83.120000"),
+        lines=(line(unit_price=Decimal("1180.00"), quantity=Decimal("0.30000000000000004")),),
+    )
+    await provider(z).create_invoice(conn(), inv)
+    raw = z.calls("POST", "/invoices")[0].content.decode()
+    assert '"quantity":0.30000000000000004' in raw
+    assert '"rate":1180.00' in raw
+    assert '"exchange_rate":83.120000' in raw
+
+
+async def test_currency_added_later_is_found_by_refetching() -> None:
+    z = Zoho()
+    only_inr = httpx.Response(
+        200,
+        json={
+            "code": 0,
+            "currencies": [{"currency_id": "900000000000001", "currency_code": "INR"}],
+        },
+    )
+    z.on("GET", "/settings/currencies", only_inr, fx("currencies"))
+    z.on("GET", "/invoices", fx("invoice_list_empty"))
+    z.on("POST", "/invoices", fx("invoice_created", 201))
+    z.on("POST", "/invoices/982000000123456/status/sent", httpx.Response(200, json={"code": 0}))
+    p = provider(z)
+    c = conn()
+    await p.create_invoice(c, invoice(currency="INR", exchange_rate=None))  # caches INR only
+    await p.create_invoice(c, invoice())  # USD missing from the cache: list read again
+    assert len(z.calls("GET", "/settings/currencies")) == 2
+    assert len(z.calls("POST", "/invoices")) == 2
+
+
+async def test_void_of_a_missing_document_counts_as_void() -> None:
+    z = Zoho()
+    gone = httpx.Response(404, json={"code": 1002, "message": "does not exist"})
+    z.on("GET", "/invoices/1", gone)
+    z.on("GET", "/creditnotes/2", httpx.Response(400, json={"code": 1002, "message": "gone"}))
+    p = provider(z)
+    await p.void_document(conn(), ExternalRef(ExternalKind.INVOICE, "1"), "x")
+    await p.void_document(conn(), ExternalRef(ExternalKind.CREDIT_NOTE, "2"), "x")
+    assert z.calls("POST", "/invoices/1/status/void") == []
+
+
+async def test_5xx_retry_after_and_tokens_never_in_messages() -> None:
+    z = Zoho()
+    z.on("GET", "/settings/taxes", httpx.Response(503, text="down", headers={"Retry-After": "17"}))
+    with pytest.raises(ZohoUnavailableError) as exc:
+        await provider(z).list_tax_rates(conn())
+    assert exc.value.retry_after_s == 17
+    messages = [str(exc.value)]
+    z.on("GET", "/settings/taxes", httpx.Response(401, json={"code": 57}))
+    z.on("POST", "/oauth/v2/token", httpx.Response(200, json={"error": "invalid_code"}))
+    with pytest.raises(AccountingAuthError) as auth:
+        await provider(z).list_tax_rates(conn())
+    messages.append(str(auth.value))
+
+    def boom(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("tok-old refresh-secret csecret")
+
+    z.routes[("GET", "/settings/taxes")] = boom
+    with pytest.raises(AccountingUnavailableError) as net:
+        await provider(z).list_tax_rates(conn())
+    messages.append(str(net.value))
+    for message in messages:
+        for secret in ("tok-old", "refresh-secret", "csecret", "synthetic-new-access"):
+            assert secret not in message
+
+
+def test_factory_builds_a_provider_per_call_with_the_callback() -> None:
+    from pydantic import SecretStr
+
+    from app.clients.accounting.factory import build_accounting_provider
+    from app.core.config import Settings
+
+    async def persist(_: ConnectionRef, __: str) -> None:
+        return None
+
+    s = Settings(
+        accounting_provider_mode="live", zoho_client_id="cid", zoho_client_secret=SecretStr("s")
+    )
+    a = build_accounting_provider(
+        s, AccountingProviderKey.ZOHO_BOOKS, on_credentials_refreshed=persist
+    )
+    b = build_accounting_provider(s, AccountingProviderKey.ZOHO_BOOKS)
+    assert isinstance(a, ZohoBooksProvider)
+    assert isinstance(b, ZohoBooksProvider)
+    assert a is not b
+    assert a.on_credentials_refreshed is persist
+    assert b.on_credentials_refreshed is None
