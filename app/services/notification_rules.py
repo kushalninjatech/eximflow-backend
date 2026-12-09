@@ -851,3 +851,30 @@ RULES["ai_credits.low"] = ai_credits
 RULES["ai_credits.exhausted"] = ai_credits
 RULES["ai_credits.topped_up"] = ai_credits
 # --- end #706
+
+
+# --- #651 alerts feed
+async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An alert was handed to a member: they are told in the app (the producer drops the actor),
+    only when they hold the permission to read the source's records. A cleared assignee tells no
+    one."""
+    payload = event.payload
+    recipient = _uuid(payload.get("assignee_user_id"))
+    required = payload.get("permission")
+    if event.subject_id is None or recipient is None or not isinstance(required, str):
+        return []
+    return [
+        Draft(
+            NotificationKind.ALERT_ASSIGNED,
+            [recipient],
+            event.subject_type,
+            event.subject_id,
+            key=f"alert_assigned:{event.id}",
+            params={"title": str(payload.get("title") or "")},
+            requires=Permission(required),
+        )
+    ]
+
+
+RULES["alert.assigned"] = alert_assigned
+# --- end #651

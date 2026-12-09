@@ -71,7 +71,7 @@ async def test_tables_rls_and_grants(owner_engine: AsyncEngine) -> None:
         )
         assert rates_rls is False
     assert await _privileges(owner_engine, "ai_credit_rates") == {"SELECT"}
-    assert await _privileges(owner_engine, "ai_credit_entries") == {"SELECT", "INSERT"}
+    assert await _privileges(owner_engine, "ai_credit_entries") == {"SELECT", "INSERT", "DELETE"}
     for table in ("ai_credit_accounts", "ai_credit_requests"):
         assert await _privileges(owner_engine, table) == {"SELECT", "INSERT", "UPDATE", "DELETE"}
 
@@ -106,4 +106,4 @@ async def test_downgrade(private_stack: PrivateStack) -> None:
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
     assert await _tables(engine) == set(TABLES)
-    assert await _privileges(engine, "ai_credit_entries") == {"SELECT", "INSERT"}
+    assert await _privileges(engine, "ai_credit_entries") == {"SELECT", "INSERT", "DELETE"}

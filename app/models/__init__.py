@@ -833,3 +833,9 @@ from app.models.onboarding_import import (  # noqa: E402
 
 __all__ += ["OnboardingImport", "OnboardingImportFile", "OnboardingProposal"]
 # --- end #663
+
+# --- #651 alerts feed
+from app.models.alert import AlertState  # noqa: E402
+
+__all__ += ["AlertState"]
+# --- end #651

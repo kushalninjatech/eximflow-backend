@@ -11,7 +11,8 @@ Written by hand (ticket #706, ADR 0702).
   2026-12-01 (1 credit is about INR 1 of internal cost).
 - `ai_credit_accounts`, `ai_credit_requests`: tenant tables, FORCE RLS (`tenant_rls_sql`).
 - `ai_credit_entries`: tenant table, FORCE RLS, append-only: after `tenant_rls_sql` the app role
-  keeps SELECT and INSERT only (like `ops_audit` in 0615).
+  loses UPDATE, and a trigger refuses DELETE except inside a workspace purge (the transaction sets
+  `app.tenant_purge` to the row's tenant, ADR 0068, as the 0031 freeze triggers do).
 
 Downgrade drops the four tables.
 """
@@ -65,6 +66,18 @@ SEED_RATES = (
 
 TENANT_TABLES = ("ai_credit_accounts", "ai_credit_requests", "ai_credit_entries")
 APPEND_ONLY = "ai_credit_entries"
+_APPEND_ONLY_FN = """
+CREATE OR REPLACE FUNCTION ai_credit_entries_append_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $fn$
+BEGIN
+  IF current_setting('app.tenant_purge', true) = OLD.tenant_id::text THEN
+    RETURN OLD;  -- workspace deletion (ADR 0068)
+  END IF;
+  RAISE EXCEPTION 'AI credit entries are append-only'
+    USING ERRCODE = 'insufficient_privilege';
+END
+$fn$
+"""
 # Drop order: entries reference requests.
 TABLES = ("ai_credit_entries", "ai_credit_requests", "ai_credit_accounts", "ai_credit_rates")
 
@@ -238,11 +251,18 @@ def upgrade() -> None:
     for table in TENANT_TABLES:
         for stmt in tenant_rls_sql(table):
             op.execute(stmt)
-    # The ledger is append-only: no UPDATE or DELETE for the app role.
-    op.execute(f"REVOKE UPDATE, DELETE ON {APPEND_ONLY} FROM {APP_ROLE}")
+    # The ledger is append-only: no UPDATE for the app role, and DELETE only while the workspace
+    # itself is purged (workspace deletion deletes every tenant table's rows, ADR 0068).
+    op.execute(f"REVOKE UPDATE ON {APPEND_ONLY} FROM {APP_ROLE}")
+    op.execute(_APPEND_ONLY_FN)
+    op.execute(
+        f"CREATE TRIGGER {APPEND_ONLY}_append_only BEFORE DELETE ON {APPEND_ONLY} "
+        "FOR EACH ROW EXECUTE FUNCTION ai_credit_entries_append_only()"
+    )
     _seed()
 
 
 def downgrade() -> None:
     for table in TABLES:
         op.drop_table(table)
+    op.execute("DROP FUNCTION IF EXISTS ai_credit_entries_append_only()")
