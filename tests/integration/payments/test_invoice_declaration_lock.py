@@ -327,6 +327,63 @@ async def test_ac3_amendment_unlocks_one_edit(client: httpx.AsyncClient, ws: Wor
     assert _code(twice) == "declaration_amendment_invalid"
 
 
+async def test_ac3_finalise_with_a_new_date_cites_an_amendment(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    draft, s = await _draft_on_shipment(client, ws)
+    sb = await _sb(client, ws, s["id"])
+    amendment = await _amend(client, ws, sb["id"])
+    other = draft["issue_date"][:8] + ("01" if draft["issue_date"][8:] != "01" else "02")
+    issued = await finalize(
+        client,
+        ws,
+        draft,
+        {"issue_date": other, "declaration_amendment_event_id": amendment},
+    )
+    assert (issued["status"], issued["issue_date"]) == ("open", other)
+    audit = await rows(
+        ws,
+        "SELECT changes FROM audit_log WHERE subject_id = :id AND action = 'update'",
+        id=draft["id"],
+    )
+    assert any(
+        (a[0] or {}).get("declaration_amendment_event_id") == {"from": None, "to": amendment}
+        for a in audit
+    )
+    events = await rows(
+        ws,
+        "SELECT payload FROM domain_events WHERE subject_id = :id AND type = 'invoice.issued'",
+        id=draft["id"],
+    )
+    assert [e[0].get("declaration_amendment_event_id") for e in events] == [amendment]
+
+
+async def test_ac3_moving_a_draft_onto_a_locked_shipment(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    locked = await shipment(client, ws, cust, so["id"])
+    sb = await _sb(client, ws, locked["id"])
+    draft = await invoice(client, ws, so["id"], draft=True)
+    assert draft["shipment_id"] is None
+    r = await _patch(client, ws, draft, {"shipment_id": locked["id"]})
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "invoice_locked_by_declaration"
+    assert r.json()["details"]["declaration_id"] == sb["id"]
+    amendment = await _amend(client, ws, sb["id"])
+    moved = ok(
+        await _patch(
+            client,
+            ws,
+            draft,
+            {"shipment_id": locked["id"], "declaration_amendment_event_id": amendment},
+        )
+    )
+    assert moved["shipment_id"] == locked["id"]
+    assert moved["declaration_lock"]["declaration_id"] == sb["id"]
+
+
 # ---------------------------------------------------------------- AC4
 
 

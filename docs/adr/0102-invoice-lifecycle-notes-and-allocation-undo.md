@@ -88,6 +88,11 @@ even while it is still a draft in EximFlow.
    Each amendment therefore allows one change round. The audit row (`changes`) and the
    `invoice.updated` / `invoice.issued` payload carry the id; the CI revision's audit row too.
    Sent for a record that isn't locked, the id is accepted and ignored.
+   Known limits (follow-ups): `invoice.updated_at` also moves on writes the lock doesn't guard
+   (tax treatment, e-invoice reference, payments), so such a write after the amendment uses it
+   up and a new amendment is needed (errs on the safe side). The CI check compares the event's
+   `created_at` (database clock) with `locked_at` (application clock, `clock.now()` at
+   finalise); skew between the two only matters within that skew.
 4. **Pack switch.** `DeclarationSchema.locks_invoice: bool = False`; the India pack's
    `SHIPPING_BILL` sets it. A product rule, not a regulatory datum: no `verified` flag. Other
    packs may turn it on per declaration type.
