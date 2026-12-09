@@ -63,7 +63,7 @@ async def generate_gov_file(
     "/import",
     response_model=GovFileRunRead,
     dependencies=WRITE,
-    openapi_extra=screens("INV-02"),
+    openapi_extra=SCREENS,
 )
 async def import_gov_file(
     kind_code: Annotated[str, Form(min_length=1, max_length=48)],
