@@ -5,7 +5,7 @@
 #   scripts/agents/cloud-gate.sh <pytest args...>
 #   e.g. scripts/agents/cloud-gate.sh tests/integration/lots tests/unit/test_lots.py -k "allocate or release"
 #
-# The gate (.github/workflows/agent-gate.yml) runs: make lint, mypy, lint-imports,
+# The gate (.github/workflows/agent-gate.yml, 4 pytest-xdist workers) runs: make lint, mypy, lint-imports,
 # make api-coverage-check verify-report-check, pytest tests/scripts + the RLS and migration tests, then pytest <args>.
 # Prints the run URL, then PASSED, or FAILED with the failed steps' log tail. Exit code = gate result.
 #
