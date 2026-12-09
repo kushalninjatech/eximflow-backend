@@ -175,13 +175,13 @@ async def test_concurrent_request_race_409(
     async def miss_once(self: AICreditReadRepository) -> Any:
         nonlocal calls
         calls += 1
-        return None if calls == 2 else await real(self)
+        return None if calls == 1 else await real(self)
 
     monkeypatch.setattr(AICreditReadRepository, "open_request", miss_once)
     r = await _post(client, ws, "Racing request")
     assert r.status_code == 409, r.text
     assert r.json()["details"]["code"] == "credit_request_open"
     assert r.json()["details"]["reference"] == first["reference"]
-    assert calls >= 3  # the pre-check, then the lookup after the unique violation
+    assert calls == 2  # the missed pre-check, then the lookup after the unique violation
     assert len(await _rows(ws, "SELECT 1 FROM ai_credit_requests")) == 1
     assert len(await _rows(ws, "SELECT 1 FROM outbox WHERE kind = :k", k=SUPPORT_EMAIL_KIND)) == 1
