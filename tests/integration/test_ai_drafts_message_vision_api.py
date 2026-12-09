@@ -218,9 +218,11 @@ async def test_ac1_kinds_list_has_message(client: httpx.AsyncClient, ws: Workspa
     r = await client.get(f"{URL}/kinds", headers=ws.headers())
     assert r.status_code == 200, r.text
     body: list[dict[str, Any]] = r.json()
-    assert [k["kind"] for k in body] == ["quotation", "party", "contact", "message"]
-    assert body[3]["label"] == "Message"
-    assert body[3]["fields"] == [
+    kinds = [k["kind"] for k in body]
+    assert kinds[:4] == ["quotation", "party", "contact", "message"]  # later kinds follow (#96)
+    message = next(k for k in body if k["kind"] == "message")
+    assert message["label"] == "Message"
+    assert message["fields"] == [
         {"path": "subject", "label": "Subject"},
         {"path": "body", "label": "Message text"},
     ]
