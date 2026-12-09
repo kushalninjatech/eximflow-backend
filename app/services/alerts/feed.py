@@ -280,20 +280,30 @@ class AlertFeedService:
         ]
 
     async def _writable(self, key: str, actx: AlertContext) -> _Live:
+        """The live alert for `key` when this member may change it: no source for the kind is a
+        404; a source the member may not read is a 403; an alert the source does not produce for
+        this member now (another workspace's or entity's, or one that stopped) is a 404; a source
+        the member may read but not write is a 403."""
         kind, _subject_type, _subject_id = parse_key(key)
         source = source_for(kind)
         if source is None:
             raise _not_found()
         perms = self._current.permissions
-        if source.write_permission not in perms or source.read_permission not in perms:
-            raise PermissionDeniedError(
-                copy.ALERT_FEED_ERRORS["forbidden"],
-                context={"permission": source.write_permission.value},
-            )
+        if source.read_permission not in perms:
+            raise self._forbidden(source)
         for live in await self._live(actx, only=kind):
             if live.key == key:
+                if source.write_permission not in perms:
+                    raise self._forbidden(source)
                 return live
         raise _not_found()
+
+    @staticmethod
+    def _forbidden(source: AlertSource) -> PermissionDeniedError:
+        return PermissionDeniedError(
+            copy.ALERT_FEED_ERRORS["forbidden"],
+            context={"permission": source.write_permission.value},
+        )
 
     async def _row(self, live: _Live) -> AlertState:
         return await self._states.get_or_create_locked(
