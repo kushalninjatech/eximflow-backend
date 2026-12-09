@@ -394,6 +394,148 @@ async def handoff(call: CommandCall, args: BaseModel) -> GatewayResult:
     )
 
 
+# --- #673 tasks.add
+# A task for a person on an invoice or an enquiry (`requirement`), the record a desk's case is on
+# (ADR 0456). Shipment tasks keep going through `shipment.task_add` (coordinator, ADR 0002). The
+# block sits before `default_commands()` so the registry can name it when the module loads.
+
+from typing import Final, Literal  # noqa: E402
+
+from pydantic import AwareDatetime  # noqa: E402
+
+from app.core.diff import changes_between  # noqa: E402
+from app.core.exceptions import NotFoundError  # noqa: E402
+from app.core.shipment_constants import TaskAssigneeType  # noqa: E402
+from app.models.orders import Requirement  # noqa: E402
+from app.models.payments import Invoice  # noqa: E402
+from app.models.task import Task  # noqa: E402
+from app.repositories.records import MemberDirectory, TaskRecordRepository  # noqa: E402
+from app.services.record_support import jsonable  # noqa: E402
+
+RECORD_TASK_COMMAND = "tasks.add"
+RECORD_TASK_TYPES: Final = frozenset({"invoice", "requirement"})
+# The fields `TaskService.create` audits and names in its `task.created` event.
+_RECORD_TASK_AUDITED: Final = (
+    "title",
+    "detail",
+    "assignee_user_id",
+    "due_at",
+    "remind_at",
+    "status",
+    "priority",
+)
+
+
+class RecordTask(StrictModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    detail: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    due_at: AwareDatetime | None = None
+    assignee_type: Literal["human"] = "human"
+    assignee_user_id: uuid.UUID | None = None
+
+
+class RecordTaskArgs(StrictModel):
+    subject_type: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z_]{1,39}$")]
+    subject_id: uuid.UUID
+    task: RecordTask
+
+
+async def record_task_add(call: CommandCall, args: BaseModel) -> GatewayResult:
+    """Add an AI task on an invoice or a requirement at the version the turn read; a repeat with
+    the same dedupe key returns the first task and writes nothing. The record's version stays."""
+    assert isinstance(args, RecordTaskArgs)
+    if args.subject_type not in RECORD_TASK_TYPES:
+        raise CommandNotAllowedError(RECORD_TASK_COMMAND, "record_type_not_allowed")
+    if call.dedupe_key is None:
+        raise BadRequestError(
+            copy.DESK_ERRORS["bad_command"], details={"code": "dedupe_key_required"}
+        )
+    # Through the tenant session: RLS hides another workspace's record (same 404). Read the row
+    # afresh: the session may hold the record from the turn's snapshot.
+    record: Invoice | Requirement | None = (
+        await call.session.get(Invoice, args.subject_id, populate_existing=True)
+        if args.subject_type == "invoice"
+        else await call.session.get(Requirement, args.subject_id, populate_existing=True)
+    )
+    if record is None:
+        raise NotFoundError(
+            copy.DESK_ERRORS["not_found"],
+            details={"code": "not_found", "subject_type": args.subject_type},
+        )
+    tasks = TaskRecordRepository(call.session)
+    existing = await tasks.by_dedupe_key(call.dedupe_key)
+    if existing is not None:
+        return GatewayResult(
+            command=RECORD_TASK_COMMAND,
+            changed=False,
+            subject_type=args.subject_type,
+            subject_id=args.subject_id,
+            ref_id=existing.id,
+            version=record.version,
+        )
+    expected = call.versions.expected(args.subject_type, args.subject_id)
+    if record.version != expected:
+        raise StaleRecordError(args.subject_type, args.subject_id, expected)
+    data = args.task
+    if data.assignee_user_id is not None and data.assignee_user_id not in (
+        await MemberDirectory(call.session).by_ids([data.assignee_user_id])
+    ):
+        raise BadRequestError(copy.TASKS["assignee_not_member"], details={"code": "bad_command"})
+    ctx = call.ctx
+    task = await tasks.add(
+        Task(
+            tenant_id=ctx.tenant_id,
+            record_type=args.subject_type,
+            record_id=args.subject_id,
+            title=data.title,
+            detail=data.detail,
+            assignee_type=TaskAssigneeType.HUMAN.value,
+            assignee_user_id=data.assignee_user_id,
+            due_at=data.due_at,
+            source=TaskSource.AI.value,
+            dedupe_key=call.dedupe_key,
+            created_by=ctx.actor_id,
+            updated_by=ctx.actor_id,
+        )
+    )
+    await tasks.refresh(task)
+    snapshot = {k: jsonable(getattr(task, k)) for k in _RECORD_TASK_AUDITED}
+    await AuditRepository(call.session).record(
+        ctx,
+        action=AuditAction.CREATE,
+        subject_type="task",
+        subject_id=task.id,
+        summary=copy.RECORD_EVENT_LINES["task.created"].format(title=task.title)[:500],
+        changes=changes_between({}, snapshot),
+    )
+    await EventRepository(call.session).append(
+        ctx,
+        type="task.created",
+        subject_type="task",
+        subject_id=task.id,
+        payload={
+            "task_id": str(task.id),
+            "title": task.title,
+            "status": task.status,
+            "assignee_user_id": str(task.assignee_user_id) if task.assignee_user_id else None,
+            "record_type": task.record_type,
+            "record_id": str(task.record_id),
+            "fields": sorted(_RECORD_TASK_AUDITED),
+        },
+    )
+    return GatewayResult(
+        command=RECORD_TASK_COMMAND,
+        changed=True,
+        subject_type=args.subject_type,
+        subject_id=args.subject_id,
+        ref_id=task.id,
+        version=record.version,
+    )
+
+
+# --- end #673
+
+
 # The shipment proposal kinds AI actors may submit (ADR 0210 §4.4). Everything else is a person's
 # decision through `apply_record_change`.
 SHIPMENT_COMMANDS: tuple[AICommand, ...] = (
@@ -409,6 +551,7 @@ def default_commands() -> AICommandRegistry:
     for command in SHIPMENT_COMMANDS:
         registry.register(command)
     registry.register(AICommand(HANDOFF_COMMAND, HandoffArgs, handoff))
+    registry.register(AICommand(RECORD_TASK_COMMAND, RecordTaskArgs, record_task_add))  # #673
     return registry
 
 

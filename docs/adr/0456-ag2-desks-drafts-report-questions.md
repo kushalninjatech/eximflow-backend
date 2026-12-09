@@ -79,6 +79,9 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
 
 ## Desks: items, candidates and handoffs
 
+- **`tasks.add` (#673).** The `AIGateway` command a desk on an `invoice` or a `requirement` uses to ask a person: args `{subject_type, subject_id, task: {title, detail, due_at, assignee_type=human, assignee_user_id}}`; it adds one task (`source = ai`, `dedupe_key` = the turn's key, no reminder) with the `task.created` audit and event, and returns the task as `ref_id`.
+- **Its rules.** Only `invoice` and `requirement` (shipments keep `shipment.task_add`; others 403 `ai_command_not_allowed` `record_type_not_allowed`); the record's version must equal the turn's (`stale_record` 409) and does not change; a repeated dedupe key returns the first task, `changed=False`; another tenant's record is 404; a dedupe key is required.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
