@@ -3778,6 +3778,18 @@ items:
       - {path: docs/adr/0418-*.md, text: "the remaining shape questions"}
       - {path: docs/adr/0418-*.md, text: "with a live account"}
   # --- end #332
+  # --- #346 IN GST invoicing
+  - id: IN-EINVOICE-30-DAY
+    country: IN
+    topic: IRP 30-day reporting limit for e-invoices
+    assumed: From 1 April 2025, taxpayers with AATO of ₹10 crore or more cannot report an invoice to the IRP more than 30 days after its date; the IRN row carries no deadline because the limit does not bind ₹5-10 crore taxpayers.
+    used_in: India e-invoice scheme (IRN) shown on the country pack and on export invoices.
+    why: A late report is refused by the IRP, so the invoice has no IRN and is not a valid tax invoice.
+    source: GSTN advisory on the time limit for reporting e-invoices on the IRP (gst.gov.in news and updates; refused automated reads on 2026-12-09).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/facts.py, text: "the IRP 30-day reporting limit"}
+  # --- end #346
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
