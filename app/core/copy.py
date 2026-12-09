@@ -9164,7 +9164,6 @@ DOCUMENT_RECORDS["document_locked_by_declaration"] = (
 # --- end #650
 
 
-
 # --- #649 out-of-date documents
 EVENT_LINES["document.out_of_date_changed"] = (
     "Document {document_type_code} checked against its source data: out of date is {out_of_date}"
