@@ -55,16 +55,18 @@ def test_india_acetone_rate_before_and_after_the_2026_limit() -> None:
     assert before.programme == "RODTEP"
     assert before.rate_pct == Decimal("0.7000")
     assert before.verified is True
-    (after,) = IN_DATA.incentive_rates("29141100", D(2026, 12, 1))
+    (after,) = IN_DATA.incentive_rates("29141100", D(2026, 3, 1))
     assert after.rate_pct == Decimal("0.3500")
     assert after.notified_rate_pct == Decimal("0.7")
     assert after.verified is False
     assert after.valid_from == D(2026, 2, 23)
     assert len(after.sources) == 2
+    (restored,) = IN_DATA.incentive_rates("29141100", D(2026, 12, 1))
+    assert (restored.rate_pct, restored.verified) == (Decimal("0.7000"), False)
 
 
 def test_india_chapters_1_to_24_keep_the_full_rate_and_cap() -> None:
-    (shrimp,) = IN_DATA.incentive_rates("03061720", D(2026, 12, 1))
+    (shrimp,) = IN_DATA.incentive_rates("03061720", D(2026, 3, 1))
     assert shrimp.rate_pct == Decimal("3.0000")
     assert shrimp.cap_amount == Decimal("42.0000")
     assert (shrimp.cap_currency, shrimp.cap_unit) == ("INR", "KGM")
@@ -72,7 +74,7 @@ def test_india_chapters_1_to_24_keep_the_full_rate_and_cap() -> None:
 
 
 def test_india_cap_is_halved_with_the_rate_outside_chapters_1_to_24() -> None:
-    (lldpe,) = IN_DATA.incentive_rates("39011010", D(2026, 12, 1))
+    (lldpe,) = IN_DATA.incentive_rates("39011010", D(2026, 3, 1))
     assert (lldpe.rate_pct, lldpe.cap_amount) == (Decimal("0.7500"), Decimal("0.5000"))
     assert lldpe.notified_cap_amount == Decimal("1")
 

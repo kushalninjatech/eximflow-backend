@@ -80,7 +80,7 @@ def test_irm_scheme_shapes() -> None:
     assert not r.bank_code_pattern.fullmatch("SYNB1001234")
     assert r.branch_code_pattern.fullmatch("1234567")
     assert r.branch_code_pattern.fullmatch("12345678901234")
-    assert not r.branch_code_pattern.fullmatch("12345")
+    assert not r.branch_code_pattern.fullmatch("12345678")
     assert r.purpose_pattern.fullmatch("P0102")
 
 

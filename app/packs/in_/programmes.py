@@ -8,7 +8,12 @@ Checked 2026-12-02:
   Ledger Regulations 2021 reg. 4(1); Bengaluru Customs PN 34/2021); e-scrips are valid two years
   (Notification 79/2022-Cus (N.T.); PN 09/2022). The scheme runs to 31 Dec 2026 (DGFT
   Notification 41/2026-27). No separate claim deadline exists, so no window.
-- RoSCTL: declared on the shipping bill like RoDTEP (PN 35/2021); extended to 31 Dec 2026.
+- RoSCTL: declared on the shipping bill like RoDTEP (PN 35/2021); extended to 31 Dec 2026 (PIB
+  release of the Ministry of Textiles, 30.09.2026; the notification itself not found on an official
+  site, read 2026-12-09).
+- Drawback: TODO(verify) the Drawback Rules 2017 are cited from a secondary copy; no official copy
+  of G.S.R. 1177(E) was found on cbic.gov.in, taxinformation.cbic.gov.in or egazette.gov.in
+  (searched 2026-12-09).
 - IGST refund: the shipping bill is the refund application once the export manifest and GSTR-3B
   are filed (CGST Rules r. 96(1)); refunds are applied for within two years of the relevant date,
   for goods by sea or air the day the ship or aircraft leaves India (CGST Act s. 54(1), Expl. 2).
@@ -45,10 +50,8 @@ DGFT_41_2026 = (
     "https://content.dgft.gov.in/Website/dgftprod/be0b7ef2-e1e3-48a1-adc8-529ba4de48c5/"
     "RODTEP%20NOTIFICATION.pdf"
 )
-ROSCTL_2026_COPY = (
-    "https://a2ztaxcorp.net/wp-content/uploads/2026/10/"
-    "Notification-dated-30.09.2026-reg-extension-of-RoSCTL-English.pdf"
-)
+# PIB release "Ministry of Textiles extends RoSCTL Scheme till 31 December 2026" (30.09.2026).
+ROSCTL_2026 = "https://pib.gov.in/PressReleasePage.aspx?PRID=2317338"
 DRAWBACK_RULES_COPY = "https://taxguru.in/?p=624490"
 CGST_RULE_96 = (
     "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/"
@@ -112,7 +115,7 @@ ROSCTL = IncentiveProgram(
     "RoSCTL (Rebate of State and Central Taxes and Levies)",
     rules=DECLARATION_ONLY,
     kind=ProgrammeKind.INCENTIVE,
-    sources=(PN_35_2021, ROSCTL_2026_COPY),
+    sources=(PN_35_2021, ROSCTL_2026),
     effective_to=SCHEME_END,
     steps=(
         ClaimStep(
@@ -126,8 +129,10 @@ ROSCTL = IncentiveProgram(
     ),
     records=("Shipping bill with the RoSCTL declaration on each item",),
     verified=False,
-    verify="the Ministry of Textiles notification of 30.09.2026 extending RoSCTL to "
-    "31.12.2026 (read from a copy on a secondary site; texmin.gov.in refused access)",
+    verify="the Ministry of Textiles notification F.No.12015/12/2026-TTP(Pt.1) of 30.09.2026 "
+    "extending RoSCTL to 31.12.2026: the PIB release of 30.09.2026 confirms the period; the "
+    "notification text was not found (texmin.gov.in and texmin.nic.in refused access, not found "
+    "on egazette.gov.in, 2026-12-09)",
 )
 
 DRAWBACK = IncentiveProgram(
@@ -156,7 +161,8 @@ DRAWBACK = IncentiveProgram(
     verified=False,
     verify="Drawback Rules 2017 rule 14(1) (the EDI shipping bill is the claim, filed on the LEO "
     "date) and rule 16 (supplementary claims within three months), read on a secondary site; "
-    "check the gazette G.S.R. 1177(E) of 21.09.2017",
+    "check the gazette G.S.R. 1177(E) of 21.09.2017 (no official copy found on cbic.gov.in, "
+    "taxinformation.cbic.gov.in or egazette.gov.in, 2026-12-09)",
 )
 
 IGST_REFUND = IncentiveProgram(
