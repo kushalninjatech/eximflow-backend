@@ -787,3 +787,8 @@ __all__ += [
     "PartyAgentEndpoint",
 ]
 # --- end #138
+# --- #339 government files
+from app.models.gov_file import GovFileRun  # noqa: E402
+
+__all__ += ["GovFileRun"]
+# --- end #339
