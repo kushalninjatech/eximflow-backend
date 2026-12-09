@@ -19,7 +19,7 @@ import hashlib
 import re
 import secrets
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -122,9 +122,11 @@ class Reader[OutputT: BaseModel]:
         node: str,
         shipment_id: uuid.UUID | None = None,
         prompt_vars: Mapping[str, str] | None = None,
+        required: Collection[str] = (),
     ) -> RouterResult[OutputT]:
         """`prompt_vars` fill the system prompt's placeholders and must come from trusted sources
-        (registries, master data), never from the untrusted items."""
+        (registries, master data), never from the untrusted items. `required` names keys that
+        count as weak when absent, for tasks that escalate (ADR 0013 Amendment 2)."""
         refs = {f"item_{i}": content_ref(item) for i, item in enumerate(data.items)}
         return await self._router.run(
             ctx,
@@ -133,4 +135,5 @@ class Reader[OutputT: BaseModel]:
             output_type=self.output_type,
             meta=RunContext(workflow=workflow, node=node, input_refs=refs, shipment_id=shipment_id),
             prompt_vars=prompt_vars,
+            required=required,
         )

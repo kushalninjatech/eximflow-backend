@@ -183,3 +183,62 @@ under its `ai_runs` row, requests carry no tools, and a task whose AI switch is 
 Consequences: new batch or judge tasks are `tasks.yaml` changes (`mode: batch`,
 `feature_from_caller`, `exclude_family`); a cell's residency is one setting; and any task can be
 proven to call nothing with its feature off, for batch and transcribe as for the rest.
+
+## Amendment 2 (2026-12-08): the cheapest model that passes the gate, frontier on escalation (#615)
+
+Owner decision, 2026-12-08: models are getting cheaper, so default to a low-cost model (Gemini
+Flash-Lite and its peers) and use a frontier model only when it is needed.
+
+1. **Policy.** Each structured task runs on the cheapest model that passes its eval gate; a
+   frontier model is used only on escalation. A new low-cost route lands together with its gate
+   evidence: recorded answers graded offline, or a real-model nightly record.
+2. **`escalation` block** on a structured task in `tasks.yaml`: `tier` (the tier tried once),
+   `cost_ceiling_usd` (that run's own ceiling), `min_confidence`, `max_weak` and `required`.
+   Loading refuses it on a non-structured task, an unknown tier, a tier that shares a model with
+   the task's own candidates, an `output_schema` outside `form_draft.v1`, `document_reading.v1`
+   and `hs_suggestions.v1`, and together with `second_opinion`.
+3. **When it escalates.** After the low-cost run ends: `schema_failure` (no valid output after the
+   validation retry), `empty_output` (no value answered), `low_confidence` (more than `max_weak`
+   keys are weak: required but absent, or answered below `min_confidence`), or `unavailable`
+   (every low-cost candidate down or blocked). It does not escalate on `rate_limited`,
+   `budget_exhausted` or `budget_store_unavailable`: waiting fixes those, a dearer model does not.
+   Low-cost fallbacks are for availability only: once one candidate has answered (valid, invalid or
+   refused) the others are not tried. There is at most one escalation per `run` call and the
+   escalation run never escalates. The escalation output is returned when it is valid; else the
+   low-cost output when it was valid; else the escalation result. `cost_usd`, `usage`,
+   `latency_ms` and `attempts` of the returned result cover both runs. The worst case of one
+   escalated call is the low-cost ceiling plus the escalation ceiling (`hs_suggest`: 0.05 + 0.30 =
+   0.35 USD); each run is separately checked against its own ceiling and the tenant's daily budget.
+4. **The floor** is the model's own confidence, a fixed number per task. The router has no tenant
+   database, and ADR 0048's per-tenant, per-field-type auto-accept thresholds still decide
+   acceptance downstream, unchanged. Callers may pass `required` keys (`Reader.read(...,
+   required=)`); nobody does yet, callers adopt it when replay data shows what to require.
+5. **Recording.** Two `ai_runs` rows, no migration: the low-cost row (`tier=fast`) ends with
+   `reason=escalated:<reason>` only when it succeeded (a valid but weak or empty answer); a
+   `deferred` or `needs_review` low-cost row keeps its own reason (`providers_unavailable`,
+   `no_valid_output`, ...) and is linked only from the escalation row. The escalation row (`tier=frontier`) carries
+   `input_refs.escalated_from` (the low-cost run id) and `input_refs.escalation_reason`. Metric
+   `eximflow.ai.escalations` (`{run}`, attributes `task`, `reason`) counts one per escalation run.
+6. **Tasks moved** (tier `fast`, `gemini-3.5-flash-lite`, then `gpt-6-luna`, then
+   `claude-haiku-5-5`; ceiling old -> new; the escalation keeps the old frontier ceiling):
+   `hs_suggest` 0.30 -> 0.05 (escalate below 0.6, any weak, `suggestion` required). The two vision
+   tasks are **not switched yet** (decided: `form_draft_vision` 1.00 -> 0.15,
+   `document_fields_vision` 2.00 -> 0.20, both 0.7 / 2 weak). For `form_draft_vision`, the live
+   recording was rejected by Google (HTTP 400, "the specified schema produces a constraint that
+   has too many states for serving": the narrowed `FormDraft` schema is too complex for Gemini's
+   constrained decoding). It stays on the frontier tier until the Google adapter sends a schema
+   Gemini accepts; the gate below then arms itself. Left alone: `document_fields_second_opinion` (it must stay cross-vendor,
+   `gpt-6.2-astra`), `purser_planner` and `purser_chat` (tool use, Claude only), and every other
+   task.
+7. **Gates.** `form_draft_vision`: the recorded gate in `evals/suites/low_cost/` (60 synthetic
+   scans, answers recorded from the primary, graded offline against the `form_drafts` bars of
+   `evals/gates.yaml`; a model, prompt or sample change fails the replay test until re-recorded).
+   `evals/` is outside `testpaths`, so the normal suite runs the replay through
+   `tests/evals/test_low_cost_replay.py`: it is skipped while `form_draft_vision` has no
+   `escalation` block, and once the switch lands it fails unless a recording matching today's
+   model, prompt and samples meets the bars (a missing recording fails, it is not skipped).
+   `hs_suggest`: gated by #97 (`hs_suggestions`, `top3_accuracy >= 0.9`) before its caller ships;
+   its switch is inert until then. `document_fields_vision`: the `document_reading` nightly (#63);
+   its values are never auto-accepted without calibrated tenant thresholds.
+8. **Later.** A self-hosted or fine-tuned model slots in as another `provider` (an adapter plus a
+   model-table entry with its price, family and regions) and competes on the same gates.

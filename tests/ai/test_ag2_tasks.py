@@ -34,7 +34,7 @@ PLAN = {
     "desk_plan_sales": ("fast", "sales_desk", "desk_selection.v1", "low", 2048, 30, "0.05", True),
     "form_draft_text": ("fast", "form_drafts", "form_draft.v1", "low", 8192, 90, "0.20", True),
     "form_draft_vision": ("frontier", "form_drafts", "form_draft.v1", "medium", 8192, 180, "1.00", False),
-    "hs_suggest": ("frontier", "form_drafts", "hs_suggestions.v1", "medium", 2048, 90, "0.30", False),
+    "hs_suggest": ("fast", "form_drafts", "hs_suggestions.v1", "medium", 2048, 90, "0.05", False),
     "report_query_plan": ("decide", "report_questions", "report_query.v1", "low", 2048, 30, "0.02", False),
 }  # fmt: skip
 
@@ -81,7 +81,8 @@ def test_ac1_eight_tasks_as_planned() -> None:
             assert cfg.candidates(name) == [SONNET, *SONNET_FALLBACKS], name
     assert cfg.candidates("desk_plan_sales")[0] == "claude-sonnet-5-5"
     assert cfg.candidates("form_draft_vision")[0] == "claude-opus-5-5"
-    assert cfg.candidates("hs_suggest")[0] == "claude-opus-5-5"
+    low_cost = ["gemini-3.5-flash-lite", "gpt-6-luna", "claude-haiku-5-5"]
+    assert cfg.candidates("hs_suggest") == low_cost
     assert cfg.candidates("report_query_plan")[0] == "claude-haiku-5-5"
     assert list(cfg.candidates("form_draft_vision")) == [
         "claude-opus-5-5",
