@@ -39,13 +39,19 @@ jobs:
       - name: Generated files in sync (OpenAPI, API plan coverage, verify report)
         if: ${{ !cancelled() }}
         run: make api-coverage-check verify-report-check
+      # Run on every ticket (TICKET_STANDARD §6), separately so a ticket's -k never deselects them.
+      - name: Standard tests (plan checks, RLS on every table, migrations)
+        if: ${{ !cancelled() }}
+        run: >
+          uv run pytest -q -p no:cacheprovider
+          tests/scripts tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
       - name: Ticket tests
         if: ${{ !cancelled() }}
         # The first line of the commit message after "gate: " holds the pytest arguments (quoted as for a shell;
-        # xargs splits them). tests/scripts, RLS and migrations run on every ticket (TICKET_STANDARD §6).
+        # xargs splits them, honouring quotes and backslashes). No arguments: nothing more to run.
         run: |
           args="${GATE_MESSAGE#gate: }"
           args="${args%%$'\n'*}"
           echo "pytest args: ${args}"
-          printf '%s' "$args" | xargs uv run pytest -q -p no:cacheprovider --durations=10 \
-            tests/scripts tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
+          if [ -z "${args// }" ]; then echo "no ticket tests given"; exit 0; fi
+          printf '%s' "$args" | xargs uv run pytest -q -p no:cacheprovider --durations=10
