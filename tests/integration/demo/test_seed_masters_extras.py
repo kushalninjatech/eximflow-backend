@@ -148,8 +148,8 @@ async def test_ac4_kyc_files_and_product_quality(api: DemoClient) -> None:
     flange = products["ENG-FLG-150"]["id"]
     for pid, name in ((acetone, "Gujarat Solvents"), (flange, "Rajkot Forge")):
         rows = (await api.get(f"products/{pid}/suppliers"))["items"]
-        assert [(r["supplier_name"], r["approval_status"]) for r in rows] == [
-            (parties[name]["legal_name"], "approved")
+        assert [(r["supplier_id"], r["approval_status"]) for r in rows] == [
+            (parties[name]["id"], "approved")
         ]
     suppliers = (await api.get(f"products/{acetone}/suppliers"))["items"]
     assert suppliers[0]["preferred"] is True
