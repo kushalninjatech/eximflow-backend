@@ -260,6 +260,7 @@ class LCPresentationReceivedService:
         p.version += 1
         p.updated_by = self._ctx.actor_id
         await self._repo.flush()
+        await self._repo.refresh(p)  # updated_at is set by the database
         if due_changed:
             if p.decision_due_on is None:
                 await self._timers.cancel_for_subject(SUBJECT, p.id)
@@ -540,6 +541,7 @@ class LCPresentationReceivedService:
         p.version += 1
         p.updated_by = self._ctx.actor_id
         await self._repo.flush()
+        await self._repo.refresh(p)  # updated_at is set by the database
         if to not in UNDECIDED:
             await self._timers.cancel_for_subject(SUBJECT, p.id)
         await self._log(
