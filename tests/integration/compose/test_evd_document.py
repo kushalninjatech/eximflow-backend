@@ -198,7 +198,7 @@ async def test_other_tenant_gets_404(
     r = await client.post(
         GEN, json={"type": "EVD", "shipment_id": w.shipment["id"]}, headers=other_ws.headers()
     )
-    assert r.status_code in (404, 409, 422), r.text
+    assert r.status_code == 404, r.text  # the shipment is not visible to tenant B
     assert (await get(client, other_ws, GENERATED))["items"] == []
 
 

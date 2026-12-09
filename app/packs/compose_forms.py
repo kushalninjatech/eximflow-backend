@@ -153,7 +153,9 @@ def pack_only_types() -> frozenset[str]:
 
 
 def offered_countries(doc_type: str) -> tuple[str, ...] | None:
-    """The pack codes that register `doc_type`, sorted; None when no pack does (every country)."""
+    """The pack codes that register `doc_type`, sorted; None when no pack does (every country).
+    These are pack codes, not always countries: a regional pack would return its own code (e.g.
+    "EU"), so a caller that needs countries expands a regional code itself."""
     _loaded()
     codes = sorted({pack for pack, t, _ in _DOCUMENTS if t == doc_type})
     return tuple(codes) or None

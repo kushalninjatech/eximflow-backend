@@ -6,7 +6,7 @@
 {% block heading %}{{ pack_form.title if pack_form else "" }}{% endblock %}
 {% block body %}
 <table class="meta">
-  <tr><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td><th>{{ t.common.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td></tr>
+  <tr><th>{{ t.common.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td></tr>
 </table>
 <div class="parties">
   {{ m.party(t.pack_form.exporter, "seller", seller) }}
@@ -23,7 +23,7 @@
 {% endfor %}{% endif %}
 {% endif %}
 <table class="meta">
-  <tr><th>{{ t.pack_form.place }}</th><td></td><th>{{ t.common.date }}</th><td>{{ doc.date }}</td></tr>
+  <tr><th>{{ t.pack_form.place }}</th><td></td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
 </table>
 <h3>{{ t.pack_form.signature }}</h3>
 {{ m.signature(seller, signatory) }}
