@@ -40,7 +40,13 @@ class AutonomyDigestRepository(BaseRepository[Approval]):
         """The true total of automatic approvals in `(since, until]` and the newest `limit` of
         them, newest first, as digest items."""
         where = _window(since, until)
-        count = select(func.count()).select_from(Approval).where(*where)
+        # The digest covers the whole workspace, whoever's session reads it (#631).
+        count = (
+            select(func.count())
+            .select_from(Approval)
+            .where(*where)
+            .execution_options(entity_scope=False)
+        )
         total = int((await self.db.execute(count)).scalar_one())
         if total == 0:
             return 0, []
@@ -50,6 +56,7 @@ class AutonomyDigestRepository(BaseRepository[Approval]):
             .where(*where)
             .order_by(Approval.decided_at.desc(), Approval.id.desc())
             .limit(limit)
+            .execution_options(entity_scope=False)
         )
         items = [
             {
