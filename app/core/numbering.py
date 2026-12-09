@@ -238,3 +238,9 @@ DEFAULT_SERIES["case"] = ("CASE-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
 # --- #301 job work: material sent out for processing (ADR 0414).
 DEFAULT_SERIES["job_work"] = ("JW-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
 # --- end #301
+
+
+# --- #646 customs invoice and SLI (ADR 0710)
+DEFAULT_SERIES["customs_invoice"] = ("CUI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["shipper_letter_of_instruction"] = ("SLI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #646

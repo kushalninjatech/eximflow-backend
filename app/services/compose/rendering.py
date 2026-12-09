@@ -75,6 +75,10 @@ _NAMES = {
     ComposeDocType.COA: "Certificate of analysis",
     ComposeDocType.CLP: "Container load plan",  # --- #274
     ComposeDocType.LABELS: "Package labels",  # --- #324
+    # --- #646 customs invoice and SLI
+    ComposeDocType.CUSTOMS_INV: "Customs invoice",
+    ComposeDocType.SLI: "Shipper's letter of instruction",
+    # --- end #646
 }
 
 

@@ -38,6 +38,7 @@ from app.repositories.compose import ComposeRepositories
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.schemas.compose import LabelOptions
 from app.services.compose import certificates
+from app.services.compose import formatting as fmt  # --- #646
 from app.services.compose import labels as catalog
 from app.services.compose.context import (
     AddressSnap,
@@ -334,6 +335,7 @@ class SnapshotLoader:
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
+        loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
         return await self.export_control(doc_type, loaded)  # --- #116
 
     async def bill_extras(
@@ -1095,6 +1097,7 @@ class SnapshotLoader:
             ComposeDocType.CI,
             ComposeDocType.LC_COVER,
             ComposeDocType.DRAFT,
+            ComposeDocType.CUSTOMS_INV,  # --- #646
         ) and any(line.amount is None for line in lines):
             raise ConflictError(copy.COMPOSE["unvalued_lines"])
 
@@ -1271,6 +1274,54 @@ class SnapshotLoader:
                 for d in required
             ],
         )
+
+    # --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
+    async def shipment_forms(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The customs invoice's reference to the commercial invoice and its charges, and the
+        SLI's addressee (the shipment's forwarder, else the booking's) and SI particulars. Every
+        other document is as loaded."""
+        shipment = loaded.shipment
+        if shipment is None or doc_type not in (ComposeDocType.CUSTOMS_INV, ComposeDocType.SLI):
+            return loaded
+        master = loaded.master
+        if doc_type is ComposeDocType.CUSTOMS_INV:
+            number, on = await self._invoice(shipment.id)
+            update: dict[str, object] = {"invoice_number": number, "invoice_date": on}
+            order = loaded.sales_order
+            cur = master.currency
+            freight = order.freight_amount if order is not None else None
+            insurance = order.insurance_total if order is not None else None
+            if cur and (freight or insurance):
+                goods = sum(
+                    (fmt.round_money(line.amount, cur) for line in master.lines if line.amount),
+                    Decimal(0),
+                )
+                update["totals"] = OrderTotalsSnap(
+                    subtotal=goods,
+                    goods=goods,
+                    freight=freight or None,
+                    insurance=insurance or None,
+                    total=goods + (freight or Decimal(0)) + (insurance or Decimal(0)),
+                )
+            return replace(loaded, master=master.model_copy(update=update))
+        # SLI
+        addressee = await self.party(shipment.forwarder_id)
+        if addressee is None and master.booking is not None:
+            addressee = master.booking.forwarder or master.booking.carrier
+        if addressee is None:
+            raise ConflictError(
+                copy.SHIPMENT_DOCUMENTS["forwarder_required"],
+                details={"code": "forwarder_required"},
+            )
+        from app.repositories.si_draft import SiDraftRepository
+        from app.services.si_draft_service import apply_edits
+
+        draft = await SiDraftRepository(self._r.templates.db).for_shipment(shipment.id)
+        if draft is not None:
+            master = apply_edits(master, dict(draft.edits))
+        return replace(loaded, master=master.model_copy(update={"addressee": addressee}))
+
+    # --- end #646
 
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:

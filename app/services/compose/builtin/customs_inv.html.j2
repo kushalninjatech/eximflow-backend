@@ -1,0 +1,54 @@
+{# --- #646 customs invoice (ADR 0710): the invoice form destination customs ask for. Origin, HS
+   code and value per line, charges shown apart, the exporter's declaration. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ t.customs_inv.heading }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.customs_inv.number }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  {% if refs.invoice_number %}<tr><th>{{ t.customs_inv.commercial_invoice_no }}</th><td>{{ refs.invoice_number }}</td><th>{{ t.customs_inv.commercial_invoice_date }}</th><td>{{ refs.invoice_date }}</td></tr>{% endif %}
+  {% if refs.customer_po %}<tr><th>{{ t.refs.buyers_order }}</th><td>{{ refs.customer_po }}</td><th>{{ t.refs.order_date }}</th><td>{{ refs.customer_po_date }}</td></tr>{% endif %}
+  {% if refs.shipment %}<tr><th>{{ t.common.our_reference }}</th><td>{{ refs.shipment }}</td><th></th><td></td></tr>{% endif %}
+</table>
+<div class="parties">
+  <div class="party"><h3>{{ t.parties.seller_exporter }}</h3><div class="name">{{ m.f("seller.name", seller.name) }}</div>{% for l in seller.address %}<div>{{ l }}</div>{% endfor %}{% for x in seller.tax_ids %}<div class="tax">{{ x.type }}: {{ x.value }}</div>{% endfor %}</div>
+  {{ m.buyer_block(buyer) }}
+</div>
+<div class="parties">
+  <div class="party"><h3>{{ t.parties.consignee }}</h3>{{ m.block("consignee.text", consignee.lines) }}</div>
+  {% if notify.text %}<div class="party"><h3>{{ t.parties.notify }}</h3>{{ m.block("notify.text", notify.lines) }}</div>{% endif %}
+</div>
+<table class="meta">
+  <tr><th>{{ t.terms.delivery_terms }}</th><td>{{ m.f("incoterm", terms.incoterm) }} {% if terms.incoterm_place %}{{ m.f("incoterm.place", terms.incoterm_place) }}{% endif %} (Incoterms&reg; 2020)</td></tr>
+  {% if terms.payment_terms %}<tr><th>{{ t.terms.payment_terms }}</th><td>{{ terms.payment_terms }}</td></tr>{% endif %}
+  {% if transport.vessel %}<tr><th>{{ t.transport.vessel_voyage }}</th><td>{{ transport.vessel }} {{ transport.voyage }}</td></tr>{% endif %}
+  {% if transport.pol %}<tr><th>{{ t.transport.pol }}</th><td>{{ m.f("transport.pol", transport.pol) }} {{ transport.pol_name }}</td></tr>{% endif %}
+  {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
+  {% if transport.origin_country %}<tr><th>{{ t.transport.origin_country }}</th><td>{{ transport.origin_country }}</td></tr>{% endif %}
+  {% if transport.destination_country %}<tr><th>{{ t.transport.final_destination }}</th><td>{{ transport.destination_country }}</td></tr>{% endif %}
+  <tr><th>{{ t.terms.currency }}</th><td>{{ m.f("invoice.currency", terms.currency) }}</td></tr>
+</table>
+<p><strong>{{ t.goods.description_label }}</strong> {{ m.f("goods.description", goods.description) }}</p>
+<table class="grid">
+  <tr><th>#</th><th>{{ t.goods.description_of_goods }}</th><th>{{ t.goods.hs_code }}</th><th>{{ t.goods.origin }}</th><th class="num">{{ t.goods.quantity }}</th><th>{{ t.goods.unit }}</th><th class="num">{{ t.goods.unit_price }}</th><th class="num">{{ t.goods.amount }}</th></tr>
+  {% for l in lines %}
+  <tr><td>{{ l.no }}</td><td>{{ m.f("lines." ~ loop.index0 ~ ".description", l.description) }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ loop.index0 ~ ".hs_code", l.hs_code) }}{% endif %}</td><td>{{ l.origin }}</td><td class="num">{{ m.f("lines." ~ loop.index0 ~ ".quantity", l.quantity) }}</td><td>{{ m.f("lines." ~ loop.index0 ~ ".unit", l.unit) }}</td><td class="num">{% if l.unit_price %}{{ m.f("lines." ~ loop.index0 ~ ".unit_price", l.unit_price) }}{% endif %}</td><td class="num">{% if l.amount %}{{ m.f("lines." ~ loop.index0 ~ ".amount", l.amount) }}{% endif %}</td></tr>
+  {% endfor %}
+</table>
+<table class="totals grid">
+  {% if charges.freight or charges.insurance or charges.other %}
+  <tr><th>{{ t.customs_inv.goods_value | fill(currency=terms.currency) }}</th><td class="num">{{ totals.subtotal }}</td></tr>
+  {% if charges.freight %}<tr><th>{{ t.customs_inv.freight | fill(currency=terms.currency) }}</th><td class="num">{{ charges.freight }}</td></tr>{% endif %}
+  {% if charges.insurance %}<tr><th>{{ t.customs_inv.insurance | fill(currency=terms.currency) }}</th><td class="num">{{ charges.insurance }}</td></tr>{% endif %}
+  {% if charges.other %}<tr><th>{{ t.customs_inv.other_charges | fill(currency=terms.currency) }}</th><td class="num">{{ charges.other }}</td></tr>{% endif %}
+  {% endif %}
+  <tr><th>{{ t.customs_inv.total_value | fill(currency=terms.currency) }}</th><td class="num"><strong>{% if totals.amount %}{{ m.f("invoice.amount", totals.amount) }}{% endif %}</strong></td></tr>
+  {% if totals.net_weight_kg %}<tr><th>{{ t.totals.net_weight_kg }}</th><td class="num">{{ totals.net_weight_kg }}</td></tr>{% endif %}
+  {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.gross_weight_kg }}</th><td class="num">{{ totals.gross_weight_kg }}</td></tr>{% endif %}
+  {% if totals.packages %}<tr><th>{{ t.totals.packages }}</th><td class="num">{{ totals.packages }}</td></tr>{% endif %}
+</table>
+<div class="declaration"><h3>{{ t.customs_inv.declaration_heading }}</h3><p>{{ t.customs_inv.declaration }}</p></div>
+{% for d in declarations %}<p class="declaration">{{ d.text }}</p>
+{% endfor %}
+{{ m.signature(seller, signatory) }}
+{% endblock %}
