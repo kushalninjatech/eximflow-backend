@@ -4737,3 +4737,19 @@ def get_gov_file_service(
 
 
 # --- end #339
+
+
+# --- #651 alerts feed
+from app.services.alerts.feed import AlertFeedService  # noqa: E402
+
+
+def get_alert_feed_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AlertFeedService:
+    """The alerts feed (ADR 0700): sources registered per kind, states per alert key."""
+    return AlertFeedService(ctx, db, current)
+
+
+# --- end #651
