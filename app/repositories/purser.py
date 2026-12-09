@@ -22,7 +22,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.purser_constants import ConversationStatus
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
-from app.db.entities import entity_scope
+from app.db.entities import entity_scope, linked_in_scope
 from app.db.session import tenant_session
 from app.models.approval import Approval
 from app.models.check import Discrepancy
@@ -167,14 +167,7 @@ class PurserLookupRepository:
         scope = entity_scope(self.db.sync_session)
         if scope is None:
             return []
-        allowed = sorted(scope)
-        return [
-            or_(
-                column.is_(None),
-                column.in_(select(model.id).where(model.entity_id.in_(allowed))),
-            )
-            for column, model in links
-        ]
+        return linked_in_scope(sorted(scope), *links)
 
     # ---------------------------------------------------------------- shipments
 

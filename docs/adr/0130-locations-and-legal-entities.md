@@ -152,3 +152,9 @@ one). A location must be live and belong to the record's entity
   scope; an unlinked row (or one linked only to a party) stays visible. Pending approvals have no
   entity, so that metric is not available to a restricted member (as on the owner dashboard, #101),
   while parties, rule packs, memory items and freight quotes stay workspace-wide.
+- **Linked records (#618).** The ADR 0130 listener applies #613's rule to documents, message
+  threads (and their messages, read through their thread) and freight quotes: a restricted member
+  sees a row only when every shipment or order it links to is in scope, and another entity's row is
+  404. Unlinked rows (or rows linked only to a party) stay visible to every member. Freight quotes
+  linked to another entity's shipment are no longer workspace-wide (amends the #613 bullet's last
+  clause).
