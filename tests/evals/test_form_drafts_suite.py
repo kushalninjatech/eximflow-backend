@@ -294,3 +294,10 @@ def test_nightly_registers_the_built_suite() -> None:
     assert spec.targets == ("evals/suites/form_drafts",)
     assert spec.marker == "eval"
     assert spec.planned is None
+
+
+def test_live_suite_is_marked_eval() -> None:
+    from evals.suites.form_drafts import test_form_drafts_eval as live
+
+    marks = live.pytestmark if isinstance(live.pytestmark, list) else [live.pytestmark]
+    assert "eval" in {mk.name for mk in marks}
