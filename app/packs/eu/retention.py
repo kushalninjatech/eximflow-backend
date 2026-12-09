@@ -81,6 +81,10 @@ EE_GUIDE: Final = (
 )
 # --- Spain: Código de Comercio art. 30.1, BOE consolidated text.
 ES_CCOM: Final = "https://www.boe.es/buscar/act.php?id=BOE-A-1885-6627#a30"
+# #657 re-read (2026-12-10): Código de Comercio art. 30.1 unchanged; Ley 58/2003 (LGT) art. 66
+# (four-year limitation) and art. 70 (formal duties last while it runs) are shorter.
+ES_LGT: Final = "https://www.boe.es/buscar/act.php?id=BOE-A-2003-23186"
+RECHECK: Final = "2026-12-10"
 # --- Finland: Kirjanpitolaki 2 luku 10 §, suomi.fi and Vero guidance.
 FI_SUOMI: Final = (
     "https://www.suomi.fi/yritykselle/talouden-hallinta-ja-verotus/yrityksen-taloushallinto/opas/"
@@ -103,6 +107,16 @@ IE_TDM: Final = (
 # --- Italy: Codice civile art. 2220, Normattiva.
 IT_CC: Final = (
     "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:regio.decreto:1942-03-16;262~art2220"
+)
+# #657 re-read (2026-12-10): the URN with the code's annex number (":2") opens art. 2220 itself;
+# DPR 600/1973 art. 22 c. 2 keeps records until the period's assessment is final, even beyond art.
+# 2220 (from 1 Jan 2027 in D.Lgs. 141/2026 art. 29 c. 2, same wording).
+IT_CC_ART: Final = (
+    "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:regio.decreto:1942-03-16;262:2~art2220"
+)
+IT_DPR_600_22: Final = (
+    "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:"
+    "1973-09-29;600~art22"
 )
 # --- Luxembourg: Code de commerce art. 16, Legilux consolidated text of 1 November 2023.
 LU_CCOM: Final = (
@@ -258,6 +272,8 @@ MEMBER_STATE_RETENTION: Final = (
         provenance=to_verify(
             ES_CCOM,
             _read("Código de Comercio art. 30 (BOE consolidated text)"),
+            f"{ES_CCOM}, Código de Comercio art. 30.1, accessed {RECHECK}",
+            f"{ES_LGT}, Ley 58/2003 arts. 66 and 70, accessed {RECHECK}",
             what=_adviser(
                 "Spain",
                 "that the last entry in the books is the close of the financial year, and "
@@ -390,6 +406,8 @@ MEMBER_STATE_RETENTION: Final = (
         provenance=to_verify(
             IT_CC,
             _read("Codice civile art. 2220 (Normattiva, version 2)"),
+            f"{IT_CC_ART}, Codice civile art. 2220, accessed {RECHECK}",
+            f"{IT_DPR_600_22}, DPR 600/1973 art. 22 c. 2, accessed {RECHECK}",
             what=_adviser(
                 "Italy",
                 "that the last entry is the close of the financial year, and whether tax law "

@@ -38,6 +38,9 @@ from app.packs.facts import (
 )
 
 READ_ON: Final = "(read 2026-12-04)"
+# #657 launch-market re-check (DE, NL, FR, IT, ES): the sources re-read for it, and the rows it
+# patched (docs/reference/pack_rechecks/eu-launch-2026-12.yaml).
+RECHECK_READ_ON: Final = "(read 2026-12-10)"
 DOMESTIC, UNION, ABROAD = Destination.DOMESTIC, Destination.UNION, Destination.ABROAD
 
 # ---------------------------------------------------------------------------------------------
@@ -84,6 +87,17 @@ IT_SPECIFICHE_UPDATES: Final = (
 SPECIFICHE_READ_ON: Final = "(read 2026-12-05)"
 # Agenzia delle Entrate, Guida alla compilazione delle fatture elettroniche e dell'esterometro
 # v1.9 (5 Mar 2024): natura N3.1 (exports) and N3.2 (intra-EU supplies) on invoices sent via SDI.
+# Testo unico IVA, D.Lgs. 19 gennaio 2026 n. 10 (GU n. 24 of 30 Jan 2026), applies from 1 Jan
+# 2027 (Allegato art. 171) and repeals d.lgs. 127/2015 art. 1 from then; Allegato art. 77 c. 4
+# restates the cross-border data rule with "dichiarazione doganale" for "bolletta doganale".
+IT_TU_IVA: Final = (
+    "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+)
+IT_DLGS_127_2015: Final = (
+    "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1"
+)
+# The Agenzia's page lists Specifiche tecniche v1.10 as usable from 11 Jan 2027, v1.9.1 until then.
+IT_FE_PAGE: Final = "https://www.agenziaentrate.gov.it/portale/fatturazione-elettronica-e-dati-fatture-transfrontaliere-new"
 IT_GUIDA: Final = (
     "https://www.agenziaentrate.gov.it/portale/documents/20143/451259/"
     "Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203"
@@ -131,8 +145,16 @@ SDI: Final = EInvoiceScheme(
         "A file SDI rejects (ricevuta di scarto) means its invoices count as not issued (si "
         "considerano non emesse): record the id from the ricevuta di consegna, or from the "
         "ricevuta di impossibilità di recapito (failed delivery), never from a rejection.",
+        "From 1 Jan 2027 the rules are in the Testo unico IVA (D.Lgs. 10/2026): Allegato art. 77 "
+        "c. 4 keeps the cross-border data rule, with the customs declaration (dichiarazione "
+        "doganale) in place of the bolletta doganale; Specifiche tecniche v1.10 apply from "
+        "11 Jan 2027, v1.9.1 until then, with the same IdentificativoSdI type.",
     ),
     provenance=to_verify(
+        f"{IT_DLGS_127_2015} {RECHECK_READ_ON}",
+        f"{IT_TU_IVA} {RECHECK_READ_ON}",
+        f"{IT_FE_PAGE} {RECHECK_READ_ON}",
+        f"{IT_SPECIFICHE} {RECHECK_READ_ON}",
         f"{IT_CIRCULAR_26_2022} {READ_ON}",
         f"{IT_CIRCULAR_13_2018} {READ_ON}",
         f"{IT_SPECIFICHE} {SPECIFICHE_READ_ON}",
@@ -146,7 +168,9 @@ SDI: Final = EInvoiceScheme(
             "the Identificativo SdI is alphanumeric up to 36 characters in the current "
             "Specifiche tecniche. The IdentificativoSdI definition was re-read in v1.10 (20 Nov "
             "2026): one id per file (a batch shares it), and a rejected file's invoices count as "
-            "not issued."
+            "not issued. #657 re-read d.lgs. 127/2015 art. 1 (in force to 31 Dec 2026) and the "
+            "Testo unico IVA (D.Lgs. 10/2026, Allegato art. 77 c. 4, from 1 Jan 2027): confirm "
+            "the same scope applies from 2027 and that v1.10 is usable from 11 Jan 2027."
         ),
     ),
 )
@@ -243,6 +267,14 @@ DE_BMF_2025: Final = (
     f"{_BMF_USTAE}2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5"
 )
 DE_FAQ: Final = "https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html"
+# UStG § 14 (1), (2) and § 27 (38), consolidated text (last amended 29 Jun 2026), the statute the
+# BMF letters apply: § 27 (38) Nr. 1 (supplies made in 2025 and 2026: other invoices if sent by
+# 31 Dec 2026), Nr. 2 (supplies made in 2027 by an issuer with prior-year total turnover of at
+# most EUR 800,000: other invoices if sent by 31 Dec 2027), Nr. 3 (supplies made in 2027: EDI
+# invoices outside § 14 (1) Satz 6 if sent by 31 Dec 2027, whatever the turnover). The BMF FAQ
+# answered 503 (security check) on 2026-12-10, so the letters weren't re-read.
+DE_USTG_14: Final = "https://www.gesetze-im-internet.de/ustg_1980/__14.html"
+DE_USTG_27: Final = "https://www.gesetze-im-internet.de/ustg_1980/__27.html"
 
 DE_E_RECHNUNG: Final = EInvoiceScheme(
     code="DE_E_RECHNUNG",
@@ -262,8 +294,10 @@ DE_E_RECHNUNG: Final = EInvoiceScheme(
             starts=date(2027, 1, 1),
             scope=(
                 "Issuers whose prior-year total turnover (§ 19 UStG) exceeded EUR 800,000 issue "
-                "e-invoices for supplies between businesses established in Germany; the rest "
-                "may still issue other invoices until the end of 2027"
+                "e-invoices for supplies between businesses established in Germany; for a "
+                "supply made in 2027 the rest may still send other invoices by the end of 2027, "
+                "and any issuer may still send an EDI invoice outside EN 16931 by then (UStG "
+                "§ 27 (38) Nr. 2 and 3)"
             ),
             threshold=Decimal("800000"),
             currency="EUR",
@@ -281,6 +315,8 @@ DE_E_RECHNUNG: Final = EInvoiceScheme(
         "intra-EU supply) between two businesses established in Germany still needs one.",
     ),
     provenance=to_verify(
+        f"{DE_USTG_27} {RECHECK_READ_ON}",
+        f"{DE_USTG_14} {RECHECK_READ_ON}",
         f"{DE_BMF_2024} {READ_ON}",
         f"{DE_BMF_2025} {READ_ON}",
         f"{DE_FAQ} {READ_ON}",
@@ -288,7 +324,10 @@ DE_E_RECHNUNG: Final = EInvoiceScheme(
             "Tax adviser (Germany): confirm that supplies to customers established abroad "
             "(exports and intra-EU supplies) are outside the obligation (BMF-Schreiben of 15 Oct "
             "2024, Rn. 13 and 16; 15 Oct 2025, UStAE 14.1 (4) and (6)), and the 2025 receiving, "
-            "2027 (EUR 800,000) and 2028 phases (BMF-Schreiben of 15 Oct 2024, Rn. 62 to 64)."
+            "2027 (EUR 800,000) and 2028 phases (BMF-Schreiben of 15 Oct 2024, Rn. 62 to 64), "
+            "and the EDI transition for supplies made in 2027 (UStG § 27 (38) Nr. 3, re-read "
+            "for #657; the BMF FAQ blocked automated reads that day). The transitions count "
+            "from the supply's date and the date the invoice is sent, not the issue date alone."
         ),
     ),
 )
@@ -341,6 +380,11 @@ ES_RDL_43_2026: Final = "https://www.boe.es/eli/es/rdl/2026/11/24/43"
 # e-invoicing solution, Orden HAC/1028/2026 (BOE-A-2026-20587, in force 6 Oct 2026). Read, not
 # loaded as a row yet (see the verify note below).
 ES_RD_238_2026: Final = "https://www.boe.es/eli/es/rd/2026/03/25/238"
+ES_RD_238_2026_PDF: Final = "https://www.boe.es/boe/dias/2026/03/31/pdfs/BOE-A-2026-7295.pdf"
+ES_ORDEN_HAC_1028_2026_DOC: Final = "https://www.boe.es/buscar/doc.php?id=BOE-A-2026-20587"
+# Ley 56/2007 art. 2 bis (inserted by Ley 18/2022 art. 12) and Ley 18/2022 disposición final 8ª.
+ES_LEY_56_2007: Final = "https://www.boe.es/buscar/act.php?id=BOE-A-2007-22440"
+ES_LEY_18_2022: Final = "https://www.boe.es/buscar/act.php?id=BOE-A-2022-15818"
 ES_ORDEN_HAC_1028_2026: Final = "https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587"
 ES_AEAT_ORDEN: Final = (
     "https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/"
@@ -366,13 +410,14 @@ ES_VERIFACTU: Final = EInvoiceScheme(
     notes=(
         "Every invoice the system issues is recorded, exports and intra-EU supplies included; "
         "the invoice carries a QR code.",
-        "Mandatory B2B e-invoicing (Real Decreto 238/2026) applies 12 months (turnover above "
-        "EUR 8 m) and 24 months (everyone else) after Orden HAC/1028/2026 came into force on "
-        "6 Oct 2026, i.e. from 6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria; Real "
-        "Decreto-ley 43/2026 ties the 6 Oct 2028 VERI*FACTU deadline to the last of these. "
-        "Its scope and dates aren't loaded as a row yet.",
+        "Mandatory B2B e-invoicing (Real Decreto 238/2026) is its own row, ES_B2B_E_INVOICE; "
+        "Real Decreto-ley 43/2026 ties the 6 Oct 2028 VERI*FACTU deadline to its second phase "
+        "(24 months after Orden HAC/1028/2026 came into force on 6 Oct 2026; RD 238/2026 "
+        "disposición final 4ª.1.b).",
     ),
     provenance=to_verify(
+        f"{ES_AMPLIACION} {RECHECK_READ_ON}",
+        f"{ES_RDL_43_2026} {RECHECK_READ_ON}",
         f"{ES_AMPLIACION} {READ_ON}",
         f"{ES_AMBITOS} {READ_ON}",
         f"{ES_RDL_43_2026} {READ_ON}",
@@ -382,16 +427,98 @@ ES_VERIFACTU: Final = EInvoiceScheme(
         what=(
             "Tax adviser (Spain): confirm the 6 Oct 2028 deadline set by Real Decreto-ley "
             "43/2026, the exclusions (SII, foral territories), and the B2B e-invoicing dates in "
-            "the note (Real Decreto 238/2026, Orden HAC/1028/2026)."
+            "the note (Real Decreto 238/2026, Orden HAC/1028/2026). Re-read for #657: the "
+            "Real Decreto-ley sets no calendar date itself (it points to RD 238/2026 disposición "
+            "final 4ª.1.b); the Agencia Tributaria states 6 Oct 2028."
         ),
     ),
 )
-# TODO(verify): Spain's mandatory B2B e-invoicing (Real Decreto 238/2026) has no row yet. The
-# order that starts its clock is in force (Orden HAC/1028/2026, 6 Oct 2026, ES_ORDEN_HAC_1028_2026),
-# so its dates (6 Oct 2027 above EUR 8 m, 6 Oct 2028 the rest) can be sourced; next step: read
-# RD 238/2026 (ES_RD_238_2026) for its scope (which supplies, which destinations) and add the row.
 
-MEMBER_STATE_E_INVOICE: Final = (SDI, KSEF, DE_E_RECHNUNG, BE_PEPPOL, ES_VERIFACTU)
+# ---------------------------------------------------------------------------------------------
+# Spain: mandatory B2B e-invoicing (Ley 18/2022 "Crea y Crece" art. 12, Real Decreto 238/2026)
+
+# RD 238/2026 (BOE no. 79 of 31 Mar 2026, in force 20 Apr 2026): art. 3.1, e-invoices are due
+# when the recipient is a business or professional with its seat, permanent establishment or
+# domicile in Spain (so exports and intra-EU supplies to customers established abroad are out);
+# art. 4.1, simplified invoices are out unless qualified; arts. 10 and 12, the recipient reports
+# commercial acceptance or rejection and full payment within four days; disposición final 4ª.1,
+# application 12 months (prior-year turnover under Ley 37/1992 art. 121 above EUR 8 m) and 24
+# months (the rest) after the ministerial order comes into force; disposición transitoria 2ª,
+# the first group attaches a readable PDF for 12 months unless the recipient accepts the
+# original; disposición transitoria 3ª, natural persons and income-attribution entities at or
+# below EUR 8 m report the status from 12 months after their start. Orden HAC/1028/2026 (BOE of
+# 5 Oct 2026) came into force on 6 Oct 2026 (disposición final única), which starts the count;
+# its art. 6 builds the invoice's unique code from the issuer's NIF, the series and number and
+# the issue date, and its art. 5 acknowledgement gives a secure verification code whose shape no
+# official text states, so the row has no reference pattern.
+ES_B2B_E_INVOICE: Final = EInvoiceScheme(
+    code="ES_B2B_E_INVOICE",
+    member_state="ES",
+    name="Mandatory B2B e-invoicing (Spain, Ley 18/2022)",
+    issued_through=(
+        "A private e-invoicing platform or the Agencia Tributaria's public e-invoicing solution"
+    ),
+    destinations=(DOMESTIC,),
+    phases=(
+        EInvoicePhase(
+            starts=date(2027, 10, 6),
+            scope=(
+                "Businesses and professionals whose turnover (Ley 37/1992 art. 121) exceeded "
+                "EUR 8 m in the previous calendar year issue, send and receive e-invoices for "
+                "supplies to businesses and professionals established in Spain, and report each "
+                "invoice's acceptance, rejection and full payment within four days; for the "
+                "first 12 months they also attach a readable PDF unless the recipient accepts "
+                "the original format"
+            ),
+            threshold=Decimal("8000000"),
+            currency="EUR",
+        ),
+        EInvoicePhase(
+            starts=date(2028, 10, 6),
+            scope=(
+                "Every other business and professional, for supplies to businesses and "
+                "professionals established in Spain; natural persons and income-attribution "
+                "entities at or below EUR 8 m report the invoice status only from 6 Oct 2029"
+            ),
+        ),
+    ),
+    notes=(
+        "Only invoices to a recipient with its seat, permanent establishment or domicile in "
+        "Spain are in scope (RD 238/2026 art. 3.1): exports and intra-EU supplies to customers "
+        "established abroad are not.",
+        "Simplified invoices are out of scope unless they are qualified simplified invoices "
+        "(art. 4.1).",
+        "The invoice's unique code is the issuer's NIF, the series and number and the issue date "
+        "(Orden HAC/1028/2026 art. 6); no platform reference with an official shape is recorded.",
+    ),
+    provenance=to_verify(
+        f"{ES_RD_238_2026} {RECHECK_READ_ON}",
+        f"{ES_RD_238_2026_PDF} {RECHECK_READ_ON}",
+        f"{ES_ORDEN_HAC_1028_2026_DOC} {RECHECK_READ_ON}",
+        f"{ES_LEY_56_2007} {RECHECK_READ_ON}",
+        f"{ES_LEY_18_2022} {RECHECK_READ_ON}",
+        f"{ES_AEAT_ORDEN} {READ_ON}",
+        what=(
+            "Tax adviser (Spain): confirm the 6 Oct 2027 (turnover above EUR 8 m) and 6 Oct 2028 "
+            "phases counted from Orden HAC/1028/2026 (in force 6 Oct 2026; RD 238/2026 "
+            "disposición final 4ª.1), the scope (recipients established in Spain only, so no "
+            "export or intra-EU supply; RD 238/2026 art. 3.1), the 12-month PDF companion for the "
+            "first group (disposición transitoria 2ª), the status-reporting start for small "
+            "natural persons (disposición transitoria 3ª), and whether Ley 18/2022 disposición "
+            "final 8ª's condition (the EU derogation from Directive 2006/112/EC arts. 218 and "
+            "232) still applies since the ViDA directive allows domestic e-invoicing without one."
+        ),
+    ),
+)
+
+MEMBER_STATE_E_INVOICE: Final = (
+    SDI,
+    KSEF,
+    DE_E_RECHNUNG,
+    BE_PEPPOL,
+    ES_VERIFACTU,
+    ES_B2B_E_INVOICE,  # #657
+)
 
 # ---------------------------------------------------------------------------------------------
 # Member-state variants of the union treatments, linking the scheme the invoice's reference

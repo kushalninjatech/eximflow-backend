@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -227,9 +227,12 @@ def test_row_shape() -> None:
         assert COLUMNS <= keys <= COLUMNS | OPTIONAL, row
         assert row["state"] in STATES, row
         assert FACT_RE.fullmatch(row["fact"]), row
-        assert isinstance(row["field"], str) and 0 < len(row["field"]) <= 120, row
-        assert isinstance(row["value_before"], str) and isinstance(row["value_after"], str), row
-        assert isinstance(row["source_title"], str) and row["source_title"], row
+        assert isinstance(row["field"], str), row
+        assert 0 < len(row["field"]) <= 120, row
+        assert isinstance(row["value_before"], str), row
+        assert isinstance(row["value_after"], str), row
+        assert isinstance(row["source_title"], str), row
+        assert row["source_title"], row
         assert isinstance(row["changed"], bool), row
         assert row["action"] in ACTIONS, row
         assert row["changed"] == (row["action"] in CHANGED_ACTIONS), row
@@ -253,7 +256,8 @@ def test_every_launch_fact_has_a_row() -> None:
 
 
 def test_sources_are_official_and_dated() -> None:
-    today = clock.now().date()
+    # A read date is the reader's local day; UTC can still be the day before (UTC+14 at most).
+    today = clock.now().date() + timedelta(days=1)
     for row in _rows():
         url = urlparse(row["source"])
         assert url.scheme == "https", row
