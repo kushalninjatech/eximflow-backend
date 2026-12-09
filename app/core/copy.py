@@ -8763,3 +8763,14 @@ PURSER_NOT_AVAILABLE.update(
     }
 )
 # --- end #613
+
+
+# --- #617 API-key entity scope
+PLATFORM_ACCESS.update(
+    {
+        "entity_wider_than_you": (
+            "You can't make or change a key for a member who works in legal entities you don't."
+        ),
+    }
+)
+# --- end #617

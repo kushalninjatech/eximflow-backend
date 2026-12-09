@@ -65,6 +65,25 @@ async def membership_access(
     return member_policy(role, (custom.permissions, custom.hidden_fields)), custom.name
 
 
+async def member_entities(
+    s: DbSession, membership: Membership, chosen: uuid.UUID | None = None
+) -> tuple[frozenset[uuid.UUID] | None, uuid.UUID | None]:
+    """A member's legal entities (None: every entity) and the entity they work in: `chosen`
+    (`X-Entity-Id`, must be live and theirs, else EntityForbiddenError) or, for a restricted
+    member, their home entity (ADR 0130 §3). Call inside the tenant's transaction."""
+    role = Role(membership.role)
+    limited, live_entities = await MembershipEntityRepository(s).scope_of(membership.id)
+    scope = frozenset(limited) if limited and role is not Role.OWNER else None
+    if chosen is not None:
+        live = await LegalEntityRepository(s).get_live(chosen)
+        if live is None or (scope is not None and chosen not in scope):
+            raise EntityForbiddenError(chosen)
+    elif scope is not None and live_entities:
+        # A restricted member's new records default to their home entity.
+        chosen = live_entities[0]
+    return scope, chosen
+
+
 class NegativeCache:
     """Process-local "the provider said no (or didn't answer)" memory, keyed by the lookup and
     (`provider`, `subject`, `org`), for `ttl`. Bounded: expired entries go first, then the
@@ -239,16 +258,7 @@ class AuthService:
         if membership.status != MembershipStatus.ACTIVE:
             raise PermissionDeniedError(NO_ACCESS)
         role = Role(membership.role)
-        limited, live_entities = await MembershipEntityRepository(s).scope_of(membership.id)
-        scope = frozenset(limited) if limited and role is not Role.OWNER else None
-        chosen = entity_id
-        if chosen is not None:
-            live = await LegalEntityRepository(s).get_live(chosen)
-            if live is None or (scope is not None and chosen not in scope):
-                raise EntityForbiddenError(chosen)
-        elif scope is not None and live_entities:
-            # A restricted member's new records default to their home entity.
-            chosen = live_entities[0]
+        scope, chosen = await member_entities(s, membership, entity_id)
         policy, custom_name = await membership_access(CustomRoleRepository(s), membership)
         custom_role_id = membership.custom_role_id if custom_name is not None else None
         return _Access(membership.id, custom_role_id, role, scope, chosen, policy, custom_name)
