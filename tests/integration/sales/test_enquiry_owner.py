@@ -162,19 +162,26 @@ async def test_ac2_change_owner_audited_and_notified(
     assert audit[0][0]["owner_user_id"] == {"from": priya_id, "to": arjun_id}
     assert [str(x[0]) for x in await _assigned(ws, enquiry["id"])] == [arjun_id]
 
-    # Clearing needs no notification.
+    # Clearing the owner notifies nobody (there is no new owner).
     r = await client.patch(url, json={"owner_user_id": None}, headers=if_match_as(arjun, 2))
-    # (Arjun is the actor: a change made by the new owner never notifies them either.)
     assert r.status_code == 200, r.text
     assert r.json()["owner_user_id"] is None
     assert len(await _assigned(ws, enquiry["id"])) == 1
 
+    # Not the actor: a member who makes themselves the owner gets no notification.
+    r = await client.patch(url, json={"owner_user_id": arjun_id}, headers=if_match_as(arjun, 3))
+    assert r.status_code == 200, r.text
+    assert r.json()["owner_user_id"] == arjun_id
+    assert len(await _assigned(ws, enquiry["id"])) == 1
+
     # A lost enquiry: the owner alone may change, other fields stay refused.
     won = await _make(client, priya)
-    await client.post(
+    t = await client.post(
         f"{REQ}/{won['id']}/transitions", json={"to": "lost", "reason": "Price"}, headers=priya
     )
+    assert t.status_code == 200, t.text
     lost = (await client.get(f"{REQ}/{won['id']}", headers=priya)).json()
+    assert lost["status"] == "lost"
     r = await client.patch(
         f"{REQ}/{won['id']}",
         json={"owner_user_id": arjun_id},
@@ -182,6 +189,10 @@ async def test_ac2_change_owner_audited_and_notified(
     )
     assert r.status_code == 200, r.text
     assert r.json()["owner_user_id"] == arjun_id
+    r = await client.patch(
+        f"{REQ}/{won['id']}", json={"notes": "x"}, headers=if_match_as(priya, lost["version"] + 1)
+    )
+    assert r.status_code == 409, r.text
     # Cancelled stays closed for every other field but allows reassigning.
     cancelled = await _make(client, priya)
     t = await client.post(
@@ -205,6 +216,34 @@ async def test_ac2_change_owner_audited_and_notified(
 
 def if_match_as(headers: dict[str, str], version: int) -> dict[str, str]:
     return {**headers, "If-Match": f'W/"{version}"'}
+
+
+async def test_lead_with_departed_default_owner_is_taken_unassigned(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    gone = await ws.add_member(Role.SALES)
+    gone_id = await _uid(client, gone)
+    source = await client.post(
+        f"{API}/lead-sources",
+        json={"name": "Trade fair", "kind": "website", "default_owner_id": gone_id},
+        headers=ws.headers(),
+    )
+    assert source.status_code == 201, source.text
+    src = source.json()
+    members = (await client.get(f"{API}/workspace/members", headers=ws.headers())).json()
+    mid = next(m["membership_id"] for m in members if m["user_id"] == gone_id)
+    r = await client.patch(
+        f"{API}/workspace/members/{mid}", json={"status": "disabled"}, headers=ws.headers()
+    )
+    assert r.status_code == 200, r.text
+    body = json.dumps({"name": "Lena Synthetic", "email": "lena@synth.example"}).encode()
+    headers = {"Content-Type": "application/json"}
+    if src.get("secret"):
+        headers["X-EximFlow-Signature"] = sign(src["secret"], body)
+    r = await client.post(f"{API}{src['intake_path']}", content=body, headers=headers)
+    assert r.status_code == 202, r.text
+    items = (await client.get(REQ, params={"owner": "none"}, headers=ws.headers())).json()["items"]
+    assert [i["lead_source_id"] for i in items] == [src["id"]]
 
 
 # ---------------------------------------------------------------- AC3

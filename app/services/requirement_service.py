@@ -453,9 +453,6 @@ class RequirementService(OrderBase):
     async def _owner_on_create(self, data: RequirementCreate) -> uuid.UUID | None:
         if "owner_user_id" in data.model_fields_set:
             owner = data.owner_user_id
-            if owner is not None and self._ctx.actor_type != ActorType.HUMAN:
-                # A system-made enquiry (a lead) never fails because its source's owner left.
-                return owner if owner in await self._members().by_ids([owner]) else None
             await self._check_owner(owner)
             return owner
         return self._ctx.actor_id if self._ctx.actor_type == ActorType.HUMAN else None

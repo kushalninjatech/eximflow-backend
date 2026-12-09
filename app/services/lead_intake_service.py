@@ -52,6 +52,7 @@ from app.models.lead_source import LeadSource
 from app.models.orders import Requirement
 from app.repositories.activity import EventRepository
 from app.repositories.lead_source import LeadKey, LeadSourceRepository
+from app.repositories.records import MemberDirectory
 from app.schemas.lead_source import LEAD_LIMITS, LeadBlock
 from app.schemas.orders import RequirementCreate
 from app.services.intake.wiring import requirement_service
@@ -376,11 +377,16 @@ class LeadEnquiries:
     ) -> Requirement:
         """A new enquiry with no customer and the lead block (audit + `requirement.created` as
         any enquiry, through the requirement service)."""
+        owner = source.default_owner_id if source else None
+        if owner is not None and owner not in await MemberDirectory(self._sources.db).by_ids(
+            [owner]
+        ):
+            owner = None  # the source's owner has left: the lead is still taken, unassigned
         detail = await self._requirements.create(
             RequirementCreate(
                 source_channel=channel_for(source.kind if source else None),
                 received_at=received_at or clock.now(),
-                owner_user_id=source.default_owner_id if source else None,
+                owner_user_id=owner,
             )
         )
         enquiry = await self._sources.enquiry(detail.id)
