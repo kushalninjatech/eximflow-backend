@@ -15,7 +15,7 @@ rules:
     note: >-
       Carriers send cargo and conveyance data to the CBSA before arrival: air at least 4 hours,
       highway 1 hour, rail 2 hours, marine 24 to 96 hours before arrival or loading (D3-5-1).
-      Freight forwarders send house bill data on consolidated freight in the same time frames.
+      Freight forwarders send house bill data on consolidated freight (marine: 24 hours before loading, per the CBSA page).
     source_citation: >-
       Canada Border Services Agency, eManifest requirements,
       https://www.cbsa-asfc.gc.ca/prog/aci-manif-ipec/req-exig-eng.html (read 2026-12-10)
