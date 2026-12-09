@@ -85,14 +85,17 @@ async def test_features_default_on_except_the_drafting_assist(
     assert body["reason"] == "on"
     assert len(body["features"]) == len(AIFeature)
     for f in body["features"]:
-        if f["key"] == "document_drafting":
+        # Connected AI systems stay off until the red-team gate passes (ADR 0268, #138).
+        if f["key"] in ("document_drafting", "external_agents"):
             assert f["enabled"] is False
             assert f["reason"] == "feature_off_for_deployment"
             assert f["can_enable"] is False
         else:
             assert f["enabled"] is True, f
         assert f["manual"]
-        assert "agent" not in str(f).lower()
+        # The wording rule covers what people read, not machine keys (`external_agents`).
+        for label in ("name", "description", "manual"):
+            assert "agent" not in f[label].lower(), (f["key"], label)
     viewer = await ws.add_member(Role.VIEWER)
     assert (await client.get(FEATURES, headers=viewer)).status_code == 200
 
