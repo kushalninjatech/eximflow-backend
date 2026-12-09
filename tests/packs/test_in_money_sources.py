@@ -60,3 +60,27 @@ def test_the_half_rate_limit_stays_unverified() -> None:
     assert (adjustment.valid_from, adjustment.valid_to) == (date(2026, 2, 23), date(2026, 3, 22))
     assert adjustment.factor == Decimal("0.5")
     assert frozenset(range(1, 25)) <= adjustment.excluded_chapters
+
+
+def test_rice_lines_renumbered_from_2025_05_01() -> None:
+    """Notification 10/2025-26: 10063010/20/90 "Omitted" w.e.f. 01.05.2025, replaced by
+    10063011/12/19 and 10063091/92/99 at 0.9%."""
+    rate = tariff.DATA.incentive_rates
+    for old in ("10063010", "10063020", "10063090"):
+        (last,) = rate(old, date(2025, 4, 30))
+        assert last.rate_pct == Decimal("0.9")
+        assert rate(old, date(2025, 5, 1)) == ()
+    for new in ("10063011", "10063012", "10063019", "10063091", "10063092", "10063099"):
+        assert rate(new, date(2025, 4, 30)) == ()
+        (first,) = rate(new, date(2025, 5, 1))
+        assert first.rate_pct == Decimal("0.9")
+        assert first.cap_amount is None
+        assert _official(first.sources[0])
+
+
+def test_other_sample_lines_keep_their_2024_rates() -> None:
+    """Lines not listed in Notifications 10/2025-26 or 15/2026-27 keep the Appendix 4R (2024) rate."""
+    (cumin,) = tariff.DATA.incentive_rates("09093129", date(2026, 12, 1))
+    (shrimp,) = tariff.DATA.incentive_rates("03061720", date(2026, 5, 1))
+    assert (cumin.rate_pct, cumin.valid_from) == (Decimal("1"), date(2024, 10, 10))
+    assert (shrimp.rate_pct, shrimp.cap_amount) == (Decimal("3"), Decimal("42"))

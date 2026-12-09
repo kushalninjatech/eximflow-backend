@@ -11,8 +11,11 @@ RoDTEP rates. A verified sample of Appendix 4R "RoDTEP Schedule for DTA Exports 
 (DGFT Notification No. 32 dated 30.09.2024): rate as % of FOB, cap in INR per unit of quantity
 (UQC). Only the lines of the reference sample (`app/seed/reference/tariff_lines.csv`) are here.
 TODO(verify): DGFT re-aligned the schedule with the Customs Tariff from 01.05.2025 (Notification
-No. 10/2025-26) and from 01.05.2026 (Notification No. 15 dated 30.04.2026); confirm these items and
-rates against the current Appendix 4R and load the full schedule.
+No. 10/2025-26 dated 26.05.2025) and from 01.05.2026 (Notification No. 15 dated 30.04.2026). Their
+lists of changed items, read 2026-12-09, touch only the three rice lines of this sample: 10063010,
+10063020 and 10063090 are "Omitted" from 01.05.2025 and replaced by 10063011/12/19 and
+10063091/92/99 at 0.9%; the other 32 lines are not listed in either. A customs broker signs off;
+the full schedule is not loaded.
 TODO(verify): Notification No. 60/2025-26 dated 23.02.2026 limited RoDTEP "with immediate effect"
 to 50% of the notified rates and value caps; its corrigendum of 24.02.2026 (S.O. 1124(E)) kept
 ITC-HS chapters 01 to 24 at the full rate. Notification No. 66/2025-26 dated 23.03.2026, as read
@@ -26,7 +29,7 @@ March 31, 2026" (the restored rates, carried here) but its "Effect" paragraph sa
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.packs.tariff import ExportPolicy, IncentiveRate, RateAdjustment, TariffData
@@ -46,6 +49,14 @@ NOTIFICATION_66_2025 = (
 # The corrigendum to Notification 66 (page 2), APEDA mirror; no DGFT copy found.
 CORRIGENDUM_66_2025 = (
     "https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_66.pdf"
+)
+NOTIFICATION_10_2025_CHANGES = (
+    "https://content.dgft.gov.in/Website/dgftprod/a56241f4-bcf6-4bc4-99c1-70051f7c19eb/"
+    "Changes%20in%20Tariff%20Items%20under%20RoDTEP%20Schedule%204R%20and%204RE%20consequent%20to"
+    "%20the%20amendment%20of%20the%20First%20Schedule%20to%20the%20Customs%20Tariff%20Act.pdf"
+)
+NOTIFICATION_15_2026_CHANGES = (
+    "https://content.dgft.gov.in/Changes+to+be+made+in+Appendix+4R+and+Appendix+4RE.pdf"
 )
 NOTIFICATION_74_2025 = (
     "https://apeda.gov.in/sites/default/files/dgft_notifications/Notification_74.pdf"
@@ -92,16 +103,40 @@ _RODTEP_4R_2024: tuple[tuple[str, str, str | None, str], ...] = (
 )
 
 
+# Rice items "Omitted" from Appendix 4R w.e.f. 01.05.2025 (Notification No. 10/2025-26) and the
+# items that replace them at the same rate.
+_OMITTED_2025 = frozenset({"10063010", "10063020", "10063090"})
+_RENUMBERED_FROM = date(2025, 5, 1)
+_RODTEP_4R_2025: tuple[tuple[str, str, str | None, str], ...] = tuple(
+    (code, "0.9", None, "KGM")
+    for code in ("10063011", "10063012", "10063019", "10063091", "10063092", "10063099")
+)
+
+
 def _rodtep(code: str, rate: str, cap: str | None, unit: str) -> IncentiveRate:
     return IncentiveRate(
         programme="RODTEP",
         prefix=code,
         rate_pct=Decimal(rate),
         valid_from=_FROM,
+        valid_to=_RENUMBERED_FROM - timedelta(days=1) if code in _OMITTED_2025 else None,
         cap_amount=Decimal(cap) if cap is not None else None,
         cap_currency="INR" if cap is not None else None,
         cap_unit=unit if cap is not None else None,
         source=APPENDIX_4R_2024,
+    )
+
+
+def _rodtep_2025(code: str, rate: str, cap: str | None, unit: str) -> IncentiveRate:
+    return IncentiveRate(
+        programme="RODTEP",
+        prefix=code,
+        rate_pct=Decimal(rate),
+        valid_from=_RENUMBERED_FROM,
+        cap_amount=Decimal(cap) if cap is not None else None,
+        cap_currency="INR" if cap is not None else None,
+        cap_unit=unit if cap is not None else None,
+        source=NOTIFICATION_10_2025_CHANGES,
     )
 
 
@@ -114,7 +149,10 @@ DATA = TariffData(
     ),
     policy_rules=(),
     rules_complete=False,
-    rates=tuple(_rodtep(*row) for row in _RODTEP_4R_2024),
+    rates=(
+        *(_rodtep(*row) for row in _RODTEP_4R_2024),
+        *(_rodtep_2025(*row) for row in _RODTEP_4R_2025),
+    ),
     adjustments=(
         RateAdjustment(
             programme="RODTEP",
@@ -135,6 +173,8 @@ DATA = TariffData(
     sources=(
         FTP_2_01,
         APPENDIX_4R_2024,
+        NOTIFICATION_10_2025_CHANGES,
+        NOTIFICATION_15_2026_CHANGES,
         NOTIFICATION_60_2025,
         CORRIGENDUM_60_2025,
         NOTIFICATION_66_2025,

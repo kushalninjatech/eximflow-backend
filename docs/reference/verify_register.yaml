@@ -164,10 +164,10 @@ items:
   - id: IN-RODTEP-SCHEDULE
     country: IN
     topic: RoDTEP schedule re-alignments
-    assumed: The sample RoDTEP rates are those of Appendix 4R w.e.f. 10.10.2024; the May 2025 and May 2026 re-alignments and drawback rates aren't loaded.
+    assumed: The sample RoDTEP rates are those of Appendix 4R w.e.f. 10.10.2024, with the three rice lines renumbered from 01.05.2025 (Notification 10/2025-26); the full schedule and drawback rates aren't loaded.
     used_in: Product classification (incentive rates), cost sheets.
     why: Codes renumbered in 2025-2026 may carry other rates.
-    source: DGFT Appendix 4R as amended (Notifications 10/2025-26 and 15/2026-27).
+    source: "DGFT Notification 10/2025-26 dated 26.05.2025 (https://content.dgft.gov.in/Website/dgftprod/2cd9f4f8-1d9f-451f-8396-225f9d890239/Notification%20No.10.25-26%20English.pdf) and its list of changed items (https://content.dgft.gov.in/Website/dgftprod/a56241f4-bcf6-4bc4-99c1-70051f7c19eb/Changes%20in%20Tariff%20Items%20under%20RoDTEP%20Schedule%204R%20and%204RE%20consequent%20to%20the%20amendment%20of%20the%20First%20Schedule%20to%20the%20Customs%20Tariff%20Act.pdf), read 2026-12-09: contradicts three sample lines, \"10063010 Omitted\", \"10063020 Omitted\", \"10063090 Omitted\" w.e.f. 01.05.2025, replaced by 10063011/12/19 and 10063091/92/99 at \"0.9%\" (the 10063011 cell reads \"0.9%/\"); corrected with dates. Notification 15/2026-27 dated 30.04.2026 (https://content.dgft.gov.in/Notification+No.15+dt.+30.04.2026.pdf) and its list (https://content.dgft.gov.in/Changes+to+be+made+in+Appendix+4R+and+Appendix+4RE.pdf), read 2026-12-09: 142 lines added, 50 deleted, 2 re-described; none of the 35 sample lines is listed, which confirms the other 32 lines. A customs broker signs off."
     expert: customs broker
     anchors:
       - {path: app/packs/in_/tariff.py, text: "DGFT re-aligned the schedule"}
