@@ -128,6 +128,10 @@ class InsuranceDeclarationRead(BaseModel):
     # Declared after the sailing date plus the policy's declare-within days; for a draft: it
     # would be late if declared today (so the list can flag it before it is).
     late: bool
+    # Over the policy's per-shipment limit, or (declared total + this) over its annual limit.
+    # Recorded, never refused: the insurer decides what to do with an over-limit shipment.
+    over_limit: bool
+    over_limit_kind: Literal["per_shipment", "annual"] | None
     cancel_reason: str | None
     version: int
     archived_at: datetime | None

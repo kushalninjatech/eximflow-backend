@@ -1602,12 +1602,10 @@ class SnapshotLoader:
             clauses=[c.value for c in marine.clauses],
             status=decl.status,
             certificate_no=decl.certificate_no,
-            departure_date=decl.departure_date,
             currency=decl.currency,
             cif_value=decl.cif_amount,
             uplift_pct=decl.uplift_pct,
             insured_value=decl.insured_amount,
-            rate_pct=decl.rate_pct,
             premium=decl.premium_amount,
         )
         master = loaded.master.model_copy(update={"insurance_declaration": snap})

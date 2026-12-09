@@ -124,4 +124,6 @@ class InsuranceDeclaration(
     certificate_no: Mapped[str | None] = mapped_column(String(60), default=None)
     declared_at: Mapped[datetime | None] = mapped_column(default=None)
     declared_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The policy's declare-within days when it was declared: later policy edits don't flip `late`.
+    declare_within_days: Mapped[int | None] = mapped_column(default=None)
     cancel_reason: Mapped[str | None] = mapped_column(Text, default=None)

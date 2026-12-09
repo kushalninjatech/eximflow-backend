@@ -560,7 +560,6 @@ ins_declaration:
   clauses: "Clauses"
   status: "Status"
   certificate_no: "Certificate no."
-  departure_date: "Sailing date"
   cif_value: "CIF value"
   uplift: "Uplift"
   insured_value: "Insured value"

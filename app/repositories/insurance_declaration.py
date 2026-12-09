@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core import copy
@@ -20,6 +20,7 @@ from app.models.party import Party
 from app.models.shipment import Shipment, ShipmentLine
 from app.models.user import User
 from app.repositories.base import BaseRepository
+from app.repositories.insurance import InsurancePolicyRepository, PolicyUsage
 
 _LIVE = (
     InsuranceDeclaration.status != DeclarationStatus.CANCELLED.value,
@@ -83,14 +84,6 @@ class InsuranceDeclarationRepository(BaseRepository[InsuranceDeclaration]):
         )
         return (await self.db.execute(stmt)).scalars().first()
 
-    async def live_count_for_policy(self, policy_id: uuid.UUID) -> int:
-        stmt = (
-            select(func.count())
-            .select_from(InsuranceDeclaration)
-            .where(InsuranceDeclaration.policy_id == policy_id, *_LIVE)
-        )
-        return int((await self.db.execute(stmt)).scalar_one())
-
     async def search(
         self,
         *,
@@ -137,6 +130,10 @@ class InsuranceDeclarationRepository(BaseRepository[InsuranceDeclaration]):
         if lock:
             stmt = stmt.with_for_update()
         return {p.id: p for p in (await self.db.execute(stmt)).scalars()}
+
+    async def usage(self, policy_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PolicyUsage]:
+        """Declared totals per policy, the policy repository's own sum."""
+        return await InsurancePolicyRepository(self.db).usage(policy_ids)
 
     async def shipment_refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         if not ids:

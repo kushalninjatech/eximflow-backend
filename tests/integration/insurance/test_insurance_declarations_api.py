@@ -144,7 +144,8 @@ async def test_ac1_fob_values(client: httpx.AsyncClient, ws: Workspace) -> None:
     assert made["freight"] == money("4000.00")
     assert made["status"] == "draft"
     assert made["late"] is False
-    assert made["ref"].startswith("INS/")
+    assert (made["over_limit"], made["over_limit_kind"]) == (False, None)
+    assert made["ref"].startswith("INSD/")
     assert made["ref"].endswith("/0001")
     assert (made["uplift_pct"], made["rate_pct"]) == ("10.0000", "0.0750")
     assert made["policy_no"] == "MOC-2026-001"
@@ -725,3 +726,27 @@ async def test_the_table_has_the_one_live_declaration_index_and_the_entity_trigg
     assert "status" in index
     assert "archived_at IS NULL" in index
     assert "trg_insurance_declarations_entity" in triggers
+
+
+async def test_over_limit_is_flagged_and_never_refused(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    terms = {
+        **marine_policy()["marine"],
+        "per_shipment_limit": money("114400.00"),
+        "annual_limit": money("200000.00"),
+    }
+    pol = await policy(client, ws, marine=terms)
+    first = await add(client, ws, pol, await ship(client, ws))  # insured 114,400.00: at the limit
+    assert (first["over_limit"], first["over_limit_kind"]) == (False, None)
+    big = await add(client, ws, pol, await ship(client, ws), uplift_pct="20")  # 124,800.00
+    assert (big["over_limit"], big["over_limit_kind"]) == (True, "per_shipment")
+    await move(client, ws, first, {"to": "declared"})
+    third = await add(
+        client, ws, pol, await ship(client, ws), invoice_value=money("90000.00")
+    )  # 103,400.00; 114,400.00 declared + this passes 200,000.00
+    assert (third["over_limit"], third["over_limit_kind"]) == (True, "annual")
+    listed = ok(await client.get(URL, headers=ws.headers()))["items"]
+    assert sum(x["over_limit"] for x in listed) == 2
+    cancelled = await move(client, ws, big, {"to": "cancelled", "reason": "Too large"})
+    assert cancelled["over_limit"] is False

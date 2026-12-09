@@ -34,6 +34,7 @@ from app.core.shipment_constants import IncotermCode
 from app.core.tenancy import TenantContext
 from app.models.insurance import InsurancePolicy
 from app.models.insurance_declaration import (
+    COUNTED_STATUSES,
     DECLARATION_TRANSITIONS,
     DeclarationStatus,
     InsuranceDeclaration,
@@ -60,7 +61,7 @@ from app.services.subject_access import ensure_not_archived
 
 T = copy.INSURANCE_DECLARATIONS
 SUBJECT = "insurance_declaration"
-SERIES = "insurance_declaration"
+SERIES = "insurance_declaration_ref"
 _AUDITED = (
     "policy_no",
     "shipment_ref",
@@ -275,6 +276,7 @@ class InsuranceDeclarationService:
             self._check_covers(policy, _marine(policy), row.departure_date, row.mode)
             row.declared_at = clock.now()
             row.declared_by = self._ctx.actor_id
+            row.declare_within_days = _marine(policy).declare_within_days
         row.status = target.value
         row.version += 1
         row.updated_by = self._ctx.actor_id
@@ -431,6 +433,7 @@ class InsuranceDeclarationService:
         repo = self._r.declarations
         policies = await repo.policies([r.policy_id for r in rows])
         refs = await repo.shipment_refs([r.shipment_id for r in rows])
+        usage = await repo.usage(list(policies))
         names = await repo.user_names([r.declared_by for r in rows if r.declared_by])
         tenant = await self._r.tenants.get(self._ctx.tenant_id)
         zone = tenant_zone(tenant)
@@ -438,13 +441,22 @@ class InsuranceDeclarationService:
         out: builtins.list[InsuranceDeclarationRead] = []
         for r in rows:
             policy = policies[r.policy_id]
+            marine = _marine(policy)
             out.append(
                 _read(
                     r,
                     policy_no=policy.policy_no,
                     shipment_ref=refs.get(r.shipment_id, ""),
                     declared_by_name=names.get(r.declared_by) if r.declared_by else None,
-                    late=_late(r, _marine(policy).declare_within_days, today, zone),
+                    late=_late(
+                        r,
+                        r.declare_within_days
+                        if r.declare_within_days is not None
+                        else marine.declare_within_days,
+                        today,
+                        zone,
+                    ),
+                    over=_over_limit(r, marine, usage[policy.id].declared_total),
                 )
             )
         return out
@@ -485,6 +497,24 @@ def _late(row: InsuranceDeclaration, within_days: int, today: date, zone: Any) -
     return insurance_maths.is_late(on, row.departure_date, within_days)
 
 
+def _over_limit(
+    r: InsuranceDeclaration, marine: MarineTerms, declared_total: Decimal
+) -> str | None:
+    """Which policy limit this declaration passes, if any (per shipment first). The annual limit
+    is compared with what is declared under the policy, plus this one while it is only a draft."""
+    if r.status == DeclarationStatus.CANCELLED.value:
+        return None
+    if r.insured_amount > marine.per_shipment_limit.amount:
+        return "per_shipment"
+    if marine.annual_limit is not None:
+        counted = r.status in COUNTED_STATUSES
+        if (declared_total if counted else declared_total + r.insured_amount) > (
+            marine.annual_limit.amount
+        ):
+            return "annual"
+    return None
+
+
 def _snapshot(read: InsuranceDeclarationRead) -> dict[str, Any]:
     return read.model_dump(mode="json", include=set(_AUDITED))
 
@@ -496,6 +526,7 @@ def _read(
     shipment_ref: str,
     declared_by_name: str | None,
     late: bool,
+    over: str | None,
 ) -> InsuranceDeclarationRead:
     return InsuranceDeclarationRead(
         id=r.id,
@@ -527,6 +558,8 @@ def _read(
         declared_at=r.declared_at,
         declared_by_name=declared_by_name,
         late=late,
+        over_limit=over is not None,
+        over_limit_kind=over,
         cancel_reason=r.cancel_reason,
         version=r.version,
         archived_at=r.archived_at,

@@ -64,6 +64,7 @@ def upgrade() -> None:
         sa.Column("certificate_no", sa.String(length=60), nullable=True),
         sa.Column("declared_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("declared_by", sa.Uuid(), nullable=True),
+        sa.Column("declare_within_days", sa.Integer(), nullable=True),
         sa.Column("cancel_reason", sa.Text(), nullable=True),
         sa.Column("entity_id", sa.Uuid(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),

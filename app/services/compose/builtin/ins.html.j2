@@ -1,6 +1,8 @@
 {% extends "_base.html" %}
 {% import "_macros.html" as m %}
-{% block heading %}{{ t.ins.heading }}{% if insurance_declaration %}
+{% block heading %}{{ t.ins.heading }}{% endblock %}
+{% block body %}
+{% if insurance_declaration %}
 {% set d = insurance_declaration %}
 <h3>{{ t.ins_declaration.heading }}</h3>
 <table class="meta">
@@ -12,8 +14,6 @@
   <tr><th>{{ t.ins_declaration.insured_value }}</th><td class="num">{{ d.currency }} {{ d.insured_value }}</td><th>{{ t.ins_declaration.premium }}</th><td class="num">{{ d.currency }} {{ d.premium }}</td></tr>
 </table>
 {% endif %}
-{% endblock %}
-{% block body %}
 <p>{{ t.ins.intro }}</p>
 <table class="meta">
   <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>

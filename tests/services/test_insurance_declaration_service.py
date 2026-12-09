@@ -135,6 +135,17 @@ class FakeRepo:
     async def refresh(self, obj: Any) -> None:
         return None
 
+    async def usage(self, ids: Any) -> dict[uuid.UUID, Any]:
+        total = sum(
+            (
+                r.insured_amount
+                for r in self.rows.values()
+                if r.status in ("declared", "certified") and r.archived_at is None
+            ),
+            Decimal(0),
+        )
+        return {i: SimpleNamespace(declared_total=total) for i in ids}
+
     async def shipment_refs(self, ids: Any) -> dict[uuid.UUID, str]:
         return {self.shipment.id: self.shipment.ref}
 
@@ -168,9 +179,9 @@ class Numbering:
         self.n = 0
 
     async def next(self, key: str, *, entity_id: uuid.UUID | None = None) -> str:
-        assert key == "insurance_declaration"
+        assert key == "insurance_declaration_ref"
         self.n += 1
-        return f"INS/26-27/{self.n:04d}"
+        return f"INSD/26-27/{self.n:04d}"
 
 
 class World:
@@ -240,7 +251,7 @@ async def test_ac1_fob_values() -> None:
     assert read.freight is not None
     assert read.freight.model_dump(mode="json") == money("4000.00")
     assert (read.status, read.late, read.version) == (DeclarationStatus.DRAFT, False, 1)
-    assert read.ref == "INS/26-27/0001"
+    assert read.ref == "INSD/26-27/0001"
     assert (read.policy_no, read.shipment_ref) == ("MOC-2026-001", "EXP-0001")
     dumped = read.model_dump(mode="json")
     assert (dumped["uplift_pct"], dumped["rate_pct"]) == ("10.0000", "0.0750")
@@ -509,3 +520,34 @@ async def test_archive_is_for_drafts_and_cancelled_ones_only() -> None:
     # The shipment is free for a new draft, which can be archived too.
     fresh = await w.create()
     await w.service.archive(fresh.id, expected_version=fresh.version)
+
+
+async def test_over_limit_is_flagged_never_refused() -> None:
+    terms = marine(per_shipment_limit=money("114400.00"), annual_limit=money("200000.00"))
+    w = World(policy(marine=terms))
+    first = await w.create()  # insured 114,400.00: at the limit, not over
+    assert (first.over_limit, first.over_limit_kind) == (False, None)
+    # 124,800.00 passes the per-shipment limit: recorded and flagged, not refused.
+    second_shipment = facts()
+    w.repo.shipment = second_shipment
+    over = await w.service.create(w.body(shipment_id=second_shipment.id, uplift_pct="20"))
+    assert (over.over_limit, over.over_limit_kind) == (True, "per_shipment")
+    # Within the per-shipment limit, but declared total + this one passes the annual limit.
+    await w.move(first, to="declared")
+    third = facts()
+    w.repo.shipment = third
+    annual = await w.service.create(w.body(shipment_id=third.id, invoice_value=money("90000.00")))
+    assert annual.insured_value.amount == Decimal("103400.00")
+    assert (annual.over_limit, annual.over_limit_kind) == (True, "annual")
+    # A cancelled declaration is never over.
+    cancelled = await w.move(annual, to="cancelled", reason="Not needed")
+    assert cancelled.over_limit is False
+
+
+async def test_the_declare_window_is_kept_when_declaring() -> None:
+    w = World(policy(marine=marine(declare_within_days=3)))
+    read = await w.create(departure_date="2026-12-08")  # NOW is 2026-12-10: inside 3 days
+    declared = await w.move(read, to="declared")
+    assert declared.late is False
+    w.policy.marine = marine(declare_within_days=0)  # the policy is edited afterwards
+    assert (await w.service.get(declared.id)).late is False

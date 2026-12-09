@@ -5,6 +5,7 @@ policy number, insurer, clauses, certificate number once certified, insured valu
 from __future__ import annotations
 
 import html as html_lib
+import re
 from typing import Any
 
 import httpx
@@ -106,6 +107,13 @@ async def test_ac5_ins_prints_declaration(client: httpx.AsyncClient, ws: Workspa
     ):
         assert needle in html, needle
     assert "Certificate no." not in html
+    # The block is in the body, not inside the page heading (<h1>).
+    heading = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.DOTALL)
+    assert heading is not None
+    assert "INSURANCE DECLARATION" in heading.group(1)
+    assert SECTION not in heading.group(1)
+    assert decl["ref"] not in heading.group(1)
+    assert decl["ref"].startswith("INSD/")
     # The insured value of the header is the declared one, not the 110 % default.
     assert "110% of invoice value" not in html
 

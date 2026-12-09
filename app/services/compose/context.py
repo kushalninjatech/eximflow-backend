@@ -600,12 +600,10 @@ class InsuranceDeclarationSnap(_Frozen):
     clauses: list[str] = Field(default_factory=list)
     status: str
     certificate_no: str | None = None
-    departure_date: date
     currency: str
     cif_value: Decimal
     uplift_pct: Decimal
     insured_value: Decimal
-    rate_pct: Decimal
     premium: Decimal
 
 
@@ -1780,7 +1778,6 @@ def _insurance_declaration_view(
         "status": str(labels[f"status_{d.status}"]),
         "certified": d.status == "certified",
         "certificate_no": d.certificate_no or "",
-        "departure_date": fmt.iso_date(d.departure_date),
         "currency": d.currency,
         "cif_value": fmt.money(d.cif_value, d.currency),
         "uplift_pct": f"{d.uplift_pct.normalize():f}",
