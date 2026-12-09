@@ -6,12 +6,13 @@ Everything goes through the API (`ctx.api`) as the workspace owner. All data is 
 
 - Tasks: every demo workspace gets eight, across its members, in all five open/closed statuses.
 - Screenings, skills and samples: the exporter workspaces only (importers get tasks only).
-- Screenings need a screening list loaded in the deployment (the development stack loads the
-  synthetic one). The two parties are named close to the synthetic list entry; without a list the
-  step is skipped (logged) and a later run completes it.
+- Screenings need a screening list. When none is loaded the module loads the synthetic list
+  (`FakeScreeningListSource`, invented names only) through `ScreeningListIngestion`, as the
+  refresh task does for real lists; where fakes are not allowed it raises instead. The two
+  parties are named close to the synthetic list entry.
 - Skills are evaluated on the demo's scripted fake model (`world.ai`), never a real one. Seeding
   does not touch the AI feature switches: when Skills is off the evaluation is refused (409) and
-  the skill stays at draft.
+  the module raises (no marker is written), so a skipped step is never silent.
 - Natural keys: task titles, party names, skill names, sample purposes. Every step looks at what
   exists and does only what is missing, so a partial earlier run resumes where it stopped.
 """
@@ -21,10 +22,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, ClassVar
+from zoneinfo import ZoneInfo
 
 from app.clients.llm.fake import FakeReply
+from app.clients.screening_lists.fake import FakeScreeningListSource
+from app.core import clock
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.seed.modules.base import SeedContext
+from app.services.screening.ingestion import ScreeningListIngestion
 
 log = get_logger("seed.modules.work_ai")
 
@@ -187,6 +193,7 @@ class WorkAiSeed:
         self.created = 0
         now = ctx.now if ctx.now.tzinfo else ctx.now.replace(tzinfo=UTC)
         self.now = now
+        self.zone = await self._zone()
         await self._tasks()
         if ctx.ws.key in EXPORTERS:
             await self._screenings()
@@ -195,6 +202,13 @@ class WorkAiSeed:
         return self.created
 
     # ------------------------------------------------------------------ helpers
+
+    async def _zone(self) -> ZoneInfo:
+        name = (await self.api.get("workspace")).get("timezone") or "UTC"
+        try:
+            return ZoneInfo(name)
+        except (KeyError, ValueError):
+            return ZoneInfo("UTC")
 
     async def _pages(self, url: str, **params: Any) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
@@ -252,8 +266,9 @@ class WorkAiSeed:
     def _due(self, days: int | None) -> str | None:
         if days is None:
             return None
-        if days == 0:
-            return datetime.combine(self.ctx.today, time(23, 59), tzinfo=UTC).isoformat()
+        if days == 0:  # the end of today in the workspace's own time zone
+            local_today = self.now.astimezone(self.zone).date()
+            return datetime.combine(local_today, time(23, 59), tzinfo=self.zone).isoformat()
         return (self.now + timedelta(days=days)).isoformat()
 
     async def _tasks(self) -> None:
@@ -317,10 +332,22 @@ class WorkAiSeed:
     async def _screenings(self) -> None:
         lists = (await self.api.get("screening-lists"))["lists"]
         if not any(entry["current"] for entry in lists):
-            log.warning("seed_work_ai_no_screening_list", workspace=self.ctx.ws.key)
-            return
+            await self._load_synthetic_list()
         for name in SCREENING_PARTIES:
             await self._screen(name)
+
+    async def _load_synthetic_list(self) -> None:
+        """No list is loaded: load the synthetic one (dev and test only), never real data."""
+        if not get_settings().allows_fakes:
+            raise _fail("no screening list is loaded and fakes are not allowed here")
+        source = FakeScreeningListSource()
+        fetched = await source.fetch()
+        # No tenant is re-screened here; the module screens its own parties.
+        ingestion = ScreeningListIngestion(self.ctx.world.sessions, tenant_ids=[])
+        await ingestion.ingest(source.parse(fetched), fetched_at=clock.now())
+        lists = (await self.api.get("screening-lists"))["lists"]
+        if not any(entry["current"] for entry in lists):
+            raise _fail("the synthetic screening list did not load")
 
     async def _screen(self, name: str) -> None:
         parties = await self.ctx.refs.parties()
@@ -398,10 +425,14 @@ class WorkAiSeed:
                 await self.api.post(f"skills/{skill_id}/rollback")
 
     async def _evaluated(self, skill_id: str, version: dict[str, Any]) -> bool:
-        """Evaluate a version on the scripted fake model; False when the Skills switch is off."""
+        """Evaluate a version on the scripted fake model (raises when Skills is switched off)."""
         if version["eval_status"] == "passed":
             return True
         ai = self.ctx.world.ai
+        # The demo's scripted AI is shared and has no "remove mine" call: remember how long the
+        # queue was so only the replies pushed here are dropped afterwards.
+        queue = ai._queued[PLANNER_TASK]
+        before = len(queue)
         ai.push(
             PLANNER_TASK,
             FakeReply(output="", tool_calls=[("search_messages", {})]),
@@ -411,10 +442,13 @@ class WorkAiSeed:
             url = f"skills/{skill_id}/versions/{version['version_no']}/evaluate"
             reply = await self.api.call_full("POST", url, expect=(200, 409))
         finally:
-            ai.clear()
+            while len(queue) > before:
+                queue.pop()
         if reply.status == 409:
-            log.warning("seed_work_ai_skills_off", workspace=self.ctx.ws.key)
-            return False
+            raise _fail(
+                "AI skills are switched off, so the skill versions cannot be evaluated; "
+                "switch Skills on for this workspace (the seed never changes the switches)"
+            )
         if reply.body["eval_status"] != "passed":
             raise _fail(f"the evaluation of {skill_id} v{version['version_no']} did not pass")
         return True

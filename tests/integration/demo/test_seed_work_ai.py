@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import uuid
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import clock
-from app.seed.demo import DemoClient, DemoReport, DemoWorld
+from app.seed.demo import DemoClient, DemoReport, DemoSeedError, DemoWorld
 from app.seed.modules.base import DemoWorkspace
-from app.seed.modules.runner import run_modules
+from app.seed.modules.runner import SKIPPED, EventMarkers, run_modules
 from app.seed.modules.work_ai import (
     CLEARED_PARTY,
     PENDING_PARTY,
@@ -21,8 +23,7 @@ from app.seed.modules.work_ai import (
     WorkAiSeed,
 )
 from app.seed.modules.workspaces import resolve_workspaces
-from app.services.screening.ingestion import ScreeningListIngestion
-from tests.integration.screening.conftest import _clear_lists, load
+from tests.integration.screening.conftest import _clear_lists
 
 
 class _NoMarkers:
@@ -53,17 +54,7 @@ async def _mine(api: DemoClient) -> dict[str, dict[str, Any]]:
     return {t["title"]: t for t in items if t["title"] in titles}
 
 
-@pytest.fixture
-async def lists(
-    demo: list[DemoReport], api_sessions: async_sessionmaker[AsyncSession]
-) -> AsyncIterator[None]:
-    await load(ScreeningListIngestion(api_sessions, tenant_ids=[]))
-    yield
-    await _clear_lists(api_sessions)
-
-
 async def test_ac1_tasks_per_workspace(demo: list[DemoReport], demo_world: DemoWorld) -> None:
-    today = clock.now().date()
     for key, min_users in (("meridian", 3), ("nordhafen", 2)):
         api = await _client(demo_world, key)
         try:
@@ -76,7 +67,13 @@ async def test_ac1_tasks_per_workspace(demo: list[DemoReport], demo_world: DemoW
             assert sorted(t["title"] for t in mine.values() if t["overdue"]) == sorted(
                 [TASKS[0].title, TASKS[1].title]
             )
-            due_today = [t for t in mine.values() if t["due_at"][:10] == today.isoformat()]
+            zone = ZoneInfo((await api.get("workspace"))["timezone"])
+            today = clock.now().astimezone(zone).date()  # the workspace's today, not UTC's
+            due_today = [
+                t
+                for t in mine.values()
+                if datetime.fromisoformat(t["due_at"]).astimezone(zone).date() == today
+            ]
             assert len(due_today) == 2
             checked = mine[TASKS[6].title]
             assert (checked["checklist_done"], checked["checklist_total"]) == (2, 3)
@@ -98,31 +95,13 @@ async def test_ac1_tasks_per_workspace(demo: list[DemoReport], demo_world: DemoW
             await api.http.aclose()
 
 
-async def test_no_screening_list_skips_screenings_and_the_rest_is_there(
+async def test_ac2_ac5_rerun_creates_nothing_and_leaves_ai_switches(
     demo: list[DemoReport], demo_world: DemoWorld
 ) -> None:
     api = await _client(demo_world, "meridian")
     try:
-        parties = (await api.get("parties", limit=200, include_inactive=True))["items"]
-        assert {PENDING_PARTY, CLEARED_PARTY}.isdisjoint({p["legal_name"] for p in parties})
-        assert len(await api.get("skills")) == 2
-        samples = (await api.get("samples", limit=200))["items"]
-        assert {s["purpose"] for s in samples} >= {s["purpose"] for s in SAMPLES}
-    finally:
-        await api.http.aclose()
-
-
-async def test_ac2_ac5_screenings_resume_then_rerun_creates_nothing(
-    demo: list[DemoReport], demo_world: DemoWorld, lists: None
-) -> None:
-    api = await _client(demo_world, "meridian")
-    try:
         features_before = await api.get("ai/features")
-        # The earlier run (no list loaded) did everything but the screenings: this resumes it.
-        resumed = await _run(demo_world)
-        assert resumed == {"work_ai": {"meridian": 2, "nordhafen": 0}}
-        again = await _run(demo_world)
-        assert again == {"work_ai": {"meridian": 0, "nordhafen": 0}}
+        assert await _run(demo_world) == {"work_ai": {"meridian": 0, "nordhafen": 0}}
         assert await api.get("ai/features") == features_before
 
         parties = {
@@ -237,3 +216,60 @@ async def test_ac4_samples(demo: list[DemoReport], demo_world: DemoWorld) -> Non
             await nordhafen.http.aclose()
     finally:
         await api.http.aclose()
+
+
+async def test_the_module_loads_the_synthetic_list_itself(
+    demo: list[DemoReport],
+    demo_world: DemoWorld,
+    api_sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """No list loaded (as on a fresh stack before the first refresh): the module loads the
+    synthetic one and screens, rather than skipping and being marked done."""
+    await _clear_lists(api_sessions)
+    assert await _run(demo_world) == {"work_ai": {"meridian": 0, "nordhafen": 0}}
+    api = await _client(demo_world, "meridian")
+    try:
+        lists = (await api.get("screening-lists"))["lists"]
+        assert [x["list_code"] for x in lists if x["current"]] == ["fake"]
+        parties = (await api.get("parties", limit=200, include_inactive=True))["items"]
+        by_name = {p["legal_name"]: p for p in parties}
+        for name in (PENDING_PARTY, CLEARED_PARTY):
+            history = (await api.get(f"parties/{by_name[name]['id']}/screenings"))["items"]
+            assert len(history) == 1
+    finally:
+        await api.http.aclose()
+
+
+async def test_real_markers_are_written_only_by_a_complete_run(
+    demo: list[DemoReport],
+    demo_world: DemoWorld,
+    api_sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspaces = await resolve_workspaces(demo_world.sessions)
+    meridian = next(w for w in workspaces if w.key == "meridian")
+    markers = EventMarkers(demo_world)
+    # The demo seed already ran the module with the real markers: nothing runs again.
+    assert await markers.is_seeded(meridian, "work_ai")
+    assert await run_modules(demo_world, workspaces, modules=[WorkAiSeed]) == {
+        "work_ai": {"meridian": SKIPPED, "nordhafen": SKIPPED}
+    }
+
+    class Probe(WorkAiSeed):
+        key = f"work_ai_probe_{uuid.uuid4().hex[:8]}"
+
+    class _NoFakes:
+        allows_fakes = False
+
+    # No list and no fakes allowed: the run fails loudly and leaves no marker behind.
+    await _clear_lists(api_sessions)
+    monkeypatch.setattr("app.seed.modules.work_ai.get_settings", lambda: _NoFakes())
+    with pytest.raises(DemoSeedError, match="no screening list"):
+        await run_modules(demo_world, workspaces, modules=[Probe], only={Probe.key})
+    assert not await markers.is_seeded(meridian, Probe.key)
+
+    # With fakes allowed again the next run finishes the job and only then writes the marker.
+    monkeypatch.undo()
+    done = await run_modules(demo_world, workspaces, modules=[Probe], only={Probe.key})
+    assert done == {Probe.key: {"meridian": 0, "nordhafen": 0}}
+    assert await markers.is_seeded(meridian, Probe.key)
