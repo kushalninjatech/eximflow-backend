@@ -190,3 +190,110 @@ async def test_ac5_rerun_creates_nothing_and_writes_carry_the_seeding_users(
     mine = (await api.get("audit", subject_type="party", actor_id=finance, limit=50))["items"]
     added = [e for e in mine if (e["summary"] or "").startswith("Credit limit added")]
     assert len(added) == 3
+
+
+async def _trail(api: DemoClient, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
+    return (await api.get("audit", subject_type=subject_type, subject_id=subject_id, limit=100))[
+        "items"
+    ]
+
+
+async def test_ac5_audit_actors_for_every_kind_of_write(
+    seeded: None, api: DemoClient, eu: DemoClient
+) -> None:
+    users = await WorkspaceRefs(api).users()
+    owner, finance = users["owner"]["user_id"], users["finance"]["user_id"]
+    registration = (await api.get("registrations", type_code="RCMC"))["items"][0]
+    trail = await _trail(api, "company_registration", registration["id"])
+    assert trail
+    assert {e["actor_id"] for e in trail} == {owner}
+
+    parties = {p["display_name"]: p for p in (await api.get("parties", limit=200))["items"]}
+    kyc = await _trail(api, "party", parties["Rhein Chemie"]["id"])
+    assert [e for e in kyc if (e["summary"] or "").startswith("KYC file added")]
+    assert {e["actor_id"] for e in kyc} == {owner}
+
+    products = {p["sku"]: p for p in (await api.get("products", limit=200))["items"]}
+    quality = await _trail(api, "product", products["CHM-ACE-995"]["id"])
+    assert {e["actor_id"] for e in quality} == {owner}
+
+    rates = (await api.get("fx-rates", user="finance"))["items"]
+    assert rates
+    for rate in rates:
+        assert {e["actor_id"] for e in await _trail(api, "fx_rate", rate["id"])} == {finance}
+
+    # The credit limit that was cut below the exposure: added, then updated, by finance.
+    over = next(
+        p
+        for p in parties.values()
+        if "customer" in p["roles"]
+        and (await api.get(f"parties/{p['id']}/exposure", user="finance"))["status"] == "over_limit"
+    )
+    credit = [
+        e
+        for e in await _trail(api, "party", over["id"])
+        if e["actor_id"] == finance and "credit_limit" in " ".join(e["changes"])
+    ]
+    assert len(credit) >= 2
+
+    # Nordhafen: its two KYC parties hold their files, the second one expiring.
+    eu_parties = {p["legal_name"]: p for p in (await eu.get("parties", limit=200))["items"]}
+    first = await eu.get(f"parties/{eu_parties['Gujarat Solvents Pvt. Ltd.']['id']}/kyc-documents")
+    second = await eu.get(f"parties/{eu_parties['Elbe Spedition GmbH']['id']}/kyc-documents")
+    assert first["kyc_status"] == "valid"
+    assert {d["kind"] for d in first["items"]} == {"company_registration", "tax_registration"}
+    assert second["kyc_status"] == "expiring"
+    assert {d["kind"] for d in second["items"]} == {"trade_licence", "identity_document"}
+
+
+async def test_partial_run_resumes_and_puts_the_customer_over_its_limit_again(
+    seeded: None, demo_world: DemoWorld, api: DemoClient
+) -> None:
+    parties = (await api.get("parties", limit=200))["items"]
+    customers = [p for p in parties if "customer" in p["roles"]]
+    over = next(
+        p
+        for p in customers
+        if (await api.get(f"parties/{p['id']}/exposure", user="finance"))["status"] == "over_limit"
+    )
+    path = f"parties/{over['id']}/credit-limits"
+    (limit,) = await api.get(path, user="finance")
+    before = {
+        p["id"]: len(await api.get(f"parties/{p['id']}/credit-limits", user="finance"))
+        for p in customers
+    }
+    # An interrupted run: the cut never happened, the limit is above the exposure.
+    exposure = await api.get(f"parties/{over['id']}/exposure", user="finance")
+    roomy = Decimal(exposure["total"]) * 2
+    await api.patch(
+        path + f"/{limit['id']}", {"amount": str(roomy)}, limit["version"], user="finance"
+    )
+    assert (await api.get(f"parties/{over['id']}/exposure", user="finance"))["status"] == (
+        "within_limit"
+    )
+
+    ws = next(w for w in await resolve_workspaces(demo_world.sessions) if w.key == "meridian")
+    client = demo_world.client(ws.org, ws.prefix)
+    try:
+        now = clock.now()
+        ctx = SeedContext(
+            world=demo_world,
+            ws=ws,
+            api=client,
+            now=now,
+            today=now.date(),
+            rng=module_rng("masters_extras", ws.key),
+            refs=WorkspaceRefs(client),
+        )
+        assert await MastersExtras().run(ctx) == 0  # nothing new, but the cut is redone
+    finally:
+        await client.http.aclose()
+
+    assert (await api.get(f"parties/{over['id']}/exposure", user="finance"))["status"] == (
+        "over_limit"
+    )
+    after = {
+        p["id"]: len(await api.get(f"parties/{p['id']}/credit-limits", user="finance"))
+        for p in customers
+    }
+    assert after == before  # no fourth customer got a limit

@@ -13,9 +13,11 @@ from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from typing import Any, ClassVar
 
+from app.core.logging import get_logger
 from app.seed.demo import DemoSeedError
 from app.seed.modules.base import SeedContext
 
+log = get_logger("seed.masters_extras")
 FINANCE = "finance"
 FOUR_PLACES = Decimal("0.0001")
 
@@ -39,8 +41,11 @@ _BASE_FACTOR: dict[str, Decimal] = {
     "USD": Decimal("1"),
     "INR": Decimal("84"),
     "EUR": Decimal("0.92"),
+    "GBP": Decimal("0.79"),
+    "AED": Decimal("3.67"),
+    "CAD": Decimal("1.36"),
 }
-_EXPORT_TERMS: dict[str, tuple[str, str]] = {
+_EXPORT_TERMS: dict[str, tuple[str, str | None]] = {
     "meridian": ("FOB", "Mundra"),
     "nordhafen": ("DAP", "Hamburg"),
 }
@@ -129,9 +134,9 @@ class MastersExtras:
         today = ctx.today
         year_start = date(today.year, 1, 1)
         year_end = date(today.year + 1, 12, 31)
-        incoterm, place = _EXPORT_TERMS[ctx.ws.key]
+        incoterm, place = _EXPORT_TERMS.get(ctx.ws.key, ("FOB", None))
         usd = {s: _USD_PRICES.get(s, _DEFAULT_USD) for s in skus}
-        factor = _BASE_FACTOR[base]
+        factor = _BASE_FACTOR.get(base, Decimal(1))
 
         def lines(prices: dict[str, Decimal], *, tiered: bool) -> list[dict[str, Any]]:
             rows: list[dict[str, Any]] = []
@@ -171,7 +176,7 @@ class MastersExtras:
                 "name": "Export price list USD",
                 "currency": "USD",
                 "incoterm": incoterm,
-                "incoterm_place": place,
+                **({"incoterm_place": place} if place else {}),
                 "valid_from": year_start.isoformat(),
                 "valid_to": year_end.isoformat(),
                 "notes": "Export prices in US dollars (synthetic).",
@@ -240,6 +245,11 @@ class MastersExtras:
         rows = (await api.get("registrations", include_archived=True, limit=200))["items"]
         # The type that carries the expiring and the renewed pair: expires and may repeat.
         renewing = next((t["code"] for t in offered if t["expires"] and t["multiple"]), None)
+        if renewing is None:
+            raise DemoSeedError(
+                f"masters_extras: the pack for {ctx.ws.country} has no registration type that "
+                "expires and allows several (needed for the expiring and renewed pair)."
+            )
         created = 0
 
         def number(code: str, n: int = 1) -> str:
@@ -314,29 +324,44 @@ class MastersExtras:
             p["id"]: await api.get(f"parties/{p['id']}/exposure", user=FINANCE) for p in customers
         }
         ranked = sorted(customers, key=lambda p: -Decimal(str(exposures[p["id"]]["total"])))
-        chosen = ranked[:3]
-        base = str(exposures[chosen[0]["id"]]["base_currency"])
+        paths = {p["id"]: f"parties/{p['id']}/credit-limits" for p in customers}
+        limits = {p["id"]: await api.get(paths[p["id"]], user=FINANCE) for p in customers}
+        # Later runs keep the customers that already have limits; only a gap is topped up.
+        chosen = [p for p in ranked if limits[p["id"]]][:3]
+        chosen += [p for p in ranked if p not in chosen][: 3 - len(chosen)]
+        chosen.sort(key=lambda p: -Decimal(str(exposures[p["id"]]["total"])))
         over_total = Decimal(str(exposures[chosen[0]["id"]]["total"]))
         if over_total <= 0:
             raise DemoSeedError("masters_extras: no customer has exposure to put over its limit.")
+        base = str(exposures[chosen[0]["id"]]["base_currency"])
+        insured = any(r["source"] == "credit_insurer" for p in chosen for r in limits[p["id"]])
         today = ctx.today
         for n, party in enumerate(chosen):
-            path = f"parties/{party['id']}/credit-limits"
-            if await api.get(path, user=FINANCE):
-                continue
-            total = Decimal(str(exposures[party["id"]]["total"]))
-            roomy = max(Decimal(50000), (total * 2 / 10000).quantize(Decimal(1), ROUND_UP) * 10000)
-            body: dict[str, Any] = {"source": "internal", "amount": str(roomy), "currency": base}
-            if n == 1:  # an insurer's limit with a policy and an end date
-                body |= {
-                    "source": "credit_insurer",
-                    "insurer_name": "Synthetic Credit Insurance Co.",
-                    "policy_reference": "POL-SYN-0001",
-                    "valid_to": (today + timedelta(days=365)).isoformat(),
+            path = paths[party["id"]]
+            rows = limits[party["id"]]
+            if not rows:
+                total = Decimal(str(exposures[party["id"]]["total"]))
+                roomy = max(
+                    Decimal(50000), (total * 2 / 10000).quantize(Decimal(1), ROUND_UP) * 10000
+                )
+                body: dict[str, Any] = {
+                    "source": "internal",
+                    "amount": str(roomy),
+                    "currency": base,
                 }
-            limit = await api.post(path, body, user=FINANCE)
-            created += 1
-            if n == 0:  # the credit hold demo: the limit is cut below what is already owed
+                if not insured and n > 0:  # an insurer's limit with a policy and an end date
+                    insured = True
+                    body |= {
+                        "source": "credit_insurer",
+                        "insurer_name": "Synthetic Credit Insurance Co.",
+                        "policy_reference": "POL-SYN-0001",
+                        "valid_to": (today + timedelta(days=365)).isoformat(),
+                    }
+                rows = [await api.post(path, body, user=FINANCE)]
+                created += 1
+            limit = rows[0]
+            if n == 0 and Decimal(str(limit["amount"])) >= over_total:
+                # The credit hold demo: the limit is cut below what is already owed.
                 cut = max(Decimal(1), (over_total / 2).quantize(Decimal(1), ROUND_DOWN))
                 await api.patch(
                     f"{path}/{limit['id']}", {"amount": str(cut)}, limit["version"], user=FINANCE
@@ -376,7 +401,11 @@ class MastersExtras:
     async def _kyc(self, ctx: SeedContext) -> int:
         parties = await ctx.refs.parties()
         created = 0
-        for name, files in zip(_KYC_PARTIES[ctx.ws.key], _KYC_FILES, strict=True):
+        names = _KYC_PARTIES.get(ctx.ws.key)
+        if names is None:
+            log.info("masters_extras_kyc_skipped", workspace=ctx.ws.key)
+            return 0
+        for name, files in zip(names, _KYC_FILES, strict=True):
             party = parties.get(name)
             if party is None:
                 continue
@@ -436,7 +465,13 @@ class MastersExtras:
             if product is None:
                 continue
             path = f"products/{product['id']}/specs"
-            if (await ctx.api.get(path))["items"]:
+            existing = (await ctx.api.get(path))["items"]
+            if existing:
+                for spec in existing:  # a draft left by an interrupted run
+                    if spec["status"] == "draft":
+                        await ctx.api.patch(
+                            f"{path}/{spec['id']}", {"status": "active"}, spec["version"]
+                        )
                 continue
             spec = await ctx.api.post(
                 path,
