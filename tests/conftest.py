@@ -109,6 +109,17 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         sharding.record_file_duration(report.nodeid, report.duration)
 
 
+# Under pytest-xdist the controller receives every worker's reports and writes the file once.
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    if _DURATIONS_OUT:
+    if _DURATIONS_OUT and not hasattr(session.config, "workerinput"):
         sharding.write_durations(Path(_DURATIONS_OUT))
+
+
+# `-n 4 --dist loadfile` (CI): whole files per worker, heaviest first, the acceptance journey
+# split by country case (tests/sharding.py). Each worker is its own pytest session: the
+# integration stack (containers, migrated database) is per worker.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: object) -> object | None:
+    if config.getvalue("dist") != "loadfile":
+        return None
+    return sharding.xdist_scheduler(config, log)

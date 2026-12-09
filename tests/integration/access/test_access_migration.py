@@ -14,15 +14,13 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config import Settings
 from app.core.constants import Role
 from app.db.base import Base
-from app.seed.reference import load_reference
 from tests.integration.access.conftest import add_member
 from tests.integration.access.test_access_rls import TABLES
-from tests.integration.conftest import Workspace
+from tests.integration.conftest import PrivateStack, Workspace
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -74,15 +72,15 @@ def _diff(conn: Connection) -> list[object]:
 
 
 async def test_round_trip_maps_roles_and_restores_the_schema(
-    client: httpx.AsyncClient,
-    ws: Workspace,
-    stack_settings: Settings,
-    owner_engine: AsyncEngine,
+    private_client: httpx.AsyncClient, private_stack: PrivateStack, private_ws: Workspace
 ) -> None:
+    # On a database of its own: the round trip empties every table and column the migrations
+    # after 0042 created (ports.time_zone came back empty for later tests, PR #704).
+    client, ws, owner_engine = private_client, private_ws, private_stack.owner_engine
     for role in (Role.OPERATIONS, Role.SALES, Role.PURCHASING, Role.FINANCE):
         await add_member(client, ws, role)
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes["dsn"] = stack_settings.postgres_migrate_dsn
+    cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
     # 0042's parent, whatever the chain is (branches are re-chained at merge).
     script = ScriptDirectory.from_config(cfg).get_revision("0042")
     assert script is not None
@@ -94,10 +92,6 @@ async def test_round_trip_maps_roles_and_restores_the_schema(
         assert not await tables(owner_engine) & set(TABLES)
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
-        # The round trip runs on the shared test database: migrations after 0042 come back empty
-        # (e.g. ports.time_zone), so reload reference data for the tests that run after this one.
-        async with AsyncSession(owner_engine) as s, s.begin():
-            await load_reference(s)
     # Sales and purchasing became ops on the way down and come back as operations.
     assert await roles(owner_engine, ws) == [
         "finance", "operations", "operations", "operations", "owner"

@@ -17,7 +17,6 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config import Settings
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.db.base import Base
@@ -25,7 +24,7 @@ from app.db.session import tenant_session
 from app.models.intake import Commitment, MessageAnalysis, RequirementAnalysis
 from app.models.message import MessageThread
 from app.models.orders import Requirement
-from tests.integration.conftest import ROOT, Workspace
+from tests.integration.conftest import ROOT, PrivateStack, Workspace
 
 TABLES = ("message_analyses", "commitments", "requirement_analyses")
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -193,11 +192,13 @@ async def test_models_match_the_migration(owner_engine: AsyncEngine) -> None:
 
 
 async def test_downgrade_narrows_flags_and_upgrade_restores(
-    stack_settings: Settings, owner_engine: AsyncEngine, ws: Workspace
+    private_stack: PrivateStack, private_ws: Workspace
 ) -> None:
+    # On a database of its own: the round trip empties every later table (PrivateStack).
+    owner_engine, ws = private_stack.owner_engine, private_ws
     mine = await seed(ws)
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes["dsn"] = stack_settings.postgres_migrate_dsn
+    cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
     await asyncio.to_thread(command.downgrade, cfg, "0015")
     try:
         async with owner_engine.begin() as conn:
