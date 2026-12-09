@@ -10,13 +10,13 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.core.platform_ops_constants import OperatorRole
 from app.db.session import system_session
 from app.models.tenant import Tenant
 from app.repositories.identity import AuthIdentityRepository, UserRepository
+from app.services import platform_ops_service
 from app.services.clerk_sync_service import ClerkSyncService
 from app.services.platform_ops_service import staff_org_workspace
 from tests.integration.conftest import Workspace
@@ -120,10 +120,19 @@ async def test_ac6_workspace_carrying_the_staff_org_id_is_refused(
             r = await client.get("/api/v1/me", headers=headers)
             assert r.status_code == 403, r.text
             assert r.json()["details"] == {"code": "staff_org_not_a_workspace"}
-        with capture_logs() as logs:
-            found = await staff_org_workspace(api_sessions, get_settings())
+        warnings: list[tuple[str, dict[str, object]]] = []
+
+        class _Log:
+            def warning(self, event: str, **kw: object) -> None:
+                warnings.append((event, kw))
+
+        # The module logger may be cached by structlog; record its calls directly.
+        monkeypatch.setattr(platform_ops_service, "log", _Log())
+        found = await staff_org_workspace(api_sessions, get_settings())
         assert found == ws.tenant_id
-        assert [e for e in logs if e["event"] == "staff_org_is_a_workspace"]
+        assert warnings == [
+            ("staff_org_is_a_workspace", {"org": ws.org, "tenant_id": str(ws.tenant_id)})
+        ]
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
