@@ -106,6 +106,11 @@ def _init_process(**_: Any) -> None:
 
     install_lc_presentations()
     # --- end #350
+    # --- #649 out-of-date documents: issued documents are rechecked after source data changes.
+    from app.services.compose_staleness_hooks import install as install_compose_staleness
+
+    install_compose_staleness()
+    # --- end #649
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
