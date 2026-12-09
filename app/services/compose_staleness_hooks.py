@@ -8,9 +8,10 @@ The hook does one `EXISTS` and one `schedule`: the check itself (loading master 
 comparing) runs in the worker's timer handler, never in the writer's transaction. A failing hook
 never fails the business write; a failing check is retried by the dispatcher (ADR 0042).
 
-Events the ticket named that nothing emits are left out (no `booking.updated`, no
-`company_bank_account.*`, no `company.address`/`company.legal_name`): `git grep` found no
-emitter. Our own company's changes arrive as `legal_entity.updated`.
+`booking.updated`, `company.address` and `company.legal_name` are left out: nothing emits them
+(the first is only a record-change kind, the others are onboarding check keys). Our own company's
+changes arrive as `workspace.updated` (the profile, subject tenant), `legal_entity.updated` and
+`company_bank_account.{created,updated,archived}`, which the bank service builds as an f-string.
 """
 
 from __future__ import annotations
@@ -71,6 +72,10 @@ EVENT_TYPES: Final = frozenset(
         "party.updated",
         "party.merged",
         "legal_entity.updated",
+        "company_bank_account.created",
+        "company_bank_account.updated",
+        "company_bank_account.archived",
+        "workspace.updated",
     }
 )
 DEBOUNCE_AFTER_MINUTE = timedelta(minutes=1, seconds=30)

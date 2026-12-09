@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 from app.core import clock
 from app.core.compose_constants import (
-    MAX_CHANGED_FIELDS,
     STALENESS_IGNORED,
     ComposeDocType,
     GeneratedStatus,
@@ -44,9 +43,10 @@ SUBJECT_SHIPMENT = "shipment"
 SUBJECT_SALES_ORDER = "sales_order"
 SUBJECT_INVOICE = "invoice"
 SUBJECT_PARTY = "party"
-SUBJECT_COMPANY = "legal_entity"
+# Our own company: the profile (tenant), a legal entity or a company bank account.
+COMPANY_SUBJECTS = frozenset({"legal_entity", "tenant", "company_bank_account"})
 SUBJECTS = frozenset(
-    {SUBJECT_SHIPMENT, SUBJECT_SALES_ORDER, SUBJECT_INVOICE, SUBJECT_PARTY, SUBJECT_COMPANY}
+    {SUBJECT_SHIPMENT, SUBJECT_SALES_ORDER, SUBJECT_INVOICE, SUBJECT_PARTY, *COMPANY_SUBJECTS}
 )
 # A per-container VGM prints one container's declaration, which the loader doesn't rebuild.
 _PER_DOCUMENT_IGNORED = {ComposeDocType.VGM.value: ("vgm",)}
@@ -104,7 +104,7 @@ class ComposeStalenessService:
         )
         before = baseline.get("master") or {}
         ignore = (*STALENESS_IGNORED, *_PER_DOCUMENT_IGNORED.get(generated.document_type_code, ()))
-        paths = changed_paths(before, after, ignore=ignore)[:MAX_CHANGED_FIELDS]
+        paths = changed_paths(before, after, ignore=ignore)
         flipped = bool(paths) != generated.out_of_date
         if list(generated.changed_fields) != paths:
             generated.changed_fields = paths
@@ -174,6 +174,6 @@ class ComposeStalenessService:
             return await self._candidates.for_invoice(subject_id)
         if subject_type == SUBJECT_PARTY:
             return await self._candidates.for_party(subject_id, since=since)
-        if subject_type == SUBJECT_COMPANY:
+        if subject_type in COMPANY_SUBJECTS:
             return await self._candidates.recent(since=since)
         return []

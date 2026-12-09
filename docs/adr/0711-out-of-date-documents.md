@@ -48,12 +48,13 @@ column is needed.
 ## Source events
 
 Subjects are taken from the event, so only the subject kinds shipment, sales order, invoice, party
-and legal entity start a check. The ticket's list named events no code emits; they are left out:
-`booking.updated` (only a record-change kind, the real event is `shipment.booking_updated`),
-`company_bank_account.updated`, `company_bank_account.archived`, `company.address`,
-`company.legal_name` (the last two are onboarding check keys). Our company's changes arrive as
-`legal_entity.updated`, which the default entity mirrors into the workspace profile. A change to
-a bank account alone therefore flags nothing until a later ticket adds that event.
+and our company (tenant, legal entity, company bank account) start a check. Left out because
+nothing emits them: `booking.updated` (only a record-change kind; the real event is
+`shipment.booking_updated`), `company.address` and `company.legal_name` (onboarding check keys).
+Our company's changes arrive as `workspace.updated` (the profile edit, which mirrors into the
+default entity without its own entity event), `legal_entity.updated` and
+`company_bank_account.created|updated|archived` (built as an f-string by the bank service, so a
+literal grep misses them). A company-wide event rechecks the issued documents of the last 180 days.
 
 ## Consequences
 

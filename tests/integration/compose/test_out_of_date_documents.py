@@ -22,6 +22,7 @@ from app.core.constants import Role
 from app.db.session import tenant_session
 from app.services import compose_staleness_hooks
 from app.services.timer_dispatch_service import FireReport, TimerDispatchService
+from tests.access_support import IN_ACCOUNT, IN_SWIFT
 from tests.integration.compose.support import GENERATED, World, generate, get, post, world
 from tests.integration.conftest import Workspace
 from tests.integration.payments.money_support import ctx
@@ -186,14 +187,17 @@ async def test_changing_it_back_clears_the_flag(client: httpx.AsyncClient, ws: W
 async def test_proposed_documents_are_not_flagged(client: httpx.AsyncClient, ws: Workspace) -> None:
     t0 = clock.now()
     w = await world(client, ws)
-    proposed = await generate(client, ws, "CI", shipment_id=w.shipment["id"])
+    sid = w.shipment["id"]
+    issued = await issue_ci(client, ws, w)
+    proposed = await generate(client, ws, "PL", shipment_id=sid)
     assert proposed["status"] != "issued"
-    await change_consignee(client, ws, w.shipment["id"], "Synthetic Receivers BV", t0)
+    await change_consignee(client, ws, sid, "Synthetic Receivers BV", t0)
+    assert await scalar(ws, "SELECT count(*) FROM timers WHERE kind = :k", k=KIND) == 1
     await fire(ws, t0 + timedelta(minutes=3))
-    after = await doc(client, ws, proposed["id"])
-    assert after["out_of_date"] is False
-    assert after["staleness_checked_at"] is None
-    assert await scalar(ws, "SELECT count(*) FROM timers WHERE kind = :k", k=KIND) == 0
+    assert (await doc(client, ws, issued["id"]))["out_of_date"] is True
+    other = await doc(client, ws, proposed["id"])
+    assert other["out_of_date"] is False
+    assert other["staleness_checked_at"] is None  # never even checked
 
 
 async def test_a_party_change_flags_only_its_documents(
@@ -369,11 +373,15 @@ async def test_party_check_stays_in_its_tenant(
     ci = await issue_ci(client, ws, mine)
     theirs = await world(client, other_ws)
     other = await generate(client, other_ws, "CI", shipment_id=theirs.shipment["id"])
-    # Their document is issued and prints a buyer with the very same name.
+    # Their document is issued and holds our party's id (a collision a cross-tenant query would
+    # follow) and prints a buyer with the very same name.
     async with tenant_session(ctx(other_ws), other_ws.sessions) as s:
         await s.execute(
-            text("UPDATE generated_documents SET status = 'issued' WHERE id = :i"),
-            {"i": uuid.UUID(other["id"])},
+            text(
+                "UPDATE generated_documents SET status = 'issued', context = jsonb_set("
+                "context, '{master,buyer,id}', to_jsonb(CAST(:pid AS text))) WHERE id = :i"
+            ),
+            {"i": uuid.UUID(other["id"]), "pid": mine.customer},
         )
     their_buyer = await get(client, other_ws, f"{API}/parties/{theirs.customer}")
     with clock.frozen_at(t0):
@@ -459,3 +467,60 @@ async def test_list_needs_trade_read(client: httpx.AsyncClient, ws: Workspace) -
     ).status_code == 200
     r = await client.get(f"{GENERATED}?out_of_date=true", headers=member)
     assert r.status_code == 403, r.text
+
+
+# ---------------------------------------------------------------- our company
+
+
+async def test_a_company_bank_account_change_flags_recent_documents(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t0 = clock.now()
+    account = await post(
+        client,
+        ws,
+        f"{API}/bank-accounts",
+        {
+            "label": "USD EEFC",
+            "kind": "eefc",
+            "currency": "USD",
+            "country": "IN",
+            "account_holder": "Synthetic Exports Pvt Ltd",
+            "bank_name": "Synthetic Bank Ltd",
+            "account_number": IN_ACCOUNT,
+            "swift_bic": IN_SWIFT,
+        },
+    )
+    w = await world(client, ws)
+    ci = await issue_ci(client, ws, w)
+    assert ci["out_of_date"] is False
+    with clock.frozen_at(t0):
+        await patch(
+            client,
+            ws,
+            f"{API}/bank-accounts/{account['id']}",
+            {"bank_name": "Renamed Synthetic Bank"},
+        )
+    await fire(ws, t0 + timedelta(minutes=3))
+    flagged = await doc(client, ws, ci["id"])
+    assert flagged["out_of_date"] is True
+    assert any(p.startswith("master.bank") for p in flagged["changed_fields"])
+
+
+async def test_a_company_profile_edit_flags_recent_documents(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    t0 = clock.now()
+    w = await world(client, ws)
+    ci = await issue_ci(client, ws, w)
+    with clock.frozen_at(t0):
+        r = await client.patch(
+            f"{API}/workspace",
+            json={"legal_name": "Synthetic Exports Profile Edit Private Limited"},
+            headers=ws.headers(),
+        )
+        assert r.status_code == 200, r.text
+    await fire(ws, t0 + timedelta(minutes=3))
+    flagged = await doc(client, ws, ci["id"])
+    assert flagged["out_of_date"] is True
+    assert any(p.startswith("master.seller") for p in flagged["changed_fields"])
