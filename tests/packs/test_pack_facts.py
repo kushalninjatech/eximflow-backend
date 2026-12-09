@@ -107,8 +107,9 @@ def test_india_irn_threshold_and_import_levies() -> None:
     irn = pack.e_invoice_scheme("IRN")
     assert irn is not None
     assert irn.covers_exports
-    assert irn.required_from == date(2023, 8, 1)
-    assert (irn.phases[0].threshold, irn.phases[0].currency) == (50_000_000, "INR")
+    in_force = [p for p in irn.phases if p.starts <= date(2023, 8, 1)][-1]
+    assert in_force.starts == date(2023, 8, 1)
+    assert (in_force.threshold, in_force.currency) == (50_000_000, "INR")
     value = pack.customs_value_on(date(2026, 12, 2))
     assert value is not None
     assert value.basis is ValueBasis.CIF
