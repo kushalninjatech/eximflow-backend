@@ -4,6 +4,7 @@ dedupe key. Shipments keep `shipment.task_add`; other record types and unlisted 
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -342,3 +343,72 @@ async def test_bad_input_is_400_and_writes_nothing(
         assert caught.value.details is not None
         assert caught.value.details["code"] == code, args
     assert await task_count(ws) == before
+
+
+# ---------------------------------------------------------------- repeats
+
+
+async def test_concurrent_repeats_add_one_task(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """Two submits of one key at once: the record lock makes the second wait and find the first
+    task (no `uq_tasks_dedupe_key` violation, no 500)."""
+    record_id = await a_record(client, ws, "invoice")
+    version = await version_of(ws, "invoice", record_id)
+    who = actor()
+    key = dedupe(who)
+
+    results = await asyncio.gather(
+        *(
+            submit(
+                ws,
+                who,
+                ask("invoice", record_id),
+                VersionBook([("invoice", record_id, version)]),
+                dedupe_key=key,
+            )
+            for _ in range(2)
+        )
+    )
+
+    assert sorted(r.changed for r in results) == [False, True]
+    [task] = await tasks_keyed(ws, key)
+    assert {r.ref_id for r in results} == {task.id}
+    audits, events = await writes_on(ws, task.id)
+    assert (len(audits), len(events)) == (1, 1)
+
+
+async def test_a_key_used_on_another_record_is_refused(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    invoice_id = await a_record(client, ws, "invoice")
+    requirement_id = await a_record(client, ws, "requirement")
+    book = VersionBook(
+        [
+            ("invoice", invoice_id, await version_of(ws, "invoice", invoice_id)),
+            ("requirement", requirement_id, await version_of(ws, "requirement", requirement_id)),
+        ]
+    )
+    who = actor()
+    key = dedupe(who)
+    first = await submit(ws, who, ask("invoice", invoice_id), book, dedupe_key=key)
+
+    async with tenant_session(system(ws), ws.sessions) as s:
+        # Inside the transaction, as `DeskRuntime` does: the refusal's audit row commits.
+        with pytest.raises(CommandNotAllowedError) as caught:
+            await AIGateway(ws.tenant_id, s).submit(
+                who,
+                COMMAND,
+                ask("requirement", requirement_id),
+                versions=book,
+                allowed=frozenset({COMMAND}),
+                dedupe_key=key,
+            )
+
+    assert caught.value.http_status == 403
+    assert caught.value.reason == "dedupe_key_other_record"
+    rows = await refusals(ws, who)
+    assert [(r.action, r.changes["reason"]["to"]) for r in rows] == [
+        ("reject", "dedupe_key_other_record")
+    ]
+    [task] = await tasks_keyed(ws, key)
+    assert task.id == first.ref_id
+    assert (task.record_type, task.record_id) == ("invoice", invoice_id)

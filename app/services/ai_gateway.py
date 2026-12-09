@@ -451,11 +451,17 @@ async def record_task_add(call: CommandCall, args: BaseModel) -> GatewayResult:
             copy.DESK_ERRORS["bad_command"], details={"code": "dedupe_key_required"}
         )
     # Through the tenant session: RLS hides another workspace's record (same 404). Read the row
-    # afresh: the session may hold the record from the turn's snapshot.
+    # afresh (the session may hold it from the turn's snapshot) and lock it: a concurrent repeat
+    # of this key waits here, then finds the first task below instead of hitting
+    # `uq_tasks_dedupe_key`.
     record: Invoice | Requirement | None = (
-        await call.session.get(Invoice, args.subject_id, populate_existing=True)
+        await call.session.get(
+            Invoice, args.subject_id, populate_existing=True, with_for_update=True
+        )
         if args.subject_type == "invoice"
-        else await call.session.get(Requirement, args.subject_id, populate_existing=True)
+        else await call.session.get(
+            Requirement, args.subject_id, populate_existing=True, with_for_update=True
+        )
     )
     if record is None:
         raise NotFoundError(
@@ -465,6 +471,9 @@ async def record_task_add(call: CommandCall, args: BaseModel) -> GatewayResult:
     tasks = TaskRecordRepository(call.session)
     existing = await tasks.by_dedupe_key(call.dedupe_key)
     if existing is not None:
+        if (existing.record_type, existing.record_id) != (args.subject_type, args.subject_id):
+            # The key belongs to a task on another record: never hand that task back.
+            raise CommandNotAllowedError(RECORD_TASK_COMMAND, "dedupe_key_other_record")
         return GatewayResult(
             command=RECORD_TASK_COMMAND,
             changed=False,
@@ -502,7 +511,7 @@ async def record_task_add(call: CommandCall, args: BaseModel) -> GatewayResult:
     snapshot = {k: jsonable(getattr(task, k)) for k in _RECORD_TASK_AUDITED}
     await AuditRepository(call.session).record(
         ctx,
-        action=AuditAction.CREATE,
+        action=AuditAction.CREATE.value,
         subject_type="task",
         subject_id=task.id,
         summary=copy.RECORD_EVENT_LINES["task.created"].format(title=task.title)[:500],
