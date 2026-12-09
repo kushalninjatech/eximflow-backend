@@ -40,10 +40,14 @@ dates and must be read as of a date.
    - Incentive rates: per programme, the longest prefix in force; scheme-wide adjustments
      (factor, dates, excluded chapters) multiply rate and cap; the result carries both the
      notified and the adjusted figures, validity, sources and `verified`. India: RoDTEP rates of
-     the sample lines from Appendix 4R w.e.f. 10.10.2024 (verified on the DGFT PDF), and the 50 %
-     limit outside chapters 1-24 from 23.02.2026 (Notification 60/2025-26, from EY's tax alert:
-     `verified: false`, TODO(verify) against the notification). TODO(verify): the May 2025 and May
-     2026 re-alignments of Appendix 4R; the full schedule; drawback rates.
+     the sample lines from Appendix 4R w.e.f. 10.10.2024 (verified on the DGFT PDF), with the three
+     rice lines renumbered from 01.05.2025 (Notification 10/2025-26), and the 50 % limit outside
+     chapters 1-24 from 23.02.2026 to 22.03.2026 (Notification 60/2025-26 and its corrigendum S.O.
+     1124(E), ended by Notification 66/2025-26 as corrected, read 2026-12-09 (#347): still
+     `verified: false`, TODO(verify) a customs broker signs off against the notification). From
+     01.04.2026 the full rates are shown unverified: Notification 74/2025-26 is ambiguous about
+     which rates continue. TODO(verify): the May 2025 and May 2026 re-alignments of Appendix 4R
+     for the full schedule; drawback rates.
 4. **Why the pack, not the table**: policy and rates are jurisdiction rules with legal dates and
    need code review when they change (hard rule 9); tariff lines are bulk identifiers that change
    by edition and are loaded like ports. A pack never reads the database; the product service
