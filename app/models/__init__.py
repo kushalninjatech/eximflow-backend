@@ -823,3 +823,10 @@ from app.models.ai_credits import (  # noqa: E402
 
 __all__ += ["AICreditAccount", "AICreditEntry", "AICreditRate", "AICreditRequest"]
 # --- end #706
+
+
+# --- #651 alerts feed
+from app.models.alert import AlertState  # noqa: E402
+
+__all__ += ["AlertState"]
+# --- end #651

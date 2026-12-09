@@ -1,7 +1,7 @@
 """Purser per role: which roles may use Purser (#655)
 
 Revision ID: 0730
-Revises: 0701
+Revises: 0700
 Create Date: 2026-12-09
 
 Written by hand. Two columns on `ai_workspace_settings`:
@@ -23,7 +23,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0730"
-down_revision: str | None = "0701"
+down_revision: str | None = "0700"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
