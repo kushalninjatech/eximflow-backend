@@ -108,6 +108,8 @@ class BomService:
     async def replace(self, product_id: uuid.UUID, data: BomWrite, if_match: str | None) -> BomRead:
         """Save the whole BOM as a new active revision; the previous one is superseded."""
         product = await self._product(product_id, write=True)
+        # One BOM write per workspace at a time: the cycle walk below reads every active BOM.
+        await self._boms.lock_writes(self._ctx.tenant_id)
         previous = await self._boms.active(product_id, lock=True)
         if previous is not None:
             ensure_version(parse_if_match(if_match), previous.revision)

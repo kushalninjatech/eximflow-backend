@@ -4,6 +4,7 @@ duplicates, unknown, archived, units), archived parent, tenant isolation and per
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -335,6 +336,26 @@ async def test_deeper_cycle_and_its_path(client: httpx.AsyncClient, ws: Workspac
     assert swapped["revision"] == 2
     # Superseded revisions don't count: A -> D only now, so C may take A.
     assert (await save(client, ws, c, [a], revision=1))["revision"] == 2
+
+
+async def test_crossing_saves_cannot_close_a_cycle(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """`PUT A {B}` and `PUT B {A}` at the same time (two requests, two transactions): the
+    workspace lock runs them one after the other, so exactly one is saved and the other is
+    refused with `bom_cycle`."""
+    for _ in range(3):
+        a, b = await rivet(client, ws), await rivet(client, ws)
+        first, second = await asyncio.gather(
+            put(client, ws, a["id"], [line(b)]), put(client, ws, b["id"], [line(a)])
+        )
+        assert sorted([first.status_code, second.status_code]) == [200, 422], (
+            first.text,
+            second.text,
+        )
+        refused = first if first.status_code == 422 else second
+        assert code(refused) == "bom_cycle"
+        assert sorted([await stored(ws, a["id"]), await stored(ws, b["id"])]) == [(0, 0), (1, 1)]
 
 
 async def test_schema_limits(client: httpx.AsyncClient, ws: Workspace) -> None:

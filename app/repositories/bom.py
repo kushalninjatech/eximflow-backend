@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.bom_constants import BomStatus
@@ -29,6 +29,10 @@ class ComponentFacts:
     archived: bool
 
 
+# The unique indexes a concurrent save of the same product trips (anything else is a bug).
+_REVISION_INDEXES = ("uq_product_boms_revision", "uq_product_boms_active")
+
+
 class RevisionTakenError(Exception):
     """Another save inserted this revision (or an active one) first."""
 
@@ -43,6 +47,14 @@ class BomWithLines:
 
 class BomRepository(BaseRepository[ProductBom]):
     model = ProductBom
+
+    async def lock_writes(self, tenant_id: uuid.UUID) -> None:
+        """Serialise BOM writes of one workspace until the transaction ends, so two saves that
+        would close a cycle together (`A {B}` and `B {A}`) can't both pass the cycle walk."""
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"bom:{tenant_id}"},
+        )
 
     async def active(self, product_id: uuid.UUID, *, lock: bool = False) -> ProductBom | None:
         stmt = select(ProductBom).where(
@@ -77,8 +89,10 @@ class BomRepository(BaseRepository[ProductBom]):
         self.db.add(bom)
         try:
             await self.db.flush()
-        except IntegrityError as exc:  # uq_product_boms_revision / uq_product_boms_active
-            raise RevisionTakenError from exc
+        except IntegrityError as exc:
+            if any(name in str(exc.orig) for name in _REVISION_INDEXES):
+                raise RevisionTakenError from exc
+            raise
         for line in lines:
             line.bom_id = bom.id
             self.db.add(line)
