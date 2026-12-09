@@ -70,9 +70,13 @@ async def test_ac4_listed_and_shadow_refused(
     admin = await ws.add_member(Role.ADMIN)
     # A workspace can't turn it on beyond the deployment.
     r = await client.put(f"{FEATURES}/{KEY}", json={"enabled": True}, headers=admin)
-    assert r.status_code == 200, r.text
-    assert feature(r.json(), KEY)["enabled"] is False
-    assert feature(r.json(), KEY)["reason"] == "feature_off_for_deployment"
+    assert r.status_code == 409, r.text
+    assert r.json()["details"] == {
+        "code": "ai_feature_unavailable",
+        "feature": KEY,
+        "reason": "feature_off_for_deployment",
+    }
+    assert "agent" not in r.json()["detail"].lower()
 
     deployment(AI_EXTERNAL_AGENTS_ENABLED="true")
     r = await client.get(FEATURES, headers=viewer)
