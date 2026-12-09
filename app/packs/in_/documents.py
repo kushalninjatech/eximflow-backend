@@ -15,8 +15,11 @@ from __future__ import annotations
 
 from app.core.constants import TradeDirection
 from app.packs.base import DeclarationFacts, DocumentDeclaration
+from app.packs.in_.facts import RULE_46
 
-_RULE_46 = "https://cbic-gst.gov.in/gst-acts.html"
+# Notification 17/2017-Central Tax, which substituted the export proviso of rule 46 (read
+# 2026-12-09); the treatments' verified legends cite the same text.
+_RULE_46 = RULE_46
 _VERIFY = "CGST rule 46 endorsement wording (and the LUT ARN line) with a GST practitioner"
 
 

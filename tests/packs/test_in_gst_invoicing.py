@@ -11,8 +11,17 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.core.constants import TradeDirection
 from app.core.numbering import DEFAULT_SERIES, render
-from app.packs.facts import EInvoicePhase, EInvoiceScheme, FactStatus, NumberingRule
+from app.packs.base import DeclarationFacts
+from app.packs.facts import (
+    EInvoicePhase,
+    EInvoiceScheme,
+    FactStatus,
+    NumberingRule,
+    StartEvent,
+)
+from app.packs.in_.facts import IGST_LEGEND, LUT_LEGEND, RULE_46
 from app.packs.registry import get_pack
 
 NOTIFICATION_10_2023 = "https://gstcouncil.gov.in/sites/default/files/2024-05/10ct_eng.pdf"
@@ -115,3 +124,50 @@ def test_ac3_invoice_serial_rule() -> None:
     assert indexes
     assert indexes[0].unique
     assert [c.name for c in indexes[0].columns] == ["tenant_id", "ref"]
+
+
+def test_ac1_endorsement_by_lut() -> None:
+    pack = get_pack("IN")
+    lut = pack.tax_treatment("EXPORT_LUT")
+    igst = pack.tax_treatment("EXPORT_IGST_PAID")
+    assert lut is not None and igst is not None
+    assert lut.legend == LUT_LEGEND
+    assert lut.required_registrations == ("LUT",)
+    assert igst.legend == IGST_LEGEND
+    for legend in (LUT_LEGEND, IGST_LEGEND):
+        assert "SUPPLY MEANT FOR EXPORT" in legend
+    assert LUT_LEGEND.endswith("WITHOUT PAYMENT OF INTEGRATED TAX")
+    assert IGST_LEGEND.endswith("ON PAYMENT OF INTEGRATED TAX")
+    assert RULE_46 in lut.provenance.sources
+    assert RULE_46 in igst.provenance.sources
+
+    declarations = {d.code: d for d in pack.document_declarations}
+    on_payment = declarations["in.ci.export_on_payment_of_igst"]
+    under_lut = declarations["in.ci.export_under_lut"]
+    assert on_payment.when is not None
+    without = DeclarationFacts(document_type="CI", trade_direction=TradeDirection.EXPORT)
+    with_lut = DeclarationFacts(
+        document_type="CI",
+        trade_direction=TradeDirection.EXPORT,
+        registrations={"LUT": "AD240326000001X"},
+    )
+    assert on_payment.when(without) is True
+    assert on_payment.when(with_lut) is False
+    for declaration in (on_payment, under_lut):
+        assert RULE_46 in declaration.sources, declaration.code
+
+
+def test_ac4_lut_window_and_retention() -> None:
+    pack = get_pack("IN")
+    records = [r for r in pack.retention if r.code == "GST_RECORDS"]
+    assert records
+    assert records[0].years == 6
+    assert records[0].start is StartEvent.ANNUAL_RETURN_DUE
+    assert records[0].status is FactStatus.VERIFIED
+
+    lut = pack.tax_treatment("EXPORT_LUT")
+    assert lut is not None and lut.evidence is not None
+    deadline = lut.evidence.deadline
+    assert deadline is not None
+    assert deadline.months == 3
+    assert deadline.start is StartEvent.INVOICE_DATE
