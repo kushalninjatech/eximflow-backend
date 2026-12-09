@@ -58,4 +58,3 @@ def decide(spec: EscalationSpec, output: BaseModel, required: Collection[str] = 
     weak = {k for k in (*spec.required, *required) if k not in given}
     weak |= {k for k, c in given.items() if c < floor}
     return LOW_CONFIDENCE if len(weak) > spec.max_weak else None
-

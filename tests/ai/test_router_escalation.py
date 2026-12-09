@@ -13,7 +13,7 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from pydantic import BaseModel
 
 from app.ai.prompts.registry import get_prompt_registry
-from app.ai.router.config import EscalationSpec, RouterConfig, TierSpec, get_router_config
+from app.ai.router.config import EscalationSpec, RouterConfig, TaskSpec, TierSpec, get_router_config
 from app.ai.router.costs import estimate_max_cost
 from app.ai.router.escalation import answered, decide
 from app.ai.router.router import ModelRouter, Reason, RunContext
@@ -86,9 +86,7 @@ def cfg(escalation: EscalationSpec | None = ESC, **kw: Any) -> RouterConfig:
 
 async def run(h: Harness | ModelRouter, ctx: TenantContext, **kw: Any) -> Any:
     router = h.router if isinstance(h, Harness) else h
-    return await router.run(
-        ctx, TASK, messages=MSG, output_type=FormDraft, meta=META, **kw
-    )
+    return await router.run(ctx, TASK, messages=MSG, output_type=FormDraft, meta=META, **kw)
 
 
 def rows(h: Harness) -> list[Any]:
@@ -181,6 +179,12 @@ def test_untouched_tasks_have_no_escalation() -> None:
         assert c.candidates(name)[0].startswith("claude-"), name
 
 
+def _worst(c: RouterConfig, model: str, t: TaskSpec, chars: int, images: int) -> Decimal:
+    return estimate_max_cost(
+        c.models[model], input_chars=chars, images=images, max_tokens=t.token_limit
+    )
+
+
 def test_ceilings_admit_low_cost_and_frontier_candidates() -> None:
     c = get_router_config()
     for name in ("form_draft_vision", "document_fields_vision", "hs_suggest"):
@@ -189,19 +193,14 @@ def test_ceilings_admit_low_cost_and_frontier_candidates() -> None:
         assert esc is not None
         chars, images = (4_000, 0) if name == "hs_suggest" else (20_000, 10)
 
-        def worst(model: str) -> Decimal:
-            return estimate_max_cost(
-                c.models[model], input_chars=chars, images=images, max_tokens=t.token_limit
-            )
-
         for m in c.candidates(name):
-            assert worst(m) <= t.cost_ceiling_usd, (name, m)
+            assert _worst(c, m, t, chars, images) <= t.cost_ceiling_usd, (name, m)
         for m in c.escalation_candidates(name):
-            assert worst(m) <= esc.cost_ceiling_usd, (name, m)
+            assert _worst(c, m, t, chars, images) <= esc.cost_ceiling_usd, (name, m)
         if name != "hs_suggest":
             # hs_suggest: Opus' worst case (0.0490) is just under the decided 0.05 ceiling; Opus
             # is still never a low-cost candidate (asserted above), so it cannot be reached.
-            assert worst("claude-opus-5-5") > t.cost_ceiling_usd, name
+            assert _worst(c, "claude-opus-5-5", t, chars, images) > t.cost_ceiling_usd, name
         assert "claude-opus-5-5" not in c.candidates(name)
 
 
@@ -261,7 +260,8 @@ async def test_unavailable_low_cost_models_escalate(
     h.o.push(TASK, ProviderUnavailableError("openai", "o-1", "503"))
     h.a.push(TASK, GOOD)
     result = await run(h, tenant_a)
-    assert len(h.g.calls) == 1 and len(h.o.calls) == 1  # each low-cost candidate was tried
+    assert len(h.g.calls) == 1
+    assert len(h.o.calls) == 1  # each low-cost candidate was tried
     assert result.escalation is not None
     assert result.escalation.reason == "unavailable"
     assert result.model == "a-1"
@@ -353,7 +353,13 @@ def _reading() -> DocumentReading:
             {"invoice.number": 0.9, "line.qty": 0.4, "line.desc": 0.95},
             None,
         ),
-        (_hs(), ESC.model_copy(update={"max_weak": 0, "required": ("suggestion",)}), (), {}, "empty_output"),
+        (
+            _hs(),
+            ESC.model_copy(update={"max_weak": 0, "required": ("suggestion",)}),
+            (),
+            {},
+            "empty_output",
+        ),
         (
             _hs(0.55),
             ESC.model_copy(update={"max_weak": 0, "min_confidence": Decimal("0.6")}),
@@ -381,9 +387,7 @@ def test_decide_per_schema(
     assert decide(spec_, output, required) == reason
 
 
-async def test_low_confidence_escalates(
-    make_harness: MakeHarness, tenant_a: TenantContext
-) -> None:
+async def test_low_confidence_escalates(make_harness: MakeHarness, tenant_a: TenantContext) -> None:
     h = make_harness(cfg())
     h.g.push(TASK, WEAK)
     h.a.push(TASK, GOOD)
@@ -391,7 +395,8 @@ async def test_low_confidence_escalates(
     low, _ = rows(h)
     fin = h.recorder.finished[low.ref]
     assert (fin.status, fin.reason) == (AIRunStatus.SUCCEEDED, "escalated:low_confidence")
-    assert result.escalation is not None and result.escalation.reason == "low_confidence"
+    assert result.escalation is not None
+    assert result.escalation.reason == "low_confidence"
     assert result.model == "a-1"
 
 
@@ -401,7 +406,8 @@ async def test_at_max_weak_no_escalation(
     h = make_harness(cfg())
     h.g.push(TASK, draft(field("a", 0.5), field("b", 0.5), field("c", 0.9)))
     result = await run(h, tenant_a)
-    assert result.ok and result.escalation is None
+    assert result.ok
+    assert result.escalation is None
     assert h.a.calls == []
     assert len(h.recorder.runs) == 1
 
@@ -411,7 +417,8 @@ async def test_empty_output_escalates(make_harness: MakeHarness, tenant_a: Tenan
     h.g.push(TASK, {"fields": [], "missing": ["legal_name"]})
     h.a.push(TASK, GOOD)
     result = await run(h, tenant_a)
-    assert result.escalation is not None and result.escalation.reason == "empty_output"
+    assert result.escalation is not None
+    assert result.escalation.reason == "empty_output"
     low, _ = rows(h)
     assert h.recorder.finished[low.ref].reason == "escalated:empty_output"
 
@@ -425,7 +432,8 @@ async def test_required_keys_count_when_missing(
     ok = await run(h, tenant_a)
     assert ok.escalation is None  # nothing weak
     result = await run(h, tenant_a, required=["country"])
-    assert result.escalation is not None and result.escalation.reason == "low_confidence"
+    assert result.escalation is not None
+    assert result.escalation.reason == "low_confidence"
 
 
 # ---------------------------------------------------------------- AC6 limits
@@ -438,7 +446,9 @@ async def test_never_escalates_twice(make_harness: MakeHarness, tenant_a: Tenant
     result = await run(h, tenant_a)
     assert len(h.recorder.runs) == 2
     assert len(h.a.calls) == 1
-    assert result.ok and result.escalation is not None and result.escalation.used is True
+    assert result.ok
+    assert result.escalation is not None
+    assert result.escalation.used is True
     # An invalid frontier answer is final as well.
     h2 = make_harness(cfg())
     h2.g.push(TASK, "bad", "bad")
@@ -455,8 +465,10 @@ async def test_failed_escalation_keeps_the_low_cost_answer(
     h.g.push(TASK, WEAK)
     h.a.push(TASK, ProviderUnavailableError("anthropic", "a-1", "503"))
     result = await run(h, tenant_a)
-    assert result.ok and result.model == "g-1"
-    assert result.escalation is not None and result.escalation.used is False
+    assert result.ok
+    assert result.model == "g-1"
+    assert result.escalation is not None
+    assert result.escalation.used is False
     _, high = rows(h)
     assert h.recorder.finished[high.ref].status is AIRunStatus.DEFERRED
     # Nothing at all on the frontier side and a failed low-cost run: the escalation result returns.
@@ -464,7 +476,8 @@ async def test_failed_escalation_keeps_the_low_cost_answer(
     h2.g.push(TASK, "bad", "bad")
     r2 = await run(h2, tenant_a)
     assert r2.status is AIRunStatus.DEFERRED
-    assert r2.escalation is not None and r2.escalation.used is True
+    assert r2.escalation is not None
+    assert r2.escalation.used is True
 
 
 async def test_rate_limited_low_cost_run_does_not_escalate(
@@ -490,7 +503,8 @@ async def test_cost_is_the_sum_of_both_runs(
     result = await run(h, tenant_a)
     low, high = rows(h)
     lo, hi = h.recorder.finished[low.ref], h.recorder.finished[high.ref]
-    assert lo.cost_usd > 0 and hi.cost_usd > 0
+    assert lo.cost_usd > 0
+    assert hi.cost_usd > 0
     assert result.cost_usd == lo.cost_usd + hi.cost_usd
     assert result.usage.output_tokens == lo.output_tokens + hi.output_tokens
     assert [a.model for a in result.attempts if a.status is not None] == ["g-1", "a-1"]

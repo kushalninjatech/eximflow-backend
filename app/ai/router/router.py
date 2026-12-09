@@ -59,8 +59,8 @@ from app.ai.router.batch import (
 )
 from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import EscalationSpec, ModelSpec, RouterConfig, SpeechModelSpec, TaskSpec
-from app.ai.router.escalation import decide as decide_escalation
 from app.ai.router.costs import call_cost, estimate_max_cost, speech_cost
+from app.ai.router.escalation import decide as decide_escalation
 from app.ai.router.health import ProviderHealth
 from app.ai.router.recording import AIRunRecorder, FeatureGate
 from app.ai.router.redaction import RedactionResult, redact_text
@@ -1467,7 +1467,15 @@ class ModelRouter:
         )
         ref = await self._recorder.start_run(ctx, create)
         return _Run(
-            ctx, task_name, task, prompt, ref, trace_id, meta, ceiling=ceiling, candidate_ids=candidates
+            ctx,
+            task_name,
+            task,
+            prompt,
+            ref,
+            trace_id,
+            meta,
+            ceiling=ceiling,
+            candidate_ids=candidates,
         )
 
     def _prepare(self, state: _Run, messages: Sequence[LLMMessage]) -> tuple[LLMMessage, ...]:
