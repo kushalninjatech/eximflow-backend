@@ -31,7 +31,9 @@ trap 'git push -q origin --delete "$gate" >/dev/null 2>&1 || true' EXIT
 
 id=""
 for _ in $(seq 1 36); do
-  id=$(gh run list --workflow agent-gate.yml --branch "$gate" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+  # By branch, not --workflow: gh resolves a workflow name only from the default branch (main).
+  id=$(gh run list --branch "$gate" --limit 5 --json databaseId,workflowName \
+    --jq '[.[] | select(.workflowName == "agent-gate")][0].databaseId // empty')
   [ -n "$id" ] && break
   sleep 5
 done
