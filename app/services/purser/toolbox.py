@@ -168,7 +168,10 @@ class PurserToolbox:
     @property
     def ctx(self) -> TenantContext:
         """This call's tenant context, always limited to the acting member's entities (ADR 0130 §3)."""
-        return self.tc.ctx.model_copy(update={"entity_scope": self.tc.actor.entity_ids})
+        actor = self.tc.actor
+        return self.tc.ctx.model_copy(
+            update={"entity_scope": actor.entity_ids, "entity_id": actor.entity_id}
+        )
 
     @property
     def _perms(self) -> frozenset[Permission]:

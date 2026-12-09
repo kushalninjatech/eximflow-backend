@@ -185,7 +185,9 @@ async def _open_discrepancy(ws: Workspace, shipment: uuid.UUID) -> None:
         )
 
 
-async def _document(ws: Workspace, shipment: uuid.UUID | None, number: str) -> uuid.UUID:
+async def _document(
+    ws: Workspace, shipment: uuid.UUID | None, number: str, **links: uuid.UUID
+) -> uuid.UUID:
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         doc = Document(
             tenant_id=ws.tenant_id,
@@ -200,6 +202,7 @@ async def _document(ws: Workspace, shipment: uuid.UUID | None, number: str) -> u
             mime_type="application/pdf",
             size_bytes=10,
             original_filename="bl.pdf",
+            **links,
         )
         s.add(doc)
         await s.flush()
@@ -216,7 +219,12 @@ async def _document(ws: Workspace, shipment: uuid.UUID | None, number: str) -> u
 
 
 async def _thread(
-    ws: Workspace, subject: str, *, party_id: uuid.UUID | None, shipment: uuid.UUID | None
+    ws: Workspace,
+    subject: str,
+    *,
+    party_id: uuid.UUID | None,
+    shipment: uuid.UUID | None,
+    order: uuid.UUID | None = None,
 ) -> uuid.UUID:
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         t = MessageThread(
@@ -226,6 +234,7 @@ async def _thread(
             subject=subject,
             party_id=party_id,
             shipment_id=shipment,
+            order_id=order,
             link_status="linked",
             summary=f"About {subject}",
             last_message_preview=f"Latest on {subject}",
@@ -529,6 +538,43 @@ async def test_search_documents_leaves_out_another_entitys_documents(world: Worl
     assert by_b.status is ToolStatus.OK
     assert by_b.records == ()
     assert not by_b.untrusted
+
+
+async def test_documents_linked_to_any_record_of_another_entity_are_hidden(
+    world: World,
+) -> None:
+    """Spec §7 edge cases, on documents written here (not the API's own): every link must be in
+    the member's entities."""
+    w = world
+    b_order = uuid.UUID(w.b_sales_order)
+    only_b_order = await _document(w.ws, None, "PL-SYN-B-SO", sales_order_id=b_order)
+    only_b_quote = await _document(w.ws, None, "PL-SYN-B-QT", quotation_id=uuid.UUID(w.b_quotation))
+    a_ship_b_order = await _document(w.ws, w.demo.delayed, "BL-SYN-AB", sales_order_id=b_order)
+    hidden = {only_b_order, only_b_quote, a_ship_b_order}
+    mine = await run(w.member_a, "search_documents", {"limit": 25})
+    assert mine.status is ToolStatus.OK, mine.message
+    assert not {r.id for r in mine.records} & hidden
+    assert not {u.ref for u in mine.untrusted} & {str(x) for x in hidden}
+    assert w.a_document in {r.id for r in mine.records}
+    on_a = await run(w.member_a, "search_documents", {"shipment_id": str(w.demo.delayed)})
+    assert {r.id for r in on_a.records} == {w.a_document}
+    owner = await run(w.owner, "search_documents", {"limit": 25})
+    assert hidden <= {r.id for r in owner.records}
+
+
+async def test_a_thread_about_another_entitys_order_is_hidden(world: World) -> None:
+    w = world
+    b_order_thread = await _thread(
+        w.ws, "PO for the B order", party_id=None, shipment=None, order=uuid.UUID(w.b_sales_order)
+    )
+    mine = await run(w.member_a, "search_messages", {"limit": 25})
+    assert mine.status is ToolStatus.OK, mine.message
+    assert b_order_thread not in {r.id for r in mine.records}
+    assert str(b_order_thread) not in {u.ref for u in mine.untrusted}
+    by_q = await run(w.member_a, "search_messages", {"q": "PO for the B order"})
+    assert by_q.records == ()
+    owner = await run(w.owner, "search_messages", {"limit": 25})
+    assert b_order_thread in {r.id for r in owner.records}
 
 
 async def test_search_messages_leaves_out_another_entitys_threads(world: World) -> None:

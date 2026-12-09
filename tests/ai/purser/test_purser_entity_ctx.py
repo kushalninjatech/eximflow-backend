@@ -128,4 +128,5 @@ async def test_every_session_and_source_gets_the_actors_entities(
     assert seen
     for ctx in seen:
         assert ctx.entity_scope == frozenset({a})
+        assert ctx.entity_id == a
         assert ctx.tenant_id == user.tenant_id
