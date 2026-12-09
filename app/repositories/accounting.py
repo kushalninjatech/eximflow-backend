@@ -201,3 +201,121 @@ class AccountingRepositories:
             audit=AuditRepository(db),
             events=EventRepository(db),
         )
+
+
+# --- #329 accounting integrations API
+class AccountingSyncLogRepository(AccountingSyncItemRepository):
+    """The accounting page's reads (status counts, the sync log) and the sender's queue."""
+
+    async def counts(self, provider: str, *, done_since: datetime) -> dict[str, int]:
+        """Items per status at `provider`, plus `done_today` (done since `done_since`)."""
+        from sqlalchemy import func
+
+        stmt = (
+            select(AccountingSyncItem.status, func.count())
+            .where(AccountingSyncItem.provider == provider)
+            .group_by(AccountingSyncItem.status)
+        )
+        out = {str(s): int(n) for s, n in (await self.db.execute(stmt)).all()}
+        done = select(func.count()).where(
+            AccountingSyncItem.provider == provider,
+            AccountingSyncItem.status == SyncStatus.DONE.value,
+            AccountingSyncItem.done_at >= done_since,
+        )
+        out["done_today"] = int((await self.db.execute(done)).scalar_one())
+        return out
+
+    async def last_success_at(self, provider: str) -> datetime | None:
+        from sqlalchemy import func
+
+        stmt = select(func.max(AccountingSyncItem.done_at)).where(
+            AccountingSyncItem.provider == provider,
+            AccountingSyncItem.status == SyncStatus.DONE.value,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def search(
+        self, provider: str, *, status: str | None, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[AccountingSyncItem], str | None]:
+        """The provider's items, newest first (keyset pages)."""
+        stmt = select(AccountingSyncItem).where(AccountingSyncItem.provider == provider)
+        if status is not None:
+            stmt = stmt.where(AccountingSyncItem.status == status)
+        return await self.page(
+            stmt,
+            sort=[AccountingSyncItem.created_at, AccountingSyncItem.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+    async def due(
+        self, provider: str, *, now: datetime, limit: int
+    ) -> builtins.list[AccountingSyncItem]:
+        """Pending items due now, oldest first, locked (concurrent senders skip them)."""
+        stmt = (
+            select(AccountingSyncItem)
+            .where(
+                AccountingSyncItem.provider == provider,
+                AccountingSyncItem.status == SyncStatus.PENDING.value,
+                AccountingSyncItem.next_attempt_at <= now,
+            )
+            .order_by(AccountingSyncItem.next_attempt_at, AccountingSyncItem.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def record_refs(self, items: Iterable[AccountingSyncItem]) -> dict[uuid.UUID, str]:
+        """Human references of the items' records in one query per kind: invoice and note
+        numbers, the customer's name for a contact."""
+        from app.models.party import Party
+        from app.models.payments import Invoice, InvoiceNote
+
+        by_type: dict[str, set[uuid.UUID]] = {}
+        for item in items:
+            by_type.setdefault(item.record_type, set()).add(item.record_id)
+        out: dict[uuid.UUID, str] = {}
+        invoices = by_type.get("invoice")
+        if invoices:
+            rows = await self.db.execute(
+                select(Invoice.id, Invoice.ref).where(Invoice.id.in_(list(invoices)))
+            )
+            out.update({i: r for i, r in rows.all() if r})
+        notes = by_type.get("credit_note", set()) | by_type.get("debit_note", set())
+        if notes:
+            rows = await self.db.execute(
+                select(InvoiceNote.id, InvoiceNote.ref).where(InvoiceNote.id.in_(list(notes)))
+            )
+            out.update({i: r for i, r in rows.all() if r})
+        contacts = by_type.get("contact")
+        if contacts:
+            rows = await self.db.execute(
+                select(Party.id, Party.legal_name).where(Party.id.in_(list(contacts)))
+            )
+            out.update({i: r for i, r in rows.all() if r})
+        return out
+
+    async def outbox_attempts(self, idempotency_key: str) -> int:
+        """Attempts the outbox has made on the item sending `idempotency_key` (0 if none)."""
+        from app.models.outbox import OutboxItem
+
+        stmt = select(OutboxItem.attempts).where(OutboxItem.idempotency_key == idempotency_key)
+        return int((await self.db.execute(stmt)).scalar_one_or_none() or 0)
+
+    async def next_outbox_key(self, base: str) -> str:
+        """`base` (the item's own key) for its first send; `base#<n>` for each send after a
+        person's retry, so every send is one outbox item."""
+        from sqlalchemy import func
+
+        from app.models.outbox import OutboxItem
+
+        stmt = select(func.count()).where(
+            (OutboxItem.idempotency_key == base)
+            | OutboxItem.idempotency_key.startswith(f"{base}#", autoescape=True)
+        )
+        taken = int((await self.db.execute(stmt)).scalar_one())
+        return base if taken == 0 else f"{base}#{taken}"
+
+
+# --- end #329
