@@ -17,7 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_accounting_oauth_port, get_accounting_providers
-from app.clients.accounting.base import AccountingValidationError
+from app.clients.accounting.base import AccountingUnavailableError, AccountingValidationError
 from app.clients.accounting.fake import FakeAccountingProvider
 from app.clients.accounting.oauth import FakeAccountingOAuth
 from app.clients.kms.fake import fake_key_encryption_keys
@@ -364,6 +364,13 @@ async def test_ac6_disconnect(client: httpx.AsyncClient, ws: Workspace, rig: Rig
     # Another provider can be connected now (one ledger at a time).
     await connect_books(client, ws, QBO)
     assert (await status(client, ws, QBO))["status"] == "connected"
+
+    # A provider that can't revoke (down) doesn't undo the disconnect: it is saved first, and
+    # the revoke runs after it, best effort.
+    rig.oauth.fail_next(AccountingUnavailableError("revoke endpoint down"))
+    assert (await client.delete(QBO, headers=ws.headers())).status_code == 204
+    assert (await status(client, ws, QBO))["status"] == "disconnected"
+    assert [p for p, _ in rig.oauth.revoked] == [AccountingProviderKey.XERO]
 
 
 # ================================================================ AC7

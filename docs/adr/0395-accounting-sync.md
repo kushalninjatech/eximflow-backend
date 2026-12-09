@@ -176,15 +176,23 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
   `accounting_already_connected`, `oauth_failed`), never a trace. The redirect URI is the
   callback route's own URL. States, codes and tokens are never logged. The callback is limited per
   IP like webhooks.
-- **Disconnect** revokes the tokens at the provider (best effort), forgets them and keeps the log.
+- **Disconnect** forgets the tokens and keeps the log, commits, then revokes the tokens at the
+  provider (best effort, after the response's transaction; never under the connection's lock).
 - **Options** read the provider's accounts, tax rates and items in the request: a read, nothing
   written in the books, so not an outbox side effect.
+- **Status** counts `done_today` from midnight in the workspace's time zone.
 - **Mapping** ETag is the connection's `version` (bumped on every mapping write). Saving requeues
   items waiting with `mapping_missing`; one still incomplete waits again with its reason.
 - **Sending.** A beat scan (every minute) fans out one task per workspace; it turns due `pending`
   items whose document can be built into `sending`, each with one `accounting.push` outbox item
-  keyed by the item's idempotency key (`<key>#<n>` for sends after a person's retry; the provider
-  always gets the item's own key). The outbox action sender builds the document again from current
+  keyed by the item's idempotency key. Every later send of the same item (after a person's
+  retry) is a new outbox item keyed `<key>#<random suffix>`, cut to the column's 200 characters:
+  a key derived from the attempt count could repeat (an item can go back to waiting without an
+  attempt), and an existing key would leave the item `sending` with nothing to send it, so a
+  taken key fails the whole run instead. The provider always gets the item's own key, so it
+  books a re-sent document once. An item left `sending` with no outbox item still to send it
+  (the outbox gave up) can be retried by a person, and the next run fails it visibly
+  (`provider_unreachable`) if nobody does. The outbox action sender builds the document again from current
   data, calls the port and records the answer: done with the provider's id; refused → `failed`
   with the provider's words; sign-in refused → the item waits, the connection is
   `needs_reconnect` and the people with `integrations:manage` get an `integration_failed`

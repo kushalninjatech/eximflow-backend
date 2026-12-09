@@ -21,6 +21,7 @@ as for Tally: no approval per item.
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -66,6 +67,7 @@ SEND_DUE_TASK = "eximflow.accounting.send_due"
 ITEM_SUBJECT = "accounting_sync_item"
 BATCH = 100
 MAX_TENANTS = 100_000
+OUTBOX_KEY_MAX = 200  # outbox.idempotency_key
 
 ProviderFor = Callable[[AccountingProviderKey], AccountingProvider]
 
@@ -93,6 +95,7 @@ class AccountingSendQueue:
         conn = await self._r.connections.active()
         if conn is None or conn.status != ConnectionStatus.CONNECTED.value:
             return 0
+        await self._recover_stuck(conn.provider)
         engine = AccountingSyncEngine(self._ctx, self._r)
         queued = 0
         for item in await self._log.due(conn.provider, now=now, limit=limit):
@@ -103,7 +106,8 @@ class AccountingSendQueue:
             what = b.describe(item.record_type, refs.get(item.record_id))
             item.status = SyncStatus.SENDING.value
             item.updated_by = self._ctx.actor_id
-            await self._outbox.enqueue(
+            key = await self._outbox_key(item)
+            push = await self._outbox.enqueue(
                 tenant_id=self._ctx.tenant_id,
                 kind=ACCOUNTING_PUSH_KIND,
                 payload={
@@ -113,14 +117,46 @@ class AccountingSendQueue:
                         what=what, provider=b.provider_label(item.provider)
                     )[:300],
                 },
-                idempotency_key=await self._log.next_outbox_key(item.idempotency_key),
+                idempotency_key=key,
                 now=now,
                 subject_type=ITEM_SUBJECT,
                 subject_id=item.id,
             )
+            if push.payload.get("sync_item_id") != str(item.id) or push.attempts != 0:
+                # The key was already used: this item would stay `sending` with nothing to send
+                # it. Fail the whole run (rolled back) instead.
+                raise OutboxKeyTakenError(key)
             queued += 1
         await self._log.flush()
         return queued
+
+    async def _outbox_key(self, item: AccountingSyncItem) -> str:
+        """The item's own key for its first send; `<key>#<random>` for every later one (after a
+        person's retry), within the column's length. The provider always gets the item's key."""
+        base = item.idempotency_key
+        if not await self._log.outbox_key_taken(base):
+            return base
+        suffix = f"#{secrets.token_hex(6)}"
+        return base[: OUTBOX_KEY_MAX - len(suffix)] + suffix
+
+    async def _recover_stuck(self, provider: str) -> None:
+        """An item left `sending` with no outbox item still to send it (the outbox gave up on
+        an unexpected error, or its item was removed) fails visibly, so a person can retry it.
+        The provider may hold the document (`maybe_in_books`), so a cancellation voids it."""
+        label = b.provider_label(provider)
+        for item in await self._log.stuck_sending(provider, limit=BATCH):
+            item.status = SyncStatus.FAILED.value
+            item.error_code = SyncErrorCode.PROVIDER_UNREACHABLE.value
+            item.error_message = copy.ACCOUNTING_SYNC_ERRORS["provider_unreachable"].format(
+                provider=label, attempts=item.attempts
+            )
+            item.updated_by = self._ctx.actor_id
+            log.warning("accounting_item_stuck", item_id=str(item.id))
+        await self._log.flush()
+
+
+class OutboxKeyTakenError(RuntimeError):
+    """An outbox key for a new send was already used (never expected)."""
 
 
 async def send_due(sessions: SessionMaker, tenant_id: uuid.UUID, *, now: datetime) -> int:

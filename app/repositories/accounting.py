@@ -303,19 +303,51 @@ class AccountingSyncLogRepository(AccountingSyncItemRepository):
         stmt = select(OutboxItem.attempts).where(OutboxItem.idempotency_key == idempotency_key)
         return int((await self.db.execute(stmt)).scalar_one_or_none() or 0)
 
-    async def next_outbox_key(self, base: str) -> str:
-        """`base` (the item's own key) for its first send; `base#<n>` for each send after a
-        person's retry, so every send is one outbox item."""
-        from sqlalchemy import func
-
+    async def outbox_key_taken(self, key: str) -> bool:
         from app.models.outbox import OutboxItem
 
-        stmt = select(func.count()).where(
-            (OutboxItem.idempotency_key == base)
-            | OutboxItem.idempotency_key.startswith(f"{base}#", autoescape=True)
+        stmt = select(OutboxItem.id).where(OutboxItem.idempotency_key == key).limit(1)
+        return (await self.db.execute(stmt)).first() is not None
+
+    @staticmethod
+    def _live_push(item_key: object) -> Any:
+        """An outbox item still to be sent (pending or being sent) for the sync item's key:
+        its own key, or `<key>#<suffix>` for a later send."""
+        from sqlalchemy import exists, func, or_
+
+        from app.core.constants import OutboxStatus
+        from app.models.outbox import OutboxItem
+
+        prefix = func.concat(item_key, "#")
+        return exists().where(
+            OutboxItem.status.in_([OutboxStatus.PENDING.value, OutboxStatus.DISPATCHING.value]),
+            or_(
+                OutboxItem.idempotency_key == item_key,
+                func.left(OutboxItem.idempotency_key, func.length(prefix)) == prefix,
+            ),
         )
-        taken = int((await self.db.execute(stmt)).scalar_one())
-        return base if taken == 0 else f"{base}#{taken}"
+
+    async def has_live_push(self, item: AccountingSyncItem) -> bool:
+        stmt = select(self._live_push(item.idempotency_key))
+        return bool((await self.db.execute(stmt)).scalar())
+
+    async def stuck_sending(
+        self, provider: str, *, limit: int
+    ) -> builtins.list[AccountingSyncItem]:
+        """Items left `sending` with no outbox item still to send them (the outbox gave up, or
+        its item is gone): nothing will ever record their answer. Locked, skip-locked."""
+        stmt = (
+            select(AccountingSyncItem)
+            .where(
+                AccountingSyncItem.provider == provider,
+                AccountingSyncItem.status == SyncStatus.SENDING.value,
+                ~self._live_push(AccountingSyncItem.idempotency_key),
+            )
+            .order_by(AccountingSyncItem.updated_at, AccountingSyncItem.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars())
 
 
 # --- end #329

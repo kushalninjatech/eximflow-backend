@@ -43,13 +43,21 @@ LATER = timedelta(seconds=61)  # past the wait behind a dependency (the contact)
 
 
 def dispatcher(
-    ws: Workspace, provider: FakeAccountingProvider, *, max_attempts: int = 8
+    ws: Workspace,
+    provider: FakeAccountingProvider,
+    *,
+    max_attempts: int = 8,
+    outbox_attempts: int | None = None,
 ) -> OutboxDispatcher:
     return OutboxDispatcher.on_sessions(
         ws.sessions,
         FakeMessagingSender(),
         MemoryRateLimiter(),
-        settings=DispatchSettings(backoff_base_s=0, backoff_cap_s=0, max_attempts=max_attempts),
+        settings=DispatchSettings(
+            backoff_base_s=0,
+            backoff_cap_s=0,
+            max_attempts=outbox_attempts if outbox_attempts is not None else max_attempts,
+        ),
         rand=lambda: 0.0,
         actions={
             ACCOUNTING_PUSH_KIND: AccountingPushSender(
@@ -238,8 +246,49 @@ async def test_unreachable_after_the_last_attempt_fails(
     )
     assert r.status_code == 200
     await run(ws, xero)
-    assert [p.idempotency_key for p in await pushes(ws)] == [
-        contact.idempotency_key,
-        f"{contact.idempotency_key}#1",
-    ]
+    first, again = [p.idempotency_key for p in await pushes(ws)]
+    assert first == contact.idempotency_key
+    assert again.startswith(f"{contact.idempotency_key}#")
+    assert len(again) <= 200
     assert (await rows(ws))["contact"].status == "done"
+
+
+async def test_an_item_the_outbox_gave_up_on_never_stays_sending(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    rig: Rig,  # noqa: F811
+) -> None:
+    """The outbox fails its item (here: it allows one attempt where the sender expected more)
+    while the sync item is still `sending`: a person can retry it, and the next run fails it
+    visibly if nobody did."""
+    await ready(client, ws)
+    xero = rig.xero
+    retry_url = "/api/v1/integrations/accounting/xero/sync-log/{}/retry"
+
+    # While its outbox item is still live, a sending item can't be retried.
+    xero.fail_next(AccountingUnavailableError("timeout"))
+    await run(ws, xero)
+    contact = (await rows(ws))["contact"]
+    assert contact.status == "sending"
+    r = await client.post(retry_url.format(contact.id), headers=ws.headers())
+    assert r.status_code == 409
+
+    # The outbox gives up (one attempt allowed): the item is stuck `sending`; a retry takes it.
+    xero.fail_next(AccountingUnavailableError("timeout"))
+    await run(ws, xero, outbox_attempts=1)
+    assert (await rows(ws))["contact"].status == "sending"
+    assert [p.status for p in await pushes(ws)] == ["failed"]
+    r = await client.post(retry_url.format(contact.id), headers=ws.headers())
+    assert r.status_code == 200
+    assert r.json()["status"] == "pending"
+    await run(ws, xero)
+    assert (await rows(ws))["contact"].status == "done"
+
+    # Nobody retries: the next run fails the stuck item with a readable reason.
+    xero.fail_next(AccountingUnavailableError("timeout"))
+    await run(ws, xero, at=LATER, outbox_attempts=1)
+    assert (await rows(ws))["invoice"].status == "sending"
+    await run(ws, xero, at=LATER)
+    invoice = (await rows(ws))["invoice"]
+    assert (invoice.status, invoice.error_code) == ("failed", "provider_unreachable")
+    assert invoice.error_message == "Xero could not be reached after 1 attempts."

@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import get_accounting_oauth_callback, get_accounting_service, require
@@ -110,10 +110,15 @@ async def accounting_oauth_callback(
     openapi_extra=SET,
 )
 async def disconnect_accounting(
-    provider: str, service: AccountingService = Depends(get_accounting_service)
+    provider: str,
+    background: BackgroundTasks,
+    service: AccountingService = Depends(get_accounting_service),
 ) -> Response:
-    """Stop syncing and forget the sign-in; the sync log stays."""
-    await service.disconnect(parse_provider(provider))
+    """Stop syncing and forget the sign-in; the sync log stays. The tokens are revoked at the
+    provider after the change is saved (best effort)."""
+    pending = await service.disconnect(parse_provider(provider))
+    if pending is not None:
+        background.add_task(service.revoke, pending)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

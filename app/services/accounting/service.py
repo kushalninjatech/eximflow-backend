@@ -14,6 +14,8 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, time
 from urllib.parse import urlencode
 
 from app.clients.accounting.base import (
@@ -71,6 +73,7 @@ from app.schemas.accounting import (
 from app.services.accounting import builders as b
 from app.services.accounting.engine import AccountingConnections
 from app.services.accounting.oauth_state import InvalidStateError, issue_state, open_state
+from app.services.payments_support import tenant_today, tenant_zone
 
 log = get_logger("accounting.api")
 
@@ -131,6 +134,14 @@ def _not_connected(provider: AccountingProviderKey) -> NotFoundError:
     )
 
 
+@dataclass(frozen=True)
+class PendingRevoke:
+    """Tokens of a disconnected connection, to revoke at the provider (never logged)."""
+
+    provider: AccountingProviderKey
+    credentials: str = field(repr=False)
+
+
 class AccountingService:
     def __init__(
         self,
@@ -165,7 +176,8 @@ class AccountingService:
 
     async def status(self, provider: AccountingProviderKey) -> AccountingStatusRead:
         conn = await self._r.connections.by_provider(provider.value)
-        today = clock.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        tenant = await self._r.sources.tenant(self._ctx.tenant_id)
+        today = datetime.combine(tenant_today(tenant), time(0), tzinfo=tenant_zone(tenant))
         counts = await self._log.counts(provider.value, done_since=today)
         return AccountingStatusRead(
             provider=provider,
@@ -204,22 +216,29 @@ class AccountingService:
         url = self._oauth().authorize_url(provider, state=state, redirect_uri=redirect_uri)
         return AccountingConnectRead(redirect_url=url)
 
-    async def disconnect(self, provider: AccountingProviderKey) -> None:
-        """Revoke the tokens at the provider (best effort), forget them, keep the log."""
+    async def disconnect(self, provider: AccountingProviderKey) -> PendingRevoke | None:
+        """Stop syncing and forget the tokens; the log stays. Returns what to revoke at the
+        provider once this transaction has committed (`revoke`), never under the row lock."""
         conn = await self._r.connections.by_provider(provider.value, lock=True)
         if conn is None:
             raise _not_connected(provider)
         if conn.status == ConnectionStatus.DISCONNECTED.value:
-            return
-        if conn.credentials_ref:
-            try:
-                await self._oauth().revoke(provider, conn.credentials_ref)
-            except AccountingError as exc:
-                # The tokens are forgotten anyway; the person can also revoke at the provider.
-                log.warning(
-                    "accounting_revoke_failed", provider=provider.value, error=type(exc).__name__
-                )
+            return None
+        credentials = conn.credentials_ref
         await self._connections().disconnect(provider)
+        return PendingRevoke(provider, credentials) if credentials else None
+
+    async def revoke(self, pending: PendingRevoke) -> None:
+        """Best effort, after the disconnect committed: a failure is logged by its type only
+        (the tokens are already forgotten; the person can also revoke at the provider)."""
+        try:
+            await self._oauth().revoke(pending.provider, pending.credentials)
+        except Exception as exc:  # noqa: BLE001 - never undoes the disconnect
+            log.warning(
+                "accounting_revoke_failed",
+                provider=pending.provider.value,
+                error=type(exc).__name__,
+            )
 
     # ------------------------------------------------------------ options
 
@@ -435,7 +454,8 @@ class AccountingService:
     async def retry(
         self, provider: AccountingProviderKey, item_id: uuid.UUID
     ) -> AccountingSyncItemRead:
-        """Send a failed (or waiting) entry again, after fixing what its message says."""
+        """Send a failed (or waiting) entry again, after fixing what its message says; also one
+        left `sending` that nothing will send any more (its outbox item gave up)."""
         item = await self._log.get_one(item_id, lock=True)
         if item is None or item.provider != provider.value:
             raise NotFoundError(
@@ -444,7 +464,8 @@ class AccountingService:
         if item.status == SyncStatus.PENDING.value:
             refs = await self._log.record_refs([item])
             return item_read(item, refs.get(item.record_id))
-        if item.status not in RETRYABLE:
+        stuck = item.status == SyncStatus.SENDING.value and not await self._log.has_live_push(item)
+        if item.status not in RETRYABLE and not stuck:
             raise ConflictError(
                 copy.ACCOUNTING_API["item_not_retryable"].format(status=item.status),
                 details={"code": NOT_RETRYABLE, "status": item.status},
