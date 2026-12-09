@@ -415,6 +415,16 @@ async def test_a_limited_member_lists_and_counts_only_its_entities_approvals(
     client: httpx.AsyncClient, world: World
 ) -> None:
     w = world
+    # Setting up the world (B's order and invoice) can raise approvals of its own: set them aside
+    # so the counts are exact.
+    async with tenant_session(_system(w.ws), w.ws.sessions) as s:
+        await s.execute(
+            update(Approval)
+            .where(
+                Approval.status == "pending", Approval.id.not_in([uuid.UUID(i) for i in w.every])
+            )
+            .values(status="cancelled")
+        )
     ids, counts = await _pending(client, w.member_a)
     assert ids == {str(w.ap_a), str(w.ap_rule)}
     assert counts == {"all": 2, "deadline_risk": 0, "money": 0, "decisions": 1}
