@@ -354,6 +354,24 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 )
             }
         )
+    elif doc_type is ComposeDocType.CUSTOMS_INV:  # --- #646
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "totals": OrderTotalsSnap(
+                    subtotal=Decimal("22450.00"),
+                    goods=Decimal("22450.00"),
+                    freight=Decimal("1200.00"),
+                    insurance=Decimal("286.54"),
+                    total=Decimal("23936.54"),
+                ),
+            }
+        )
+    elif doc_type is ComposeDocType.SLI:  # --- #646
+        master = master.model_copy(
+            update={"addressee": PartySnap(name="BlueWave Synthetic Logistics", country="IN")}
+        )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

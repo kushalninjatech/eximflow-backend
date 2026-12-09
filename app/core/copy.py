@@ -9122,3 +9122,11 @@ NOTIFICATION_PUSH_TEXT["alert_assigned"] = {
     "body": "An alert was assigned to you",
 }
 # --- end #651
+
+# --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
+SHIPMENT_DOCUMENTS: Final[dict[str, str]] = {
+    "forwarder_required": "Add the freight forwarder (or the booking's carrier) to the shipment"
+    " before drafting the shipper's letter of instruction.",
+}
+DOCUMENT_TYPES.update({"CUSTOMS_INV": "Customs invoice", "SLI": "Shipper's letter of instruction"})
+# --- end #646

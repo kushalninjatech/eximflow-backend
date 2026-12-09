@@ -426,6 +426,9 @@ document_types:
   PI: "Proforma invoice"
   # --- #324
   LABELS: "Package labels"
+  # --- #646
+  CUSTOMS_INV: "Customs invoice"
+  SLI: "Shipper's letter of instruction"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -469,3 +472,38 @@ coo_certificate:
   status_rejected: "Rejected"
   status_cancelled: "Cancelled"
 # --- end #317
+
+# --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
+customs_inv:
+  heading: "CUSTOMS INVOICE"
+  number: "Customs invoice no."
+  commercial_invoice_no: "Commercial invoice no."
+  commercial_invoice_date: "Commercial invoice date"
+  goods_value: "Value of goods {currency}"
+  discount: "Less discount {currency}"
+  freight: "Freight {currency}"
+  insurance: "Insurance {currency}"
+  other_charges: "Other charges {currency}"
+  total_value: "Total invoice value {currency}"
+  declaration_heading: "Exporter's declaration"
+  declaration: "I declare that this invoice shows the price actually paid or payable for the goods, that the goods are of the origin shown for each line, and that the particulars given are true and correct."
+
+sli:
+  heading: "SHIPPER'S LETTER OF INSTRUCTION"
+  number: "Instruction no."
+  to: "To (freight forwarder or carrier)"
+  booking_no: "Booking no."
+  routing: "Routing"
+  goods_heading: "Goods"
+  marks: "Marks and numbers"
+  total_packages: "Total packages"
+  total_gross_weight_kg: "Total gross weight (kg)"
+  total_net_weight_kg: "Total net weight (kg)"
+  incoterm: "Incoterm"
+  freight_payable_by: "Freight payable by"
+  payable_by_shipper: "Shipper (prepaid)"
+  payable_by_consignee: "Consignee (collect)"
+  documents_heading: "Documents to prepare"
+  instructions_heading: "Special instructions"
+  authorisation: "Please arrange carriage of the goods described above in line with these instructions."
+# --- end #646

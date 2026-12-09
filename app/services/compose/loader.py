@@ -38,6 +38,7 @@ from app.repositories.compose import ComposeRepositories
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.schemas.compose import LabelOptions
 from app.services.compose import certificates
+from app.services.compose import formatting as fmt  # --- #646
 from app.services.compose import labels as catalog
 from app.services.compose.context import (
     AddressSnap,
@@ -334,6 +335,7 @@ class SnapshotLoader:
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
+        loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
         return await self.export_control(doc_type, loaded)  # --- #116
 
     async def bill_extras(
@@ -1095,6 +1097,7 @@ class SnapshotLoader:
             ComposeDocType.CI,
             ComposeDocType.LC_COVER,
             ComposeDocType.DRAFT,
+            ComposeDocType.CUSTOMS_INV,  # --- #646
         ) and any(line.amount is None for line in lines):
             raise ConflictError(copy.COMPOSE["unvalued_lines"])
 
@@ -1271,6 +1274,76 @@ class SnapshotLoader:
                 for d in required
             ],
         )
+
+    # --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
+    async def shipment_forms(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The customs invoice's reference to the commercial invoice and its charges, and the
+        SLI's addressee (the shipment's forwarder, else the booking's) and SI particulars. Every
+        other document is as loaded."""
+        shipment = loaded.shipment
+        if shipment is None or doc_type not in (ComposeDocType.CUSTOMS_INV, ComposeDocType.SLI):
+            return loaded
+        master = loaded.master
+        if doc_type is ComposeDocType.CUSTOMS_INV:
+            number, on = await self._invoice(shipment.id)
+            update: dict[str, object] = {"invoice_number": number, "invoice_date": on}
+            totals = await self._order_charges(loaded)
+            if totals is not None:
+                update["totals"] = totals
+            return replace(loaded, master=master.model_copy(update=update))
+        # SLI
+        addressee = await self.party(shipment.forwarder_id)
+        if addressee is None and master.booking is not None:
+            addressee = master.booking.forwarder or master.booking.carrier
+        if addressee is None:
+            raise ConflictError(
+                copy.SHIPMENT_DOCUMENTS["forwarder_required"],
+                details={"code": "forwarder_required"},
+            )
+        from app.repositories.si_draft import SiDraftRepository
+        from app.services.si_draft_service import apply_edits
+
+        draft = await SiDraftRepository(self._r.templates.db).for_shipment(shipment.id)
+        if draft is not None:
+            master = apply_edits(master, dict(draft.edits))
+        return replace(loaded, master=master.model_copy(update={"addressee": addressee}))
+
+    async def _order_charges(self, loaded: Loaded) -> OrderTotalsSnap | None:
+        """The order's freight, insurance and header discount for the shipment's share of the
+        order: as they are when the shipment's lines cover the whole order, else each pro-rated by
+        the shipment's share of the order's line value, rounded once to the currency's minor unit
+        (ADR 0710). None when there is nothing to show or the currencies differ."""
+        order, master = loaded.sales_order, loaded.master
+        cur = master.currency
+        if order is None or not cur or order.currency != cur:
+            return None
+        freight, insurance, discount = (
+            order.freight_amount or Decimal(0),
+            order.insurance_total or Decimal(0),
+            order.discount_total or Decimal(0),
+        )
+        if not (freight or insurance or discount):
+            return None
+        goods = sum((fmt.round_money(x.amount, cur) for x in master.lines if x.amount), Decimal(0))
+        order_value = sum(
+            (x.line_total or Decimal(0) for x in await self._r.lookups.sales_order_lines(order.id)),
+            Decimal(0),
+        )
+        if order_value > 0 and goods < order_value:
+            share = goods / order_value
+            freight, insurance, discount = (
+                fmt.round_money(v * share, cur) for v in (freight, insurance, discount)
+            )
+        return OrderTotalsSnap(
+            subtotal=goods,
+            discount_total=discount or None,
+            goods=goods,
+            freight=freight or None,
+            insurance=insurance or None,
+            total=goods + freight + insurance - discount,
+        )
+
+    # --- end #646
 
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:

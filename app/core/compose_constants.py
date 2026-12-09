@@ -44,6 +44,10 @@ class ComposeDocType(StrEnum):
     # ADR 0360)
     LABELS = "LABELS"
     # --- end #324
+    # --- #646 customs invoice and SLI (migration 0715, ADR 0710)
+    CUSTOMS_INV = "CUSTOMS_INV"
+    SLI = "SLI"
+    # --- end #646
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).

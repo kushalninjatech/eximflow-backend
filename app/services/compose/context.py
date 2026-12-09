@@ -722,6 +722,8 @@ class MasterSnapshot(_Frozen):
     labels: LabelsSnap | None = None
     # --- #317 the shipment's latest certificate of origin not cancelled; None on other documents
     origin_certificate: OriginCertificateSnap | None = None
+    # --- #646 the SLI's addressee: the shipment's forwarder, else the booking's carrier
+    addressee: PartySnap | None = None
     # --- #66 invoice legends: the CI's or PI's invoice's tax legend and e-invoice reference; None
     # on other documents, without an invoice, and in data saved before it (old declarations).
     invoice_tax: InvoiceTaxSnap | None = None
@@ -1110,7 +1112,40 @@ def build_view(
         "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
         "labels": labels_view(m.labels),  # --- #324
         "origin_certificate": _origin_certificate_view(m.origin_certificate, words),  # --- #317
+        # --- #646 customs invoice and SLI: always present (the environment is StrictUndefined)
+        "charges": _charges_view(m),
+        "freight_payable_by": freight_payable_by(m.incoterm),
+        "documents_requested": list(m.si.lc_clauses_lines) if m.si is not None else [],
+        "addressee": _party_view(m.addressee),
+        # --- end #646
     }
+
+
+# --- #646 customs invoice and SLI (ADR 0710)
+def _charges_view(m: MasterSnapshot) -> dict[str, str]:
+    """Freight, insurance and other charges shown apart from the goods; a charge the order does
+    not have is empty (the template prints no row, never a zero)."""
+    t = m.totals
+    cur = m.currency or ""
+    return {
+        "freight": fmt.money(t.freight, cur) if t and t.freight and cur else "",
+        "insurance": fmt.money(t.insurance, cur) if t and t.insurance and cur else "",
+        "other": "",
+        "discount": fmt.money(t.discount_total, cur) if t and t.discount_total and cur else "",
+    }
+
+
+def freight_payable_by(incoterm: str | None) -> str:
+    """Who pays the main carriage under the Incoterm: the shipper under the C and D rules, else
+    the consignee; empty when the Incoterm is unknown."""
+    from app.validators.incoterms import INCOTERMS_2020, includes_main_carriage
+
+    if (incoterm or "").strip().upper() not in INCOTERMS_2020:
+        return ""
+    return "shipper" if includes_main_carriage(incoterm or "") else "consignee"
+
+
+# --- end #646
 
 
 # --- #233 si draft (ADR 0353)
