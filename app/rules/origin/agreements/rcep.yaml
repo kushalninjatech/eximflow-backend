@@ -1,15 +1,14 @@
 # RCEP rules of origin: Chapter 3 (Art. 3.4 cumulation, 3.5 RVC, 3.7 de minimis) and
 # Annex 3A product-specific rules as transposed to HS 2022 (adopted by the RCEP Joint
 # Committee on 30 June 2022, implemented from 1 January 2023).
-# - de minimis: Art. 3.7(1)(a) 10 % of the FOB value; the weight test for chapters
-#   50-63 (Art. 3.7(1)(b)) is not modelled, so a textile line can fail here and still
-#   pass by weight.
+# - de minimis: Art. 3.7(1)(a) 10 % of the FOB value. For chapters 50-63 Art.
+#   3.7(1)(b) uses weight, which the engine can't apply, so no textile line is loaded.
 # - RVC: Art. 3.5(1)(a) build-down (FOB - VNM) / FOB. The build-up formula (b) adds
 #   labour, overhead and profit to originating materials and is not modelled.
 # - cumulation: Art. 3.4(1) between the Parties (the parties list covers it).
-# Lines not loaded (Annex 3A, target chapters): 494 'CTSH or RVC40', 87 tariff shifts
-# with exceptions, 19 with the chemical-reaction alternative (CR), 5 'CC or RVC40', 1
-# other.
+# Lines not loaded (Annex 3A, target chapters): 113 in chapters 50-63, and elsewhere
+# 'CTSH or RVC40', tariff shifts with exceptions, the chemical-reaction alternative
+# (CR) and 'CC or RVC40'.
 # TODO(verify): starter rules of origin for RCEP (#153); a customs broker checks them.
 code: RCEP
 name: "Regional Comprehensive Economic Partnership (RCEP)"
@@ -21,7 +20,7 @@ cumulation: []
 status: to_verify
 source_citation: "RCEP Annex 3A Product-Specific Rules (HS 2022), Australian Border Force, https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf (read 2026-12-10); RCEP Agreement legal text, Chapter 3, Art. 3.4, 3.5, 3.7, NZ MFAT, https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf (read 2026-12-10)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3A (HS 2022) and whether a later transposition (HS 2028) or Joint Committee decision changed them; confirm each Party's entry into force (the parties list is the 15 signatories). The price is FOB."
-# 714 lines; the comment after each is the annex text or page it comes from.
+# 601 lines; the comment after each is the annex text or page it comes from.
 psr:
   - {hs_prefix: "2501", rule: CC}  # CC
   - {hs_prefix: "2502", rule: CC}  # CC
@@ -432,119 +431,6 @@ psr:
   - {hs_prefix: "4015", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
   - {hs_prefix: "4016", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
   - {hs_prefix: "4017", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
-  - {hs_prefix: "5001", rule: CC}  # CC
-  - {hs_prefix: "5002", rule: CC}  # CC
-  - {hs_prefix: "5003", rule: CC}  # CC
-  - {hs_prefix: "5004", rule: CTH}  # CTH
-  - {hs_prefix: "5005", rule: CTH}  # CTH
-  - {hs_prefix: "5007", rule: CTH}  # CTH
-  - {hs_prefix: "5101", rule: CC}  # CC
-  - {hs_prefix: "5102", rule: CC}  # CC
-  - {hs_prefix: "5103", rule: CC}  # CC
-  - {hs_prefix: "5104", rule: CTH}  # CTH
-  - {hs_prefix: "5105", rule: CC}  # CC
-  - {hs_prefix: "5106", rule: CTH}  # CTH
-  - {hs_prefix: "5107", rule: CTH}  # CTH
-  - {hs_prefix: "5108", rule: CTH}  # CTH
-  - {hs_prefix: "5110", rule: CTH}  # CTH
-  - {hs_prefix: "5111", rule: CTH}  # CTH
-  - {hs_prefix: "5112", rule: CTH}  # CTH
-  - {hs_prefix: "5113", rule: CTH}  # CTH
-  - {hs_prefix: "5201", rule: CC}  # CC
-  - {hs_prefix: "5202", rule: CC}  # CC
-  - {hs_prefix: "5203", rule: CC}  # CC
-  - {hs_prefix: "5204", rule: CTH}  # CTH
-  - {hs_prefix: "5205", rule: CTH}  # CTH
-  - {hs_prefix: "5206", rule: CTH}  # CTH
-  - {hs_prefix: "5208", rule: CTH}  # CTH
-  - {hs_prefix: "5209", rule: CTH}  # CTH
-  - {hs_prefix: "5210", rule: CTH}  # CTH
-  - {hs_prefix: "5211", rule: CTH}  # CTH
-  - {hs_prefix: "5212", rule: CTH}  # CTH
-  - {hs_prefix: "5301", rule: CC}  # CC
-  - {hs_prefix: "5302", rule: CC}  # CC
-  - {hs_prefix: "5303", rule: CC}  # CC
-  - {hs_prefix: "5305", rule: CC}  # CC
-  - {hs_prefix: "5306", rule: CTH}  # CTH
-  - {hs_prefix: "5307", rule: CTH}  # CTH
-  - {hs_prefix: "5308", rule: CTH}  # CTH
-  - {hs_prefix: "5309", rule: CTH}  # CTH
-  - {hs_prefix: "5310", rule: CTH}  # CTH
-  - {hs_prefix: "5311", rule: CTH}  # CTH
-  - {hs_prefix: "5401", rule: CC}  # CC
-  - {hs_prefix: "5402", rule: CC}  # CC
-  - {hs_prefix: "5403", rule: CC}  # CC
-  - {hs_prefix: "5404", rule: CC}  # CC
-  - {hs_prefix: "5405", rule: CC}  # CC
-  - {hs_prefix: "5406", rule: CC}  # CC
-  - {hs_prefix: "5407", rule: CTH}  # CTH
-  - {hs_prefix: "5408", rule: CTH}  # CTH
-  - {hs_prefix: "5501", rule: CC}  # CC
-  - {hs_prefix: "5502", rule: CC}  # CC
-  - {hs_prefix: "5503", rule: CC}  # CC
-  - {hs_prefix: "5504", rule: CC}  # CC
-  - {hs_prefix: "5505", rule: CC}  # CC
-  - {hs_prefix: "5506", rule: CC}  # CC
-  - {hs_prefix: "5507", rule: CC}  # CC
-  - {hs_prefix: "5508", rule: CTH}  # CTH
-  - {hs_prefix: "5509", rule: CTH}  # CTH
-  - {hs_prefix: "5510", rule: CTH}  # CTH
-  - {hs_prefix: "5512", rule: CTH}  # CTH
-  - {hs_prefix: "551321", rule: CTH}  # CTH
-  - {hs_prefix: "551323", rule: CTH}  # CTH
-  - {hs_prefix: "551329", rule: CTH}  # CTH
-  - {hs_prefix: "551341", rule: CTH}  # CTH
-  - {hs_prefix: "551349", rule: CTH}  # CTH
-  - {hs_prefix: "551421", rule: CTH}  # CTH
-  - {hs_prefix: "551422", rule: CTH}  # CTH
-  - {hs_prefix: "551423", rule: CTH}  # CTH
-  - {hs_prefix: "551429", rule: CTH}  # CTH
-  - {hs_prefix: "551441", rule: CTH}  # CTH
-  - {hs_prefix: "551442", rule: CTH}  # CTH
-  - {hs_prefix: "551443", rule: CTH}  # CTH
-  - {hs_prefix: "551449", rule: CTH}  # CTH
-  - {hs_prefix: "5515", rule: CTH}  # CTH
-  - {hs_prefix: "551612", rule: CTH}  # CTH
-  - {hs_prefix: "551614", rule: CTH}  # CTH
-  - {hs_prefix: "551622", rule: CTH}  # CTH
-  - {hs_prefix: "551624", rule: CTH}  # CTH
-  - {hs_prefix: "551632", rule: CTH}  # CTH
-  - {hs_prefix: "551634", rule: CTH}  # CTH
-  - {hs_prefix: "551642", rule: CTH}  # CTH
-  - {hs_prefix: "551644", rule: CTH}  # CTH
-  - {hs_prefix: "551692", rule: CTH}  # CTH
-  - {hs_prefix: "551694", rule: CTH}  # CTH
-  - {hs_prefix: "5601", rule: CC}  # CC
-  - {hs_prefix: "5602", rule: CC}  # CC
-  - {hs_prefix: "5603", rule: CC}  # CC
-  - {hs_prefix: "5604", rule: CC}  # CC
-  - {hs_prefix: "5605", rule: CC}  # CC
-  - {hs_prefix: "5606", rule: CC}  # CC
-  - {hs_prefix: "5607", rule: CC}  # CC
-  - {hs_prefix: "560811", rule: CC}  # CC
-  - {hs_prefix: "560819", rule: CTH}  # CTH
-  - {hs_prefix: "560890", rule: CTH}  # CTH
-  - {hs_prefix: "5609", rule: CTH}  # CTH
-  - {hs_prefix: "57", rule: CC}  # CC
-  - {hs_prefix: "58", rule: CC}  # CC
-  - {hs_prefix: "59", rule: CC}  # CC
-  - {hs_prefix: "60", rule: CC}  # CC
-  - {hs_prefix: "61", rule: CC}  # CC
-  - {hs_prefix: "62", rule: CC}  # CC
-  - {hs_prefix: "6301", rule: CC}  # CC
-  - {hs_prefix: "6302", rule: CC}  # CC
-  - {hs_prefix: "6303", rule: CC}  # CC
-  - {hs_prefix: "6304", rule: CC}  # CC
-  - {hs_prefix: "6305", rule: CC}  # CC
-  - {hs_prefix: "630612", rule: CC}  # CC
-  - {hs_prefix: "630619", rule: CC}  # CC
-  - {hs_prefix: "630640", rule: CC}  # CC
-  - {hs_prefix: "630690", rule: CC}  # CC
-  - {hs_prefix: "630710", rule: CC}  # CC
-  - {hs_prefix: "630790", rule: CC}  # CC
-  - {hs_prefix: "6308", rule: CC}  # CC
-  - {hs_prefix: "6309", rule: CC}  # CC
-  - {hs_prefix: "6310", rule: CC}  # CC
   - {hs_prefix: "7201", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
   - {hs_prefix: "7202", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
   - {hs_prefix: "7203", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or RVC40
