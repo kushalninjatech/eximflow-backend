@@ -445,6 +445,7 @@ class TallyService:
             payload={"candidates": len(records), "queued": queued},
         )
         if queued:
+            await self._r.backfill.clear_markers()  # only a stale one can be here
             await self._r.backfill.add_marker(self._ctx.tenant_id, settings.id, now, len(records))
             ctx = self._ctx
 
@@ -453,7 +454,7 @@ class TallyService:
 
             self._r.backfill.after_commit(start)
         else:
-            await _reconcile_all(self._engine, records, sync_from)
+            await _reconcile_all(self._engine, self._r, records, sync_from)
         return await self.status(), queued
 
     # --- end #29
@@ -813,8 +814,9 @@ def _jsonable(value: Any) -> Any:
 TALLY_SYNC_TASK = "eximflow.tally.sync_now"
 # More candidate records than this are queued for a worker; fewer run in the request.
 SYNC_INLINE_LIMIT = 500
-# A queued run that never finished stops blocking a new one after this long.
-SYNC_QUEUED_STALE = timedelta(hours=1)
+# A queued run that never finished (the worker died, or the enqueue failed after the commit and
+# left the marker behind) stops blocking a new one after this long; runs are idempotent.
+SYNC_QUEUED_STALE = timedelta(minutes=30)
 SYNC_BATCH = 200
 
 
@@ -835,7 +837,10 @@ async def _candidates(
 
 
 async def _reconcile_all(
-    engine: TallySyncEngine, records: list[tuple[str, uuid.UUID]], sync_from: date | None
+    engine: TallySyncEngine,
+    repos: TallyRepositories,
+    records: list[tuple[str, uuid.UUID]],
+    sync_from: date | None,
 ) -> None:
     for source_type, source_id in records:
         match source_type:
@@ -846,7 +851,7 @@ async def _reconcile_all(
             case _:
                 await engine.reconcile_payment(source_id, sync_from)
     # The customers' ledgers go first, as a new customer's own event would have queued them.
-    for party_id in await engine.pending_voucher_parties():
+    for party_id in await repos.backfill.parties_with_pending_vouchers():
         await engine.reconcile_party(party_id, needed=True)
 
 
@@ -862,10 +867,15 @@ async def run_sync_backfill(ctx: TenantContext, sessions: SessionMaker) -> int:
         sync_from = mapping.settings.sync_from if mapping else None
     for start in range(0, len(records), SYNC_BATCH):
         async with tenant_session(ctx, sessions) as session:
-            batch_engine = TallySyncEngine(ctx, TallyRepositories.on(session))
-            await _reconcile_all(batch_engine, records[start : start + SYNC_BATCH], sync_from)
+            batch_repos = TallyRepositories.on(session)
+            await _reconcile_all(
+                TallySyncEngine(ctx, batch_repos),
+                batch_repos,
+                records[start : start + SYNC_BATCH],
+                sync_from,
+            )
     async with tenant_session(ctx, sessions) as session:
-        await TallyRepositories.on(session).backfill.finish_markers(clock.now())
+        await TallyRepositories.on(session).backfill.clear_markers()
     return len(records)
 
 

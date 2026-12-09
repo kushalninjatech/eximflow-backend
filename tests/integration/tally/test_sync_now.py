@@ -111,7 +111,7 @@ async def test_ac3_excluded_records(client: httpx.AsyncClient, ws: Workspace) ->
     await set_mapping(client, ws, sync_from="2026-10-01")
     cust = await customer(client, ws)
     good = await _invoice(client, ws, cust)
-    await _invoice(client, ws, cust, issue_date="2026-09-15")  # before sync_from
+    early = await _invoice(client, ws, cust, issue_date="2026-09-15")  # before sync_from
     await _invoice(client, ws, cust, issue_date="2026-11-21", draft=True)  # a draft
     doomed = await _invoice(client, ws, cust, issue_date="2026-11-22", draft=True)
     r = await client.post(
@@ -139,11 +139,30 @@ async def test_ac3_excluded_records(client: httpx.AsyncClient, ws: Workspace) ->
         ),
     )
     assert done["summary"]["created"] == 1, rows
+    imported_id = str(rows[0]["entity_id"])
+    # A note and a payment on the imported invoice, and on the one before sync_from.
+    await note(client, ws, imported_id, "credit", "50.00", reason="old")
+    pay = await payment(client, ws, "100.00")
+    await allocate(client, ws, pay["id"], imported_id, "100.00")
+    await note(client, ws, early["id"], "credit", "40.00", reason="early")
+    pay = await payment(client, ws, "100.00")
+    await allocate(client, ws, pay["id"], early["id"], "100.00")
+    # ... and a note and a payment on the good invoice, which are queued.
+    await note(client, ws, good["id"], "debit", "30.00", reason="late charge")
+    pay = await payment(client, ws, "200.00")
+    await allocate(client, ws, pay["id"], good["id"], "200.00")
 
     await _sync(client, ws)
 
     items = await _vouchers(client, ws)
-    assert [(i["kind"], i["source_id"]) for i in items] == [("sales_voucher", good["id"])]
+    assert sorted(i["kind"] for i in items) == [
+        "debit_note_voucher",
+        "receipt_voucher",
+        "sales_voucher",
+    ]
+    assert {i["party_id"] for i in items} == {cust}
+    sales = next(i for i in items if i["kind"] == "sales_voucher")
+    assert sales["source_id"] == good["id"]
 
 
 async def test_ac4_not_mapped_409(client: httpx.AsyncClient, ws: Workspace) -> None:

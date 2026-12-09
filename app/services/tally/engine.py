@@ -276,11 +276,6 @@ class TallySyncEngine:
             case "payment":
                 await self.reconcile_payment(source_id, sync_from)
 
-    # --- #29 sync now
-    async def pending_voucher_parties(self) -> list[uuid.UUID]:
-        return await self._r.backfill.parties_with_pending_vouchers()
-
-    # --- end #29
     async def reconcile_party(
         self, party_id: uuid.UUID, *, needed: bool = False
     ) -> TallySyncItem | None:

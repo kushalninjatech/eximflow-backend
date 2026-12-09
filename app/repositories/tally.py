@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, delete, exists, func, select, text, true, update
+from sqlalchemy import and_, case, delete, exists, func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -917,6 +917,20 @@ class TallyBackfillRepository:
             TallySyncItem.source_id == source_id,
         )
 
+    @staticmethod
+    def _invoice_in_scope(sync_from: date | None) -> Any:
+        """The invoice a note or receipt belongs to can reach Tally: not an imported opening
+        balance, not issued before `sync_from` (its voucher would never exist)."""
+        conditions = [
+            ~exists().where(
+                ImportedRecord.subject_type == ImportedSubject.INVOICE.value,
+                ImportedRecord.subject_id == Invoice.id,
+            )
+        ]
+        if sync_from is not None:
+            conditions.append(Invoice.issue_date >= sync_from)
+        return and_(*conditions)
+
     async def invoice_ids(
         self, *, statuses: Collection[str], sync_from: date | None
     ) -> builtins.list[uuid.UUID]:
@@ -936,7 +950,11 @@ class TallyBackfillRepository:
         return list((await self.db.execute(stmt)).scalars())
 
     async def note_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
-        stmt = select(InvoiceNote.id).where(
+        stmt = (
+            select(InvoiceNote.id)
+            .join(Invoice, Invoice.id == InvoiceNote.invoice_id)
+            .where(self._invoice_in_scope(sync_from))
+        ).where(
             InvoiceNote.status == InvoiceNoteStatus.ISSUED.value,
             ~exists().where(
                 TallySyncItem.source_type == "invoice_note",
@@ -953,7 +971,9 @@ class TallyBackfillRepository:
         stmt = (
             select(PaymentReceived.id, PaymentReceived.value_date)
             .join(PaymentAllocation, PaymentAllocation.payment_id == PaymentReceived.id)
+            .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
             .where(
+                self._invoice_in_scope(sync_from),
                 PaymentAllocation.reversed_at.is_(None),
                 self._unsent(SyncKind.RECEIPT_VOUCHER, "payment_allocation", PaymentAllocation.id),
             )
@@ -996,17 +1016,16 @@ class TallyBackfillRepository:
             subject_id=subject_id,
             due_at=now + self._NEVER,
             payload={"candidates": count},
+            # One marker at a time, whatever the race (unique per workspace and key).
+            dedupe_key=self.MARKER_KIND,
         )
         self.db.add(timer)
         await self.db.flush()
         return timer
 
-    async def finish_markers(self, now: datetime) -> None:
-        await self.db.execute(
-            update(Timer)
-            .where(Timer.kind == self.MARKER_KIND, Timer.status == TimerStatus.PENDING.value)
-            .values(status=TimerStatus.FIRED.value, fired_at=now)
-        )
+    async def clear_markers(self) -> None:
+        """Remove the marker (a finished run, or a stale one): the key is free for the next."""
+        await self.db.execute(delete(Timer).where(Timer.kind == self.MARKER_KIND))
 
 
 # --- end #29
