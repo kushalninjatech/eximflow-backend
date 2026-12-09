@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
-from app.core.ai_usage import AllowanceBehaviour, AllowanceStatus, Meter, MeterUnit
+from app.core.ai_usage import ZERO, AllowanceBehaviour, AllowanceStatus, Meter, MeterUnit
 from app.schemas.common import StrictModel
 
 
@@ -78,6 +78,9 @@ class UsageRecorded:
     # Shadow work is never billable (ADR 0210 §9, ADR 0212): nothing was recorded.
     shadow: bool = False
     exhausted: bool = False
+    # AI credits charged for this record (ADR 0702): 0 when duplicate, shadow, not on credits or
+    # a free feature.
+    credits: Decimal = ZERO
 
 
 @dataclass(frozen=True, slots=True)

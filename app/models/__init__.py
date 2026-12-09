@@ -813,3 +813,13 @@ __all__ += [
     "RegSource",
 ]
 # --- end #168
+# --- #706 AI credits (ADR 0702)
+from app.models.ai_credits import (  # noqa: E402
+    AICreditAccount,
+    AICreditEntry,
+    AICreditRate,
+    AICreditRequest,
+)
+
+__all__ += ["AICreditAccount", "AICreditEntry", "AICreditRate", "AICreditRequest"]
+# --- end #706

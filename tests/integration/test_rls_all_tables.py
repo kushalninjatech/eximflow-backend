@@ -51,6 +51,8 @@ REFERENCE_PREFIXES = (
     "screening_list_",
     # --- #181 billing model: the plan catalogue, app role read-only (ADR 0435)
     "billing_plan",
+    # --- #706 AI credits: the rate card, app role read-only (ADR 0702)
+    "ai_credit_rates",
 )
 
 
