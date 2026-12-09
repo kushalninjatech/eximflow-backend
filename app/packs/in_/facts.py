@@ -193,8 +193,8 @@ E_INVOICE: Final = (
             EInvoicePhase(
                 starts=date(2023, 8, 1),
                 scope=(
-                    "Registered persons whose aggregate turnover exceeded ₹5 crore in any "
-                    "preceding financial year from 2017-18: B2B supplies and exports"
+                    "Registered persons whose aggregate turnover in any preceding financial year "
+                    "from 2017-18 exceeds ₹5 crore: B2B supplies and exports"
                 ),
                 threshold=Decimal("50000000"),
                 currency="INR",
