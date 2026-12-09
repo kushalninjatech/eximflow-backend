@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import os
 import uuid
-import zlib
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 os.environ.update(
     {
@@ -48,6 +48,7 @@ from app.api.deps import get_ai_feature_service
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.main import create_app
+from tests import sharding
 from tests.ai_switches import StubFeatures
 
 
@@ -77,19 +78,37 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
         yield c
 
 
-# --- CI sharding: PYTEST_SHARD_TOTAL=N PYTEST_SHARD_INDEX=k runs only the test files whose crc32
-# lands on shard k (whole files, so module fixtures stay together). Unset = run everything.
+_DURATIONS_OUT = os.environ.get("PYTEST_DURATIONS_OUT")
+
+
+# --- CI sharding: PYTEST_SHARD_TOTAL=N PYTEST_SHARD_INDEX=k runs only the test files packed onto
+# shard k (whole files, so module fixtures stay together; packing by measured duration in
+# tests/sharding.py). Unset = run everything.
 # The variables are removed once read: tests that run pytest in a subprocess must see all their tests.
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     total = int(os.environ.pop("PYTEST_SHARD_TOTAL", "1"))
     index = int(os.environ.pop("PYTEST_SHARD_INDEX", "0"))
     if total <= 1:
         return
+    shard_of = sharding.assign_shards(
+        (item.nodeid.split("::", 1)[0] for item in items), sharding.load_durations(), total
+    )
     keep: list[pytest.Item] = []
     drop: list[pytest.Item] = []
     for item in items:
-        path = item.nodeid.split("::", 1)[0]
-        (keep if zlib.crc32(path.encode()) % total == index else drop).append(item)
+        (keep if shard_of[item.nodeid.split("::", 1)[0]] == index else drop).append(item)
     if drop:
         config.hook.pytest_deselected(items=drop)
         items[:] = keep
+
+
+# PYTEST_DURATIONS_OUT=path records seconds per test file (setup+call+teardown) for refreshing
+# tests/shard_durations.json (the test-durations workflow).
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if _DURATIONS_OUT:
+        sharding.record_file_duration(report.nodeid, report.duration)
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if _DURATIONS_OUT:
+        sharding.write_durations(Path(_DURATIONS_OUT))
