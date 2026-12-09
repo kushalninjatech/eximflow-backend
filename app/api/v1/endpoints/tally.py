@@ -234,7 +234,8 @@ async def resolve_tally_review(
     response_model=TallyStatusRead,
     responses={status.HTTP_202_ACCEPTED: {"model": TallyStatusRead}},
     dependencies=MAP,
-    openapi_extra=TLY,
+    # The plan's `POST …/sync` (SET-13) also matches this path, so it carries both screens.
+    openapi_extra=screens("SET-13", "TLY-01"),
     operation_id="sync_tally_now",
     summary="Queue everything not yet in Tally",
 )
