@@ -1,7 +1,7 @@
 """import LC presentations received: the table, and the never-automatic accept_lc_discrepancies
 
 Revision ID: 0614
-Revises: 0603
+Revises: 0610
 Create Date: 2026-12-09
 
 ADR 0397 §9 (#350, BM-128).
@@ -33,7 +33,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0614"
-down_revision: str | None = "0603"
+down_revision: str | None = "0610"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
