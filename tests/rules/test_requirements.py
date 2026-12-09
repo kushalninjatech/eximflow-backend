@@ -62,7 +62,22 @@ def by_code(docs: list[RequiredDocument]) -> dict[str, RequiredDocument]:
 
 def test_starter_packs_load_and_are_publishable() -> None:
     packs = starter_packs()
-    assert [p.code for p in packs] == ["EU", "GB", "GCC", "KR", "US", "_global"]
+    assert [p.code for p in packs] == [
+        "AU",
+        "BR",
+        "CA",
+        "CN",
+        "EG",
+        "EU",
+        "GB",
+        "GCC",
+        "IN",
+        "KE",
+        "KR",
+        "NG",
+        "US",
+        "_global",
+    ]
     for pack in packs:
         assert pack_problems(pack.rules, pack.dependencies) == []
         assert all(r.source_citation for r in pack.rules), pack.code
