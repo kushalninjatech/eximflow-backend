@@ -272,8 +272,8 @@ MEMBER_STATE_RETENTION: Final = (
         provenance=to_verify(
             ES_CCOM,
             _read("Código de Comercio art. 30 (BOE consolidated text)"),
-            f"{ES_CCOM}, Código de Comercio art. 30.1, accessed {RECHECK}",
-            f"{ES_LGT}, Ley 58/2003 arts. 66 and 70, accessed {RECHECK}",
+            f"{ES_CCOM}, Código de Comercio art. 30.1 (read {RECHECK})",
+            f"{ES_LGT}, Ley 58/2003 arts. 66 and 70 (read {RECHECK})",
             what=_adviser(
                 "Spain",
                 "that the last entry in the books is the close of the financial year, and "
@@ -406,8 +406,8 @@ MEMBER_STATE_RETENTION: Final = (
         provenance=to_verify(
             IT_CC,
             _read("Codice civile art. 2220 (Normattiva, version 2)"),
-            f"{IT_CC_ART}, Codice civile art. 2220, accessed {RECHECK}",
-            f"{IT_DPR_600_22}, DPR 600/1973 art. 22 c. 2, accessed {RECHECK}",
+            f"{IT_CC_ART}, Codice civile art. 2220 (read {RECHECK})",
+            f"{IT_DPR_600_22}, DPR 600/1973 art. 22 c. 2 (read {RECHECK})",
             what=_adviser(
                 "Italy",
                 "that the last entry is the close of the financial year, and whether tax law "
