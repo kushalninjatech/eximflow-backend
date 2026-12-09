@@ -1057,7 +1057,6 @@ class ComposeService:
             changed_fields=list(gen.changed_fields),
             staleness_checked_at=gen.staleness_checked_at,
             # --- end #649
-
             meta=_meta(gen),  # --- #311
         )
 
