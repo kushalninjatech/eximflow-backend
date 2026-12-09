@@ -55,6 +55,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_credits import AICreditRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.maintenance import MaintenanceRepository
 from app.schemas.ai_usage import (
@@ -64,6 +65,7 @@ from app.schemas.ai_usage import (
     UsageExport,
     UsageRecorded,
 )
+from app.services.ai_credit_service import CreditLedger
 
 log = get_logger("ai_usage")
 
@@ -107,15 +109,23 @@ class UsageMeter:
     `app/services/ai_usage_emitters.py` for the conventions of every meter."""
 
     def __init__(
-        self, ctx: TenantContext, repo: AIUsageRepository, events: EventRepository
+        self,
+        ctx: TenantContext,
+        repo: AIUsageRepository,
+        events: EventRepository,
+        ledger: CreditLedger | None = None,
     ) -> None:
         self._ctx = ctx
         self._repo = repo
         self._events = events
+        # The AI credit ledger (ADR 0702): each recorded event is debited in this transaction.
+        self._ledger = ledger
 
     @classmethod
     def on(cls, ctx: TenantContext, session: DbSession) -> UsageMeter:
-        return cls(ctx, AIUsageRepository(session), EventRepository(session))
+        events = EventRepository(session)
+        ledger = CreditLedger(ctx, AICreditRepository(session), events, AuditRepository(session))
+        return cls(ctx, AIUsageRepository(session), events, ledger)
 
     async def period(self, at: datetime | None = None) -> date:
         """The workspace's usage period for an instant (now by default)."""
@@ -195,6 +205,8 @@ class UsageMeter:
         monthly.overage_quantity = monthly.overage_quantity + over
         monthly.events = monthly.events + 1
         warned, exhausted = await self._notices(monthly, allowance, included)
+        # The account lock is taken after the key lock and the monthly row (ADR 0702).
+        debit = await self._ledger.debit_usage(event) if self._ledger is not None else None
         await self._repo.flush()
         return UsageRecorded(
             meter=meter,
@@ -208,6 +220,7 @@ class UsageMeter:
             event_id=event.id,
             warned=warned,
             exhausted=exhausted,
+            credits=debit.charged if debit is not None else ZERO,
         )
 
     async def _notices(

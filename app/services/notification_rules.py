@@ -787,6 +787,72 @@ RULES["requirement.owner_changed"] = enquiry_assigned
 # --- end #653
 
 
+# --- #706 AI credits (ADR 0702)
+from decimal import Decimal, InvalidOperation  # noqa: E402
+
+_AI_CREDIT_STATES = {
+    "ai_credits.low": "low",
+    "ai_credits.exhausted": "exhausted",
+    "ai_credits.topped_up": "topped_up",
+}
+
+
+def _credits(value: object) -> str:
+    """A payload amount ("1500.5") for people ("1,500.5")."""
+    try:
+        return format(Decimal(str(value)).normalize(), ",f")
+    except (InvalidOperation, ValueError):
+        return "0"
+
+
+def _credit_scope(payload: dict[str, object]) -> str:
+    """Low / exhausted: when the notice armed (once per arming); a top-up: its entry."""
+    return str(
+        payload.get("armed_at") or payload.get("cycle_started_at") or payload.get("entry_id")
+    )
+
+
+async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """AI credits ran low (20% left), ran out, or were topped up (ADR 0702) → the members who
+    manage settings (owners, admins). Low and exhausted once per grant cycle (key), a top-up
+    once per entry; the key carries when the notice armed (`armed_at`), so a re-armed one is told
+    again while a repeated delivery of the same event is not. Reuses the `ai_allowance` kind and its texts."""
+    state = _AI_CREDIT_STATES.get(event.type)
+    if state is None:
+        return []
+    payload = event.payload
+    balance = _credits(payload.get("balance"))
+    credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
+    sentence = copy.AI_CREDITS[state].format(
+        balance=balance, credited=credited, amount=_credits(payload.get("amount"))
+    )
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [m.user_id for m in admins],
+            "ai_credits",
+            event.subject_id,
+            key=f"ai_credits:{_credit_scope(payload)}:{state}",
+            params={
+                "meter": copy.AI_CREDITS["name"],
+                "state": copy.AI_CREDITS[f"state_{state}"],
+                "used": balance,
+                "included": credited,
+                "unit": copy.AI_CREDITS["unit"],
+                "next": sentence,
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["ai_credits.low"] = ai_credits
+RULES["ai_credits.exhausted"] = ai_credits
+RULES["ai_credits.topped_up"] = ai_credits
+# --- end #706
+
+
 # --- #651 alerts feed
 async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """An alert was handed to a member: they are told in the app (the producer drops the actor),
