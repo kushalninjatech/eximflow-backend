@@ -23,6 +23,7 @@ from app.seed.reference import load_reference
 from tests.integration.access.conftest import add_member
 from tests.integration.access.test_access_rls import TABLES
 from tests.integration.conftest import Workspace
+from tests.integration.downgrade_helpers import clear_downgrade_blockers
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -88,8 +89,9 @@ async def test_round_trip_maps_roles_and_restores_the_schema(
     assert script is not None
     assert isinstance(script.down_revision, str)
     parent = script.down_revision
-    await asyncio.to_thread(command.downgrade, cfg, parent)
     try:
+        await clear_downgrade_blockers(owner_engine)
+        await asyncio.to_thread(command.downgrade, cfg, parent)
         assert await roles(owner_engine, ws) == ["finance", "ops", "ops", "ops", "owner"]
         assert not await tables(owner_engine) & set(TABLES)
     finally:

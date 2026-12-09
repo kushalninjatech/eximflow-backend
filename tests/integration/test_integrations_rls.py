@@ -29,7 +29,9 @@ from app.models.imports import Import, ImportRow
 from app.models.integration import IntegrationConnection
 from app.models.message import Message, MessageAttachment, MessageKey, MessageThread
 from app.repositories.integration import IntegrationConnectionRepository, WebhookEventRepository
+from app.seed.reference import load_reference
 from tests.integration.conftest import ROOT
+from tests.integration.downgrade_helpers import clear_downgrade_blockers
 
 NEW_TENANT_TABLES = (
     "integration_connections",
@@ -357,8 +359,15 @@ async def test_models_match_the_migration(owner_engine: AsyncEngine) -> None:
     assert diffs == []
 
 
-async def test_downgrade_and_upgrade_cycle(stack_settings: Settings) -> None:
+async def test_downgrade_and_upgrade_cycle(
+    stack_settings: Settings, owner_engine: AsyncEngine
+) -> None:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = stack_settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0004")
-    await asyncio.to_thread(command.upgrade, cfg, "head")
+    try:
+        await clear_downgrade_blockers(owner_engine)
+        await asyncio.to_thread(command.downgrade, cfg, "0004")
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        async with AsyncSession(owner_engine) as s, s.begin():
+            await load_reference(s)
