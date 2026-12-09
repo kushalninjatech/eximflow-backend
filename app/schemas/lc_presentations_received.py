@@ -8,7 +8,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StringConstraints
 
 from app.core.rules_constants import LCPresentationReceivedStatus
 from app.schemas.common import CurrencyCode, Decimal4, StrictModel
@@ -109,3 +109,12 @@ class LCPresentationUnderReview(BaseModel):
 
     approval_id: uuid.UUID
     status: LCPresentationReceivedStatus
+    # The presentation's version, for the response's ETag (not in the body).
+    _version: int = PrivateAttr(default=0)
+
+    def set_version(self, version: int) -> None:
+        self._version = version
+
+    @property
+    def version(self) -> int:
+        return self._version

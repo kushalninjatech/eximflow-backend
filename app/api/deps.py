@@ -4672,6 +4672,7 @@ def _lc_presentation_service(
     *,
     approvals: ApprovalService | None = None,
     payments: OutgoingPaymentService | None = None,
+    actor: CurrentUser | None = None,
 ) -> LCPresentationReceivedService:
     return LCPresentationReceivedService(
         ctx,
@@ -4681,6 +4682,7 @@ def _lc_presentation_service(
         EventRepository(db),
         approvals=approvals,
         payments=payments,
+        actor=actor,
     )
 
 
@@ -4694,8 +4696,9 @@ def get_lc_presentation_received_service(
     ctx: TenantContext = Depends(get_tenant_context),
     approvals: ApprovalService = Depends(get_approval_service),
     payments: OutgoingPaymentService = Depends(get_outgoing_payment_service),
+    current: CurrentUser = Depends(get_current_user),
 ) -> LCPresentationReceivedService:
-    return _lc_presentation_service(db, ctx, approvals=approvals, payments=payments)
+    return _lc_presentation_service(db, ctx, approvals=approvals, payments=payments, actor=current)
 
 
 # --- end #350

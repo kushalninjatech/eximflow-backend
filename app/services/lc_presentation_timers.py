@@ -18,7 +18,13 @@ from app.core.tenancy import TenantContext
 from app.models.task import Task
 from app.repositories.lc_presentation_received import LCPresentationReceivedRepository
 from app.repositories.shipment import TaskRepository
-from app.services.lc_presentation_received_service import SUBJECT, UNDECIDED, at_nine, timer_key
+from app.services.lc_presentation_received_service import (
+    SUBJECT,
+    UNDECIDED,
+    at_nine,
+    task_key,
+    timer_key,
+)
 
 if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
@@ -41,7 +47,7 @@ async def handle_decision_due(ctx: TenantContext, uow: UnitOfWork, job: TimerJob
     ):
         log.info("lc_presentation_decision_stale", timer_id=str(job.id))
         return
-    key = job.dedupe_key or timer_key(p.id)
+    key = task_key(job.dedupe_key or timer_key(p.id), p.decision_due_on)
     tasks = uow.repo(TaskRepository)
     if await tasks.get_by_dedupe_key(key) is not None:
         return

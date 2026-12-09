@@ -148,7 +148,9 @@ async def decide_lc_presentation_received(
     result = await service.decide(presentation_id, body, expected_version=parse_if_match(if_match))
     if isinstance(result, LCPresentationUnderReview):
         return JSONResponse(
-            status_code=status.HTTP_202_ACCEPTED, content=result.model_dump(mode="json")
+            status_code=status.HTTP_202_ACCEPTED,
+            content=result.model_dump(mode="json"),
+            headers={"ETag": etag_for(result.version)},
         )
     return _with_etag(response, result)
 

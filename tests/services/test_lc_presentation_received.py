@@ -24,6 +24,8 @@ from app.services.lc_presentation_received_service import (
     next_status,
     reminder_day,
     reminder_due,
+    task_key,
+    timer_key,
 )
 
 NOW = datetime(2027, 2, 1, 6, 0, tzinfo=UTC)
@@ -40,6 +42,7 @@ def test_status_machine() -> None:
         (Move.PAYMENT_CANCELLED, S.PAID): S.ACCEPTED,
         (Move.CANCEL, S.RECEIVED): S.CANCELLED,
         (Move.CANCEL, S.REFUSED): S.CANCELLED,
+        (Move.CANCEL, S.UNDER_REVIEW): S.CANCELLED,
     }
     for move in Move:
         for status in S:
@@ -53,7 +56,7 @@ def test_status_machine() -> None:
     assert next_status(Move.ACCEPT, S.RECEIVED, discrepant=True) is S.UNDER_REVIEW
     assert next_status(Move.ACCEPT, S.UNDER_REVIEW, discrepant=True) is None
     # Once accepted, payment is committed: no cancel, no new decision.
-    for status in (S.ACCEPTED, S.PAYABLE, S.PAID, S.UNDER_REVIEW, S.CANCELLED):
+    for status in (S.ACCEPTED, S.PAYABLE, S.PAID, S.CANCELLED):
         assert next_status(Move.CANCEL, status) is None
         assert next_status(Move.REFUSE, status) is None
 
@@ -68,10 +71,14 @@ def test_reminder_is_one_business_day_before() -> None:
     india = calendar_for("IN", date(2027, 1, 27))
     assert india.holiday_name(date(2027, 1, 26)) is not None
     assert reminder_day(date(2027, 1, 27), india) == date(2027, 1, 25)
-    # A Friday-Saturday weekend (UAE pack): Sunday's deadline -> Thursday.
-    ae = calendar_for("AE", date(2027, 2, 14))
-    if 4 in ae.weekend and 5 in ae.weekend:
-        assert reminder_day(date(2027, 2, 14), ae) == date(2027, 2, 11)
+    # A Friday-Saturday weekend (Saudi pack): Sunday's deadline -> Thursday.
+    sa = calendar_for("SA", date(2027, 2, 14))
+    assert sa.weekend == frozenset({4, 5})
+    assert reminder_day(date(2027, 2, 14), sa) == date(2027, 2, 11)
+    # The UAE moved to a Saturday-Sunday weekend: Monday's deadline -> Friday.
+    ae = calendar_for("AE", date(2027, 2, 15))
+    assert ae.weekend == frozenset({5, 6})
+    assert reminder_day(date(2027, 2, 15), ae) == date(2027, 2, 12)
     # 09:00 workspace time, as UTC.
     assert reminder_due(date(2027, 2, 15), zone="Asia/Kolkata", country="GB", now=NOW) == datetime(
         2027, 2, 12, 3, 30, tzinfo=UTC
@@ -84,6 +91,12 @@ def test_reminder_is_one_business_day_before() -> None:
     late = datetime(2027, 2, 15, 12, 0, tzinfo=UTC)
     assert reminder_due(date(2027, 2, 15), zone="UTC", country="GB", now=late) == late
     assert reminder_due(date(2027, 2, 1), zone="UTC", country="GB", now=late) == late
+
+
+def test_reminder_task_is_keyed_by_the_date() -> None:
+    key = timer_key(uuid.UUID(int=1))
+    assert task_key(key, date(2027, 2, 15)) != task_key(key, date(2027, 2, 17))
+    assert task_key(key, date(2027, 2, 15)).endswith(":2027-02-15")
 
 
 def test_currency_must_be_the_lcs() -> None:

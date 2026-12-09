@@ -7,16 +7,16 @@ Synthetic data only."""
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import text
 
 from app.core.constants import Role
 from app.db.session import tenant_session
-from app.services.lc_presentation_received_service import reminder_due
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import default_registry
 from tests.integration.buying.support import Masters, import_po, masters, ok, po_line, problem
@@ -29,6 +29,11 @@ LCS = "/api/v1/letters-of-credit"
 ITEMS = "/api/v1/lc-presentations-received"
 OUTGOING = "/api/v1/outgoing-payments"
 DUE = "2027-02-15"  # a Monday
+
+
+def at(day: date, zone: str) -> datetime:
+    """09:00 on `day` in the workspace's time zone, as UTC."""
+    return datetime.combine(day, time(9, 0), tzinfo=ZoneInfo(zone)).astimezone(UTC)
 
 
 def match(headers: dict[str, str], version: int) -> dict[str, str]:
@@ -196,12 +201,12 @@ async def test_ac1_record_and_deadline_task(client: httpx.AsyncClient, ws: Works
         "SELECT kind, status, due_at FROM timers WHERE subject_id = :i",
         i=uuid.UUID(p["id"]),
     )
-    early = datetime(2026, 1, 1, tzinfo=UTC)
-    expected = reminder_due(date(2027, 2, 15), zone=zone, country=country or "", now=early)
+    assert country == "IN"  # the LC's entity is in India; 12 and 16 Feb 2027 are working days
+    # Monday 15 Feb -> Friday 12 Feb, 09:00 workspace time.
+    expected = at(date(2027, 2, 12), zone)
     assert [(t[0], t[1], t[2]) for t in timers] == [
         ("lc_presentation_received.decision_due", "pending", expected)
     ]
-    assert expected.date() <= date(2027, 2, 12)  # never on the deadline itself
 
     # PATCH moves the same timer.
     moved = ok(
@@ -215,8 +220,8 @@ async def test_ac1_record_and_deadline_task(client: httpx.AsyncClient, ws: Works
     timers = await sql(
         ws, "SELECT status, due_at FROM timers WHERE subject_id = :i", i=uuid.UUID(p["id"])
     )
-    later = reminder_due(date(2027, 2, 17), zone=zone, country=country or "", now=early)
-    assert [(t[0], t[1]) for t in timers] == [("pending", later)]
+    # Wednesday 17 Feb -> Tuesday 16 Feb.
+    assert [(t[0], t[1]) for t in timers] == [("pending", at(date(2027, 2, 16), zone))]
     assert "lc_presentation_received.updated" in await events(ws, p["id"])
 
     # Fired (twice): one task on the LC for the LC's creator, and `task.created`.
@@ -250,6 +255,60 @@ async def test_ac1_record_and_deadline_task(client: httpx.AsyncClient, ws: Works
     assert created == [(1,)]
     assert (await events(ws, p["id"]))[-1] == "lc_presentation_received.decision_due"
 
+    # Re-dated after the reminder fired: the timer fires again and a second task is created.
+    redated = ok(
+        await client.patch(
+            f"{ITEMS}/{p['id']}",
+            json={"decision_due_on": "2027-02-19"},
+            headers=match(ws.headers(), moved["version"]),
+        )
+    )
+    timers = await sql(
+        ws, "SELECT status, due_at FROM timers WHERE subject_id = :i", i=uuid.UUID(p["id"])
+    )
+    assert [(t[0], t[1]) for t in timers] == [("pending", at(date(2027, 2, 18), zone))]
+    await dispatcher.fire_due(ctx_for(ws), now=datetime(2027, 2, 20, tzinfo=UTC))
+    tasks = ok(
+        await client.get(
+            "/api/v1/tasks",
+            params={"subject_type": "letter_of_credit", "subject_id": lc["id"]},
+            headers=ws.headers(),
+        )
+    )
+    assert len(tasks["items"]) == 2
+    assert any("2027-02-19" in t["title"] for t in tasks["items"])
+
+    # Cleared, then set again: the reminder comes back with the new due time, whether it had
+    # fired (re-armed) or was cancelled by the clearing (revived).
+    version = redated["version"]
+    for day, reminder, after_clear in (
+        ("2027-02-24", date(2027, 2, 23), "fired"),
+        ("2027-02-26", date(2027, 2, 25), "cancelled"),
+    ):
+        cleared = ok(
+            await client.patch(
+                f"{ITEMS}/{p['id']}",
+                json={"decision_due_on": None},
+                headers=match(ws.headers(), version),
+            )
+        )
+        timers = await sql(
+            ws, "SELECT status FROM timers WHERE subject_id = :i", i=uuid.UUID(p["id"])
+        )
+        assert timers == [(after_clear,)]
+        reset = ok(
+            await client.patch(
+                f"{ITEMS}/{p['id']}",
+                json={"decision_due_on": day},
+                headers=match(ws.headers(), cleared["version"]),
+            )
+        )
+        version = reset["version"]
+        timers = await sql(
+            ws, "SELECT status, due_at FROM timers WHERE subject_id = :i", i=uuid.UUID(p["id"])
+        )
+        assert [(t[0], t[1]) for t in timers] == [("pending", at(reminder, zone))]
+
     # Without a deadline there is no timer.
     plain = await record(client, ws, lc)
     assert (
@@ -269,6 +328,7 @@ async def test_ac2_accept_with_approval_and_utilisation(
     assert r.status_code == 202, r.text
     out = r.json()
     assert out["status"] == "under_review"
+    assert r.headers["etag"] == 'W/"2"'
     approval = ok(await client.get(f"{APPROVALS}/{out['approval_id']}", headers=ws.headers()))
     assert (approval["status"], approval["action_type"]) == ("pending", "accept_lc_discrepancies")
     assert approval["route_reason"] == "never_automatic"
@@ -388,7 +448,8 @@ async def test_ac3_refuse_reason_and_locks(client: httpx.AsyncClient, ws: Worksp
     # Cancel: a reason, from refused (or received); not once accepted.
     problem(await act(client, ws, refused, "cancel", {}), 422, "reason_required")
     cancelled = ok(await act(client, ws, refused, "cancel", {"reason": "Entered twice"}))
-    assert (cancelled["status"], cancelled["decision_reason"]) == ("cancelled", "Entered twice")
+    # The refusal's reason stays; the cancel reason is in the audit trail.
+    assert (cancelled["status"], cancelled["decision_reason"]) == ("cancelled", "Late shipment")
     # The cancelled one frees its reference.
     again = await record(client, ws, lc, reference=p["reference"])
     assert again["reference"] == p["reference"]
@@ -694,3 +755,87 @@ async def test_ac7_isolation_and_permissions(
         )
     )
     assert done["status"] == "refused"
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def test_ac4_edited_payment_is_not_paid(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """A drafted payment edited before it is recorded doesn't settle the presentation."""
+    lc = await issued_lc(client, ws)
+    p = await _accepted(client, ws, lc)
+    payable = ok(await act(client, ws, p, "payable", {"due_date": "2027-05-11"}))
+    payment = ok(
+        await client.get(f"{OUTGOING}/{payable['outgoing_payment_id']}", headers=ws.headers())
+    )
+    edited = ok(
+        await client.patch(
+            f"{OUTGOING}/{payment['id']}",
+            json={"amount": "47000.00"},
+            headers=match(ws.headers(), payment["version"]),
+        )
+    )
+    ok(
+        await client.post(
+            f"{OUTGOING}/{payment['id']}/transitions",
+            json={"to": "recorded"},
+            headers=match(ws.headers(), edited["version"]),
+        )
+    )
+    still = await get(client, ws, p)
+    assert (still["status"], still["outgoing_payment_id"]) == ("payable", payment["id"])
+    assert (await events(ws, p["id"]))[-1] == "lc_presentation_received.payment_mismatch"
+    assert await utilisation(client, ws, lc) == (Decimal("48000"), Decimal(0))
+    audit = ok(
+        await client.get(
+            "/api/v1/audit",
+            params={"subject_type": "lc_presentation_received", "subject_id": p["id"]},
+            headers=ws.headers(),
+        )
+    )
+    assert any("doesn't match" in str(a.get("summary")) for a in audit["items"])
+
+
+async def test_cancel_under_review_closes_the_approval(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    lc = await issued_lc(client, ws)
+    p = await record(client, ws, lc)
+    r = await act(client, ws, p, "decide", {"decision": "accept"})
+    approval_id = r.json()["approval_id"]
+    waiting = await get(client, ws, p)
+    cancelled = ok(await act(client, ws, waiting, "cancel", {"reason": "Bank withdrew notice"}))
+    assert (cancelled["status"], cancelled["decision_reason"]) == (
+        "cancelled",
+        "Bank withdrew notice",
+    )
+    approval = ok(await client.get(f"{APPROVALS}/{approval_id}", headers=ws.headers()))
+    assert approval["status"] == "rejected"
+    assert await utilisation(client, ws, lc) == (Decimal(0), Decimal(0))
+
+    # A rejection that arrives after the presentation moved on changes nothing but is noted.
+    q = await record(client, ws, lc)
+    r = await act(client, ws, q, "decide", {"decision": "accept"})
+    stale = r.json()["approval_id"]
+    await sql(
+        ws,
+        "UPDATE lc_presentations_received SET status = 'received', approval_id = NULL"
+        " WHERE id = :i",
+        i=uuid.UUID(q["id"]),
+    )
+    rejected = ok(
+        await client.post(
+            f"{APPROVALS}/{stale}/reject", json={"reason": "Too late"}, headers=ws.headers()
+        )
+    )
+    assert rejected["status"] == "rejected"
+    after = await get(client, ws, q)
+    assert (after["status"], after["version"]) == ("received", 2)
+    audit = ok(
+        await client.get(
+            "/api/v1/audit",
+            params={"subject_type": "lc_presentation_received", "subject_id": q["id"]},
+            headers=ws.headers(),
+        )
+    )
+    assert any("moved on" in str(a.get("summary")) for a in audit["items"])

@@ -72,6 +72,7 @@ class LCPresentationReceived(
         ),
         Index(
             "uq_lc_presentations_received_payment",
+            "tenant_id",
             "outgoing_payment_id",
             unique=True,
             postgresql_where=text("outgoing_payment_id IS NOT NULL"),

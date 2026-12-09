@@ -8837,6 +8837,14 @@ LC_PRESENTATIONS_RECEIVED: Final[dict[str, str]] = {
     ),
     # The payment out the payable drafts.
     "payment_notes": "LC {lc} presentation {reference}",
+    "payment_mismatch": (
+        "Payment {payment} was recorded but doesn't match presentation {reference} (amount, "
+        "currency or supplier changed): the presentation stays payable. Check the payment."
+    ),
+    "stale_rejection": (
+        "An approval for presentation {reference} was rejected after the presentation moved on; "
+        "nothing changed."
+    ),
 }
 LC_PRESENTATION_STATUS_LABELS: Final[dict[str, str]] = {
     "received": "Received",
@@ -8860,6 +8868,7 @@ EVENT_LINES.update(
         "lc_presentation_received.reverted": "LC presentation payment cancelled",
         "lc_presentation_received.cancelled": "LC presentation cancelled",
         "lc_presentation_received.decision_due": "LC presentation decision due",
+        "lc_presentation_received.payment_mismatch": "LC presentation payment doesn't match",
     }
 )
 SUBJECT_LABELS.update({"lc_presentation_received": "LC presentation"})

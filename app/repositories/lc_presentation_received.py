@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select
 
+from app.core.constants import TimerStatus
+from app.models.entity import LegalEntity
 from app.models.lc_presentation_received import LCPresentationReceived
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.money import OutgoingPayment
+from app.models.outbox import Timer
 from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
 
@@ -80,8 +85,34 @@ class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
         )
         return {row[0]: row[1] for row in (await self.db.execute(stmt)).all()}
 
-    async def locale(self, tenant_id: uuid.UUID) -> tuple[str, str]:
-        """The workspace's (time zone, country)."""
+    async def locale(
+        self, tenant_id: uuid.UUID, entity_id: uuid.UUID | None = None
+    ) -> tuple[str, str]:
+        """The workspace's time zone, and the country of the legal entity (else the
+        workspace's)."""
         stmt = select(Tenant.timezone, Tenant.country).where(Tenant.id == tenant_id)
         row = (await self.db.execute(stmt)).one_or_none()
-        return (str(row[0] or "UTC"), str(row[1] or "")) if row else ("UTC", "")
+        zone, country = (str(row[0] or "UTC"), str(row[1] or "")) if row else ("UTC", "")
+        if entity_id is not None:
+            entity_country = (
+                await self.db.execute(
+                    select(LegalEntity.country).where(LegalEntity.id == entity_id)
+                )
+            ).scalar_one_or_none()
+            if entity_country:
+                country = str(entity_country)
+        return zone, country
+
+    async def payment(self, outgoing_payment_id: uuid.UUID) -> OutgoingPayment | None:
+        stmt = select(OutgoingPayment).where(OutgoingPayment.id == outgoing_payment_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def rearm_timer(self, timer: Timer, *, due_at: datetime, payload: dict[str, Any]) -> None:
+        """A fired (or parked) decision reminder fires again for a new deadline date."""
+        timer.status = TimerStatus.PENDING.value
+        timer.due_at = due_at
+        timer.payload = payload
+        timer.fired_at = None
+        timer.attempts = 0
+        timer.last_error = None
+        await self.db.flush()

@@ -228,7 +228,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_lc_presentations_received_payment",
         t,
-        ["outgoing_payment_id"],
+        ["tenant_id", "outgoing_payment_id"],
         unique=True,
         postgresql_where=sa.text("outgoing_payment_id IS NOT NULL"),
     )

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core import clock, copy
 from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, TimerStatus
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.money_constants import OutgoingPaymentKind, OutgoingPaymentMethod
@@ -88,6 +88,9 @@ _MOVES: Final[dict[tuple[Move, Status], Status]] = {
     (Move.PAYMENT_CANCELLED, Status.PAID): Status.ACCEPTED,
     (Move.CANCEL, Status.RECEIVED): Status.CANCELLED,
     (Move.CANCEL, Status.REFUSED): Status.CANCELLED,
+    # Waiting for an approval that will never be decided (expired, or no longer wanted): the
+    # pending approval is closed as rejected with it.
+    (Move.CANCEL, Status.UNDER_REVIEW): Status.CANCELLED,
 }
 EDITABLE: Final = frozenset({Status.RECEIVED})
 UNDECIDED: Final = frozenset({Status.RECEIVED, Status.UNDER_REVIEW})
@@ -130,8 +133,25 @@ def timer_key(presentation_id: uuid.UUID) -> str:
     return f"{LC_PRESENTATION_DECISION_TIMER}:{presentation_id}"
 
 
+def task_key(timer: str, decision_due_on: date) -> str:
+    """The reminder task's dedupe key: one task per presentation and deadline date."""
+    return f"{timer}:{decision_due_on.isoformat()}"
+
+
 class Proposer(Protocol):
+    """`ApprovalService`: proposing, and closing a subject's pending internal approvals."""
+
     async def propose(self, data: ProposalCreate) -> ProposalOutcome: ...
+
+    async def settle_internal(
+        self,
+        subject_type: str,
+        subject_id: uuid.UUID,
+        *,
+        approved: bool,
+        actor: CurrentUser,
+        reason: str | None = None,
+    ) -> list[uuid.UUID]: ...
 
 
 class PaymentDrafter(Protocol):
@@ -151,6 +171,7 @@ class LCPresentationReceivedService:
         *,
         approvals: Proposer | None = None,
         payments: PaymentDrafter | None = None,
+        actor: CurrentUser | None = None,
     ) -> None:
         self._ctx = ctx
         self._repo = presentations
@@ -159,6 +180,8 @@ class LCPresentationReceivedService:
         self._events = events
         self._approvals = approvals
         self._payments = payments
+        # The member acting (closes a pending approval when a presentation is cancelled).
+        self._actor = actor
 
     # ------------------------------------------------------------ reads
 
@@ -324,7 +347,9 @@ class LCPresentationReceivedService:
             "decided",
             approval_id=str(approval_id),
         )
-        return LCPresentationUnderReview(approval_id=approval_id, status=to)
+        result = LCPresentationUnderReview(approval_id=approval_id, status=to)
+        result.set_version(p.version)
+        return result
 
     async def _propose(self, p: LCPresentationReceived) -> uuid.UUID:
         if self._approvals is None:  # pragma: no cover - wired in deps
@@ -360,6 +385,9 @@ class LCPresentationReceivedService:
             trigger_provenance=Provenance.PERSON,
             content_provenance=ContentProvenance.TEMPLATE,
         )
+        # No expiry is set on this approval today. If one is added, an `approval.expired` hook must
+        # move the presentation back to `received` (until then a stuck one is cancelled, which
+        # closes its approval).
         outcome = await self._approvals.propose(proposal)
         # A rejected or expired approval for the same version is followed by a new one.
         while outcome.approval.status is not ApprovalStatus.PENDING:
@@ -387,6 +415,15 @@ class LCPresentationReceivedService:
                     _C["approval_rejected"].format(reference=p.reference),
                     "decided",
                     approval_id=str(decision.approval_id),
+                )
+            else:
+                await self._audit.record(
+                    self._ctx,
+                    action=AuditAction.UPDATE,
+                    subject_type=SUBJECT,
+                    subject_id=p.id,
+                    summary=_C["stale_rejection"].format(reference=p.reference)[:500],
+                    changes={"approval_id": {"from": str(decision.approval_id), "to": None}},
                 )
             return
         if not ours or p.version != version:
@@ -464,6 +501,38 @@ class LCPresentationReceivedService:
         to = next_status(Move.PAYMENT_RECORDED, current)
         if to is None:
             return
+        # The draft may have been edited before it was recorded: only a payment that pays this
+        # presentation (amount, currency, the LC's supplier) settles it.
+        lc = await self._lc(p.letter_of_credit_id)
+        payment = await self._repo.payment(outgoing_payment_id)
+        if payment is None or (
+            payment.amount != p.amount
+            or payment.currency != p.currency
+            or payment.payee_party_id != lc.beneficiary_party_id
+        ):
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=p.id,
+                summary=_C["payment_mismatch"].format(reference=p.reference, payment=ref or "-")[
+                    :500
+                ],
+            )
+            await self._events.append(
+                self._ctx,
+                type=f"{SUBJECT}.payment_mismatch",
+                subject_type=SUBJECT,
+                subject_id=p.id,
+                payload={
+                    "reference": p.reference,
+                    "letter_of_credit_id": str(p.letter_of_credit_id),
+                    "status": p.status,
+                    "outgoing_payment_id": str(outgoing_payment_id),
+                    "outgoing_payment_ref": ref,
+                },
+            )
+            return
         await self._move(
             p,
             current,
@@ -507,13 +576,23 @@ class LCPresentationReceivedService:
             )
         ensure_version(expected_version, p.version)
         reason = _reason(data.reason)
+        closed: list[uuid.UUID] = []
+        if current is Status.UNDER_REVIEW:
+            if self._approvals is None or self._actor is None:  # pragma: no cover - wired in deps
+                raise RuntimeError("Cancelling under review needs an ApprovalService and an actor")
+            closed = await self._approvals.settle_internal(
+                SUBJECT, p.id, approved=False, actor=self._actor, reason=reason
+            )
         await self._move(
             p,
             current,
             to,
             _C["cancelled"].format(reference=p.reference, reason=reason),
             "cancelled",
-            reason=reason,
+            # A refused presentation keeps the refusal's reason; the cancel reason is audited.
+            reason=None if current is Status.REFUSED else reason,
+            cancel_reason=reason,
+            closed_approvals=[str(a) for a in closed],
         )
         return await self._read(p)
 
@@ -556,16 +635,25 @@ class LCPresentationReceivedService:
     async def _schedule(self, p: LCPresentationReceived) -> None:
         if p.decision_due_on is None:
             return
-        zone, country = await self._repo.locale(self._ctx.tenant_id)
-        await self._timers.schedule(
+        # The calendar of the legal entity the LC belongs to (else the workspace's country).
+        zone, country = await self._repo.locale(self._ctx.tenant_id, p.entity_id)
+        due_at = reminder_due(p.decision_due_on, zone=zone, country=country, now=clock.now())
+        payload = {"decision_due_on": p.decision_due_on.isoformat()}
+        # One timer per presentation, moved when the date changes: a cleared one is revived
+        # (`rearm`), and one that already fired for an earlier date fires again for the new date
+        # (its task is keyed by the date, so a re-dated deadline gets its own reminder).
+        timer = await self._timers.schedule(
             tenant_id=self._ctx.tenant_id,
             kind=LC_PRESENTATION_DECISION_TIMER,
             subject_type=SUBJECT,
             subject_id=p.id,
-            due_at=reminder_due(p.decision_due_on, zone=zone, country=country, now=clock.now()),
-            payload={"decision_due_on": p.decision_due_on.isoformat()},
+            due_at=due_at,
+            payload=payload,
             dedupe_key=timer_key(p.id),
+            rearm=True,
         )
+        if timer.status != TimerStatus.PENDING.value:
+            await self._repo.rearm_timer(timer, due_at=due_at, payload=payload)
 
     async def _log(
         self,
