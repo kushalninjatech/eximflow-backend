@@ -25,6 +25,7 @@ import app.db.entities as entities_module
 from app.core import clock
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
+from app.db.entities import set_entity_scope
 from app.db.session import tenant_session
 from app.models.document import Document, DocumentField
 from app.models.freight import FreightQuote
@@ -267,6 +268,7 @@ class World:
     member_a: Member
     member_b: Member
     member_ab: Member
+    customer: str = ""
 
     @property
     def documents(self) -> set[uuid.UUID]:
@@ -326,7 +328,7 @@ async def world(client: httpx.AsyncClient, ws: Workspace) -> World:
     return World(
         ws, a, b, s_a, s_b, o_b, d_a, d_b, d_mix, d_free,
         t_a, t_b, t_order_b, t_free, t_party, m_b, m_b_attachment,
-        q_a, q_b, q_free, provider, member_a, member_b, member_ab,
+        q_a, q_b, q_free, provider, member_a, member_b, member_ab, customer,
     )  # fmt: skip
 
 
@@ -627,3 +629,97 @@ async def test_the_owner_sees_every_row(
     await _ids(client, DOCS, w.member_a.headers)
     assert calls
     assert all(c == (uuid.UUID(w.a),) for c in calls)
+
+
+# ---------------------------------------------------------------- review round: sent messages
+
+
+async def _send(
+    client: httpx.AsyncClient, ws: Workspace, contact: str, party: str, kind: str, subject: object
+) -> uuid.UUID:
+    body = {
+        "subject_type": kind,
+        "subject_id": str(subject),
+        "channel": "email",
+        "party_id": party,
+        "contact_ids": [contact],
+        "subject": f"About {kind}",
+        "body": "Please find the documents.",
+        "confirm_first_contact": True,
+    }
+    return uuid.UUID(
+        ok(await client.post(f"{API}/messages", json=body, headers=ws.headers()), 201)["id"]
+    )
+
+
+async def test_the_party_log_leaves_out_another_entitys_messages(
+    client: httpx.AsyncClient, world: World
+) -> None:
+    """Messages sent on B's records or in B's conversations, and B's received mail, stay out of an
+    A-only member's party log; a message sent from the party itself stays in."""
+    w = world
+    contact = ok(
+        await client.post(
+            f"{API}/parties/{w.customer}/contacts",
+            json={
+                "name": "Anna Buyer",
+                "email": "anna@rhein-synthetic.example",
+                "is_primary": True,
+            },
+            headers=w.ws.headers(),
+        ),
+        201,
+    )["id"]
+    sent_a = await _send(client, w.ws, contact, w.customer, "shipment", w.s_a)
+    sent_b = await _send(client, w.ws, contact, w.customer, "shipment", w.s_b)
+    sent_party = await _send(client, w.ws, contact, w.customer, "party", w.customer)
+    t_b_party, received_b, _ = await _thread(
+        w.ws, "B with the buyer", shipment=w.s_b, party=w.customer
+    )
+    reply_b = ok(
+        await client.post(
+            f"{INBOX}/threads/{t_b_party}/replies",
+            json={"body": "Documents follow.", "confirm_first_contact": True},
+            headers=w.ws.headers(),
+        ),
+        201,
+    )["id"]
+    _, received_a, _ = await _thread(w.ws, "A with the buyer", shipment=w.s_a, party=w.customer)
+    hidden = {sent_b, uuid.UUID(reply_b), received_b}
+    shown = {sent_a, sent_party, received_a}
+
+    async def log(headers: dict[str, str]) -> set[uuid.UUID]:
+        page = ok(
+            await client.get(
+                f"{API}/messages",
+                params={"subject_type": "party", "subject_id": w.customer, "limit": 100},
+                headers=headers,
+            )
+        )
+        return {uuid.UUID(e["id"]) for e in page["items"]}
+
+    mine = await log(w.member_a.headers)
+    assert shown <= mine
+    assert not mine & hidden
+    owner = await log(w.ws.headers())
+    assert shown | hidden <= owner
+
+
+async def test_a_plain_read_of_messages_follows_the_thread(world: World) -> None:
+    """Defence in depth: `select(Message)` / `select(MessageAttachment)` without a join to the
+    thread still leave out another entity's conversations for a restricted session."""
+    w = world
+    async with tenant_session(_system(w.ws), w.ws.sessions) as s:
+        every = set((await s.execute(select(Message.thread_id))).scalars())
+        assert {w.t_a, w.t_b, w.t_order_b} <= every
+        set_entity_scope(s.sync_session, [uuid.UUID(w.a)])
+        scoped = set((await s.execute(select(Message.thread_id))).scalars())
+        attachments = set((await s.execute(select(MessageAttachment.id))).scalars())
+        unscoped = set(
+            (
+                await s.execute(select(Message.thread_id).execution_options(entity_scope=False))
+            ).scalars()
+        )
+    assert scoped == {w.t_a, w.t_free, w.t_party}
+    assert w.m_b_attachment not in attachments
+    assert unscoped == every
