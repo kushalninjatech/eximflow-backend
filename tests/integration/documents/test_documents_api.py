@@ -426,7 +426,10 @@ async def test_document_types_catalogue(client: httpx.AsyncClient, ws: Workspace
         assert code in types
     assert types["ARRIVAL_NOTICE"]["directions"] == ["import"]
     assert "consignee.text" in types["BL_DRAFT"]["expected_fields"]
-    assert all(t["pack_code"] == "_global" for t in types.values())
+    # Pack documents (ADR 0710, #679) carry their pack's code; every other type is core.
+    from app.packs.compose_forms import pack_only_types
+
+    assert all(t["pack_code"] == "_global" for c, t in types.items() if c not in pack_only_types())
 
 
 async def test_canonical_fields_registry(client: httpx.AsyncClient, ws: Workspace) -> None:
