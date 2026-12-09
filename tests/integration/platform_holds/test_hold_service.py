@@ -81,7 +81,10 @@ async def test_hold_and_release_audit_and_events(ws: Workspace) -> None:
         {"from": None, "to": "suspended"},
         {"from": "suspended", "to": None},
     ]
-    assert [a["changes"]["by"] for a in audit] == ["ops:alice", "ops:bob"]
+    # The tenant's audit names EximFlow, never the operator.
+    assert [a["changes"]["by"] for a in audit] == ["EximFlow", "EximFlow"]
+    assert "ops:alice" not in str(audit) + str(events)
+    assert "ops:bob" not in str(audit) + str(events)
     assert [a["summary"] for a in audit] == [
         "Workspace paused by EximFlow",
         "Workspace resumed by EximFlow",
@@ -180,7 +183,36 @@ async def _schema(stack: PrivateStack) -> tuple[set[str], set[str], set[str]]:
     return columns, checks, indexes
 
 
+async def _lookups(stack: PrivateStack) -> tuple[bool, bool, bool]:
+    """Whether each due-work lookup reads the hold, and whether the scheduler role may read it."""
+    async with stack.owner_engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT proname, pg_get_functiondef(oid) FROM pg_proc "
+                "WHERE proname IN ('due_timer_tenants', 'due_outbox_tenants')"
+            )
+        )
+        bodies: dict[str, str] = {str(r[0]): str(r[1]) for r in rows}
+        granted = (
+            await conn.execute(
+                text(
+                    "SELECT has_column_privilege('eximflow_scheduler', 'tenants', "
+                    "'platform_hold', 'SELECT') "
+                    "FROM information_schema.columns "
+                    "WHERE table_name = 'tenants' AND column_name = 'platform_hold'"
+                )
+            )
+        ).scalar_one_or_none()
+    return (
+        "platform_hold" in bodies["due_timer_tenants"],
+        "platform_hold" in bodies["due_outbox_tenants"],
+        bool(granted),
+    )
+
+
 async def test_migration_0707_columns(private_stack: PrivateStack) -> None:
+    timer_fn, outbox_fn, granted = await _lookups(private_stack)
+    assert (timer_fn, outbox_fn, granted) == (True, True, True)
     columns, checks, indexes = await _schema(private_stack)
     assert columns == COLUMNS
     assert checks == {"ck_tenants_platform_hold_valid"}
@@ -201,9 +233,12 @@ async def test_migration_0707_columns(private_stack: PrivateStack) -> None:
     await asyncio.to_thread(command.downgrade, cfg, PARENT)
     try:
         assert await _schema(private_stack) == (set(), set(), set())
+        # 0057's definitions are back, and no grant is left (the column is gone).
+        assert await _lookups(private_stack) == (False, False, False)
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
     columns, checks, indexes = await _schema(private_stack)
     assert columns == COLUMNS
     assert checks == {"ck_tenants_platform_hold_valid"}
     assert len(indexes) == 1
+    assert await _lookups(private_stack) == (True, True, True)

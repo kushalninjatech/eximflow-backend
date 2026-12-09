@@ -6,9 +6,9 @@ workspace's API keys and stops its background work (fan-outs, outbox sends, time
 data-rights purge). Data is kept; releasing the hold restores everything at once.
 
 `hold` and `release` write the tenant's audit row and domain event in the tenant's own transaction
-(system context). The operator's reason is internal: it is kept on the tenant row only, never in
-the tenant's audit or events and never shown to members. The operator audit (`ops_audit`) is the
-caller's job (#713, #715).
+(system context). The operator's reason and identity are internal: the reason is kept on the tenant
+row only, the tenant's audit says "EximFlow" acted, and neither is ever shown to members.
+`actor_label` is for the caller's operator audit (`ops_audit`, #713, #715), which is its job.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from app.core import clock, copy
 from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction, TenantStatus
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
+from app.core.logging import get_logger
 from app.core.platform_ops_constants import (
     HOLD_ERROR_CODES,
     HOLD_REASON_MAX,
@@ -35,6 +36,8 @@ from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository
 from app.schemas.workspace_access import WorkspaceAccessRead
+
+log = get_logger("workspace_holds")
 
 SUBJECT = "tenant"
 HELD_EVENT = "workspace.held"
@@ -87,8 +90,10 @@ class WorkspaceHoldService:
             tenant.platform_hold_reason = reason[:HOLD_REASON_MAX] if reason else None
             tenant.platform_hold_at = clock.now()
             await s.flush()
-            await _record(s, ctx, tenant_id, HELD_EVENT, hold, None, hold, actor_label)
-            return _state(tenant)
+            await _record(s, ctx, tenant_id, HELD_EVENT, hold, None, hold)
+            state = _state(tenant)
+        log.info("workspace_held", tenant_id=str(tenant_id), hold=hold.value, actor=actor_label)
+        return state
 
     async def release(
         self,
@@ -117,8 +122,12 @@ class WorkspaceHoldService:
             tenant.platform_hold_reason = None
             tenant.platform_hold_at = None
             await s.flush()
-            await _record(s, ctx, tenant_id, RELEASED_EVENT, expected, expected, None, actor_label)
-            return _state(tenant)
+            await _record(s, ctx, tenant_id, RELEASED_EVENT, expected, expected, None)
+            state = _state(tenant)
+        log.info(
+            "workspace_released", tenant_id=str(tenant_id), hold=expected.value, actor=actor_label
+        )
+        return state
 
     async def access(self, tenant_id: uuid.UUID) -> WorkspaceAccessRead:
         """What a member sees (`GET /workspace/access`): the hold's copy, never its reason."""
@@ -180,7 +189,6 @@ async def _record(
     hold: PlatformHold,
     before: PlatformHold | None,
     after: PlatformHold | None,
-    actor_label: str,
 ) -> None:
     """One tenant audit row and one domain event; the reason never goes in either."""
     line = copy.WORKSPACE_HOLD[hold.value]["held" if event == HELD_EVENT else "released"]
@@ -195,7 +203,8 @@ async def _record(
                 "from": before.value if before else None,
                 "to": after.value if after else None,
             },
-            "by": actor_label[:200],
+            # Members see EximFlow, never which operator acted (that is in `ops_audit`).
+            "by": copy.WORKSPACE_HOLD_ACTOR,
         },
     )
     await EventRepository(s).append(

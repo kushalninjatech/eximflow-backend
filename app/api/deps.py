@@ -503,8 +503,13 @@ async def get_current_user(
         from app.core.platform_ops_constants import HOLD_ALLOWED_ROUTES
         from app.services.workspace_hold_service import hold_refusal
 
-        route_name = getattr(request.scope.get("route"), "name", None)
-        if route_name not in HOLD_ALLOWED_ROUTES:
+        template = getattr(request.scope.get("route"), "path_format", None)
+        path = (
+            template.removeprefix(get_settings().api_v1_prefix)
+            if isinstance(template, str)
+            else None
+        )
+        if (request.method, path) not in HOLD_ALLOWED_ROUTES:
             raise hold_refusal(current.workspace_hold)
     return current
 

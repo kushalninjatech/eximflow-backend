@@ -264,7 +264,7 @@ class TimerRepository(BaseRepository[Timer]):
     ) -> list[Timer]:
         stmt = select(Timer).where(Timer.status == TimerStatus.PENDING.value, Timer.due_at <= now)
         # --- #714 platform holds (ADR 0704): a held workspace's timers wait for release, except
-        # the data-rights purge (a declined sign-up is deleted on schedule).
+        # data-rights timers (a declined sign-up is deleted, and its retention purges run).
         stmt = stmt.where(
             Timer.kind.in_(sorted(HOLD_EXEMPT_TIMER_KINDS)) | ~_tenant_held(Timer.tenant_id)
         )

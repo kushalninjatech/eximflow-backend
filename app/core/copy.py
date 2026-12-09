@@ -9155,6 +9155,8 @@ WORKSPACE_HOLD_NONE: Final[dict[str, str]] = {
     "title": "Your workspace is ready",
     "message": "Everything is working as usual.",
 }
+# Who the tenant's audit says put the hold on or lifted it: never the operator's identity.
+WORKSPACE_HOLD_ACTOR: Final = "EximFlow"
 WORKSPACE_HOLD_ERRORS: Final[dict[str, str]] = {
     "not_found": "Workspace not found.",
     "already_held": "This workspace is already on hold.",

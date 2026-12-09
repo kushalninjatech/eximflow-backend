@@ -1,6 +1,7 @@
-"""Background work for held workspaces (#714, ADR 0704): fan-outs skip them, their outbox items
-and due timers wait (sent / fired after release), and the data-rights purge timer still fires so
-a declined sign-up is deleted on schedule. Another workspace is never held back."""
+"""Background work for held workspaces (#714, ADR 0704): fan-outs and the scheduler's due-work
+scans skip them, their outbox items and due timers wait (sent / fired after release), and
+data-rights timers (the purge, and the retention purges it schedules) still fire so a declined
+sign-up is deleted on schedule. Another workspace is never held back."""
 
 from __future__ import annotations
 
@@ -64,8 +65,9 @@ def _registry(fired: list[tuple[uuid.UUID, str]]) -> TimerHandlerRegistry:
 
     registry = TimerHandlerRegistry()
     registry.register(PROBE_TIMER, handler)
-    # A stand-in for the real purge handler: only the claim rule is under test here.
-    registry.register(DataRightsTimer.PURGE.value, handler)
+    # Stand-ins for the real data-rights handlers: only the claim rule is under test here.
+    for kind in DataRightsTimer:
+        registry.register(kind.value, handler)
     return registry
 
 
@@ -185,3 +187,75 @@ async def test_purge_timer_fires_while_held(ws: Workspace) -> None:
     assert await _timer_status(ws, other) == TimerStatus.PENDING.value
     # Redelivery: a fired purge timer is never claimed again.
     assert (await service.fire_due(_ctx(ws), now=clock.now())).fired == 0
+
+
+async def test_retention_purge_timer_fires_while_held(ws: Workspace) -> None:
+    """After the purge the workspace is deleted with its hold still set (release would 404): the
+    retention purges it scheduled must still run."""
+    fired: list[tuple[uuid.UUID, str]] = []
+    service = TimerDispatchService(ws.sessions, _registry(fired))
+    retention = await _schedule(ws, DataRightsTimer.RETENTION_PURGE.value)
+    expire = await _schedule(ws, DataRightsTimer.EXPORT_EXPIRE.value)
+    waiting = await _schedule(ws, PROBE_TIMER)
+    await _hold(ws, PlatformHold.DECLINED)
+
+    report = await service.fire_due(_ctx(ws), now=clock.now())
+    assert report.fired == 2
+    assert sorted(kind for _, kind in fired) == sorted(
+        [DataRightsTimer.RETENTION_PURGE.value, DataRightsTimer.EXPORT_EXPIRE.value]
+    )
+    assert await _timer_status(ws, retention) == TimerStatus.FIRED.value
+    assert await _timer_status(ws, expire) == TimerStatus.FIRED.value
+    assert await _timer_status(ws, waiting) == TimerStatus.PENDING.value
+
+
+async def _scans(ws: Workspace) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    async with system_session(ws.sessions) as s:
+        now = clock.now()
+        timers = await TimerRepository(s).tenants_with_due(now=now, max_tenants=1_000_000)
+        outbox = await OutboxRepository(s).tenants_with_due(now=now, max_tenants=1_000_000)
+    return timers, outbox
+
+
+async def _enqueue(ws: Workspace) -> None:
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        await OutboxRepository(s).enqueue(
+            tenant_id=ws.tenant_id,
+            kind=PROBE_KIND,
+            payload={"summary": "Probe"},
+            idempotency_key=f"scan:{uuid.uuid4()}",
+            now=clock.now(),
+        )
+
+
+async def test_scans_skip_held_tenants(ws: Workspace, other_ws: Workspace) -> None:
+    """A held tenant with due work never takes a scan slot; its neighbour still does."""
+    for w in (ws, other_ws):
+        await _schedule(w, PROBE_TIMER)
+        await _enqueue(w)
+    timers, outbox = await _scans(ws)
+    assert {ws.tenant_id, other_ws.tenant_id} <= set(timers) & set(outbox)
+
+    await _hold(ws, PlatformHold.SUSPENDED)
+    timers, outbox = await _scans(ws)
+    assert ws.tenant_id not in timers
+    assert ws.tenant_id not in outbox
+    assert other_ws.tenant_id in timers
+    assert other_ws.tenant_id in outbox
+
+    await _release(ws, PlatformHold.SUSPENDED)
+    timers, outbox = await _scans(ws)
+    assert ws.tenant_id in timers
+    assert ws.tenant_id in outbox
+
+
+async def test_scan_returns_held_tenant_with_data_rights_timer(ws: Workspace) -> None:
+    """The scan mirrors the claim rule: a due data-rights timer still brings a held tenant in."""
+    await _schedule(ws, PROBE_TIMER)
+    await _hold(ws, PlatformHold.DECLINED)
+    timers, _ = await _scans(ws)
+    assert ws.tenant_id not in timers
+    await _schedule(ws, DataRightsTimer.RETENTION_PURGE.value)
+    timers, outbox = await _scans(ws)
+    assert ws.tenant_id in timers
+    assert ws.tenant_id not in outbox
