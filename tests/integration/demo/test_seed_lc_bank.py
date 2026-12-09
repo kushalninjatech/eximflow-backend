@@ -81,7 +81,8 @@ async def test_ac2_amendments_scrutiny_links(api: DemoClient) -> None:
         lc = kinds[key]
         scrutiny = await api.get(f"letters-of-credit/{lc['id']}/scrutiny")
         assert scrutiny["version"] > 0
-        assert scrutiny["summary"]["total"] > scrutiny["summary"]["pending"]
+        assert scrutiny["complete"] is True
+        assert scrutiny["summary"]["pending"] == 0
         assert {link["subject_type"] for link in lc["links"]} == {"sales_order", "shipment"}
 
 
@@ -113,10 +114,12 @@ async def test_ac4_audited_through_api(api: DemoClient) -> None:
         assert rows
         assert {r["actor_type"] for r in rows} == {"human"}
         assert all(r["actor_id"] for r in rows)
+    ops = next(m for m in await api.get("workspace/members") if m["role"] == "ops")
     subs = (await api.get("bank-submissions", limit=200))["items"]
-    audit = await api.get("audit", subject_type="bank_submission", subject_id=subs[0]["id"])
-    assert audit["items"]
-    assert all(r["actor_id"] for r in audit["items"])
+    mine = next(s for s in subs if s["lc_id"] == kinds["b"]["id"])
+    audit = await api.get("audit", subject_type="bank_submission", subject_id=mine["id"])
+    created = [r for r in audit["items"] if r["action"] == "create"]
+    assert [str(r["actor_id"]) for r in created] == [str(ops["user_id"])]
 
 
 async def test_ac5_idempotent_and_scoped(

@@ -5,7 +5,7 @@ demo's ops, finance and owner users; synthetic banks and parties; looked up by n
 number, submission by LC or shipment) so a half-finished run resumes.
 
 | LC | Terms | Story |
-| a | at sight, confirmed (MT700) | bill settled: fully utilised |
+| a | 30-day acceptance credit, confirmed (MT700) | bill accepted and settled: fully utilised |
 | b | usance 90 days (MT700) | bill with one open discrepancy, partly utilised, scrutiny |
 | c | at sight (MT700) | two amendments (one accepted, one rejected), scrutiny |
 | d | entered by hand | received, expires in 10 days |
@@ -23,6 +23,7 @@ OPS, FINANCE, OWNER = "ops", "finance", "owner"
 # Workspaces with their own exporter data (the importer workspaces get no LCs).
 WORKSPACES = ("meridian", "gulfgate", "harbourline")
 PAGE = 200
+COUNTRIES = {"IN": "INDIA", "AE": "UNITED ARAB EMIRATES", "HK": "HONG KONG", "DE": "GERMANY"}
 # Board phases a story prefers: documents out and paid, or not yet shipped.
 LATE = ("post_shipment", "ready_to_close", "in_transit")
 EARLY = ("planning", "pre_shipment")
@@ -158,13 +159,11 @@ class LCBankModule:
         return str(made["id"])
 
     def _mt700(
-        self, story: Story, *, usance: bool, confirm: bool, partial: bool, shipment_days: int
+        self, story: Story, *, tenor: str, confirm: bool, partial: bool, shipment_days: int
     ) -> str:
         today = self.ctx.today
         ship = story.ship
-        tenor = (
-            ":42C:DRAFTS AT 90 DAYS AFTER BILL OF LADING DATE\n" if usance else ":42C:AT SIGHT\n"
-        )
+        country = COUNTRIES.get(self.ctx.ws.country, self.ctx.ws.country)
         return (
             ":27:1/1\n:40A:IRREVOCABLE\n"
             f":20:{story.number}\n:31C:{_yymmdd(today - timedelta(days=60))}\n"
@@ -172,10 +171,10 @@ class LCBankModule:
             f":31D:{_yymmdd(today + timedelta(days=90))}SYNTHETIC CITY\n"
             ":51D:SYNTHETIC ISSUING BANK AG\nFINANZSTRASSE 1\nSYNTHETIC CITY\n"
             ":50:SYNTHETIC IMPORTER GMBH\nHANDELSWEG 5\nSYNTHETIC CITY\n"
-            f":59:SYNTHETIC EXPORTER {self.ctx.ws.key.upper()}\nTRADE PARK 7\nINDIA\n"
+            f":59:SYNTHETIC EXPORTER {self.ctx.ws.key.upper()}\nTRADE PARK 7\n{country}\n"
             f":32B:{story.currency}{_swift_amount(story.amount)}\n:39A:5/5\n"
             ":41D:ANY BANK\nBY NEGOTIATION\n"
-            f"{tenor}"
+            f":42C:{tenor}\n"
             f":43P:{'ALLOWED' if partial else 'NOT ALLOWED'}\n:43T:ALLOWED\n"
             f":44E:{ship.get('pol') or 'INDIAN PORT'}\n:44F:{ship.get('pod') or 'DESTINATION PORT'}\n"
             f":44C:{_yymmdd(today + timedelta(days=shipment_days))}\n"
@@ -307,14 +306,18 @@ class LCBankModule:
     # ------------------------------------------------------------------ the stories
 
     async def _lc_a(self, story: Story, existing: dict[str, Any], bank_id: str) -> dict[str, Any]:
-        """At sight, confirmed; the bill was lodged, accepted by the bank and paid."""
+        """Acceptance credit (30 days), confirmed; the bill was lodged, accepted and paid."""
         today = self.ctx.today
         lc = await self._create_lc(
             story,
             existing,
             body={
                 "mt700": self._mt700(
-                    story, usance=False, confirm=True, partial=False, shipment_days=30
+                    story,
+                    tenor="DRAFTS AT 30 DAYS AFTER SIGHT",
+                    confirm=True,
+                    partial=False,
+                    shipment_days=30,
                 ),
                 "shipment_id": story.ship["id"],
                 "sales_order_id": story.ship.get("sales_order_id"),
@@ -362,7 +365,11 @@ class LCBankModule:
             existing,
             body={
                 "mt700": self._mt700(
-                    story, usance=True, confirm=False, partial=True, shipment_days=20
+                    story,
+                    tenor="DRAFTS AT 90 DAYS AFTER BILL OF LADING DATE",
+                    confirm=False,
+                    partial=True,
+                    shipment_days=20,
                 )
             },
         )
@@ -388,7 +395,8 @@ class LCBankModule:
             sub = await self._sub_move(
                 sub, "forwarded", date=(today - timedelta(days=8)).isoformat()
             )
-        if not sub["discrepancies"]:
+        disc: dict[str, Any] | None = sub["discrepancies"][0] if sub["discrepancies"] else None
+        if disc is None:
             disc = await self.api.post(
                 f"bank-submissions/{sub['id']}/discrepancies",
                 {
@@ -402,6 +410,7 @@ class LCBankModule:
                 user=OPS,
             )
             self._bump()
+        if disc["status"] == "open":  # a run that stopped before the owner's step resumes here
             await self.api.call(
                 "PATCH",
                 f"bank-submissions/{sub['id']}/discrepancies/{disc['id']}",
@@ -423,12 +432,11 @@ class LCBankModule:
             existing,
             body={
                 "mt700": self._mt700(
-                    story, usance=False, confirm=False, partial=False, shipment_days=20
+                    story, tenor="AT SIGHT", confirm=False, partial=False, shipment_days=20
                 )
             },
         )
         await self._link(lc, story)
-        await self._scrutinise(lc, amend_first=True)
         listed = {a["amendment_no"]: a for a in await self._amendments(lc)}
         head = f":20:{story.number}\n:21:NONREF\n"
         texts = {
@@ -458,6 +466,8 @@ class LCBankModule:
                     user=OPS,
                 )
                 self._bump()
+        # After the amendments: accepting one re-splits clauses and would leave decisions stale.
+        await self._scrutinise(lc, amend_first=True)
         return await self._move_lc(lc, "accepted")
 
     async def _amendments(self, lc: dict[str, Any]) -> list[dict[str, Any]]:
