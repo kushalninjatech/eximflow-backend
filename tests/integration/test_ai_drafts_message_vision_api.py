@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from app.ai.router.config import get_router_config
 from app.api.deps import (
     get_ai_draft_ocr,
     get_ai_router,
@@ -541,6 +542,20 @@ async def test_ac5_message_from_a_scan_is_refused(
 # ---------------------------------------------------------------- AC6
 
 
+def vision_models() -> list[str]:
+    """The `form_draft_vision` models served by the router's providers in these tests (only the
+    `anthropic` fake is registered; models of other providers are skipped as unconfigured)."""
+    cfg = get_router_config()
+    ordered = [*cfg.candidates(VISION), *cfg.escalation_candidates(VISION)]
+    models = [m for m in dict.fromkeys(ordered) if cfg.models[m].provider == "anthropic"]
+    assert len(models) >= 2, models  # a low-cost candidate and the frontier escalation
+    return models
+
+
+def all_used(fake: FakeLLMProvider, models: list[str]) -> bool:
+    return all(not fake.script.get(f"{VISION}@{m}") for m in models)
+
+
 async def test_ac6_ai_off_and_vision_errors(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -576,10 +591,17 @@ async def test_ac6_ai_off_and_vision_errors(
     # Vision errors: deferred -> 503, anything else -> 422; no row either way.
     ocr.available = False
     scan_body = bodies[1]
-    fake_llm.push(VISION, ProviderUnavailableError("anthropic", "m", "down"))
+    # Every model the router may try (the low-cost candidates and the one frontier escalation,
+    # ADR 0013 Amendment 2) is scripted per model, and each script must be used up.
+    models = vision_models()
+    for m in models:
+        fake_llm.push(f"{VISION}@{m}", ProviderUnavailableError("anthropic", m, "down"))
     problem(await draft(client, ws, scan_body), 503, "draft_deferred")
-    fake_llm.push(VISION, "not json", "still not json")
+    assert all_used(fake_llm, models)
+    for m in models:
+        fake_llm.push(f"{VISION}@{m}", "not json", "still not json")
     problem(await draft(client, ws, scan_body), 422, "draft_failed")
+    assert all_used(fake_llm, models)
     assert {c.request.task for c in fake_llm.calls} == {VISION}
     assert await drafts_of(ws) == []
 
