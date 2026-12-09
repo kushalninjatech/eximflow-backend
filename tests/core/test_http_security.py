@@ -25,6 +25,7 @@ from app.core.http_security import (
     security_headers,
 )
 from app.main import body_limits, create_app, upload_paths
+from tests.openapi_spec import openapi_spec
 
 
 def _echo_app() -> FastAPI:
@@ -198,7 +199,7 @@ def test_app_limits_cover_every_upload_route() -> None:
 
 def test_every_multipart_endpoint_is_an_upload_route() -> None:
     """A new File()/Form() endpoint must be added to the upload routes (body limit + type)."""
-    spec = create_app().openapi()
+    spec = openapi_spec()
     uploads = upload_paths(Settings(_env_file=None))  # type: ignore[call-arg]
     form_routes = [
         path

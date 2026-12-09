@@ -4,7 +4,8 @@ name: agent-gate
 # which allows only ~3 Docker test runs at once (#664). `scripts/agents/cloud-gate.sh` pushes the ticket's
 # committed HEAD plus one empty commit whose message is `gate: <pytest args>` to a throwaway `gate/...` branch;
 # this workflow runs the standard checks (TICKET_STANDARD §6) and those tests, and the script deletes the branch.
-# One job per gate, so it stays cheap next to the 17-job PR CI.
+# One job per gate, so it stays cheap next to PR CI. Both pytest steps use 4 pytest-xdist workers (one per
+# vCPU; whole files per worker, each worker with its own containers, #719).
 
 on:
   push:
@@ -43,7 +44,7 @@ jobs:
       - name: Standard tests (plan checks, RLS on every table, migrations)
         if: ${{ !cancelled() }}
         run: >
-          uv run pytest -q -p no:cacheprovider
+          uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile
           tests/scripts tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
       - name: Ticket tests
         if: ${{ !cancelled() }}
@@ -54,4 +55,4 @@ jobs:
           args="${args%%$'\n'*}"
           echo "pytest args: ${args}"
           if [ -z "${args// }" ]; then echo "no ticket tests given"; exit 0; fi
-          printf '%s' "$args" | xargs uv run pytest -q -p no:cacheprovider --durations=10
+          printf '%s' "$args" | xargs uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=10

@@ -17,6 +17,7 @@ from app.core.exceptions import NotFoundError
 from app.core.permissions import permissions_for
 from app.schemas.auth import CurrentUser
 from app.schemas.consistency import ConsistencyRead, ConsistencySummary
+from tests.openapi_spec import openapi_spec
 
 URL = "/api/v1/shipments/{}/consistency"
 
@@ -100,6 +101,6 @@ async def test_bad_ids_and_unknown_shipments(
 
 
 def test_the_route_is_tagged_with_its_screen(app: FastAPI) -> None:
-    op = app.openapi()["paths"]["/api/v1/shipments/{shipment_id}/consistency"]["get"]
+    op = openapi_spec()["paths"]["/api/v1/shipments/{shipment_id}/consistency"]["get"]
     assert op["x-screens"] == ["DOC-09"]
     assert op["operationId"] == "get_shipment_consistency"

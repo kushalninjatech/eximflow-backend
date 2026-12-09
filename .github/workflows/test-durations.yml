@@ -1,7 +1,7 @@
 name: test-durations
 
 # Refreshes tests/shard_durations.json (seconds per test file) that the CI shards are packed by.
-# Runs the same 12 shards as ci.yml, records per-file time, merges them into one artifact.
+# Runs the same 6 shards (4 xdist workers each) as ci.yml, records per-file time, merges them into one artifact.
 # Download the `shard_durations` artifact and commit it over tests/shard_durations.json (a PR).
 on:
   workflow_dispatch:
@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       EXIMFLOW_REQUIRE_DOCKER: "1"
-      PYTEST_SHARD_TOTAL: "12"
+      PYTEST_SHARD_TOTAL: "6"
       PYTEST_SHARD_INDEX: ${{ matrix.shard }}
       PYTEST_DURATIONS_OUT: ${{ github.workspace }}/durations-${{ matrix.shard }}.json
     steps:
@@ -29,8 +29,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - name: Tests (shard ${{ matrix.shard }}/12)
-        run: uv run pytest -q -p no:cacheprovider
+      - name: Tests (shard ${{ matrix.shard }}/6)
+        run: uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile
       - uses: actions/upload-artifact@v4
         if: always()
         with:

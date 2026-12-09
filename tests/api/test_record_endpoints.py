@@ -25,6 +25,7 @@ from app.core.permissions import permissions_for
 from app.schemas.auth import CurrentUser
 from app.schemas.notification import NotificationPreferencesRead
 from app.schemas.pagination import Page
+from tests.openapi_spec import openapi_spec
 
 USER = CurrentUser(
     user_id=uuid.uuid4(),
@@ -204,7 +205,7 @@ RECORD_PATHS = {
 def test_record_routes_follow_the_path_scheme(app: FastAPI) -> None:
     """ADR 0081: kebab-case plural collections, `{<singular>_id}` parameters, verbs as actions;
     the shipment-only task routes and `/files/links` are gone (no aliases)."""
-    paths = app.openapi()["paths"]
+    paths = openapi_spec()["paths"]
     for path, methods in RECORD_PATHS.items():
         assert path in paths, path
         assert methods <= set(paths[path]), (path, set(paths[path]))

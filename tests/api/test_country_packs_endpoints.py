@@ -21,6 +21,7 @@ from app.core.permissions import permissions_for
 from app.core.tenancy import TenantContext
 from app.schemas.auth import CurrentUser
 from app.services.country_pack_service import CountryPackService
+from tests.openapi_spec import openapi_spec
 
 PACKS = "/api/v1/country-packs"
 NOW = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
@@ -204,7 +205,7 @@ async def test_every_role_reads_packs(app: FastAPI, client: httpx.AsyncClient, r
 
 
 async def test_openapi_types_the_facts(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     op = spec["paths"]["/api/v1/country-packs/{code}"]["get"]
     assert op["x-screens"] == ["SET-11"]
     detail = spec["components"]["schemas"]["CountryPackDetail"]["properties"]

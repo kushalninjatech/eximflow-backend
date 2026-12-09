@@ -35,8 +35,9 @@ def test_parse_keyring_keeps_order_first_is_active() -> None:
         "nokey",
         "k1:not-base64!!",
         f"k1:{base64.b64encode(b'short').decode()}",
-        "bad kid:" + base64.b64encode(os.urandom(32)).decode(),
-        "k1:{0},k1:{0}".format(base64.b64encode(os.urandom(32)).decode()),
+        # Fixed key bytes: a random key would give every pytest-xdist worker a different test id.
+        "bad kid:" + base64.b64encode(bytes(range(32))).decode(),
+        "k1:{0},k1:{0}".format(base64.b64encode(bytes(range(32, 64))).decode()),
     ],
 )
 def test_parse_keyring_rejects_bad_specs(spec: str) -> None:

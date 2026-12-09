@@ -118,7 +118,7 @@ EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib timeout 1
 make openapi api-coverage verify-report && make api-coverage-check verify-report-check
 uv run pytest -q -p no:cacheprovider tests/scripts   # plan/verify/coverage checks: every ticket (a new route needs its API_PLAN row)
 ```
-Agents run the gate on GitHub's runners, not the Mac: commit, then `scripts/agents/cloud-gate.sh <pytest args>` (it runs every command above plus the ticket's tests; #664). Local Docker runs are a fallback only, through `scripts/agents/docker-gate.sh` (at most 3 at once).
+Agents run the gate on GitHub's runners, not the Mac: commit, then `scripts/agents/cloud-gate.sh <pytest args>` (it runs every command above plus the ticket's tests, on 4 pytest-xdist workers; #664, #719). Tests must stay xdist-safe: no random values in parametrised test ids (a UUID is shown as `<uuid>`; random bytes are not), no reliance on row order without `ORDER BY`, and never downgrade the shared test database (use the `private_stack` fixture; tests/integration/conftest.py). The PR's CI runs the tests `scripts/ci/select_tests.py` picks for the diff; add the `ci:full` label for the full suite. Local Docker runs are a fallback only, through `scripts/agents/docker-gate.sh` (at most 3 at once).
 
 Migrations: keep the ticket's reserved `revision`, but set `down_revision` to the head on your branch at the time you start (`uv run alembic heads`), not the head the ticket was written against.
 Frontend:

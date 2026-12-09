@@ -27,6 +27,7 @@ from app.models.tenant import Tenant
 from app.repositories.invitation_preview import InvitationPreviewRepository
 from tests.integration.access.conftest import API, Directory, clerk_joins
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.openapi_spec import openapi_spec
 
 pytestmark = pytest.mark.integration
 
@@ -139,7 +140,7 @@ async def test_ac1_pending_preview_masked(client: httpx.AsyncClient, ws: Workspa
 
 
 def test_openapi_contract(app: FastAPI) -> None:
-    op = app.openapi()["paths"][f"{API}/invitations/{{invitation_id}}/preview"]["get"]
+    op = openapi_spec()["paths"][f"{API}/invitations/{{invitation_id}}/preview"]["get"]
     assert op["summary"] == "Preview an invitation"
     assert op["tags"] == ["workspace"]
     assert op["operationId"] == "preview_invitation"

@@ -12,6 +12,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 
 from app.api.ops.deps import get_operator, ops_write_guard
 from app.core.exceptions import PROBLEM_MEDIA_TYPE
+from tests.openapi_spec import openapi_spec
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "app.models.platform_ops"
@@ -26,9 +27,7 @@ ALLOWED = {
 
 @pytest.fixture(scope="module")
 def spec() -> dict[str, Any]:
-    from app.main import create_app
-
-    return create_app().openapi()
+    return openapi_spec()
 
 
 def test_ac7_ops_route_contract(spec: dict[str, Any]) -> None:

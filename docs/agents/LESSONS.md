@@ -474,6 +474,12 @@ Adding a feature whose key is `external_agents` (#138) broke three tests that as
 ### Check a new e2e test fails on the old code (2026-12-09, s14)
 FE #221's builder never saw its test fail. Run it once on a detached `origin/dev` worktree with only the spec file copied in (`git worktree add --detach …; cp tests/e2e/x.spec.ts …`): "the toast clears the action bar — 1 failed" there, passed on the branch. Record it in the PR.
 
+### Backend CI: xdist shards, selective PR tests, one full run per merge (2026-12-09, #719)
+- **Before:** every PR and every push to dev ran 12 serial shards: ~225 runner-minutes per full run (run 48309629967), 72 min wall-clock with queueing, 17 jobs, and the suite ran twice per merged ticket.
+- **After step 1 (6 shards × 4 pytest-xdist workers, per-worker containers):** 86 runner-minutes, 18 min wall, shards 12.5–15.7 min (run 48334021114); same 25,4xx tests, same 13 skips.
+- **What xdist exposed (fixed, none deleted):** (1) random UUIDs in parametrised ids differed per worker → collection aborted; `pytest_make_parametrize_id` shows `<uuid>`, KMS specs use fixed bytes. (2) audit rows read without ORDER BY (test_auth_jit). (3) a fixed-window rate-limit burst straddling two windows under load (lead intake AC2) → clock frozen at a window start. (4) three tests downgraded the shared DB → `private_stack`.
+- **Rule:** PRs run `affected-tests` chosen by `scripts/ci/select_tests.py` (full when foundations change or >40% of files); add `ci:full` for train tails; dev pushes run the full suite once. Keep tests xdist-safe (TICKET_STANDARD §6).
+
 ### A merged PR's squash breaks a stacked branch's register merge (2026-12-09, s14)
 #347 was built on #346's branch; after #346 squash-merged, `git merge origin/dev` conflicted only in `docs/reference/verify_register.yaml` (and generated `VERIFY.md`) where #347 had edited #346's lines. Take the stacked branch's side for the register, regenerate `VERIFY.md` with `make verify-report`, then run `verify-report-check` and the pack tests.
 

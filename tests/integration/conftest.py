@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
@@ -19,7 +20,13 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
@@ -228,28 +235,44 @@ class Workspace:
 WorkspaceFactory = Callable[..., Awaitable[Workspace]]
 
 
+async def provision_workspace(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    country: str = "IN",
+    currency: str = "INR",
+    fiscal_year_start_month: int = 4,
+) -> Workspace:
+    """A new synthetic workspace (tenant + owner) on the database behind `sessions`."""
+    tag = uuid.uuid4().hex[:10]
+    org, subject = f"org_{tag}", f"user_{tag}"
+    tenant_id, owner_id = await ProvisioningService(sessions).provision(
+        TenantProvision(
+            name=f"Synthetic Exports {tag}",
+            slug=f"synthetic-{tag}",
+            country=country,
+            base_currency=currency,
+            external_org_id=org,
+            owner_email=f"owner-{tag}@example.test",
+            owner_name="Synthetic Owner",
+            owner_auth_provider="fake",
+            owner_auth_subject=subject,
+        ),
+        fiscal_year_start_month=fiscal_year_start_month,
+    )
+    return Workspace(tenant_id, owner_id, org, subject, sessions)
+
+
 @pytest.fixture
 def make_workspace(api_sessions: async_sessionmaker[AsyncSession]) -> WorkspaceFactory:
     async def _make(
         *, country: str = "IN", currency: str = "INR", fiscal_year_start_month: int = 4
     ) -> Workspace:
-        tag = uuid.uuid4().hex[:10]
-        org, subject = f"org_{tag}", f"user_{tag}"
-        tenant_id, owner_id = await ProvisioningService(api_sessions).provision(
-            TenantProvision(
-                name=f"Synthetic Exports {tag}",
-                slug=f"synthetic-{tag}",
-                country=country,
-                base_currency=currency,
-                external_org_id=org,
-                owner_email=f"owner-{tag}@example.test",
-                owner_name="Synthetic Owner",
-                owner_auth_provider="fake",
-                owner_auth_subject=subject,
-            ),
+        return await provision_workspace(
+            api_sessions,
+            country=country,
+            currency=currency,
             fiscal_year_start_month=fiscal_year_start_month,
         )
-        return Workspace(tenant_id, owner_id, org, subject, api_sessions)
 
     return _make
 
@@ -262,3 +285,96 @@ async def ws(make_workspace: WorkspaceFactory) -> Workspace:
 @pytest.fixture
 async def other_ws(make_workspace: WorkspaceFactory) -> Workspace:
     return await make_workspace(country="DE", currency="EUR", fiscal_year_start_month=1)
+
+
+# ------------------------------------------------- a private database for schema round trips
+#
+# A downgrade on the shared test database drops every table and column the later migrations
+# created, so the upgrade back brings them back empty: reference data (e.g. `ports.time_zone`,
+# PR #704) and every row other tests made are gone for the tests that run after it on the same
+# worker. Tests that downgrade from head run on a database of their own instead.
+
+
+def _db_dsn(dsn: SecretStr, *, user: str, password: str, database: str) -> str:
+    host = dsn.get_secret_value().split("@", 1)[1].rsplit("/", 1)[0]
+    return f"postgresql+asyncpg://{user}:{password}@{host}/{database}"
+
+
+async def _superuser(dsn: SecretStr, database: str, *statements: str) -> None:
+    engine = create_async_engine(
+        _db_dsn(dsn, user="postgres", password="postgres", database=database),
+        isolation_level="AUTOCOMMIT",
+    )
+    try:
+        async with engine.connect() as conn:
+            for statement in statements:
+                await conn.execute(text(statement))
+    finally:
+        await engine.dispose()
+
+
+@dataclass(frozen=True)
+class PrivateStack:
+    """The worker's containers with a database of the module's own: migrated to head, reference
+    data loaded, prepared like infra/postgres/init.sql (the roles are cluster-wide)."""
+
+    settings: Settings
+    owner_engine: AsyncEngine
+    api_sessions: async_sessionmaker[AsyncSession]
+
+    def app(self) -> FastAPI:
+        application = create_app()
+        application.dependency_overrides[get_session_factory] = lambda: self.api_sessions
+        return application
+
+
+@pytest.fixture(scope="module")
+async def private_stack(stack_settings: Settings) -> AsyncIterator[PrivateStack]:
+    name = f"private_{uuid.uuid4().hex[:10]}"
+    dsn = stack_settings.postgres_migrate_dsn
+    await _superuser(dsn, "postgres", f"CREATE DATABASE {name} OWNER eximflow_owner")
+    await _superuser(
+        dsn,
+        name,
+        "ALTER SCHEMA public OWNER TO eximflow_owner",
+        "GRANT USAGE ON SCHEMA public TO eximflow_app",
+        "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+    )
+    settings = stack_settings.model_copy(
+        update={
+            "postgres_dsn": SecretStr(
+                _db_dsn(dsn, user="eximflow_app", password="eximflow_app", database=name)
+            ),
+            "postgres_migrate_dsn": SecretStr(
+                _db_dsn(dsn, user="eximflow_owner", password="eximflow_owner", database=name)
+            ),
+        }
+    )
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes["dsn"] = settings.postgres_migrate_dsn
+    # env.py runs its own event loop: off this one.
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    owner = create_engine(settings, migrate=True)
+    api = create_engine(settings.model_copy(update={"db_pool_size": 10}))
+    try:
+        async with AsyncSession(owner, expire_on_commit=False) as s, s.begin():
+            await load_reference(s)
+        yield PrivateStack(
+            settings, owner, async_sessionmaker(api, expire_on_commit=False, autoflush=False)
+        )
+    finally:
+        await api.dispose()
+        await owner.dispose()
+        await _superuser(dsn, "postgres", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+
+
+@pytest.fixture
+async def private_client(private_stack: PrivateStack) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=private_stack.app(), raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.fixture
+async def private_ws(private_stack: PrivateStack) -> Workspace:
+    return await provision_workspace(private_stack.api_sessions)

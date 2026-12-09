@@ -13,6 +13,7 @@ Strategy:
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -102,6 +103,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[:] = keep
 
 
+# pytest-xdist needs every worker to collect the same test ids, and a test id shows its parameter
+# values: a random UUID built at import (`ID = uuid.uuid4()` in a parametrised path) differs per
+# worker. Such ids show `<uuid>` instead; the values the tests receive are unchanged.
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str) -> str | None:
+    if isinstance(val, uuid.UUID):
+        return "<uuid>"
+    text = val.decode("ascii", "replace") if isinstance(val, bytes) else val
+    if isinstance(text, str) and _UUID.search(text):
+        return _UUID.sub("<uuid>", text)
+    return None
+
+
 # PYTEST_DURATIONS_OUT=path records seconds per test file (setup+call+teardown) for refreshing
 # tests/shard_durations.json (the test-durations workflow).
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -109,6 +125,17 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         sharding.record_file_duration(report.nodeid, report.duration)
 
 
+# Under pytest-xdist the controller receives every worker's reports and writes the file once.
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    if _DURATIONS_OUT:
+    if _DURATIONS_OUT and not hasattr(session.config, "workerinput"):
         sharding.write_durations(Path(_DURATIONS_OUT))
+
+
+# `-n 4 --dist loadfile` (CI): whole files per worker, heaviest first, the acceptance journey
+# split by country case (tests/sharding.py). Each worker is its own pytest session: the
+# integration stack (containers, migrated database) is per worker.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: object) -> object | None:
+    if config.getvalue("dist") != "loadfile":
+        return None
+    return sharding.xdist_scheduler(config, log)

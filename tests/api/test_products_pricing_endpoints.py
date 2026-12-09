@@ -24,6 +24,7 @@ from app.api.deps import (
 from app.core.constants import Role
 from app.core.permissions import permissions_for
 from app.schemas.auth import CurrentUser
+from tests.openapi_spec import openapi_spec
 
 ID = str(uuid.uuid4())
 ROUTES = [
@@ -91,7 +92,7 @@ async def test_anonymous_callers_get_401(client: httpx.AsyncClient, method: str,
 
 @pytest.mark.parametrize(("method", "path"), ROUTES)
 def test_routes_are_in_the_contract(app: FastAPI, method: str, path: str) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     operation = spec["paths"][path][method.lower()]
     assert operation["summary"]
     assert len(operation["tags"]) == 1
@@ -99,7 +100,7 @@ def test_routes_are_in_the_contract(app: FastAPI, method: str, path: str) -> Non
 
 
 def test_tariff_search_is_public_reference_data(app: FastAPI) -> None:
-    operation = app.openapi()["paths"]["/api/v1/reference/tariff/{country}"]["get"]
+    operation = openapi_spec()["paths"]["/api/v1/reference/tariff/{country}"]["get"]
     assert operation["x-screens"] == ["PRD-05"]
     assert "security" not in operation
 
