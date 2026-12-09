@@ -62,16 +62,19 @@ def test_data_cites_sources_and_adjustments_are_dated(data: TariffData) -> None:
 
 
 def test_unverified_rates_are_shown_but_never_costed() -> None:
-    """India's 50% RoDTEP limit outside chapters 1-24 awaits the DGFT notification."""
-    shown = IN_DATA.incentive_rates("39011010", date(2026, 12, 1))
+    """India's 50% RoDTEP limit outside chapters 1-24 (23.02-22.03.2026) awaits sign-off."""
+    shown = IN_DATA.incentive_rates("39011010", date(2026, 3, 1))
     assert [r.verified for r in shown] == [False]
-    assert IN_DATA.costing_rates("39011010", date(2026, 12, 1)) == ()
+    assert IN_DATA.costing_rates("39011010", date(2026, 3, 1)) == ()
+    # Restored from 23.03.2026: the verified notified rate is costed again.
+    (restored,) = IN_DATA.costing_rates("39011010", date(2026, 12, 1))
+    assert restored.rate_pct == Decimal("1.5000")
     # Before the unverified limit, the verified notified rate is costed.
     (costed,) = IN_DATA.costing_rates("39011010", date(2025, 6, 1))
     assert costed.verified
     assert costed.rate_pct == Decimal("1.5000")
     # Chapters 1-24 are outside the limit: still verified, still costed.
-    (shrimp,) = IN_DATA.costing_rates("03061720", date(2026, 12, 1))
+    (shrimp,) = IN_DATA.costing_rates("03061720", date(2026, 3, 1))
     assert shrimp.rate_pct == Decimal("3.0000")
 
 
