@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from app.core import clock, copy
-from app.core.constants import ActorType, AuditAction
+from app.core.constants import ActorType, AuditAction, TimerStatus
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.fx_constants import (
@@ -52,7 +52,9 @@ from app.schemas.fx_contract import (
     FxContractRolloverRead,
     FxContractUpdate,
     FxContractUtilisationRead,
+    FxContractUtilise,
 )
+from app.schemas.fx_contract import FxContractRollover as FxContractRolloverIn
 from app.schemas.pagination import Page
 from app.services.numbering_service import NumberingService
 from app.services.payments.money import fits_minor_unit, fmt, round_money
@@ -66,6 +68,10 @@ if TYPE_CHECKING:
 log = get_logger("fx_contracts")
 
 SUBJECT = FX_CONTRACT_SUBJECT
+# Who can still be utilised or cancelled: a rolled-over contract keeps its balance under new terms
+# (#240). Rolling over is also open to an expired one (its maturity passed with a balance).
+USABLE_STATUSES = OPEN_FX_CONTRACT_STATUSES | {FxContractStatus.ROLLED_OVER}
+ROLLABLE_STATUSES = USABLE_STATUSES | {FxContractStatus.EXPIRED}
 # What a PATCH may change (anything else is a 422 from the schema).
 EDITABLE = ("notes", "bank_ref", "bank_party_id")
 _AUDITED = (
@@ -116,6 +122,25 @@ def _snapshot(c: FxContract) -> dict[str, Any]:
             value = str(value)
         out[name] = value
     return out
+
+
+def _status_from_history(
+    contract: FxContract,
+    utilisations: Sequence[FxContractUtilisation],
+    rollovers: Sequence[FxContractRollover],
+) -> FxContractStatus:
+    """The status the recorded utilisations and rollovers give, the latest one deciding."""
+    events = [(u.created_at, u.id, False) for u in utilisations]
+    events += [(r.created_at, r.id, True) for r in rollovers]
+    if not events:
+        return FxContractStatus.BOOKED
+    if max(events)[2]:
+        return FxContractStatus.ROLLED_OVER
+    return (
+        FxContractStatus.PARTLY_UTILISED
+        if contract.balance_amount > 0
+        else FxContractStatus.UTILISED
+    )
 
 
 def _unprocessable(code: str, **params: str) -> UnprocessableError:
@@ -202,15 +227,7 @@ class FxContractService:
             updated_by=self._ctx.actor_id,
         )
         contract = await self._r.contracts.add(contract)
-        await self._r.timers.schedule(
-            tenant_id=self._ctx.tenant_id,
-            kind=FX_CONTRACT_MATURITY_TIMER,
-            subject_type=SUBJECT,
-            subject_id=contract.id,
-            due_at=maturity_due_at(contract.maturity_date),
-            payload={"maturity_date": contract.maturity_date.isoformat()},
-            dedupe_key=maturity_timer_key(contract.id),
-        )
+        await self._schedule_maturity(contract)
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
@@ -262,7 +279,7 @@ class FxContractService:
         self, contract_id: uuid.UUID, data: FxContractCancel, *, expected_version: int
     ) -> FxContractRead:
         contract = await self._writable(contract_id)
-        if FxContractStatus(contract.status) not in OPEN_FX_CONTRACT_STATUSES:
+        if FxContractStatus(contract.status) not in USABLE_STATUSES:
             raise _closed(contract)
         ensure_version(expected_version, contract.version)
         cancelled_on = data.cancelled_on or clock.now().date()
@@ -331,6 +348,218 @@ class FxContractService:
             changes={"archived_at": {"from": None, "to": contract.archived_at.isoformat()}},
         )
         await self._event(contract, "fx_contract.archived")
+
+    # --- #240 forward utilisation
+
+    async def utilise(
+        self, contract_id: uuid.UUID, data: FxContractUtilise, *, expected_version: int
+    ) -> FxContractRead:
+        """A receipt converted under the contract: the gain or loss against the day's spot is
+        (contract rate - spot) x amount in the quote currency, rounded once (ADR 0023)."""
+        contract = await self._writable(contract_id)
+        if FxContractStatus(contract.status) not in USABLE_STATUSES:
+            raise _closed(contract)
+        ensure_version(expected_version, contract.version)
+        utilised_on = data.utilised_on or clock.now().date()
+        if utilised_on < contract.booked_on:
+            raise _unprocessable("fx_contract_utilise_date")
+        self._check_amount(data.amount, contract.base)
+        if data.amount > contract.balance_amount:
+            raise _unprocessable(
+                "exceeds_forward_balance", balance=fmt(contract.balance_amount, contract.base)
+            )
+        if data.payment_id is not None:
+            await self._check_payment(contract, data.payment_id, data.amount)
+        gain_loss = cancellation_gain_loss(
+            contract.rate, data.spot_rate, data.amount, contract.quote
+        )
+        before = _snapshot(contract)
+        total_before = contract.gain_loss
+        row = await self._r.contracts.add_utilisation(
+            FxContractUtilisation(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                fx_contract_id=contract.id,
+                payment_id=data.payment_id,
+                reference=data.reference,
+                amount=data.amount,
+                utilised_on=utilised_on,
+                spot_rate=data.spot_rate,
+                gain_loss=gain_loss,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        contract.utilised_amount = contract.utilised_amount + data.amount
+        contract.balance_amount = contract.balance_amount - data.amount
+        contract.gain_loss = contract.gain_loss + gain_loss
+        contract.status = (
+            FxContractStatus.UTILISED
+            if contract.balance_amount == 0
+            else FxContractStatus.PARTLY_UTILISED
+        ).value
+        contract.version += 1
+        contract.updated_by = self._ctx.actor_id
+        await self._r.contracts.flush()
+        changes = changes_between(before, _snapshot(contract))
+        changes["gain_loss"] = {"from": f"{total_before:f}", "to": f"{contract.gain_loss:f}"}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=contract.id,
+            summary=copy.FX_CONTRACTS["utilised"].format(
+                ref=contract.ref,
+                amount=fmt(data.amount, contract.base),
+                rate=f"{_rate(data.spot_rate)} {contract.quote}",
+            )[:500],
+            changes=changes,
+        )
+        await self._event(contract, "fx_contract.utilised", utilisation_id=str(row.id))
+        return await self._fresh(contract)
+
+    async def _check_payment(
+        self, contract: FxContract, payment_id: uuid.UUID, amount: Decimal
+    ) -> None:
+        payment = await self._r.contracts.get_payment(payment_id, lock=True)
+        if payment is None:
+            raise NotFoundError(copy.FX_CONTRACTS["payment_not_found"])
+        if payment.currency != contract.base:
+            raise _unprocessable(
+                "payment_currency_mismatch", payment=payment.currency, base=contract.base
+            )
+        used = await self._r.contracts.utilised_against_payment(payment.id)
+        if used + amount > payment.amount:
+            raise _unprocessable(
+                "exceeds_payment", left=fmt(payment.amount - used, payment.currency)
+            )
+
+    async def rollover(
+        self, contract_id: uuid.UUID, data: FxContractRolloverIn, *, expected_version: int
+    ) -> FxContractRead:
+        """Move the balance to a later maturity at a new rate. The maturity timer keeps its
+        dedupe key, so the old wake-up is replaced (an expired contract's fired timer is re-armed)
+        and only the new date can expire the contract."""
+        contract = await self._writable(contract_id)
+        if (
+            FxContractStatus(contract.status) not in ROLLABLE_STATUSES
+            or contract.balance_amount <= 0
+        ):
+            raise _closed(contract)
+        ensure_version(expected_version, contract.version)
+        if data.to_maturity <= contract.maturity_date:
+            raise _unprocessable("rollover_date", date=contract.maturity_date.strftime("%d %b %Y"))
+        before = _snapshot(contract)
+        await self._r.contracts.add_rollover(
+            FxContractRollover(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                fx_contract_id=contract.id,
+                from_maturity=contract.maturity_date,
+                to_maturity=data.to_maturity,
+                from_rate=contract.rate,
+                to_rate=data.to_rate,
+                rolled_on=data.rolled_on or clock.now().date(),
+                amount=contract.balance_amount,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        contract.maturity_date = data.to_maturity
+        contract.rate = data.to_rate
+        contract.status = FxContractStatus.ROLLED_OVER.value
+        contract.version += 1
+        contract.updated_by = self._ctx.actor_id
+        await self._r.contracts.flush()
+        await self._schedule_maturity(contract)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=contract.id,
+            summary=copy.FX_CONTRACTS["rolled_over"].format(
+                ref=contract.ref,
+                date=contract.maturity_date.strftime("%d %b %Y"),
+                rate=f"{_rate(contract.rate)} {contract.quote}",
+            )[:500],
+            changes=changes_between(before, _snapshot(contract)),
+        )
+        await self._event(contract, "fx_contract.rolled_over")
+        return await self._fresh(contract)
+
+    async def undo_utilisation(
+        self,
+        contract_id: uuid.UUID,
+        utilisation_id: uuid.UUID,
+        *,
+        reason: str,
+        expected_version: int,
+    ) -> FxContractRead:
+        """Takes a utilisation back (a mistake): balance, utilised amount, total gain or loss and
+        status return to what they were before it. The status is the one the remaining history
+        gives: the last rollover makes it `rolled_over`, the last utilisation `partly_utilised` or
+        `utilised`, none `booked`."""
+        contract = await self._writable(contract_id)
+        if FxContractStatus(contract.status) not in {
+            *USABLE_STATUSES,
+            FxContractStatus.UTILISED,
+        }:
+            raise _closed(contract)
+        ensure_version(expected_version, contract.version)
+        row = await self._r.contracts.get_utilisation(contract.id, utilisation_id)
+        if row is None:
+            raise NotFoundError(copy.FX_CONTRACTS["utilisation_not_found"])
+        before = _snapshot(contract)
+        amount, gain_loss = row.amount, row.gain_loss
+        total_before = contract.gain_loss
+        await self._r.contracts.delete_utilisation(row)
+        contract.utilised_amount = contract.utilised_amount - amount
+        contract.balance_amount = contract.balance_amount + amount
+        contract.gain_loss = contract.gain_loss - gain_loss
+        utilisations = (await self._r.contracts.utilisations([contract.id]))[contract.id]
+        rollovers = (await self._r.contracts.rollovers([contract.id]))[contract.id]
+        contract.status = _status_from_history(contract, utilisations, rollovers).value
+        contract.version += 1
+        contract.updated_by = self._ctx.actor_id
+        await self._r.contracts.flush()
+        if FxContractStatus(contract.status) in USABLE_STATUSES:
+            # Balance is back: a maturity that already passed expires it again.
+            await self._schedule_maturity(contract)
+        changes = changes_between(before, _snapshot(contract))
+        changes["gain_loss"] = {"from": f"{total_before:f}", "to": f"{contract.gain_loss:f}"}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=contract.id,
+            summary=copy.FX_CONTRACTS["utilisation_undone"].format(
+                ref=contract.ref, amount=fmt(amount, contract.base), reason=reason
+            )[:500],
+            changes=changes,
+        )
+        await self._event(
+            contract, "fx_contract.utilisation_undone", utilisation_id=str(utilisation_id)
+        )
+        return await self._fresh(contract)
+
+    async def _schedule_maturity(self, contract: FxContract) -> None:
+        """One timer per contract (dedupe key): moved to the day after the current maturity, and
+        brought back when it had already fired."""
+        timer = await self._r.timers.schedule(
+            tenant_id=self._ctx.tenant_id,
+            kind=FX_CONTRACT_MATURITY_TIMER,
+            subject_type=SUBJECT,
+            subject_id=contract.id,
+            due_at=maturity_due_at(contract.maturity_date),
+            payload={"maturity_date": contract.maturity_date.isoformat()},
+            dedupe_key=maturity_timer_key(contract.id),
+        )
+        if timer.status != TimerStatus.PENDING.value:
+            timer.status = TimerStatus.PENDING.value
+            timer.due_at = maturity_due_at(contract.maturity_date)
+            timer.payload = {"maturity_date": contract.maturity_date.isoformat()}
+            timer.fired_at = None
+            timer.attempts = 0
+            timer.last_error = None
+            await self._r.timers.flush()
 
     async def _writable(self, contract_id: uuid.UUID) -> FxContract:
         """Order of answers (ADR 0074): 404, archived (409), then status and version."""
@@ -481,7 +710,7 @@ async def handle_fx_contract_maturity(ctx: TenantContext, uow: UnitOfWork, job: 
         contract is None
         or contract.archived_at is not None
         or contract.maturity_date.isoformat() != expected
-        or FxContractStatus(contract.status) not in OPEN_FX_CONTRACT_STATUSES
+        or FxContractStatus(contract.status) not in USABLE_STATUSES
         or contract.balance_amount <= 0
     ):
         log.info("fx_contract_maturity_stale", timer_id=str(job.id))
