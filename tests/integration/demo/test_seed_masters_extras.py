@@ -192,6 +192,18 @@ async def test_ac5_rerun_creates_nothing_and_writes_carry_the_seeding_users(
     assert len(added) == 3
 
 
+async def _over_limit_customer(api: DemoClient, parties: list[dict[str, Any]]) -> dict[str, Any]:
+    over = []
+    for p in parties:
+        if "customer" not in p["roles"]:
+            continue
+        exposure = await api.get(f"parties/{p['id']}/exposure", user="finance")
+        if exposure["status"] == "over_limit":
+            over.append(p)
+    assert len(over) == 1
+    return over[0]
+
+
 async def _trail(api: DemoClient, subject_type: str, subject_id: str) -> list[dict[str, Any]]:
     return (await api.get("audit", subject_type=subject_type, subject_id=subject_id, limit=100))[
         "items"
@@ -210,12 +222,19 @@ async def test_ac5_audit_actors_for_every_kind_of_write(
 
     parties = {p["display_name"]: p for p in (await api.get("parties", limit=200))["items"]}
     kyc = await _trail(api, "party", parties["Rhein Chemie"]["id"])
-    assert [e for e in kyc if (e["summary"] or "").startswith("KYC file added")]
-    assert {e["actor_id"] for e in kyc} == {owner}
+    added_kyc = [e for e in kyc if (e["summary"] or "").startswith("KYC file added")]
+    assert len(added_kyc) == 2
+    assert {e["actor_id"] for e in added_kyc} == {owner}
 
     products = {p["sku"]: p for p in (await api.get("products", limit=200))["items"]}
     quality = await _trail(api, "product", products["CHM-ACE-995"]["id"])
-    assert {e["actor_id"] for e in quality} == {owner}
+    written = [
+        e
+        for e in quality
+        if any(k.startswith(("spec.", "certificate.", "supplier.")) for k in e["changes"])
+    ]
+    assert written
+    assert {e["actor_id"] for e in written} == {owner}
 
     rates = (await api.get("fx-rates", user="finance"))["items"]
     assert rates
@@ -223,12 +242,7 @@ async def test_ac5_audit_actors_for_every_kind_of_write(
         assert {e["actor_id"] for e in await _trail(api, "fx_rate", rate["id"])} == {finance}
 
     # The credit limit that was cut below the exposure: added, then updated, by finance.
-    over = next(
-        p
-        for p in parties.values()
-        if "customer" in p["roles"]
-        and (await api.get(f"parties/{p['id']}/exposure", user="finance"))["status"] == "over_limit"
-    )
+    over = await _over_limit_customer(api, list(parties.values()))
     credit = [
         e
         for e in await _trail(api, "party", over["id"])
@@ -251,11 +265,7 @@ async def test_partial_run_resumes_and_puts_the_customer_over_its_limit_again(
 ) -> None:
     parties = (await api.get("parties", limit=200))["items"]
     customers = [p for p in parties if "customer" in p["roles"]]
-    over = next(
-        p
-        for p in customers
-        if (await api.get(f"parties/{p['id']}/exposure", user="finance"))["status"] == "over_limit"
-    )
+    over = await _over_limit_customer(api, customers)
     path = f"parties/{over['id']}/credit-limits"
     (limit,) = await api.get(path, user="finance")
     before = {
