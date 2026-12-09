@@ -369,6 +369,7 @@ class AICreditOpsService:
                     "reason": body.reason,
                 },
             )
+            await db.refresh(entry)  # database-normalised amounts, as a replay reads them
             return OpsCreditEntryRead.model_validate(entry), True
 
     # ------------------------------------------------------------ reads
