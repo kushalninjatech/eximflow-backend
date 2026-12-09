@@ -22,6 +22,7 @@ from app.core.public_api import (
     public_spec,
     required_scope,
 )
+from tests.openapi_spec import openapi_spec
 
 ROOT = Path(__file__).resolve().parents[2]
 NEVER_PUBLIC_PREFIXES = (
@@ -43,9 +44,7 @@ NEVER_PUBLIC_PREFIXES = (
 
 @pytest.fixture(scope="module")
 def spec() -> dict[str, Any]:
-    from app.main import create_app
-
-    return create_app().openapi()
+    return openapi_spec()
 
 
 def _ops(spec: dict[str, Any]) -> dict[str, tuple[str, str, dict[str, Any]]]:

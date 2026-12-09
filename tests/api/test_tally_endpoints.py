@@ -27,6 +27,7 @@ from app.schemas.tally import (
     SyncItemRead,
     SyncLogPage,
 )
+from tests.openapi_spec import openapi_spec
 
 API = "/api/v1"
 TALLY = f"{API}/integrations/tally"
@@ -292,7 +293,7 @@ async def test_bridge_routes_refuse_without_a_well_formed_key(
 
 
 def test_bridge_routes_use_their_own_security_scheme(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     schemes = spec["components"]["securitySchemes"]
     assert "TallyBridgeKey" in schemes
     for path, ops in spec["paths"].items():
@@ -305,7 +306,7 @@ def test_bridge_routes_use_their_own_security_scheme(app: FastAPI) -> None:
 
 
 def test_tally_routes_carry_the_screen_tag(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     tally_paths = [p for p in spec["paths"] if "/tally" in p]
     assert len(tally_paths) == 12
     for path in tally_paths:

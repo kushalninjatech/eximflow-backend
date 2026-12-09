@@ -14,7 +14,6 @@ from pydantic import ValidationError
 
 from app.core.exceptions import UnprocessableError
 from app.core.rules_constants import FactStatus
-from app.main import create_app
 from app.models.export_controls import ExportLicence
 from app.services.export_controls import (
     ClassificationCreate,
@@ -30,6 +29,7 @@ from app.services.export_controls import (
 )
 from app.services.export_controls.classification_service import resolve_code
 from app.services.export_controls.licence_service import balance, licence_status, matches
+from tests.openapi_spec import openapi_spec
 from tests.services.export_controls.regimes import DEFAULT, ear, jp_etco, use_regimes
 
 TODAY = date(2026, 12, 3)
@@ -243,7 +243,7 @@ def test_a_statement_names_a_party_and_its_document() -> None:
 
 
 def test_the_routes_operation_ids_and_screens_match_the_contract() -> None:
-    spec = create_app().openapi()
+    spec = openapi_spec()
     paths = spec["paths"]
     classifications = paths["/api/v1/products/{product_id}/export-controls"]
     assert classifications["get"]["operationId"] == "list_product_export_controls"

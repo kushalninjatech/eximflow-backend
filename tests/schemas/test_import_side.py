@@ -28,6 +28,7 @@ from app.schemas.import_side import (
     PreAlertDocument,
     PreAlertRead,
 )
+from tests.openapi_spec import openapi_spec
 
 T0 = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 READS: list[type[BaseModel]] = [
@@ -413,7 +414,7 @@ def test_reads_carry_who_created_and_last_changed_the_record() -> None:
 
 
 def test_no_import_side_route_exists(app: FastAPI) -> None:
-    schema = app.openapi()
+    schema = openapi_spec()
     paths = list(schema["paths"])
     assert paths  # the app is built
     words = ("pre-alert", "pre_alert", "advance-filing", "advance_filing", "duty", "landed")

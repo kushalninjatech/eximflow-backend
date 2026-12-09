@@ -22,6 +22,7 @@ from app.api.deps import (
 from app.core.constants import Role
 from app.core.permissions import permissions_for
 from app.schemas.auth import CurrentUser
+from tests.openapi_spec import openapi_spec
 
 ID = uuid.uuid4()
 
@@ -128,7 +129,7 @@ async def test_request_bodies_are_strict(client: httpx.AsyncClient, stub: Stub) 
 
 
 def test_the_new_routes_carry_their_screens(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     expect = {
         ("post", "/api/v1/messages"): ["MSG-01"],
         ("get", "/api/v1/messages"): ["PTY-03j", "SHP-03l"],

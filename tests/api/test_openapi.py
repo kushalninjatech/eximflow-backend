@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from app.api.openapi import ERROR_DESCRIPTIONS
 from app.core.exceptions import PROBLEM_MEDIA_TYPE
 from app.schemas.problem import Problem
+from tests.openapi_spec import openapi_spec
 
 ROOT = Path(__file__).resolve().parents[2]
 OPERATION_ID = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
@@ -28,9 +29,7 @@ Operation = tuple[str, str, dict[str, Any]]
 
 @pytest.fixture(scope="module")
 def spec() -> dict[str, Any]:
-    from app.main import create_app
-
-    return create_app().openapi()
+    return openapi_spec()
 
 
 def operations(spec: dict[str, Any]) -> list[Operation]:
