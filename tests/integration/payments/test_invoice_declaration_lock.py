@@ -364,7 +364,9 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
     proforma = await invoice(
         client, ws, so["id"], draft=True, kind="proforma", shipment_id=ship["id"]
     )
-    commercial = await invoice(client, ws, so["id"], draft=True, shipment_id=ship["id"])
+    commercial = await invoice(
+        client, ws, so["id"], draft=True, shipment_id=ship["id"], amount="6000.00"
+    )
     await _sb(client, ws, ship["id"])
     assert proforma["kind"] == "proforma"
     assert (
@@ -374,7 +376,7 @@ async def test_ac4_cancelled_proforma_import_and_other_packs(
     assert (await _patch(client, ws, commercial, {"buyer_reference": "x"})).status_code == 409
 
     # An invoice with no shipment is never locked.
-    loose = await invoice(client, ws, so["id"], draft=True)
+    loose = await invoice(client, ws, so["id"], draft=True, amount="6000.00")
     assert loose["shipment_id"] is None
     assert (
         ok(await _patch(client, ws, loose, {"buyer_reference": "Loose"}))["buyer_reference"]
