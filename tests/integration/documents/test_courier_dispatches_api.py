@@ -438,7 +438,7 @@ async def test_ac5_concurrency_tenant_permissions(
     await ok(await client.post(URL, json=body(sid), headers=keyed), 201)
     assert (
         await client.post(URL, json=body(sid, awb="OTHER-1234"), headers=keyed)
-    ).status_code in (409, 422)
+    ).status_code == 409
 
     # Viewers read, never write.
     viewer = await ws.add_member(Role.VIEWER)

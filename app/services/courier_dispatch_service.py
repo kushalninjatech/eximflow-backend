@@ -297,31 +297,34 @@ class CourierDispatchService:
     @staticmethod
     def _apply_status(row: CourierDispatch, data: CourierDispatchUpdate) -> DispatchStatus | None:
         """Move the status and stamp the dates; the status that was moved to, or None."""
-        moved: DispatchStatus | None = None
-        if data.status is not None and data.status.value != row.status:
-            moved = data.status
-            row.status = moved.value
-            if moved is DispatchStatus.SENT:
-                row.sent_at = data.sent_at or clock.now()
-            else:
-                row.delivered_at = data.delivered_at or clock.now()
+        moved = data.status if data.status and data.status.value != row.status else None
+        status = moved.value if moved else row.status
+        sent_at, delivered_at = row.sent_at, row.delivered_at
+        if moved is DispatchStatus.SENT:
+            sent_at = data.sent_at or clock.now()
+        elif moved is not None:
+            delivered_at = data.delivered_at or clock.now()
         # Dates the move didn't use: only for a status that has them.
         if data.sent_at is not None and moved is not DispatchStatus.SENT:
-            if row.status == DispatchStatus.PREPARED.value:
+            if status == DispatchStatus.PREPARED.value:
                 raise _unprocessable(
                     "dispatch_dates_invalid", T["sent_at_not_allowed"], field="sent_at"
                 )
-            row.sent_at = data.sent_at
-        if data.delivered_at is not None and row.delivered_at != data.delivered_at:
-            if row.status not in _ENDED:
+            sent_at = data.sent_at
+        if data.delivered_at is not None and moved not in (
+            DispatchStatus.DELIVERED,
+            DispatchStatus.RETURNED,
+        ):
+            if status not in _ENDED:
                 raise _unprocessable(
                     "dispatch_dates_invalid", T["delivered_at_not_allowed"], field="delivered_at"
                 )
-            row.delivered_at = data.delivered_at
-        if row.sent_at and row.delivered_at and row.delivered_at < row.sent_at:
+            delivered_at = data.delivered_at
+        if sent_at and delivered_at and delivered_at < sent_at:
             raise _unprocessable(
                 "dispatch_dates_invalid", T["delivered_before_sent"], field="delivered_at"
             )
+        row.status, row.sent_at, row.delivered_at = status, sent_at, delivered_at
         return moved
 
     async def _fresh(self, row: CourierDispatch) -> CourierDispatchRead:

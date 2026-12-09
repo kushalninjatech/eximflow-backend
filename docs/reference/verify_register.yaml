@@ -4094,6 +4094,8 @@ items:
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
   # ------------------------------------------------------------------------- Courier tracking links (#300)
+
+  # --- #300 courier dispatches
   - id: COURIER-TRACKING-DHL
     country: global
     topic: DHL Express public tracking page URL
@@ -4101,7 +4103,7 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "DHL Express's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): DHL Express tracking page"}
   - id: COURIER-TRACKING-FEDEX
@@ -4111,7 +4113,7 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "FedEx's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): FedEx tracking page"}
   - id: COURIER-TRACKING-UPS
@@ -4121,7 +4123,7 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "UPS's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): UPS tracking page"}
   - id: COURIER-TRACKING-ARAMEX
@@ -4131,7 +4133,7 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "Aramex's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): Aramex tracking page"}
   - id: COURIER-TRACKING-TNT
@@ -4141,7 +4143,7 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "TNT's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): TNT tracking page"}
   - id: COURIER-TRACKING-BLUEDART
@@ -4151,9 +4153,12 @@ items:
     used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
     why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
     source: "Blue Dart's own public website tracking page: open it with a real AWB and copy the address and parameter names."
-    expert: customs broker
+    expert: engineer
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): Blue Dart tracking page"}
+  # --- end #300
+
+# Lines that talk about the convention itself, or a note settled elsewhere.
 
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}

@@ -255,6 +255,7 @@ def test_schemas_refuse_bad_input() -> None:
         {"contents": [{"label": "  ", "originals": 1}]},
         {"contents": [{"label": "X", "originals": -1}]},
         {"contents": [{"label": "X", "originals": 100}]},
+        {"contents": [{"label": "X", "originals": 0, "copies": 0}]},
         {"awb": "ab"},
         {"awb": "12 34;rm"},
         {"recipient_country": "DEU"},
@@ -333,6 +334,9 @@ async def test_dates_must_fit_the_status(rig: Rig) -> None:
             made.id, patch(status="sent", delivered_at=NOW), expected_version=1
         )
     assert exc.value.details["code"] == "dispatch_dates_invalid"
+    # A refused update leaves the row as it was.
+    assert (made_row := rig.store.rows[made.id]).status == "prepared"
+    assert (made_row.sent_at, made_row.delivered_at) == (None, None)
     sent = await rig.service.update(made.id, patch(status="sent", sent_at=NOW), expected_version=1)
     with pytest.raises(UnprocessableError) as exc:
         await rig.service.update(
@@ -341,6 +345,8 @@ async def test_dates_must_fit_the_status(rig: Rig) -> None:
             expected_version=sent.version,
         )
     assert exc.value.details["code"] == "dispatch_dates_invalid"
+    row = rig.store.rows[made.id]
+    assert (row.status, row.sent_at, row.delivered_at) == ("sent", NOW, None)
 
 
 async def test_update_fields_version_and_archive(rig: Rig) -> None:

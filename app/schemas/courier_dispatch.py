@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, model_validator
 
 from app.core.courier_constants import MAX_CONTENT_ROWS, MAX_COUNT, Courier, DispatchStatus
 from app.schemas.common import CountryCode, StrictModel
@@ -40,6 +40,12 @@ class DispatchContent(StrictModel):
     label: Label
     originals: Count = 1
     copies: Count = 0
+
+    @model_validator(mode="after")
+    def _something_is_sent(self) -> DispatchContent:
+        if self.originals + self.copies < 1:
+            raise ValueError("Send at least one original or one copy of each line.")
+        return self
 
 
 Contents = Annotated[list[DispatchContent], Field(min_length=1, max_length=MAX_CONTENT_ROWS)]
