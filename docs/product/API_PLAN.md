@@ -448,6 +448,7 @@ Rules added by this plan:
 | `GET /ops/v1/me` | Platform operators (EximFlow staff, #168, ADR 0269): the signed-in operator and how recent their second factor is; `/ops/v1` sits at the app root, tenant tokens and API keys get 403 `operator_only` | — | AI | main |
 | `GET /ops/v1/credits/requests` · `POST /ops/v1/workspaces/{id}/credit-requests/{id}/grant` · `…/decline` | Operators: the AI credits top-up queue across workspaces; grant with an amount or decline with a note (ADR 0702) | — | V1 | main |
 | `GET/POST /ops/v1/workspaces/{id}/credits` · `GET /ops/v1/credits/rates` | Operators: a workspace's credit account and ledger, add or deduct credits with a reason, the rate card | — | V1 | main |
+| `GET /ops/v1/insights/workspaces` · `GET /ops/v1/insights/workspaces/{id}` · `POST /ops/v1/insights/refresh` | Operators: daily insights per workspace (activity, adoption funnel, feature and AI usage, credits, internal cost), aggregates only, never customer content (ADR 0703) | — | V1 | main |
 
 ---
 
