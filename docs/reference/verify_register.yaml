@@ -69,7 +69,7 @@ items:
     assumed: The ARN of a Letter of Undertaking is kept as typed; its inner structure (state + date + serial) isn't checked.
     used_in: Company registrations (LUT), export invoices without IGST.
     why: Only format checks today; a stricter check could catch typos on invoices.
-    source: GST portal ARN format (CBIC / GSTN advisory).
+    source: "CGST Rules r.96A(1) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-09: the LUT is furnished in FORM GST RFD-11 before export; the rule neither confirms nor contradicts the ARN's structure, which the GST portal (GSTN) assigns."
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/registrations.py, text: "the ARN's inner structure"}
@@ -80,7 +80,7 @@ items:
     assumed: TDS/TCS (on TAN), UIN, NRTP and OIDAR registrations (entity codes 96/99) are not accepted as GSTINs.
     used_in: Party and company tax ids.
     why: Parties with these registrations can't be recorded with their GSTIN.
-    source: GSTN GSTIN structure (CBIC GST registration rules).
+    source: "CGST Rules r.10(1) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter3/rule10_v1.00.html), r.12 and r.17 (same path, rule12_v1.00 and rule17_v1.00), read 2026-12-09: a GSTIN is two characters of State code, ten of the PAN or the TAN, two of entity code and one checksum; TDS/TCS (r.12) and UIN (r.17) holders get REG-06 certificates. Confirms the 15-character shape; the entity codes of special registrations are not in the rules (GSTN)."
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/tax_ids.py, text: "special registrations (TDS/TCS on TAN"}
@@ -90,7 +90,7 @@ items:
     assumed: Trade records are kept 8 years after a workspace is deleted (CGST Act s.36 / r.56 and Companies Act s.128(5)).
     used_in: Tenant deletion (ADR 0068), retention of invoices, shipping bills and bank records.
     why: Deleting too early breaks a legal duty; keeping too long breaks data-protection promises.
-    source: CGST Act 2017 s.36, CGST Rules r.56, Companies Act 2013 s.128(5).
+    source: "CGST Act 2017 s.36 (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter8/section36_v1.00.html) and CGST Rules r.56 (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter7/rule56_v1.00.html), read 2026-12-09: confirm 72 months from the annual-return due date (verified on GST_RECORDS); Companies Act 2013 s.128(5) (8 years) still to read for BOOKS_OF_ACCOUNT and DRAWBACK."
     expert: lawyer
     anchors:
       - {path: app/packs/in_/pack.py, text: "legal review. CGST Act s.36"}
@@ -280,10 +280,10 @@ items:
   - id: IN-INVOICE-SERIAL
     country: IN
     topic: Tax invoice serial number
-    assumed: A tax invoice serial number is at most 16 characters.
+    assumed: A tax invoice serial number is at most 16 characters, in one or multiple series, of letters, digits, hyphen or dash and slash only, unique for a financial year (EximFlow numbers are unique per workspace for all time).
     used_in: Invoice numbering rules (invoice-tax, ADR 0231).
     why: A series that breaks the rule makes the tax invoice non-compliant.
-    source: CGST Rules r.46(b) (CBIC).
+    source: "CGST Rules r.46(b) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html), read 2026-12-09: confirms \"a consecutive serial number not exceeding sixteen characters, in one or multiple series, containing alphabets or numerals or special characters- hyphen or dash and slash ... unique for a financial year\"."
     expert: tax adviser
     anchors:
       - {data: "pack:IN:numbering:CI"}
@@ -1680,7 +1680,7 @@ items:
     assumed: Export documents print "SUPPLY MEANT FOR EXPORT ... UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX (LUT ARN ...)" with a live LUT, else "... ON PAYMENT OF INTEGRATED TAX"; quoting the LUT ARN is assumed required.
     used_in: India pack document declarations on invoices and packing lists (ADR 0124); G1 invoice-tax reuses the legend (GLOBAL_PLAN §5.3 cites the verified rule text).
     why: A wrong endorsement can cost the zero-rating or the IGST refund on the export.
-    source: CGST Rules, rule 46 (current text, CBIC); a GST practitioner.
+    source: "Notification 17/2017-Central Tax (https://gstcouncil.gov.in/sites/default/files/2024-04/notfctn-17-central-tax-english.pdf) and CGST Rules r.46 as in force (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html), read 2026-12-09: confirm both endorsements verbatim; the rule 46 text does not require quoting the LUT ARN, so the (LUT ARN ...) suffix is ours. A GST practitioner signs off."
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/documents.py, text: "the current text of CGST rule 46"}
@@ -3778,6 +3778,18 @@ items:
       - {path: docs/adr/0418-*.md, text: "the remaining shape questions"}
       - {path: docs/adr/0418-*.md, text: "with a live account"}
   # --- end #332
+  # --- #346 IN GST invoicing
+  - id: IN-EINVOICE-30-DAY
+    country: IN
+    topic: IRP 30-day reporting limit for e-invoices
+    assumed: From 1 April 2025, taxpayers with AATO of ₹10 crore or more cannot report an invoice to the IRP more than 30 days after its date; the IRN row carries no deadline because the limit does not bind ₹5-10 crore taxpayers.
+    used_in: India e-invoice scheme (IRN) shown on the country pack and on export invoices.
+    why: A late report is refused by the IRP, so the invoice has no IRN and is not a valid tax invoice.
+    source: GSTN advisory on the time limit for reporting e-invoices on the IRP (gst.gov.in news and updates; refused automated reads on 2026-12-09).
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/facts.py, text: "the IRP 30-day reporting limit"}
+  # --- end #346
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

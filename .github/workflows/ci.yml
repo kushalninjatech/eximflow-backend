@@ -36,7 +36,8 @@ jobs:
           path: openapi.json
 
   # The full suite (~17k tests, unit + integration via testcontainers) in parallel shards: one
-  # runner takes ~3 h. Shards split by test file (tests/conftest.py, PYTEST_SHARD_*).
+  # runner takes ~3 h. Shards pack whole test files by measured duration
+  # (tests/sharding.py + tests/shard_durations.json, refreshed by test-durations.yml; PYTEST_SHARD_*).
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40
