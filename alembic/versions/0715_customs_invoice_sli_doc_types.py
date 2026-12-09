@@ -1,7 +1,7 @@
 """customs invoice and shipper's letter of instruction: the CUSTOMS_INV and SLI document types
 
 Revision ID: 0715
-Revises: 0700
+Revises: 0736
 Create Date: 2026-12-09
 
 ADR 0710. `CUSTOMS_INV` (the invoice form destination customs ask for) and `SLI` (the shipper's
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0715"
-down_revision: str | None = "0700"
+down_revision: str | None = "0736"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
