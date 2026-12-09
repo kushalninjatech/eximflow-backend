@@ -1,7 +1,7 @@
 """Platform operators and the regulatory-watch base: global tables and the platform workspace
 
 Revision ID: 0615
-Revises: 0612
+Revises: 0613
 Create Date: 2026-12-09
 
 Written by hand (#168, ADR 0269, ADR 0210 §10).
@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import APP_ROLE, global_table_sql
 
 revision: str = "0615"
-down_revision: str | None = "0612"
+down_revision: str | None = "0613"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
