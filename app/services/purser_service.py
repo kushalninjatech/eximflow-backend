@@ -41,7 +41,12 @@ from app.clients.stream.base import StreamMessage
 from app.core import clock, copy
 from app.core.ai_features import AIFeature
 from app.core.constants import ActorType
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.purser_constants import (
@@ -68,6 +73,7 @@ from app.schemas.purser import (
 )
 from app.services import ai_usage_emitters as emit
 from app.services.ai_feature_service import AIFeatureGate
+from app.services.ai_settings_service import purser_allowed
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
 from app.services.memory_index import MemoryIndex
@@ -188,6 +194,7 @@ class PurserService:
         if body.skill is not None:
             await self._require_skills(human_ctx(user))
         async with self._scope(human_ctx(user)) as r:
+            await self._require_role(r, user)
             skill_id: uuid.UUID | None = None
             if body.skill is not None:
                 skill = await r.skills.by_name(body.skill)
@@ -393,6 +400,7 @@ class PurserService:
     ) -> _Prepared:
         async with self._scope(ctx) as r:
             conversation = await self._own(r, user, conversation_id, lock=True)
+            await self._require_role(r, user)
             if conversation.status == ConversationStatus.ARCHIVED.value:
                 raise ConflictError(
                     copy.PURSER["conversation_archived"],
@@ -549,6 +557,14 @@ class PurserService:
             return _message_read(message)
 
     # ================================================================ helpers
+
+    async def _require_role(self, r: PurserStoreRepositories, user: CurrentUser) -> None:
+        """#655: the workspace may restrict Purser to some roles (`purser_roles`)."""
+        if not purser_allowed(await r.ai_settings.current(), user):
+            raise PermissionDeniedError(
+                copy.PURSER["not_enabled_for_role"],
+                details={"code": "purser_not_enabled_for_role"},
+            )
 
     async def _own(
         self,

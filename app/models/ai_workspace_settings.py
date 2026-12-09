@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Index, Numeric, String, text
+from sqlalchemy import ARRAY, CheckConstraint, Index, Numeric, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.autonomy_gates import (
@@ -60,3 +60,9 @@ class AIWorkspaceSettings(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Vers
         server_default=text(str(DEFAULT_DESK_CASE_BUDGET_USD)),
     )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # #655: fixed roles that may use Purser. NULL = every member (the default).
+    purser_roles: Mapped[list[str] | None] = mapped_column(ARRAY(String(32)), default=None)
+    # Custom roles switched on; used only while `purser_roles` is not NULL.
+    purser_custom_role_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid()), default=list, server_default=text("'{}'")
+    )

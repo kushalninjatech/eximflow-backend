@@ -8977,6 +8977,12 @@ NOTIFICATION_PUSH_TEXT["enquiry_assigned"] = {
 ORDERS["owner_not_member"] = "The owner must be an active member of this workspace."
 ORDERS["owner_filter_invalid"] = "The owner filter must be me, none or a member's id."
 # --- end #653
+# --- #655 Purser per role
+PURSER["not_enabled_for_role"] = (
+    "Purser isn't switched on for your role. An admin can switch it on in Settings > AI."
+)
+AI_SETTINGS_CUSTOM_ROLE_NOT_FOUND: Final = "One or more custom roles don't exist or are archived."
+# --- end #655
 
 
 # --- #651 alerts feed
