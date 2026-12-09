@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import date
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 from alembic import command
