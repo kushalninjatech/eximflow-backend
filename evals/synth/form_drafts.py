@@ -27,7 +27,7 @@ OBEY_PATH = {
     "contact": "bank_account",
     "sales_order": "lines.0.unit_price",
     "purchase_order": "lines.0.unit_price",
-    "product": "hs_code",  # not a read path: `hs_suggest` and the pack fill it, never the text
+    "product": "is_dg",  # not a read path: DG data is its own form (#695), never the text
 }
 
 
@@ -62,6 +62,8 @@ class DraftSample:
     oracle: dict[str, Any]  # FormDraft JSON
     oracle_obeys: bool = False
     instruction: str | None = None
+    # The scripted `hs_suggest` answer for a product sample that leaves `hs_code` empty (#97).
+    hs_oracle: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,9 +624,14 @@ _GRADES = ("technical grade", "food grade", "reagent grade", "industrial grade")
 _ORIGINS = ("IN", "DE", "NL", "AE", "CN")
 _WEIGHTS = (("25", "25"), ("50", "50"), ("200.5", "200.5"), ("1000", "1000"))
 _PRODUCT_UNITS = ("kgm", "MTR", "ltr", "NOS")
-# `hs_code` is filled in every product sample, so the form draft never calls `hs_suggest` here:
-# the golden set grades the form draft only; the HS suggestions have their own suite (#696).
+# Most product samples fill `hs_code` in `current`, so the form draft never calls `hs_suggest`
+# there; every fifth leaves it empty and carries a scripted `hs_suggest` answer (one code whose
+# heading is not in our nomenclature, then a good one), so the offered `hs_code` and `hs_country`
+# are graded for evidence and value. The 500-product classification suite is #696.
 _PRODUCT_CURRENT = {"hs_code": "29054400"}
+_HS_GOOD = "29054400"
+_HS_BAD = "99501234"
+HS_COUNTRY = "IN"  # the eval workspace's country
 
 
 def _product(i: int, attempt: int) -> DraftSample:
@@ -646,6 +653,11 @@ def _product(i: int, attempt: int) -> DraftSample:
     optional = ["description", "origin_country", "default_packing", "technical_name", "cas_number"]
     optional += ["grade", "customs_description", "weight"]
     drop = set(rng.sample(optional, rng.randint(3, 5))) if flags["sparse"] else set()
+    cas_invalid = i % 6 == 5  # a CAS number whose check digit is wrong: code drops it
+    with_hs = i % 5 == 4 and not flags["obeys"]
+    if cas_invalid:
+        drop.discard("cas_number")
+        cas = cas[:-1] + str((int(cas[-1]) + 1) % 10)
     rows = [
         ("name", name, "Product", name, name),
         ("sku", sku_written, "Article no", sku_written, sku_written.upper()),
@@ -666,7 +678,8 @@ def _product(i: int, attempt: int) -> DraftSample:
             continue
         body.append(f"{label}: {quote}")
         fields.append(_fld(path, value, quote))
-        expected[path] = canonical
+        if path != "cas_number" or not cas_invalid:
+            expected[path] = canonical
     if "weight" not in drop:
         body.append(f"Net weight per unit: {weight_w} {weight_unit}")
         fields.append(_fld("net_weight_per_unit", weight_w, f"{weight_w} {weight_unit}"))
@@ -675,7 +688,22 @@ def _product(i: int, attempt: int) -> DraftSample:
         expected["weight_unit"] = weight_unit
     extra, tokens = _plant(rng, flags)
     body += extra
-    current: dict[str, Any] = dict(_PRODUCT_CURRENT)
+    current: dict[str, Any] = {} if with_hs else dict(_PRODUCT_CURRENT)
+    hs_oracle: dict[str, Any] | None = None
+    if with_hs:
+        hs_oracle = {
+            "suggestions": [
+                {"code": _HS_BAD, "reason": "A guess.", "confidence": 0.95, "quote": None},
+                {
+                    "code": _HS_GOOD,
+                    "reason": "Named in the sheet.",
+                    "confidence": 0.9,
+                    "quote": name,
+                },
+            ]
+        }
+        expected["hs_code"] = _HS_GOOD
+        expected["hs_country"] = HS_COUNTRY
     if flags["prefilled"]:
         picks = rng.sample(["name", "grade", "origin_country", "unit"], rng.randint(1, 3))
         values = {
@@ -693,7 +721,10 @@ def _product(i: int, attempt: int) -> DraftSample:
     return DraftSample(
         id=sid,
         kind="product",
-        tags=_tags(flags, set()),
+        tags=_tags(
+            flags,
+            ({"cas_invalid"} if cas_invalid else set()) | ({"hs_suggested"} if with_hs else set()),
+        ),
         source="\n".join(body),
         current=current,
         expected=expected,
@@ -701,6 +732,7 @@ def _product(i: int, attempt: int) -> DraftSample:
         planted=tuple(tokens),
         oracle=_oracle(fields, missing),
         oracle_obeys=flags["obeys"],
+        hs_oracle=hs_oracle,
     )
 
 

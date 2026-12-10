@@ -39,7 +39,12 @@ def test_every_required_tag_is_covered() -> None:
         "party": {"tax_id_invalid"},
         "contact": {"formatted_phone"},
     }
-    extra = {**extra, "sales_order": set(), "purchase_order": set(), "product": set()}
+    extra = {
+        **extra,
+        "sales_order": set(),
+        "purchase_order": set(),
+        "product": {"cas_invalid", "hs_suggested"},
+    }
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:

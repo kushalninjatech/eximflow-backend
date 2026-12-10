@@ -84,6 +84,7 @@ def get_ai_draft_service(
         vision_reader=FormDraftVisionReader(router),
         ocr_languages=get_settings().ocr_languages,
         hs_reader=HsSuggestReader(router),
+        hs_suggest_enabled=get_settings().ai_hs_suggest_enabled,
     )
 
 

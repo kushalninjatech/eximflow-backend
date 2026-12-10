@@ -177,8 +177,9 @@ class _HsRun:
     `state` is `ok`, `unavailable` (deferred, failed, no reader) or `no_text` (the draft kept no
     product name or description to ask about). A suggestion's evidence is its verified quote."""
 
-    state: Literal["ok", "unavailable", "no_text"]
+    state: Literal["ok", "unavailable", "no_text", "disabled", "bad_country"]
     country: str
+    vision: bool = False  # read from a scan by the vision model: confidence is capped
     suggestions: list[tuple[HsSuggestion, Evidence | None]] = field(default_factory=list)
     fact_paths: frozenset[str] = frozenset()
 
@@ -279,6 +280,7 @@ class AIDraftService:
         vision_reader: FormDraftVisionReader | None = None,
         ocr_languages: str = "eng",
         hs_reader: HsSuggestReader | None = None,
+        hs_suggest_enabled: bool = False,
     ) -> None:
         self._ctx = ctx
         self._sessions = sessions
@@ -293,6 +295,7 @@ class AIDraftService:
         self._vision_reader = vision_reader
         self._ocr_languages = ocr_languages
         self._hs_reader = hs_reader
+        self._hs_enabled = hs_suggest_enabled
 
     def _access(self, s: DbSession) -> SubjectAccess:
         return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
@@ -1065,8 +1068,14 @@ class AIDraftService:
         search, so a quote is not used as evidence there."""
         if checks.is_filled(current, "hs_code"):
             return None
+        vision = mode == "vision"
+        if not self._hs_enabled:  # AI_HS_SUGGEST_ENABLED (#97): never calls the model
+            return _HsRun("disabled", "", vision=vision)
         raw = checks.lookup(current, "hs_country")
-        if isinstance(raw, str) and _COUNTRY_CODE.match(raw.strip()):
+        if checks.is_filled(current, "hs_country"):
+            # The person's own tariff country: never replaced by a guess.
+            if not isinstance(raw, str) or not _COUNTRY_CODE.match(raw.strip()):
+                return _HsRun("bad_country", "", vision=vision)
             country = raw.strip().upper()
         else:
             country = (loaded.country or "").upper()
@@ -1083,10 +1092,10 @@ class AIDraftService:
         facts = {o.path: o.value for o in kept if o.path in _HS_FACT_PATHS}
         fact_paths = frozenset(facts)
         if not country or not any(p in facts for p in _HS_TEXT_PATHS):
-            return _HsRun("no_text", country, fact_paths=fact_paths)
+            return _HsRun("no_text", country, vision=vision, fact_paths=fact_paths)
         reader = self._hs_reader
         if reader is None:  # pragma: no cover - wired in deps
-            return _HsRun("unavailable", country, fact_paths=fact_paths)
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
         try:
             result = await reader.suggest(
                 self._ctx,
@@ -1096,12 +1105,12 @@ class AIDraftService:
             )
         except AppError:
             log.warning("hs_suggest_unavailable")
-            return _HsRun("unavailable", country, fact_paths=fact_paths)
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
         if result.status is AIRunStatus.DEFERRED or not result.ok or result.output is None:
-            return _HsRun("unavailable", country, fact_paths=fact_paths)
-        run = _HsRun("ok", country, fact_paths=fact_paths)
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
+        run = _HsRun("ok", country, vision=vision, fact_paths=fact_paths)
         for suggestion in result.output.suggestions:
-            if suggestion.quote is None or mode == "vision":
+            if suggestion.quote is None or vision:
                 run.suggestions.append((suggestion, None))
                 continue
             found = next(
@@ -1140,8 +1149,10 @@ class AIDraftService:
         run = loaded.hs
         if run is None or checks.is_filled(current, "hs_code"):
             return []
-        if run.state == "no_text":
+        if run.state in ("no_text", "disabled"):
             return [Gap("hs_code", "not_stated")]
+        if run.state == "bad_country":
+            return [Gap("hs_code", "invalid_value")]
         if run.state == "unavailable":
             return [Gap("hs_code", "hs_suggest_unavailable")]
         pack = get_pack(run.country)
@@ -1167,6 +1178,8 @@ class AIDraftService:
         if not evidence:  # pragma: no cover - a text path is always kept to get here
             return [Gap("hs_code", "not_stated")]
         code, best, _ = kept[0]
+        # A scan read by the vision model is unverified: the same cap as its other fields.
+        cap = (checks.VISION_CONFIDENCE_CAP,) if run.vision else ()
         reasoning = best.reason
         if len(kept) > 1:
             also = ", ".join(format_hs_code(c) for c, _, _ in kept[1:])
@@ -1175,7 +1188,7 @@ class AIDraftService:
         offers["hs_code"] = Offer(
             "hs_code",
             code,
-            round(min(best.confidence, HS_MAX_CONFIDENCE), 4),
+            round(min(best.confidence, HS_MAX_CONFIDENCE, *cap), 4),
             evidence,
             reasoning=reasoning,
             display=f"{format_hs_code(code)} \u2014 {description}",

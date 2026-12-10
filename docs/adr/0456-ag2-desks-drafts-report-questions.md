@@ -473,9 +473,16 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
 20. **Log and meter** cover the form draft; the `hs_suggest` run is its own `ai_runs` row (router).
     New missing reasons (append-only): `no_valid_hs_code`, `hs_suggest_unavailable`.
 21. **Golden set.** 50 `product` samples (`FD-P-1NN`, continuing the party's `FD-P-NNN` so the
-    scripted model's id pattern finds them), gated; every sample has `hs_code` filled in
-    `current`, so the form draft never calls `hs_suggest` there. The HS suggestions are graded by
-    their own suite (#696). `OBEY_PATH["product"]` is `hs_code`.
+    scripted model's id pattern finds them), gated. Four in five fill `hs_code` in `current`; every
+    fifth leaves it empty and carries a scripted `hs_suggest` answer (a code with an unknown
+    heading, then a good one), so the offered `hs_code` and `hs_country` are graded for value and
+    evidence (the workspace is a `tenant` record). Samples with an invalid CAS check digit are
+    tagged `cas_invalid`. `OBEY_PATH["product"]` is `is_dg`, a path the kind never reads.
+22. **Switch `AI_HS_SUGGEST_ENABLED` (default off).** Off, the draft never calls `hs_suggest` and
+    `hs_code` is a plain `not_stated` gap. #696's eval gate turns it on. A filled `hs_country`
+    that is not two letters is never replaced by the workspace's: `hs_suggest` is skipped and
+    `hs_code` is `invalid_value`. A scan read by vision caps the `hs_code` confidence at 0.6
+    (`checks.VISION_CONFIDENCE_CAP`).
 
 ## Questions answered as reports
 

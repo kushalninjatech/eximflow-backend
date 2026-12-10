@@ -177,6 +177,10 @@ class Settings(BaseSettings):
     onboarding_max_files_per_batch: int = Field(default=200, ge=1)
     onboarding_max_files_per_request: int = Field(default=20, ge=1)
     # --- end #663
+    # --- #97 HS code suggestions in "Draft with AI" (product kind): off until #696's eval gate
+    # passes; off, the draft never calls `hs_suggest` and `hs_code` is a plain gap.
+    ai_hs_suggest_enabled: bool = False
+    # --- end #97
     # --- #179 compliance assistance (ADR 0080 amendment): suggestions only, a person decides.
     ai_compliance_assist_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and

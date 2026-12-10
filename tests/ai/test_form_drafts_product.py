@@ -119,6 +119,7 @@ async def run(
     headings: dict[str, str] | None = None,
     lines: dict[str, str] | None = None,
     vision: bool = False,
+    enabled: bool = True,
 ) -> Result:
     spec = KINDS[DraftKind.PRODUCT]
     hs = hs if hs is not None else FakeHs()
@@ -135,6 +136,7 @@ async def run(
     svc = AIDraftService.__new__(AIDraftService)
     svc._ctx = cast(Any, SimpleNamespace(tenant_id=TENANT))
     svc._hs_reader = cast(HsSuggestReader, hs)
+    svc._hs_enabled = enabled
     svc._hs_reference = reference  # type: ignore[method-assign]
     blocks = [] if vision else [block(text)]
     reading = checks.read(
@@ -282,6 +284,10 @@ async def test_hs_quote_must_be_in_the_source() -> None:
     r = await run(hs=FakeHs([sug("29054400", 0.6, "anything")]), vision=True)
     assert r.by["hs_code"].value == "29054400"
     assert "anything" not in {e.quote for e in r.by["hs_code"].evidence}
+    # ... and a scan is unverified: the vision cap (0.6) applies, below the 0.7 cap.
+    assert r.by["hs_code"].confidence == checks.VISION_CONFIDENCE_CAP
+    r = await run(hs=FakeHs([sug("29054400", 0.4)]), vision=True)
+    assert r.by["hs_code"].confidence == 0.4
 
 
 async def test_the_model_sees_only_the_kept_facts_in_a_data_block() -> None:
@@ -385,3 +391,26 @@ def test_hs_input_is_one_data_block() -> None:
     data = suggest_input({"name": "Sorbitol", "grade": "food"}, "IN")
     assert data.context == {"tariff_country": "IN"}
     assert [i.text for i in data.items] == ["name: Sorbitol\ngrade: food"]  # type: ignore[union-attr]
+
+
+async def test_a_filled_hs_country_that_is_not_two_letters_is_not_replaced() -> None:
+    hs = FakeHs([sug("29054400")])
+    r = await run(hs=hs, current={"hs_country": "India"})
+    assert hs.inputs == []  # no call: the person's value is never swapped for the workspace's
+    assert "hs_code" not in r.by
+    assert "hs_country" not in r.by
+    assert r.missing["hs_code"] == "invalid_value"
+    assert r.by["name"].value == "Sorbitol solution 70%"
+
+
+async def test_hs_suggest_switch_off_never_calls_the_model() -> None:
+    hs = FakeHs([sug("29054400")])
+    r = await run(hs=hs, enabled=False)
+    assert hs.inputs == []
+    assert "hs_code" not in r.by
+    assert "hs_country" not in r.by
+    assert r.missing["hs_code"] == "not_stated"  # a plain gap
+    assert r.by["name"].value == "Sorbitol solution 70%"
+    # A filled code is not a gap either way.
+    r = await run(hs=hs, enabled=False, current={"hs_code": "29054400"})
+    assert "hs_code" not in r.missing
