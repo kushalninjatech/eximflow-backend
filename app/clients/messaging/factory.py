@@ -83,7 +83,9 @@ def build_action_senders(
     senders: dict[str, ChannelSender] = {}
     mailer = build_mailer(settings)
     if mailer is not None:
-        senders[NOTIFICATION_EMAIL_KIND] = NotificationEmailSender(mailer)
+        from app.clients.storage.factory import get_storage
+
+        senders[NOTIFICATION_EMAIL_KIND] = NotificationEmailSender(mailer, storage=get_storage)
         # --- #55 support requests: the support inbox only, never an address from a request.
         senders[SUPPORT_EMAIL_KIND] = SupportEmailSender(mailer, settings.support_inbox_address)
         # --- end #55

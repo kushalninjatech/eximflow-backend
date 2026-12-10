@@ -32,6 +32,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
+from app.models.master_list import MasterListEntry
 from app.models.product import Product
 from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.models.reference import TariffLine, Unit
@@ -70,7 +71,14 @@ from app.services.packing_math import (
     resolve_weights,
     volume_cbm,
 )
-from app.services.product_units import UnitConverter, UnitFacts, check_conversions, fixed_ratio
+from app.services.product_units import (
+    UnitConverter,
+    UnitFacts,
+    check_conversions,
+    chosen_custom_units,
+    fixed_ratio,
+    with_custom_units,
+)
 from app.services.record_support import ensure_can_see_archived, ensure_no_dependents, jsonable
 from app.services.subject_access import ensure_not_archived
 from app.validators.hs import format_hs_code
@@ -365,7 +373,17 @@ class ProductCatalogService:
     async def get_units(self, product_id: uuid.UUID) -> ProductUnitsRead:
         product = await self._product(product_id)
         rows = await self._r.units.for_product(product_id)
-        return self._units_read(product, rows, await self._r.reference.units())
+        return self._units_read(
+            product, rows, await self._r.reference.units(), await self._r.reference.custom_units()
+        )
+
+    async def _facts(self, *, live_only: bool = False) -> dict[str, UnitFacts]:
+        """Standard units plus the workspace's own (#47); `live_only` drops archived custom ones."""
+        return with_custom_units(
+            unit_facts(await self._r.reference.units()),
+            await self._r.reference.custom_units(),
+            live_only=live_only,
+        )
 
     async def put_units(
         self, product_id: uuid.UUID, data: ProductUnitsWrite, *, expected_version: int
@@ -374,9 +392,18 @@ class ProductCatalogService:
         product = await self._product(product_id, lock=True, write=True)
         ensure_version(expected_version, product.version)
         reference = await self._r.reference.units()
-        facts = unit_facts(reference)
+        custom = await self._r.reference.custom_units()
+        standard = unit_facts(reference)
+        facts = with_custom_units(standard, custom)
+        packings = await self._r.packings.for_product(product_id)
+        # A unit the product already uses stays valid when archived; only new codes must be live.
+        in_use = {r.unit for r in await self._r.units.for_product(product_id)} | {
+            p.quantity_unit for p in packings
+        }
         conversions, issues = check_conversions(
-            product.unit, [(c.unit, c.factor) for c in data.conversions], facts
+            product.unit,
+            [(c.unit, c.factor) for c in data.conversions],
+            with_custom_units(standard, custom, live_only=True, keep=in_use),
         )
         if issues:
             raise UnprocessableError(
@@ -399,11 +426,7 @@ class ProductCatalogService:
                 },
             )
         converter = UnitConverter(product.unit, conversions, facts)
-        stranded = [
-            p
-            for p in await self._r.packings.for_product(product_id)
-            if converter.factor(p.quantity_unit) is None
-        ]
+        stranded = [p for p in packings if converter.factor(p.quantity_unit) is None]
         if stranded:
             raise ConflictError(
                 copy.PRODUCT_CATALOG["unit_in_use"].format(
@@ -439,13 +462,24 @@ class ProductCatalogService:
                 event="product.units_set",
                 payload={"units": sorted(after)},
             )
-        return self._units_read(product, await self._r.units.for_product(product_id), reference)
+        return self._units_read(
+            product, await self._r.units.for_product(product_id), reference, custom
+        )
 
     def _units_read(
-        self, product: Product, rows: Sequence[ProductUnit], reference: Sequence[Unit]
+        self,
+        product: Product,
+        rows: Sequence[ProductUnit],
+        reference: Sequence[Unit],
+        custom: Sequence[MasterListEntry] = (),
     ) -> ProductUnitsRead:
         by_code = {u.code: u for u in reference}
-        facts = unit_facts(reference)
+        standard = unit_facts(reference)
+        facts = with_custom_units(standard, custom)
+        names = {
+            code: (row.name, row.unit_kind or "")
+            for code, row in chosen_custom_units(standard, custom).items()
+        }
         base = by_code.get(product.unit)
         return ProductUnitsRead(
             product_id=product.id,
@@ -454,8 +488,12 @@ class ProductCatalogService:
             conversions=[
                 UnitConversionRead(
                     unit=r.unit,
-                    name=by_code[r.unit].name if r.unit in by_code else r.unit,
-                    kind=by_code[r.unit].kind if r.unit in by_code else "",
+                    name=by_code[r.unit].name
+                    if r.unit in by_code
+                    else names.get(r.unit, (r.unit,))[0],
+                    kind=by_code[r.unit].kind
+                    if r.unit in by_code
+                    else names.get(r.unit, ("", ""))[1],
                     factor=r.factor,
                     fixed=fixed_ratio(facts.get(r.unit), facts.get(product.unit)) is not None,
                 )
@@ -466,7 +504,7 @@ class ProductCatalogService:
 
     async def converter(self, product: Product) -> UnitConverter:
         rows = await self._r.units.for_product(product.id)
-        return converter_for(product, rows, unit_facts(await self._r.reference.units()))
+        return converter_for(product, rows, await self._facts())
 
     # ---------------------------------------------------------------- packings
 
@@ -668,8 +706,8 @@ class ProductCatalogService:
         v: dict[str, Any] = {k: values.get(k) for k in _PACKING_FIELDS}
         if derived_from is not None and sent is not None:
             v = _rederive(v, derived_from, sent)
-        reference = await self._r.reference.units()
-        facts = unit_facts(reference)
+        standard = unit_facts(await self._r.reference.units())
+        facts = await self._facts()
         codes = [c for c in (v["package_type"], v["inner_package_type"]) if c]
         known = await self._r.reference.package_types(codes)
         for code in codes:
@@ -686,7 +724,7 @@ class ProductCatalogService:
         weights = [v["net_weight"], v["tare_weight"], v["gross_weight"]]
         if any(w is not None for w in weights):
             v["weight_unit"] = v["weight_unit"] or DEFAULT_WEIGHT_UNIT
-            if getattr(facts.get(v["weight_unit"]), "kind", None) != "weight":
+            if getattr(standard.get(v["weight_unit"]), "kind", None) != "weight":
                 _refuse("weight_unit_invalid", unit=v["weight_unit"])
             try:
                 w = resolve_weights(v["net_weight"], v["tare_weight"], v["gross_weight"])
@@ -705,7 +743,7 @@ class ProductCatalogService:
                     details={"code": "dimensions_incomplete"},
                 )
             v["dimension_unit"] = v["dimension_unit"] or DEFAULT_DIMENSION_UNIT
-            unit = facts.get(v["dimension_unit"])
+            unit = standard.get(v["dimension_unit"])
             if unit is None or unit.kind != "length" or unit.factor_to_base is None:
                 _refuse("dimension_unit_invalid", unit=v["dimension_unit"])
             try:

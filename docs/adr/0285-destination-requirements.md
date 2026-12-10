@@ -127,3 +127,13 @@ the facts behind them are still to be checked with a broker or the authority.
   move is refused with its reason when tried.
 - The pattern heuristic can refuse a safe pattern (`([0-9]{2,4})+`); authors write the bounded
   form instead.
+
+## Amendment (#732, 2026-12-11)
+
+§3 said a preview without a date sees every rule. It now reads: a preview without a date sees the
+rules in force today in the workspace's time zone (`RulePackService.preview` resolves a missing
+`on_date` with `tenant_today`, and the response echoes the date it used). The engine called
+directly with no date (`required_documents(facts, packs)`) still sees every rule. The sales-order,
+import purchase-order, requirement-analysis and missing-document follow-up callers pass their
+planned date (latest ship date, cargo ready date, delivery window start, ETD); when a record has
+none, the preview falls back to today.

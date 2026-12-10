@@ -29,3 +29,14 @@ has no UN/LOCODE. SET-10 lets a workspace add its own on top.
    event (`master_list.created|updated|archived|restored`).
 5. **Archive** always succeeds for now; 409 `in_use` arrives with the wave-2 ticket that makes
    the entries resolve in unit, package and place lookups.
+
+## Amendment (#47, 2026-12-11): unit codes are at most 8 characters
+
+Decision 2 is narrowed for **units only**: a custom unit code is at most 8 characters
+(`^[A-Z0-9][A-Z0-9_-]{1,7}$`), because every record column a unit code is written to is
+`String(8)` or wider. A longer `code` on `POST`/`PATCH /master-lists/units` is refused with 422,
+`details.code = "unit_code_too_long"`, error `loc ["body","code"]`. Package types and places keep
+the 16-character limit. `UnitCode` in `app/schemas/common.py` takes the same alphabet and length,
+so custom units can be stored on records and convert exactly (`with_custom_units`,
+`app/services/product_units.py`); archived units keep converting existing records but are refused
+in new unit conversions (`unit_unknown`).

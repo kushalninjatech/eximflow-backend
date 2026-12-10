@@ -12,11 +12,13 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.subjects import SubjectType
+from app.models.master_list import MasterListEntry
 from app.models.price_list import PriceList, PriceListLine
 from app.models.product_catalog import ProductClassification, ProductPacking, ProductUnit
 from app.models.reference import ContainerType, PackageType, TariffLine, Unit
 from app.repositories.archive import SAMPLE, Dependents
 from app.repositories.base import BaseRepository
+from app.repositories.master_list import custom_unit_entries
 
 
 class ProductClassificationRepository(BaseRepository[ProductClassification]):
@@ -138,6 +140,9 @@ class CatalogReferenceRepository:
 
     async def units(self) -> builtins.list[Unit]:
         return builtins.list((await self.db.execute(select(Unit))).scalars())
+
+    async def custom_units(self) -> builtins.list[MasterListEntry]:
+        return await custom_unit_entries(self.db)
 
     async def package_types(self, codes: Sequence[str]) -> dict[str, PackageType]:
         if not codes:
