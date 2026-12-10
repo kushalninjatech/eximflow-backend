@@ -55,7 +55,7 @@ async def _mine(api: DemoClient) -> dict[str, dict[str, Any]]:
 
 
 async def test_ac1_tasks_per_workspace(demo: list[DemoReport], demo_world: DemoWorld) -> None:
-    for key, min_users in (("meridian", 3), ("nordhafen", 2)):
+    for key, min_users in (("meridian", 3), ("nordhafen", 2), ("gulfgate", 1)):
         api = await _client(demo_world, key)
         try:
             mine = await _mine(api)
@@ -102,7 +102,13 @@ async def test_ac2_ac5_rerun_creates_nothing_and_leaves_ai_switches(
     try:
         features_before = await api.get("ai/features")
         assert await _run(demo_world) == {
-            "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
+            "work_ai": {
+                "meridian": 0,
+                "nordhafen": 0,
+                "harbourline": 0,
+                "lakeshore": 0,
+                "gulfgate": 0,
+            }
         }
         assert await api.get("ai/features") == features_before
 
@@ -152,7 +158,13 @@ async def test_task_resume_restores_a_lost_step(
             headers={"If-Match": f'W/"{checked["version"]}"'},
         )
         assert (await _run(demo_world)) == {
-            "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
+            "work_ai": {
+                "meridian": 0,
+                "nordhafen": 0,
+                "harbourline": 0,
+                "lakeshore": 0,
+                "gulfgate": 0,
+            }
         }
         mine = await _mine(api)
         assert mine[TASKS[3].title]["status"] == "waiting_external"
@@ -231,7 +243,7 @@ async def test_the_module_loads_the_synthetic_list_itself(
     synthetic one and screens, rather than skipping and being marked done."""
     await _clear_lists(api_sessions)
     assert await _run(demo_world) == {
-        "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
+        "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0, "gulfgate": 0}
     }
     api = await _client(demo_world, "meridian")
     try:
@@ -263,6 +275,7 @@ async def test_real_markers_are_written_only_by_a_complete_run(
             "nordhafen": SKIPPED,
             "harbourline": SKIPPED,
             "lakeshore": SKIPPED,
+            "gulfgate": SKIPPED,
         }
     }
 
@@ -282,5 +295,7 @@ async def test_real_markers_are_written_only_by_a_complete_run(
     # With fakes allowed again the next run finishes the job and only then writes the marker.
     monkeypatch.undo()
     done = await run_modules(demo_world, workspaces, modules=[Probe], only={Probe.key})
-    assert done == {Probe.key: {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}}
+    assert done == {
+        Probe.key: {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0, "gulfgate": 0}
+    }
     assert await markers.is_seeded(meridian, Probe.key)

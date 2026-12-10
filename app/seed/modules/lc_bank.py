@@ -9,6 +9,11 @@ number, submission by LC or shipment) so a half-finished run resumes.
 | b | usance 90 days (MT700) | bill with one open discrepancy, partly utilised, scrutiny |
 | c | at sight (MT700) | two amendments (one accepted, one rejected), scrutiny |
 | d | entered by hand | received, expires in 10 days |
+
+A workspace with fewer than five open shipments that carry a sales order (harbourline and
+gulfgate have three) reuses its shipments: several LCs and bills may sit on one shipment, so the
+four LCs and three bills are always seeded. Only a workspace with no such shipment at all seeds
+nothing, and then the module logs a warning (never silently).
 """
 
 from __future__ import annotations
@@ -17,7 +22,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, ClassVar
 
+from app.core.logging import get_logger
 from app.seed.modules.base import SeedContext
+
+log = get_logger("seed.modules.lc_bank")
 
 OPS, FINANCE, OWNER = "ops", "finance", "owner"
 # Workspaces with their own exporter data (the importer workspaces get no LCs).
@@ -63,6 +71,7 @@ class LCBankModule:
         self.created = 0
         stories = await self._plan()
         if stories is None:
+            log.warning("seed_lc_bank_cannot_plan", workspace=ctx.ws.key)
             return 0
         bank_id = await self._bank()
         existing = {lc["lc_number"]: lc for lc in await self._pages("letters-of-credit")}
@@ -119,16 +128,27 @@ class LCBankModule:
             return None
 
         picked = [await pick(p) for p in (LATE, LATE, LATE, EARLY, LATE)]
-        if any(ship is None for ship in picked):
+        found: list[dict[str, Any]] = [ship for ship in picked if ship is not None]
+        if not found:
             return None
-        ships: list[dict[str, Any]] = [ship for ship in picked if ship is not None]
+        # Too few shipments: the stories share them (an LC and a bill may sit on one shipment).
+        ships: list[dict[str, Any]] = [found[i % len(found)] for i in range(5)]
+        if len(found) < 5:
+            log.info(
+                "seed_lc_bank_shared_shipments", workspace=self.ctx.ws.key, shipments=len(found)
+            )
         for ship in ships:
             if not (ship.get("value_amount") and ship.get("value_currency")):
                 lines = await self.api.get(f"shipments/{ship['id']}/lines")
                 ship["value_currency"] = lines[0]["value_currency"]
                 ship["value_amount"] = str(sum(Decimal(str(ln["value_amount"])) for ln in lines))
         tag = self.ctx.ws.key[:3].upper()
-        numbers = [f"SYN/{tag}/LC/{ship['ref']}" for ship in ships[:4]]
+        numbers: list[str] = []
+        for ship in ships[:4]:
+            number = f"SYN/{tag}/LC/{ship['ref']}"
+            while number in numbers:  # a shared shipment: a distinct number per LC
+                number += "-X"
+            numbers.append(number)
         multipliers = (Decimal("1"), Decimal("1.5"), Decimal("1.1"), Decimal("1.2"))
         stories = [
             Story(

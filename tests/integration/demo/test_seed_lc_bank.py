@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 
 from app.seed.demo import DemoClient, DemoReport, DemoWorld
 from app.seed.demo_data import DEMO_ORG, EU_ORG, USERS
@@ -138,3 +139,31 @@ async def test_ac5_idempotent_and_scoped(
     eu = demo_world.client(EU_ORG, "demo_eu_")
     assert (await eu.get("letters-of-credit", limit=200))["items"] == []
     assert (await eu.get("bank-submissions", limit=200))["items"] == []
+
+
+async def test_ac1_small_workspaces_share_shipments(
+    demo_world: DemoWorld, demo: list[DemoReport]
+) -> None:
+    """#820: harbourline and gulfgate (three shipments each) still get four LCs, three bills."""
+    for org, prefix in (("org_demo_harbourline", "demo_hk_"), ("org_demo_gulfgate", "demo_ae_")):
+        api = demo_world.client(org, prefix)
+        lcs = (await api.get("letters-of-credit", limit=200))["items"]
+        assert len({lc["lc_number"] for lc in lcs}) >= 4
+        assert len((await api.get("bank-submissions", limit=200))["items"]) >= 3
+
+
+async def test_ac2_no_plan_warns(
+    demo_world: DemoWorld, demo: list[DemoReport], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _none(self: LCBankModule) -> None:
+        return None
+
+    monkeypatch.setattr(LCBankModule, "_plan", _none)
+    workspaces = await resolve_workspaces(demo_world.sessions)
+    gulfgate = next(w for w in workspaces if w.key == "gulfgate")
+    with capture_logs() as logs:
+        done = await run_modules(
+            demo_world, [gulfgate], modules=[LCBankModule], markers=_NoMarkers(), now=None
+        )
+    assert done == {"lc_bank": {"gulfgate": 0}}
+    assert any(entry["event"] == "seed_lc_bank_cannot_plan" for entry in logs)
