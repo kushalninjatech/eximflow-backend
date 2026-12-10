@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from app.core import clock
 from app.core.ai_credits import CreditEntryKind
 from app.core.ai_usage import Meter
 from app.core.constants import Role
@@ -26,7 +27,7 @@ from app.models.ai_credit_policy import AICreditPolicyOverride
 from app.models.ai_credits import AICreditAccount
 from app.repositories.ai_credit_policy import AICreditPolicyRepository
 from app.repositories.ai_credits import AICreditRepository
-from app.services.ai_credit_service import exhausted_alert_key
+from app.services.ai_credit_service import cap_alert_key, exhausted_alert_key
 from tests.integration.ai_credits.support import (
     account,
     credit,
@@ -344,3 +345,53 @@ async def test_status_shows_pauses_at_zero_from_policy(
         r = await client.get(path, headers=ws.headers())
         assert r.status_code == 200, r.text
         assert r.json()["pauses_at_zero"] is True, path
+
+
+# ---------------------------------------------------------------- the runaway-cap alert
+
+
+async def cap_mails(ws: Workspace) -> list[Any]:
+    return [m for m in await support_mails(ws) if m[1].startswith("ai-credits-cap:")]
+
+
+async def test_cap_alert_once_per_cycle(ws: Workspace) -> None:
+    # Continue mode (default); cap = 1 x the 10 credits this cycle.
+    await set_policy(ws, monthly_grant=D(0), runaway_multiple=D(1))
+    await grant(ws, 10)
+    await record(ws, QUESTIONS, 4, new_key(QUESTIONS), feature="purser")  # 8 of 10
+    assert await cap_mails(ws) == []
+    await record(ws, QUESTIONS, 1, new_key(QUESTIONS), feature="purser")  # 10: the cap
+    [(payload, key, subject_type)] = await cap_mails(ws)
+    first = await account(ws)
+    assert first is not None
+    assert key == cap_alert_key(first.id, first.cycle_started_at)
+    assert subject_type == "ai_credit_account"
+    assert payload["subject"].startswith("AI use reached the safety limit: ")
+    for expected in (str(ws.tenant_id), "/ops/credits", "Safety limit: 10"):
+        assert expected in payload["body_text"]
+    assert "agent" not in payload["body_text"].lower()
+    # A second trip in the same cycle queues nothing more.
+    await record(ws, QUESTIONS, 2, new_key(QUESTIONS), feature="purser")
+    assert len(await cap_mails(ws)) == 1
+    # The next cycle: reached again, told again.
+    await grant(ws, 10, new_cycle=True, at=clock.now())
+    await record(ws, QUESTIONS, 5, new_key(QUESTIONS), feature="purser")
+    mails = await cap_mails(ws)
+    assert len(mails) == 2
+    assert mails[0][1] != mails[1][1]
+    # The cap alert goes to support only; members get no cap notice.
+    assert {n.title for n in await notifications(ws)} <= {"AI credits: credits added"}
+
+
+async def test_cap_alert_in_pause_mode(ws: Workspace) -> None:
+    await set_policy(ws, at_zero="pause", monthly_grant=D(0), runaway_multiple=D(1))
+    await grant(ws, 10)
+    await record(ws, QUESTIONS, 5, new_key(QUESTIONS), feature="purser")  # 0 left, at the cap
+    assert len(await cap_mails(ws)) == 1
+    # Pause mode sends no exhausted email to support (members are told instead).
+    assert [m for m in await support_mails(ws) if m[1].startswith("ai-credits-exhausted:")] == []
+
+
+async def test_no_cap_alert_below_the_cap(ws: Workspace) -> None:
+    await use_up(ws)  # default policy: cap 5 x 1,500
+    assert await cap_mails(ws) == []

@@ -9936,5 +9936,16 @@ AI_CREDIT_ALERTS: Final[dict[str, str]] = {
         "Usage from now on is recorded as unfunded until credits are added.\n"
         "\nAdd credits or change its policy in the platform console: /ops/credits\n"
     ),
+    "cap_subject": "AI use reached the safety limit: {workspace}",
+    "cap_summary": "AI use reached the safety limit: {workspace}",
+    "cap_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "AI credits used this cycle: {used} (since {cycle_started_at})\n"
+        "Safety limit: {cap} ({multiple} x the larger of the monthly grant {grant} and the "
+        "{cycle_credited} credits this cycle)\n"
+        "\nAI features that use credits are paused for this workspace until more credits are "
+        "added, its limit is raised or the next cycle starts. Manual work carries on.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
 }
 # --- end #709

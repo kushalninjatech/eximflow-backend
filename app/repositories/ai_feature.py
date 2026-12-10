@@ -7,15 +7,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.ai_credits import CreditEntryKind
 from app.core.ai_features import AIMode
 from app.core.ai_usage import features_paused_by
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
-from app.models.ai_credits import AICreditAccount, AICreditEntry
+from app.models.ai_credits import AICreditAccount
 from app.models.ai_feature import AIFeatureSetting
 from app.repositories.ai_credits import AICreditRepository
 from app.repositories.ai_usage import AIUsageRepository
@@ -53,15 +52,8 @@ class AIFeatureSettingRepository(BaseRepository[AIFeatureSetting]):
         return await AICreditRepository(self.db).account()
 
     async def cycle_credit_usage(self, since: datetime) -> Decimal:
-        """Credits AI usage spent since `since` (the cycle start), charged plus unfunded: what the
-        runaway cap is compared with (#709, ADR 0760 §5). One indexed sum."""
-        total = await self.db.scalar(
-            select(func.coalesce(func.sum(AICreditEntry.unfunded - AICreditEntry.amount), 0)).where(
-                AICreditEntry.kind == CreditEntryKind.USAGE.value,
-                AICreditEntry.created_at >= since,
-            )
-        )
-        return Decimal(total or 0)
+        """This cycle's AI credit usage, charged plus unfunded (#709's runaway cap)."""
+        return await AICreditRepository(self.db).cycle_usage(since)
 
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         stmt = select(AIFeatureSetting).where(AIFeatureSetting.feature == key)
