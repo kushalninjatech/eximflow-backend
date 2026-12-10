@@ -96,7 +96,9 @@ async def test_ac5_tenant_isolation(
     assert (theirs.status_code, theirs.json()) == (200, [])
     got = await client.get(f"{SAVED}/{view_id}", headers=other_ws.headers())
     assert got.status_code == 404, got.text
-    deleted = await client.delete(f"{SAVED}/{view_id}", headers=other_ws.headers())
+    deleted = await client.delete(
+        f"{SAVED}/{view_id}", headers={**other_ws.headers(), "If-Match": '"1"'}
+    )
     assert deleted.status_code == 404, deleted.text
     mine = await client.get(SAVED, params={"page": "cases"}, headers=ws.headers())
     assert [v["id"] for v in mine.json()] == [view_id]
