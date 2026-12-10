@@ -43,6 +43,7 @@ from app.packs.origin import (  # --- #685 open_form_list
     find_form,
     open_form_list,
     origin_forms,
+    placeholders,
 )
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.origin import OriginWorksheetRepository  # --- #686
@@ -686,10 +687,13 @@ async def _check_statement(
     spec: OriginFormSpec,
     rows: Mapping[uuid.UUID, Any],
 ) -> None:
-    """For a self-certified form: 422 `rex_number_required` when the shipment's legal entity has
-    no `REX` registration of the exporting country in force today (ADR 0130: entity-scoped), then
-    422 `origin_criterion_required` for the first line (in the order given) without a criterion."""
-    if not spec.self_certified:
+    """For a self-certified form whose declaration prints `{REX}`: 422 `rex_number_required` when
+    the shipment's legal entity has no `REX` registration of the exporting country in force today
+    (ADR 0130: entity-scoped). When it prints `{CRITERION}`: 422 `origin_criterion_required` for
+    the first line (in the order given) without a criterion. A declaration without placeholders
+    (#645's self-issued forms) needs neither (ADR 0713)."""
+    marks = placeholders(spec.declaration or "") if spec.self_certified else frozenset()
+    if not marks:
         return
     from app.core import clock
     from app.repositories.company import CompanyRegistrationRepository
@@ -697,9 +701,9 @@ async def _check_statement(
     live = await CompanyRegistrationRepository(service._r.certificates.db).live_on(
         form.exporting_country, clock.now().date(), entity_id=shipment.entity_id
     )
-    if not any(r.type_code == REX_TYPE for r in live):
+    if "REX" in marks and not any(r.type_code == REX_TYPE for r in live):
         raise _unprocessable("rex_number_required", form_code=spec.code)
-    for line in form.lines:
+    for line in form.lines if "CRITERION" in marks else ():
         if not line.origin_criterion:
             raise _unprocessable(
                 "origin_criterion_required", line_no=rows[line.shipment_line_id].line_no
