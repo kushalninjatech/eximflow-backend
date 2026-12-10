@@ -72,7 +72,8 @@ def raw(
 def test_items_from_feed_alerts() -> None:
     near = risk_item(raw(AlertKind.PROCEEDS_DEADLINE_NEAR, due=5), TODAY)
     passed = risk_item(raw(AlertKind.PROCEEDS_DEADLINE_PASSED, due=-9), TODAY)
-    assert near is not None and passed is not None
+    assert near is not None
+    assert passed is not None
     # One money kind (and key prefix) for near and passed, so the snapshot row survives the move.
     assert near.kind is passed.kind is MoneyAtRiskKind.PROCEEDS_DEADLINE
     assert near.key.startswith("proceeds_deadline:invoice:")
@@ -86,7 +87,8 @@ def test_items_from_feed_alerts() -> None:
     assert risk_item(raw(AlertKind.LOT_EXPIRING_UNALLOCATED), TODAY) is None
     blocked = risk_item(raw(AlertKind.INCENTIVE_UNCLAIMED, params={"status": "blocked"}), TODAY)
     eligible = risk_item(raw(AlertKind.INCENTIVE_UNCLAIMED, params={"status": "eligible"}), TODAY)
-    assert blocked is not None and eligible is not None
+    assert blocked is not None
+    assert eligible is not None
     assert blocked.action is SuggestedActionCode.CLEAR_BLOCKER
     assert eligible.action is SuggestedActionCode.FILE_CLAIM
     # Every money kind has a rule and a feed kind that maps back to it.
@@ -100,7 +102,11 @@ def test_ordering_and_explanations() -> None:
     c = risk_item(raw(AlertKind.EBRC_MISSING, "500", "EUR", due=1), TODAY)
     d = risk_item(raw(AlertKind.EBRC_MISSING, "900", "EUR", due=None), TODAY)
     e = risk_item(raw(AlertKind.EBRC_MISSING, "5000", "INR", due=2), TODAY)
-    assert a and b and c and d and e
+    assert a
+    assert b
+    assert c
+    assert d
+    assert e
     bases: dict[str, Decimal | None] = {
         a.key: Decimal(840),
         b.key: Decimal(840),
