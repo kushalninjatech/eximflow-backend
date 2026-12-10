@@ -241,8 +241,10 @@ async def provision_workspace(
     country: str = "IN",
     currency: str = "INR",
     fiscal_year_start_month: int = 4,
+    early_access: bool = False,
 ) -> Workspace:
-    """A new synthetic workspace (tenant + owner) on the database behind `sessions`."""
+    """A new synthetic workspace (tenant + owner) on the database behind `sessions`. Not on the
+    Early access plan (no AI credits) unless `early_access` (#707)."""
     tag = uuid.uuid4().hex[:10]
     org, subject = f"org_{tag}", f"user_{tag}"
     tenant_id, owner_id = await ProvisioningService(sessions).provision(
@@ -258,6 +260,7 @@ async def provision_workspace(
             owner_auth_subject=subject,
         ),
         fiscal_year_start_month=fiscal_year_start_month,
+        early_access=early_access,
     )
     return Workspace(tenant_id, owner_id, org, subject, sessions)
 

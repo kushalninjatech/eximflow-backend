@@ -578,7 +578,7 @@ async def test_ac6_seeded_placeholder_plans(ws: Workspace, test_plan: str) -> No
             # Seats + all nine meters, no feature flags.
             assert set(entitlements) == {
                 k.value for k in BillingEntitlementKey if not is_feature(k)
-            }
+            } - {"monthly_credit_grant"}  # #707: the Early access plan's key (migration 0705)
             assert len(entitlements) == 10
             assert all(e.bool_value is None for e in entitlements.values())
             seats = entitlements[BillingEntitlementKey.SEATS_INCLUDED.value]

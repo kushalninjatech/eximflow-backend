@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,7 @@ from app.core.tracking_constants import (
     SubscriptionStatus,
 )
 from app.models.shipment import Shipment
+from app.models.tenant import Tenant
 from app.models.tracking import (
     ShipmentException,
     TrackingEvent,
@@ -97,6 +98,12 @@ class TrackingSubscriptionRepository(BaseRepository[TrackingSubscription]):
                 TrackingSubscription.status.in_([s.value for s in WORKER_SUBSCRIPTION_STATUSES]),
                 TrackingSubscription.next_poll_at.is_not(None),
                 TrackingSubscription.next_poll_at <= now,
+                # --- #730 platform holds (ADR 0761): a held workspace's carriers aren't polled;
+                # its subscriptions keep their past-due `next_poll_at` until the hold is released.
+                ~exists().where(
+                    Tenant.id == TrackingSubscription.tenant_id,
+                    Tenant.platform_hold.is_not(None),
+                ),
             )
             .order_by(TrackingSubscription.next_poll_at, TrackingSubscription.id)
             .limit(limit)
