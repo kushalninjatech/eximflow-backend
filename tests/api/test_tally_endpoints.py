@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from app.api.deps import get_current_user, get_tally_bridge_service, get_tally_service
 from app.core.constants import Role
 from app.core.permissions import permissions_for
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallySyncStatus
 from app.schemas.auth import CurrentUser
 from app.schemas.tally import (
     BridgeRegistered,
@@ -64,7 +64,7 @@ class FakeTally:
             source_id=uuid.uuid4(),
             source_ref="INV/26-27/0001",
             party_id=None,
-            status=SyncStatus.PENDING,
+            status=TallySyncStatus.PENDING,
             status_label="Waiting",
             attempts=0,
             generation=1,
@@ -108,7 +108,7 @@ class FakeBridge:
         self.calls.append(("report", (job_id, result)))
         return JobResultRead(
             job_id=job_id,
-            items=[ItemStatus(id=i.id, status=SyncStatus.SUCCEEDED) for i in result.items],
+            items=[ItemStatus(id=i.id, status=TallySyncStatus.SUCCEEDED) for i in result.items],
             released=[],
         )
 
@@ -151,7 +151,7 @@ async def test_sync_log_passes_filters_and_paging(
     [(name, kw)] = tally.calls
     assert name == "sync_log"
     assert kw == {
-        "status": SyncStatus.FAILED,
+        "status": TallySyncStatus.FAILED,
         "kind": SyncKind.RECEIPT_VOUCHER,
         "source_type": SyncSource.PAYMENT_ALLOCATION,
         "source_id": source,

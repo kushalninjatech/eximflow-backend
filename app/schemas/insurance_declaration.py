@@ -15,7 +15,9 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.core.shipment_constants import IncotermCode, TransportMode
-from app.models.insurance_declaration import DeclarationStatus as DeclarationStatus
+from app.models.insurance_declaration import (
+    InsuranceDeclarationStatus as InsuranceDeclarationStatus,
+)
 from app.schemas.common import Decimal4, StrictModel
 from app.schemas.insurance import Money, Pct, PositiveMoney
 from app.schemas.pagination import Page
@@ -90,13 +92,13 @@ class ToCertified(StrictModel):
     certificate_no: CertificateNo | None = None
 
 
-class ToCancelled(StrictModel):
+class InsuranceDeclarationToCancelled(StrictModel):
     to: Literal["cancelled"]
     reason: CancelReason
 
 
 InsuranceDeclarationTransition = Annotated[
-    ToDeclared | ToCertified | ToCancelled, Field(discriminator="to")
+    ToDeclared | ToCertified | InsuranceDeclarationToCancelled, Field(discriminator="to")
 ]
 
 
@@ -121,7 +123,7 @@ class InsuranceDeclarationRead(BaseModel):
     insured_value: Money
     rate_pct: Decimal4
     premium: Money
-    status: DeclarationStatus
+    status: InsuranceDeclarationStatus
     certificate_no: str | None
     declared_at: datetime | None
     declared_by_name: str | None

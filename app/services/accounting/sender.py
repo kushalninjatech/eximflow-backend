@@ -45,9 +45,9 @@ from app.clients.channels.base import SendError, SendResult
 from app.core import clock, copy, tenancy
 from app.core.accounting_constants import (
     AccountingProviderKey,
+    AccountingSyncStatus,
     ConnectionStatus,
     SyncErrorCode,
-    SyncStatus,
 )
 from app.core.constants import ActorType
 from app.core.logging import get_logger
@@ -104,7 +104,7 @@ class AccountingSendQueue:
                 continue  # waits with its reason, or stays pending behind what it needs
             refs = await self._log.record_refs([item])
             what = b.describe(item.record_type, refs.get(item.record_id))
-            item.status = SyncStatus.SENDING.value
+            item.status = AccountingSyncStatus.SENDING.value
             item.updated_by = self._ctx.actor_id
             key = await self._outbox_key(item)
             push = await self._outbox.enqueue(
@@ -145,7 +145,7 @@ class AccountingSendQueue:
         The provider may hold the document (`maybe_in_books`), so a cancellation voids it."""
         label = b.provider_label(provider)
         for item in await self._log.stuck_sending(provider, limit=BATCH):
-            item.status = SyncStatus.FAILED.value
+            item.status = AccountingSyncStatus.FAILED.value
             item.error_code = SyncErrorCode.PROVIDER_UNREACHABLE.value
             item.error_message = copy.ACCOUNTING_SYNC_ERRORS["provider_unreachable"].format(
                 provider=label, attempts=item.attempts
@@ -247,7 +247,7 @@ class AccountingPushSender:
             repos = AccountingRepositories.on(s)
             items = AccountingSyncLogRepository(s)
             item = await items.get_one(item_id, lock=True)
-            if item is None or item.status != SyncStatus.SENDING.value:
+            if item is None or item.status != AccountingSyncStatus.SENDING.value:
                 return None
             conn = await repos.connections.active(lock=True)
             if conn is None or conn.provider != item.provider:
@@ -255,7 +255,7 @@ class AccountingPushSender:
                 self._requeue(item)
                 return None
             if conn.status != ConnectionStatus.CONNECTED.value:
-                item.status = SyncStatus.WAITING.value
+                item.status = AccountingSyncStatus.WAITING.value
                 item.error_code = SyncErrorCode.NEEDS_RECONNECT.value
                 item.error_message = copy.ACCOUNTING_SYNC_ERRORS["needs_reconnect"].format(
                     provider=b.provider_label(item.provider)
@@ -278,7 +278,7 @@ class AccountingPushSender:
 
     @staticmethod
     def _requeue(item: AccountingSyncItem) -> None:
-        item.status = SyncStatus.PENDING.value
+        item.status = AccountingSyncStatus.PENDING.value
         item.next_attempt_at = clock.now()
 
     async def _record(
@@ -288,7 +288,7 @@ class AccountingPushSender:
         async with tenant_session(ctx, self._sessions) as s:
             repos = AccountingRepositories.on(s)
             item = await repos.items.get_one(item_id, lock=True)
-            if item is None or item.status != SyncStatus.SENDING.value:
+            if item is None or item.status != AccountingSyncStatus.SENDING.value:
                 return False
             if isinstance(outcome.error, AccountingUnavailableError):
                 provider = b.provider_label(item.provider)
@@ -298,7 +298,7 @@ class AccountingPushSender:
                     item.error_message = None
                     await repos.items.flush()
                     return True
-                item.status = SyncStatus.FAILED.value
+                item.status = AccountingSyncStatus.FAILED.value
                 item.error_message = copy.ACCOUNTING_SYNC_ERRORS["provider_unreachable"].format(
                     provider=provider, attempts=item.attempts
                 )
