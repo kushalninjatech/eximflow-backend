@@ -1,7 +1,7 @@
 """claim_evidence: the documents attached to a claim, each with its kind and a note
 
 Revision ID: 0470
-Revises: 0611
+Revises: 0351
 Create Date: 2026-12-10
 
 Written by hand (ADR 0378, CLM-02 evidence section).
@@ -24,7 +24,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0470"
-down_revision: str | None = "0611"
+down_revision: str | None = "0351"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
