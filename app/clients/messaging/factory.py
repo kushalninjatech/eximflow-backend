@@ -138,6 +138,28 @@ def build_action_senders(
         for kind in drive_sender.kinds:
             senders[kind] = drive_sender
     # --- end #332
+    # --- #329 accounting: pushes to the workspace's books (ADR 0395), wired once the provider
+    # adapters can be built (the fake in development and test; the vendor adapters when they
+    # exist). Without them no books can be connected, so nothing is queued.
+    from app.clients.accounting.factory import build_accounting_provider
+    from app.core.accounting_constants import AccountingProviderKey
+
+    try:
+        for provider_key in AccountingProviderKey:
+            build_accounting_provider(settings, provider_key)
+    except ConfigError:
+        pass
+    else:
+        from app.services.accounting.sender import AccountingPushSender
+
+        accounting_sender = AccountingPushSender(
+            _sessions(sessions),
+            lambda key: build_accounting_provider(settings, key),
+            max_attempts=settings.outbox_max_attempts,
+        )
+        for kind in accounting_sender.kinds:
+            senders[kind] = accounting_sender
+    # --- end #329
     return senders
 
 
