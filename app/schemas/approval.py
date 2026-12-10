@@ -92,6 +92,11 @@ class MessagePayload(StrictModel):
     body: Body
     # Document ids in our storage.
     attachments: Annotated[list[uuid.UUID], Field(max_length=20)] = Field(default_factory=list)
+    # --- #681 reissue: attachments that were out of date when the person sent, for the approver.
+    out_of_date_document_ids: Annotated[list[uuid.UUID], Field(max_length=80)] = Field(
+        default_factory=list
+    )
+    # --- end #681 reissue
 
 
 class MoneyIn(StrictModel):

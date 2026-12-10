@@ -5364,3 +5364,19 @@ def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateSe
 
 
 # --- end #692
+
+# --- #681 reissue (ADR 0711)
+from app.services.document_reissue_service import DocumentReissueService  # noqa: E402
+
+
+def get_document_reissue_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    compose: ComposeService = Depends(get_compose_service),
+    sets: DocumentSetService = Depends(get_document_set_service),
+) -> DocumentReissueService:
+    """Reissue one document, or the out-of-date documents of a set, through compose."""
+    return DocumentReissueService(ctx, repos, compose=compose, sets=sets)
+
+
+# --- end #681 reissue

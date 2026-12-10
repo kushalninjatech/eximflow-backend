@@ -1,0 +1,166 @@
+"""A sent message remembers which attachments were out of date when the person sent (#681).
+
+Sending is never blocked: the ids are stored on the message and in the approval payload, and the
+attachment reads `out_of_date` as it was at send time, not as it is now.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import httpx
+from sqlalchemy import text
+
+from app.db.session import tenant_session
+from tests.integration.compose.support import GENERATED, generate, world
+from tests.integration.conftest import Workspace
+from tests.integration.messages.support import API, Buyer, buyer, ok
+from tests.integration.payments.money_support import ctx
+from tests.synthetic_documents import pdf
+
+OLD_DATE = "2020-01-01"
+
+
+async def sql(ws: Workspace, statement: str, **params: Any) -> list[Any]:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        result = await s.execute(text(statement), params)
+        return list(result.all()) if result.returns_rows else []
+
+
+def message(b: Buyer, shipment_id: str, document_ids: list[str]) -> dict[str, Any]:
+    return {
+        "subject_type": "shipment",
+        "subject_id": shipment_id,
+        "channel": "email",
+        "party_id": b.party,
+        "contact_ids": [b.email_contact],
+        "subject": "Documents for your order",
+        "body": "Dear Anna, please find the documents for your order. Regards",
+        "confirm_first_contact": True,
+        "document_ids": document_ids,
+    }
+
+
+async def flagged_and_current(
+    client: httpx.AsyncClient, ws: Workspace, shipment_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """An issued, out-of-date packing list and an up-to-date shipping instruction."""
+    stale = await generate(client, ws, "PL", shipment_id=shipment_id, doc_date=OLD_DATE)
+    await sql(
+        ws,
+        "UPDATE generated_documents SET status = 'issued', out_of_date = true, "
+        "changed_fields = ARRAY['master.consignee_lines.0'] WHERE id = :i",
+        i=uuid.UUID(stale["id"]),
+    )
+    fresh = await generate(client, ws, "SI", shipment_id=shipment_id, doc_date=OLD_DATE)
+    return stale, fresh
+
+
+async def test_the_message_remembers_out_of_date_attachments(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    b = await buyer(client, ws)
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    stale, fresh = await flagged_and_current(client, ws, sid)
+
+    r = await client.post(
+        f"{API}/messages",
+        json=message(b, sid, [stale["document_id"], fresh["document_id"]]),
+        headers=ws.headers(),
+    )
+    sent = await ok(r, 201)  # not blocked
+    flags = {a["document_id"]: a["out_of_date"] for a in sent["attachments"]}
+    assert flags == {stale["document_id"]: True, fresh["document_id"]: False}
+    approval = await sql(
+        ws, "SELECT payload FROM approvals WHERE id = :i", i=uuid.UUID(sent["approval_id"])
+    )
+    assert approval[0][0]["out_of_date_document_ids"] == [stale["document_id"]]
+
+    # Reissued later: the message still says what was true when it was sent.
+    new = await client.post(
+        f"{GENERATED}/{stale['id']}/reissue",
+        headers={**ws.headers(), "If-Match": 'W/"1"'},
+    )
+    assert new.status_code == 201, new.text
+    stored = await sql(
+        ws,
+        "SELECT out_of_date_document_ids FROM outbound_messages WHERE id = :i",
+        i=uuid.UUID(sent["id"]),
+    )
+    assert [str(i) for i in stored[0][0]] == [stale["document_id"]]
+
+    # A message with only up-to-date files records nothing.
+    clean = await ok(
+        await client.post(
+            f"{API}/messages",
+            json=message(b, sid, [fresh["document_id"]]),
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert [a["out_of_date"] for a in clean["attachments"]] == [False]
+    none = await sql(
+        ws,
+        "SELECT out_of_date_document_ids FROM outbound_messages WHERE id = :i",
+        i=uuid.UUID(clean["id"]),
+    )
+    assert none[0][0] == []
+
+
+async def test_a_document_set_send_records_its_out_of_date_items(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    b = await buyer(client, ws)
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    stale, fresh = await flagged_and_current(client, ws, sid)
+    made = await ok(
+        await client.post(
+            f"{API}/document-sets",
+            json={
+                "name": "Presentation",
+                "shipment_id": sid,
+                "purpose": "buyer",
+                "items": [{"document_id": d["document_id"]} for d in (stale, fresh)],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    # Stand in for the merge (it needs PDF items): any current PDF of the shipment is the file.
+    merged = await ok(
+        await client.post(
+            f"{API}/documents",
+            files={"file": ("set.pdf", pdf((("merged",),)), "application/pdf")},
+            data={"document_type_code": "BL", "shipment_id": sid},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    await sql(
+        ws,
+        "UPDATE document_sets SET status = 'merged', merged_document_id = :m WHERE id = :i",
+        m=uuid.UUID(merged["id"]),
+        i=uuid.UUID(made["id"]),
+    )
+    sent = await ok(
+        await client.post(
+            f"{API}/document-sets/{made['id']}/send",
+            json={
+                "recipient_party_id": b.party,
+                "recipient_contact_ids": [b.email_contact],
+                "confirm_first_contact": True,
+            },
+            headers=ws.headers(),
+        ),
+        202,
+    )
+    assert [a["out_of_date"] for a in sent["attachments"]] == [True]
+    stored = await sql(
+        ws,
+        "SELECT out_of_date_document_ids FROM outbound_messages WHERE id = :i",
+        i=uuid.UUID(sent["id"]),
+    )
+    assert {str(i) for i in stored[0][0]} == {merged["id"], stale["document_id"]}

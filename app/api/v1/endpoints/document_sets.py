@@ -10,7 +10,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
-from app.api.deps import get_document_set_service, get_idempotency_service, require
+from app.api.deps import (
+    get_document_reissue_service,
+    get_document_set_service,
+    get_idempotency_service,
+    require,
+)
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
@@ -18,10 +23,12 @@ from app.schemas.document_set import (
     DocumentSetCreate,
     DocumentSetPage,
     DocumentSetRead,
+    DocumentSetReissueRead,
     DocumentSetSend,
     DocumentSetUpdate,
 )
 from app.schemas.messaging import OutboundMessageRead
+from app.services.document_reissue_service import DocumentReissueService
 from app.services.document_set_service import DocumentSetService
 from app.services.idempotency_service import IdempotencyService
 
@@ -197,3 +204,43 @@ async def archive_document_set(
     set_id: uuid.UUID, service: Service, if_match: IfMatch = None
 ) -> None:
     await service.archive(set_id, expected_version=parse_if_match(if_match))
+
+
+# --- #681 reissue (ADR 0711)
+@router.post(
+    "/{set_id}/reissue",
+    response_model=DocumentSetReissueRead,
+    dependencies=WRITE,
+    operation_id="reissue_document_set",
+    summary="Reissue every out-of-date document of a set",
+    description=(
+        "Each issued, current, out-of-date generated document is drafted again from today's"
+        " master data and its item is swapped to the new version (position, originals and copies"
+        " stay); the set goes back to `draft`. One transaction: a failing item changes nothing"
+        " (its `document_id` is in the error details). 409 `nothing_out_of_date`."
+    ),
+    openapi_extra=screens("DOC-10", "DOC-12"),
+)
+async def reissue_document_set(
+    set_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    service: Annotated[DocumentReissueService, Depends(get_document_reissue_service)],
+    idempotency: Idempotency,
+    if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
+) -> DocumentSetReissueRead:
+    result = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=None,
+        status=status.HTTP_200_OK,
+        call=lambda: service.reissue_set(set_id, if_match=if_match, doc_date=None),
+        model=DocumentSetReissueRead,
+    )
+    response.headers["ETag"] = etag_for(result.document_set.version)
+    return result
+
+
+# --- end #681 reissue

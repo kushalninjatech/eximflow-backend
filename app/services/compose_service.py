@@ -24,6 +24,7 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 
 from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
 from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
@@ -1042,6 +1043,39 @@ class ComposeService:
             raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
         return row
 
+    # --- #681 reissue (ADR 0711)
+    async def reissue_source(self, generated_id: uuid.UUID) -> GeneratedDocument:
+        """The row to reissue: 404 for another tenant's or an unreadable one, as every read."""
+        return await self._require(generated_id)
+
+    async def reissue_request(
+        self, row: GeneratedDocument, doc_date: date | None = None
+    ) -> GenerateRequest:
+        """The request that drafts `row` again: the same type and subject, its template while that
+        is still live and active (else the default is picked) and its language."""
+        template = await self._r.templates.get_live(row.template_id) if row.template_id else None
+        template_id = template.id if template is not None and template.is_active else None
+        shipment_id = row.shipment_id
+        sales_order_id = None if shipment_id else row.sales_order_id
+        quotation_id = None if shipment_id or sales_order_id else row.quotation_id
+        purchase_order_id = (
+            None if shipment_id or sales_order_id or quotation_id else row.purchase_order_id
+        )
+        is_coa = row.document_type_code == ComposeDocType.COA.value
+        return GenerateRequest(
+            type=ComposeDocType(row.document_type_code),
+            shipment_id=None if is_coa else shipment_id,
+            sales_order_id=None if is_coa else sales_order_id,
+            quotation_id=None if is_coa else quotation_id,
+            purchase_order_id=None if is_coa else purchase_order_id,
+            inspection_id=row.inspection_id if is_coa else None,
+            template_id=template_id,
+            doc_date=doc_date,
+            language=row.locale,
+        )
+
+    # --- end #681 reissue
+
     async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:
         doc = await self._r.documents.documents.get_doc(gen.document_id)
         assert doc is not None
@@ -1085,6 +1119,7 @@ class ComposeService:
             changed_fields=list(gen.changed_fields),
             staleness_checked_at=gen.staleness_checked_at,
             # --- end #649
+            version=gen.version,  # --- #681 reissue
             meta=_meta(gen),  # --- #311
         )
 

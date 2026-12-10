@@ -170,6 +170,9 @@ class AttachmentRef(BaseModel):
     document_id: uuid.UUID
     document_type_code: str | None = None
     filename: str | None = None
+    # --- #681 reissue: out of date when the person sent (not now).
+    out_of_date: bool = False
+    # --- end #681 reissue
 
 
 class OutboundMessageRead(BaseModel):
