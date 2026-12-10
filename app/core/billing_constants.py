@@ -50,6 +50,9 @@ class BillingEntitlementKey(StrEnum):
     METER_AI_MANAGED_RECORDS = "meter:ai_managed_records"
     METER_EXTERNAL_AGENT_CALLS = "meter:external_agent_calls"
     METER_TRACKED_CONTAINERS = "meter:tracked_containers"
+    # --- #707 early access plan: AI credits granted each month (ADR 0702), in `int_value`.
+    MONTHLY_CREDIT_GRANT = "monthly_credit_grant"
+    # --- end #707
 
 
 def meter_entitlement(meter: Meter) -> BillingEntitlementKey:
@@ -60,3 +63,9 @@ def meter_entitlement(meter: Meter) -> BillingEntitlementKey:
 def is_feature(key: BillingEntitlementKey) -> bool:
     """Feature flags carry `bool_value`; every other key carries `int_value`."""
     return key.value.startswith(FEATURE_PREFIX)
+
+
+# --- #707 early access plan
+# The free plan every workspace is on during early access (not public, no trial, no price).
+EARLY_ACCESS_PLAN: Final = "early_access"
+# --- end #707

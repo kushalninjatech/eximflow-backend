@@ -9704,3 +9704,10 @@ COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
 }
 DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
 # --- end #679
+
+# --- #707 early access plan
+EARLY_ACCESS: Final[dict[str, str]] = {
+    "grant_reason": "Early access monthly credits",
+    "audit_subscription_started": "Plan started: {plan}",
+}
+# --- end #707
