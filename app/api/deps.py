@@ -1627,6 +1627,8 @@ def get_approval_service(
         ActionType.SUBMIT_LC_APPLICATION: _lc_application_applier(db, ctx),
         # --- #350 import lc presentations: an approved waiver accepts the documents.
         ActionType.ACCEPT_LC_DISCREPANCIES: _lc_discrepancy_applier(db, ctx),
+        # --- #264 report schedules: approving outside recipients activates the schedule.
+        ActionType.APPROVE_REPORT_SCHEDULE: _report_schedule_applier(db, ctx),
     }
     return ApprovalService(
         ctx,
@@ -3438,6 +3440,7 @@ async def get_claim_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    documents: DocumentService = Depends(get_document_service),  # #322: evidence files
 ) -> ClaimService:
     """Claims register (ADR 0378): received-claim amounts follow the margin rule (ADR 0145)."""
     return ClaimService(
@@ -3450,6 +3453,8 @@ async def get_claim_service(
             events=EventRepository(db),
         ),
         await get_numbering_service(db, ctx),
+        documents,
+        costs_visible=cost_documents_visible(current.policy),
         permissions=current.permissions,
         amounts_visible=field_visible(
             current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
@@ -4991,3 +4996,61 @@ def get_insurance_declaration_service(
 
 
 # --- end #252
+
+# --- #35 holiday overrides
+from app.repositories.calendar import HolidayOverrideRepository  # noqa: E402
+from app.services.holiday_override_service import HolidayOverrideService  # noqa: E402
+
+
+def get_holiday_override_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> HolidayOverrideService:
+    return HolidayOverrideService(
+        ctx, HolidayOverrideRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #35
+
+
+# --- #264 report schedules (RPT-15, ADR 0393)
+from app.repositories.report_schedule import ReportScheduleRepository  # noqa: E402
+from app.services.report_schedule_service import (  # noqa: E402
+    ReportScheduleApprovalApplier,
+    ReportScheduleService,
+    ScheduleRepositories,
+)
+
+
+def _report_schedule_applier(db: AsyncSession, ctx: TenantContext) -> ReportScheduleApprovalApplier:
+    """Applied by the approving person, in the approval's transaction."""
+    return ReportScheduleApprovalApplier(
+        ctx, ReportScheduleRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_report_schedule_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> ReportScheduleService:
+    """Report schedules; outside recipients are approved through Approvals."""
+    return ReportScheduleService(
+        ctx,
+        ScheduleRepositories(
+            schedules=ReportScheduleRepository(db),
+            dashboards=DashboardDefinitionRepository(db),
+            saved_views=SavedViewRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        approvals,
+        permissions=current.permissions,
+        policy=current.policy,
+    )
+
+
+# --- end #264

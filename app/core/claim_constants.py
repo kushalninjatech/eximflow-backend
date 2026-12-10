@@ -151,3 +151,23 @@ def time_bar_timer_key(claim_id: object, days: int, time_bar: date) -> str:
     """`claim:<id>:<kind>`, the kind naming the reminder and the deadline it is for, so a reminder
     fires once per deadline date and a moved deadline arms fresh ones."""
     return f"{CLAIM_SUBJECT}:{claim_id}:time_bar_{days}d:{time_bar.isoformat()}"
+
+
+# --- #322 claim evidence
+class ClaimEvidenceKind(StrEnum):
+    """What a file attached to a claim is (frontend `ClaimEvidence.kind`)."""
+
+    PHOTO = "photo"
+    SURVEY_REPORT = "survey_report"
+    LAB_REPORT = "lab_report"
+    INVOICE = "invoice"
+    PACKING_LIST = "packing_list"
+    BILL_OF_LADING = "bill_of_lading"
+    DELIVERY_RECEIPT = "delivery_receipt"
+    CORRESPONDENCE = "correspondence"
+    CREDIT_NOTE = "credit_note"
+    OTHER = "other"
+
+
+EVIDENCE_NOTE_MAX: Final = 500
+# --- end #322
