@@ -15,6 +15,8 @@ from app.services.component_demand.compute import (
     need_by,
     open_quantity,
     required_quantity,
+    stored_order_qty,
+    stored_per_unit,
     suggest,
 )
 
@@ -38,18 +40,17 @@ def test_required_quantity_rounds_up() -> None:
 def test_need_by() -> None:
     ship = date(2027, 3, 15)
     assert need_by(ship, 14) == date(2027, 3, 1)
-    assert need_by(ship, None) == ship
     assert need_by(ship, 0) == ship
     assert need_by(None, 14) is None
     # The preferred supplier's lead time wins, even when slower; unset there counts as 0.
     assert lead_time([SupplierLead(False, 5), SupplierLead(True, 30)]) == 30
     assert lead_time([SupplierLead(False, 5), SupplierLead(True, None)]) == 0
-    # Else the quickest live supplier that says; else nothing is known.
+    # Else the quickest live supplier that says; else 0.
     assert (
         lead_time([SupplierLead(False, 21), SupplierLead(False, None), SupplierLead(False, 9)]) == 9
     )
-    assert lead_time([SupplierLead(False, None)]) is None
-    assert lead_time([]) is None
+    assert lead_time([SupplierLead(False, None)]) == 0
+    assert lead_time([]) == 0
 
 
 def _row(qty: str, need: date | None, minutes: int = 0) -> OpenRow:
@@ -101,3 +102,12 @@ def test_coverage_rounding() -> None:
     assert coverage([(D("2000"), D("1"))]) == D("0.1")
     assert coverage([(D("10"), D("0"))]) == D("0.0")
     assert coverage([]) is None
+
+
+def test_stored_values_reproduce_required() -> None:
+    # 0.5 KGM per unit of a component kept in TNE is 0.0005 TNE; a tinier one rounds up, not to 0.
+    assert stored_per_unit(D("0.0005")) == D("0.000500")
+    assert stored_per_unit(D("0.0000004")) == D("0.000001")
+    assert stored_order_qty(D("3.33333333")) == D("3.3334")
+    per_unit, qty = stored_per_unit(D("0.0000004")), stored_order_qty(D("3"))
+    assert required_quantity(per_unit, qty, D("0")) == D("0.0001")

@@ -21,11 +21,13 @@ of what is already on order, and to raise one purchase order line that serves se
    confirmation.
 2. **Quantities.** `order_qty` = quantity − cancelled − opening-shipped of the line, in the finished
    product's unit; `required_qty` = BOM quantity in the component's unit × `order_qty` ×
-   (1 + scrap/100), rounded **up** to 4 decimals. A line whose unit doesn't convert is skipped with
+   (1 + scrap/100), rounded **up** to 4 decimals. The converted BOM quantity (6 decimals) and
+   `order_qty` are stored rounded up, and `required_qty` is computed from those stored values, so
+   a row reproduces its own figure (0.5 KGM of a component kept in TNE is 0.000500 TNE). A line whose unit doesn't convert is skipped with
    a `bom_demand_unit_skipped` warning; so is a line with nothing left to make.
 3. **Need-by** = latest ship date − lead time of the component's preferred live supplier (unset:
    0), else the smallest set lead time among live suppliers, else 0; NULL without a latest ship
-   date. The lead time found is stored (NULL when no supplier states one).
+   date. The lead time used is stored (0 when no live supplier states one).
 4. **Covered** = Σ shares on purchase orders not cancelled and not archived. **Open** =
    max(0, required − covered), only for orders `confirmed` or `partially_shipped`.
 5. **Supply** per component, in its unit, inside the caller's entity scope: `available` = free stock
@@ -37,7 +39,8 @@ of what is already on order, and to raise one purchase order line that serves se
 7. **PO from demand** goes through `PurchaseOrderService.create` (numbering, pricing, entity,
    import checks, audit), then the shares are inserted. Every share must be of the line's product,
    fit the row's open quantity (checked under a row lock), all orders in one entity; the line unit
-   must be the product's own unit (V1). `sales_order_id` is set only when one order is served. An
+   must be the product's own unit (V1). The sales order's status is read without a lock when
+   sharing: a cancellation at the same moment can still get a share (accepted for V1). `sales_order_id` is set only when one order is served. An
    audit `update` and event `purchase_order.demand_linked` record the link.
 8. **Coverage %** of an order = mean over its rows of min(covered, required)/required × 100, half
    up to 1 decimal; NULL without rows. Served by `GET /orders/sales-orders/{id}/procurement`.

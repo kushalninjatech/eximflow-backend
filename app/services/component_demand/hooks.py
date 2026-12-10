@@ -12,7 +12,6 @@ hook is logged and undone in its savepoint, never the confirmation (ADR 0076).
 from __future__ import annotations
 
 import uuid
-from decimal import ROUND_HALF_UP
 from typing import Any, Final
 
 from app.core.bom_constants import BOM_RETIRED_EVENT, BOM_REVISED_EVENT, DemandReviewReason
@@ -24,12 +23,12 @@ from app.repositories.bom import BomRepository
 from app.repositories.component_demand import ComponentDemandRepository
 from app.repositories.event_hooks import HookScope
 from app.services.component_demand.compute import (
-    PER_UNIT,
-    QTY,
     SupplierLead,
     lead_time,
     need_by,
     required_quantity,
+    stored_order_qty,
+    stored_per_unit,
 )
 from app.services.component_demand.service import converters
 
@@ -80,6 +79,7 @@ async def explode(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> N
                 product_unit=finished.unit,
             )
             continue
+        stored_qty = stored_order_qty(order_qty)
         for bl in bom.lines:
             component = products.get(bl.component_product_id)
             if component is None:
@@ -94,6 +94,7 @@ async def explode(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> N
                     product_unit=component.unit,
                 )
                 continue
+            stored_unit = stored_per_unit(per_unit)
             lead = lead_time(
                 SupplierLead(s.preferred, s.lead_time_days) for s in suppliers.get(component.id, [])
             )
@@ -107,10 +108,11 @@ async def explode(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> N
                     "component_product_id": component.id,
                     "bom_id": bom.bom.id,
                     "bom_revision": bom.bom.revision,
-                    "quantity_per_unit": per_unit.quantize(PER_UNIT, rounding=ROUND_HALF_UP),
+                    "quantity_per_unit": stored_unit,
                     "scrap_pct": bl.scrap_pct,
-                    "order_qty": order_qty.quantize(QTY, rounding=ROUND_HALF_UP),
-                    "required_qty": required_quantity(per_unit, order_qty, bl.scrap_pct),
+                    "order_qty": stored_qty,
+                    # From the stored values, so the row reproduces its own figure.
+                    "required_qty": required_quantity(stored_unit, stored_qty, bl.scrap_pct),
                     "unit": component.unit,
                     "need_by": need_by(so.latest_ship_date, lead),
                     "lead_time_days": lead,

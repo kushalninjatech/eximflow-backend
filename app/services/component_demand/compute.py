@@ -16,6 +16,18 @@ _HUNDRED = Decimal(100)
 ZERO = Decimal(0)
 
 
+def stored_per_unit(per_unit: Decimal) -> Decimal:
+    """A BOM quantity converted to the component's unit, as stored (NUMERIC(18,6)): rounded up, so
+    a tiny component never becomes 0."""
+    return per_unit.quantize(PER_UNIT, rounding=ROUND_CEILING)
+
+
+def stored_order_qty(order_qty: Decimal) -> Decimal:
+    """A sales line's quantity converted to the finished product's unit, as stored (NUMERIC(18,4)):
+    rounded up, so demand is never short."""
+    return order_qty.quantize(QTY, rounding=ROUND_CEILING)
+
+
 def required_quantity(per_unit: Decimal, order_qty: Decimal, scrap_pct: Decimal) -> Decimal:
     """`per_unit` (component unit) x `order_qty` x (1 + scrap %), rounded up to 4 decimals."""
     exact = per_unit * order_qty * (1 + scrap_pct / _HUNDRED)
@@ -30,22 +42,22 @@ class SupplierLead:
     lead_time_days: int | None
 
 
-def lead_time(suppliers: Iterable[SupplierLead]) -> int | None:
-    """The preferred supplier's lead time (unset counts as 0), else the smallest set one among the
-    live suppliers, else None (no supplier says)."""
+def lead_time(suppliers: Iterable[SupplierLead]) -> int:
+    """The lead time used (ADR 0731 §3): the preferred live supplier's (unset counts as 0), else the
+    smallest set one among the live suppliers, else 0."""
     found = list(suppliers)
     for s in found:
         if s.preferred:
             return s.lead_time_days or 0
     known = [s.lead_time_days for s in found if s.lead_time_days is not None]
-    return min(known) if known else None
+    return min(known) if known else 0
 
 
-def need_by(latest_ship_date: date | None, lead_time_days: int | None) -> date | None:
-    """The latest ship date less the lead time (none known: 0); None without a ship date."""
+def need_by(latest_ship_date: date | None, lead_time_days: int) -> date | None:
+    """The latest ship date less the lead time; None without a ship date."""
     if latest_ship_date is None:
         return None
-    return latest_ship_date - timedelta(days=lead_time_days or 0)
+    return latest_ship_date - timedelta(days=lead_time_days)
 
 
 @dataclass(frozen=True)

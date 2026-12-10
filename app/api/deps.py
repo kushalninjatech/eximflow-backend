@@ -5276,9 +5276,11 @@ def get_component_demand_service(
         AuditRepository(db),
         EventRepository(db),
         purchase_orders,
+        # Hidden when suppliers are hidden on purchase orders or on product suppliers (ADR 0145).
         suppliers_visible=field_visible(
             current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
-        ),
+        )
+        and field_visible(current.policy, FieldClass.SUPPLIER, SensitiveResource.PRODUCT_SUPPLIER),
     )
 
 

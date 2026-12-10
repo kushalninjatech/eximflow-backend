@@ -5,6 +5,7 @@ scope and permissions. Synthetic data only."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +21,7 @@ from app.models.audit import AuditLog, DomainEvent
 from app.models.component_demand import ComponentDemand, PurchaseOrderLineDemand
 from app.models.orders import PurchaseOrder
 from app.repositories.event_hooks import HookScope
+from app.services.component_demand.compute import required_quantity
 from app.services.component_demand.hooks import explode
 from tests.integration.buying.support import API, PO, SO, ok, opening_lot, party, post, problem
 from tests.integration.conftest import Workspace
@@ -520,6 +522,84 @@ async def test_share_rules(client: httpx.AsyncClient, ws: Workspace, case: str) 
     assert (await count(ws, PurchaseOrder), await count(ws, PurchaseOrderLineDemand)) == before
 
 
+async def test_share_cannot_over_cover_a_row(client: httpx.AsyncClient, ws: Workspace) -> None:
+    w = await world(client, ws)
+    a, b = await two_orders(client, ws, w)
+    ra = (await rows_of(client, ws, a["id"]))["C62"]
+    # PO 1 covers row A in full; PO 2's one more rivet on A is refused.
+    await post(
+        client, DEMAND_PO, po_body(w, [rivet_line(w, "200", [share(ra, "200")])]), ws.headers()
+    )
+    r = await client.post(
+        DEMAND_PO, json=po_body(w, [rivet_line(w, "1", [share(ra, "1")])]), headers=ws.headers()
+    )
+    problem(r, 409, "share_exceeds_open")
+    assert await count(ws, PurchaseOrder) == 1
+
+    # Two requests at once on row B (open 300), 200 each: at most one succeeds.
+    rb = (await rows_of(client, ws, b["id"]))["C62"]
+    body = po_body(w, [rivet_line(w, "200", [share(rb, "200")])])
+    results = await asyncio.gather(
+        client.post(DEMAND_PO, json=body, headers=ws.headers()),
+        client.post(DEMAND_PO, json=body, headers=ws.headers()),
+    )
+    codes = sorted(res.status_code for res in results)
+    assert codes == [201, 409], [res.text for res in results]
+    refused = next(res for res in results if res.status_code == 409)
+    problem(refused, 409, "share_exceeds_open")
+    row = (await rows_of(client, ws, b["id"]))["C62"]
+    assert row["covered_qty"] == "200.0000"
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        total = (
+            await s.execute(
+                select(func.sum(PurchaseOrderLineDemand.quantity)).where(
+                    PurchaseOrderLineDemand.component_demand_id == uuid.UUID(rb["id"])
+                )
+            )
+        ).scalar_one()
+    assert total <= 300
+
+
+async def test_converted_units_store_reproducible_quantities(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A BOM line in KGM for components kept in TNE: 0.5 KGM is 0.000500 TNE; 0.0004 KGM rounds
+    up to 0.000001 TNE, never to 0. `required_qty` comes from the stored values."""
+    w = await world(client, ws)
+    bag = await make_product(client, ws, "BAG", "Woven bag (synthetic)", "C62")
+    resin = await make_product(client, ws, "RESIN", "PP resin (synthetic)", "TNE")
+    dye = await make_product(client, ws, "DYE", "Masterbatch (synthetic)", "TNE")
+    r = await client.put(
+        f"{PRODUCTS}/{bag['id']}/bom",
+        json={
+            "lines": [
+                {"component_product_id": resin["id"], "quantity": "0.5", "unit": "KGM"},
+                {
+                    "component_product_id": dye["id"],
+                    "quantity": "0.0004",
+                    "unit": "KGM",
+                    "scrap_pct": "2",
+                },
+            ]
+        },
+        headers=ws.headers(),
+    )
+    ok(r)
+    so = await order(client, ws, w, [so_line(bag, "3")])
+    stored = {d.component_product_id: d for d in await demand_rows(ws, so["id"])}
+    resin_row, dye_row = stored[uuid.UUID(resin["id"])], stored[uuid.UUID(dye["id"])]
+    assert (str(resin_row.quantity_per_unit), resin_row.unit) == ("0.000500", "TNE")
+    assert str(resin_row.required_qty) == "0.0015"
+    assert str(dye_row.quantity_per_unit) == "0.000001"
+    assert str(dye_row.required_qty) == "0.0001"
+    for row in (resin_row, dye_row):
+        assert row.required_qty == required_quantity(
+            row.quantity_per_unit, row.order_qty, row.scrap_pct
+        )
+        assert row.lead_time_days == 0  # no supplier: 0 is the lead time used
+        assert row.need_by is not None
+
+
 # ---------------------------------------------------------------- AC5
 
 
@@ -725,7 +805,13 @@ async def test_viewer_cannot_raise_or_clear(client: httpx.AsyncClient, ws: Works
     so = await order(client, ws, w, [so_line(w.tote, "100")])
     row = (await rows_of(client, ws, so["id"]))["C62"]
     viewer = await ws.add_member(Role.VIEWER)
-    assert ok(await client.get(DEMAND, headers=viewer))["items"]
+    seen = ok(await client.get(DEMAND, headers=viewer))["items"]
+    assert seen
+    # A viewer doesn't see suppliers: no preferred supplier, though the owner sees it.
+    assert {c["preferred_supplier_id"] for c in seen} == {None}
+    owner = ok(await client.get(DEMAND, headers=ws.headers()))["items"]
+    rivet = next(c for c in owner if c["component_product_id"] == w.rivet["id"])
+    assert rivet["preferred_supplier_id"] == w.supplier
     assert ok(await client.get(procurement(so["id"]), headers=viewer))["rows"]
     body = po_body(w, [rivet_line(w, "200", [share(row, "200")])])
     problem(await client.post(DEMAND_PO, json=body, headers=viewer), 403)
