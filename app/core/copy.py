@@ -10744,7 +10744,6 @@ ONBOARDING_IMPORT.update(
 # --- end #689
 
 
-
 # --- #223 margin (ADR 0371 "Profit")
 MARGIN_LINE_LABELS: Final[dict[str, str]] = {
     "revenue": "Revenue",
