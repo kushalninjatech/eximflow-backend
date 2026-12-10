@@ -16,6 +16,24 @@ This file is append-only and not single-writer: any session or agent may add ent
 
 ## Coordination between parallel orchestrator sessions
 
+### Every merge to dev breaks the other session's open tails (2026-12-10, s15a + s15c)
+- **Symptom:** s15c re-merged trains 3 and 4 (16 branches) onto dev five times in an hour; s15a's #748 and #778 went green and then could not merge (CONFLICTING), so each needed a dev merge and another full run.
+- **Cause:** every PR touches the same generated or append-only files (`docs/product/API_PLAN.md` totals, `copy.py`, `deps.py`, `app/models/__init__.py`), so any merge makes every other open PR conflict, and GitHub runs no CI on a conflicting PR.
+- **Fix:** the sessions agreed on merge windows: the session landing a long train asks the others to hold merges that touch `deps.py`/`API_PLAN.md` until its train lands.
+- **Rule:** before merging, ask whether another session has a train tail in CI; if so, hold until it lands or agree a window. Merge watchers must report `STATE OPEN` after a merge attempt as a failure (it means the PR conflicted), not exit 0.
+
+### Gate watchers in three sessions drained the shared REST quota (2026-12-10, s15a)
+- **Symptom:** 00:22–00:44 IST every `gh` call returned 403 (rate limit); gates and merge watchers stalled, and some printed FAILED for runs that had passed.
+- **Cause:** `cloud-gate.sh` ran `gh run watch --interval 20` and three orchestrator sessions each had several gates and watchers open, all on one token's 5000 calls/hour.
+- **Fix:** `scripts/agents/cloud-gate.sh` now polls `gh run view` once every 90 s; merge watchers poll every 120 s.
+- **Rule:** poll GitHub no faster than every 90 s per watcher. A FAILED line printed while the API answers 403 is a polling artefact: check `gh run view <id> --json conclusion` before acting on it.
+
+### Parallel merges left dev with two Alembic heads (2026-12-10, s15a + s15c)
+- **Symptom:** after #729 (s15a) and s15c's train merged, dev had two heads; fix PR #740 re-chained 0715 onto 0736.
+- **Cause:** #729's CI ran on a base from before s15c's train added migrations; both were green on their own bases.
+- **Fix:** #740 (one head again).
+- **Rule:** before merging a PR that adds a migration, check that dev gained no migration since the PR's base (`gh api repos/<repo>/compare/<base>...dev`); if it did, merge dev, re-chain, rerun CI. Only one migration PR in CI at a time per session, and message the other sessions after every migration merge.
+
 ### Another session's build agents wrote into my docs worktree (2026-12-04, s5 + de)
 - **Symptom:** eximflow-de's #220 and #199 builders, told to read LESSONS.md, appended entries to it in **my** `agents-lessons` worktree (where the file existed, before #446 merged): one local commit and one uncommitted edit.
 - **Cause:** the file existed only in that worktree, and "read and add lessons" was taken as permission to write there.
@@ -117,6 +135,29 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 - **Rule:** never update a verified row from secondary sources. Cite the primary PDFs in `provenance`, and once the owner decides, remove the register entry that flagged the gap together with its TODO-verify note.
 
 ## Build tickets (core modules)
+
+### Path parameters are named after their resource (2026-12-10, s15a, #329)
+- **Symptom:** `tests/api/test_ai_switch_endpoints.py::test_path_parameters_follow_resource_names` failed in CI on `/integrations/accounting/{provider}/sync-log/{item_id}/retry`.
+- **Cause:** generic names (`{item_id}`, `{record_id}`, `{run_id}`, `{rule_id}`…) are banned; the ticket's local gate didn't include that test.
+- **Fix:** `{accounting_sync_item_id}` (like Tally's `{tally_sync_item_id}`).
+- **Rule:** name every path parameter `{<resource>_id}`; any ticket that adds a route runs `tests/api/test_ai_switch_endpoints.py` in its hermetic checks.
+
+### A hard-coded date read outside the frozen clock went red on the day after (2026-12-10, s15a, #765)
+- **Symptom:** `test_masters_ext_by_hand_with_ai_off` failed on every full run from 10 Dec: `kyc_status` was `expired`, not `expiring`.
+- **Cause:** the KYC file (expires 2026-12-09) was created under `clock.frozen_at(NOW)`, but the status was read afterwards on the real clock.
+- **Fix:** read it inside the same `clock.frozen_at(NOW)` (#765).
+- **Rule:** in tests with fixed dates, every call whose result depends on "today" runs inside the frozen clock; review flags any literal date near `clock.now()`.
+
+### Older tickets assume core mechanisms that don't exist: dispatch with "check premises first, stop fast" (2026-12-10, s15a, #291 #264)
+- **Symptom:** #291 needed "the existing hook" that marks a record sent when the outbox delivers (none exists); #264 wanted `send_document` to flip a record when approved (appliers run only for internal actions).
+- **Cause:** both specs were written before the code they lean on was checked.
+- **Fix:** the builders stopped before writing code; the owner chose a core ticket first (#746, outbox post-send hooks) and a new internal action type (`approve_report_schedule`) for #264.
+- **Rule:** put "verify each named mechanism exists first; stop fast and report if not" in the dispatch prompt of any ticket older than a few days.
+
+### New document types: canonical field keys and the right tests in the gate (2026-12-10, s15a, #646 #678)
+- **Symptom:** a new compose/document type failed in CI but not in the ticket's own tests.
+- **Cause:** `expected_fields` used non-canonical keys (`invoice.total` instead of `invoice.amount`), and snapshot/name tables elsewhere list every type.
+- **Rule:** for a new document type use canonical keys, add the `ENGLISH_SNAPSHOT` rows in `test_rtl_view.py` and the `copy.DOCUMENT_TYPES` name, and include `tests/integration/documents/test_documents_db.py` in the gate.
 
 ### A pre-flight grep for "who confirms an order" misses shared helpers that confirm by default (2026-12-05, s7, #497)
 - **Symptom:** #497 (US pack declares EAR) stopped: `test_realised_fx_api.py::test_same_currency_as_the_base_has_no_fx` failed 409 `export_control_unresolved`. The spec's pre-flight said no US-workspace test confirms a sales order.
@@ -232,6 +273,20 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 
 ## Merge trains and stacking
 
+### Two PRs in CI at once: the second one to merge conflicts on API_PLAN.md (2026-12-10, s15a)
+- **Symptom:** after one PR merged, the other green PR became CONFLICTING (`API_PLAN.md` totals, `copy.py`) and the merge failed.
+- **Fix:** take dev's `API_PLAN.md` (`git show origin/dev:docs/product/API_PLAN.md > …`), re-insert the ticket's own row by line prefix, `make openapi api-coverage verify-report`, keep both on append-only files, push, rerun CI. Taking "ours" on a merge (as opposed to a rebase) drops the *other* ticket's row instead.
+- **Rule:** after any dev merge into a ticket branch, run `tests/scripts` before pushing; it catches a missing row in seconds.
+
+### Rebasing with "take dev's API_PLAN.md" drops the ticket's own row (2026-12-10, s15a, #702)
+- **Symptom:** after a rebase, `tests/scripts/test_api_coverage.py` failed: the new route had no API_PLAN row.
+- **Cause:** the keep-dev resolution of the generated file threw away the ticket's hand-written row.
+- **Fix:** restore the row from `git show <pre-rebase-sha>:docs/product/API_PLAN.md`, then `make api-coverage`.
+- **Rule:** after every rebase, grep API_PLAN.md for the ticket's routes before pushing.
+
+### Stacked builds work; rebase --onto after the base squashes (2026-12-10, s15a, #678 on #646, #29 on #675)
+- **Rule:** build a dependent ticket on its base's branch; once the base squash-merges, `git rebase --onto origin/dev <base tip the stack was built on> <branch>`, so the base's commits (now in the squash) are not replayed.
+
 ### CI runs one PR at a time: cancel every non-tail run as soon as a branch joins a train (2026-12-05, s7)
 - **Symptom:** nine PR runs queued behind one dev run; nothing merged for ~40 min.
 - **Cause:** a PR run is 17 jobs and the account runs ~20 jobs at once, so effectively one run executes at a time. Each push to a train branch (premise commit, dev merge) re-queued a run that the tail would cover anyway.
@@ -325,6 +380,14 @@ uv run python -c "import sys; from app.packs.registry import get_pack; from app.
 ---
 
 ## Tooling gotchas
+
+### Session restarts wipe the scratchpad (2026-12-10, s15a)
+- **Symptom:** after a restart the orchestrator's helper scripts and state notes were gone.
+- **Rule:** keep orchestrator helpers and state outside the scratchpad (for example a `<session>-handoff/` folder under `eximflow-wt/`).
+
+### Subagents re-send the same hand-back while their background gate runs (2026-12-10, s15a)
+- **Symptom:** a builder reported "done, gate pending" several times with identical text.
+- **Rule:** don't wait on the builder's word: check the gate run yourself (`gh run view <id> --json conclusion`).
 
 ### gh prints "hint:" lines that break naive check parsing (2026-12-05, s7)
 - **Symptom:** a merge watcher parsing `gh pr checks` reported a green PR as failed.
