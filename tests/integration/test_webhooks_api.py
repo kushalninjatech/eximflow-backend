@@ -23,6 +23,7 @@ from app.core import tenancy
 from app.core.config import get_settings
 from app.core.constants import TaskQueueName
 from app.core.integration_constants import ConnectionStatus, WebhookEventStatus
+from app.core.usage_limits import LimitMode
 from app.core.webhook_signing import sign, svix_key
 from app.db.session import system_session, tenant_session
 from app.models.integration import IntegrationConnection, WebhookEvent
@@ -39,6 +40,7 @@ from tests.integration.inbox_support import (
     make_connection,
     signed,
 )
+from tests.integration.seat_cap_support import set_seat_cap
 
 CLERK_SECRET = "whsec_" + base64.b64encode(b"clerk-integration-secret-0123456").decode()
 COMPOSIO_URL = "/api/v1/webhooks/composio"
@@ -326,6 +328,28 @@ async def test_clerk_provisions_org_owner_and_member(
         "/api/v1/me", headers={"Authorization": f"Bearer fake:{org_id}:{member}"}
     )
     assert back.json()["role"] == "viewer"
+
+
+async def test_clerk_join_over_a_paused_seat_cap_is_409_and_leaves_no_replay_claim(
+    client: httpx.AsyncClient, ws: Workspace, queue: FakeTaskQueue
+) -> None:
+    """#809: the refusal rolls back the replay claim, so Svix's retry is processed afresh."""
+    await set_seat_cap(ws.sessions, ws.tenant_id, 1, LimitMode.PAUSE)
+    member = f"user_m{uuid.uuid4().hex[:8]}"
+    msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+    body, headers = clerk(
+        "organizationMembership.created",
+        membership(ws.org, member, f"{member}@example.test", creator=ws.owner_subject),
+        msg_id=msg_id,
+    )
+    r = await client.post(CLERK_URL, content=body, headers=headers)
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "seat_limit_reached"
+    assert await webhook_event(ws, msg_id) is None
+    # Raising the cap and a retry of the same delivery lets the member in.
+    await set_seat_cap(ws.sessions, ws.tenant_id, 5, LimitMode.PAUSE)
+    r = await client.post(CLERK_URL, content=body, headers=headers)
+    assert r.json() == {"status": "processed"}
 
 
 @pytest.mark.parametrize(

@@ -364,7 +364,7 @@ Rules added by this plan:
 | `GET/POST /irms` · `GET /irms/{id}` · `POST /irms/{id}/allocations` · `DELETE /irms/{id}/allocations/{aid}` | Inward remittances and mapping to SB/invoices; undo a mapping | RLS-02/03 | C6 | main |
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
 | `GET/POST /realisation-requests` · `PATCH …/{id}` · `POST …/{realisation_request_id}/letter` · `POST …/{realisation_request_id}/send` | Extension, write-off and reduction requests; draft the letter to the bank (document engine, type `REALISATION_REQUEST`) and send it by email after approval; the request becomes `sent` on delivery (#291) | RLS-05 | P1 | main |
-| `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
+| `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims; a filed shipping bill opens them and fills `claimed_amount` (`claimed_amount_source` person/declaration, #703) | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
@@ -471,6 +471,7 @@ Rules added by this plan:
 | `GET /ops/v1/signups` · `POST /ops/v1/signups/{id}/approve` · `…/decline` | Operators: self-service sign-ups and their state; approve (first credit grant, welcome email) or decline (email, scheduled deletion) | — | V1 | main |
 | `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
 | `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
+| `GET/PUT /ops/v1/workspaces/{id}/ai-override` | Operators: turn all AI or chosen AI features off for one workspace, above its own settings (reason `platform_override`, ADR 0706) | — | V1 | main |
 
 ---
 

@@ -1044,6 +1044,8 @@ def get_tenant_service(
         entities=LegalEntityRepository(db),
         roles=roles,
         role_repo=CustomRoleRepository(db),
+        invitations=InvitationRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 

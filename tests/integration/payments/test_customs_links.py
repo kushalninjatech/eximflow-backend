@@ -51,6 +51,15 @@ async def _sb(
     )
 
 
+async def _opened(
+    client: httpx.AsyncClient, ws: Workspace, shipment_id: str, programme: str
+) -> dict[str, Any]:
+    """#703: the claim a filed shipping bill opened for the shipment."""
+    page = await get(client, f"{INCENTIVES}?shipment_id={shipment_id}", ws.headers())
+    (claim,) = [c for c in page["items"] if c["programme_code"] == programme]
+    return claim
+
+
 async def _shipped(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
     cust = await customer(client, ws)
     so = await sales_order(client, ws, cust)
@@ -168,16 +177,7 @@ async def test_incentive_claims_link_the_shipping_bill_and_read_its_facts(
     made = await _shipped(client, ws)
     sid = made["shipment"]["id"]
     sb = await _sb(client, ws, sid)  # its line claims RoDTEP
-    rodtep = await post(
-        client,
-        INCENTIVES,
-        {
-            "shipment_id": sid,
-            "programme_code": "RODTEP",
-            "declaration_data": {"invoice_value": "12450.00", "invoice_currency": "USD"},
-        },
-        ws.headers(),
-    )
+    rodtep = await _opened(client, ws, sid, "RODTEP")  # #703: the filed SB opened it
     assert (rodtep["customs_declaration_id"], rodtep["declaration_ref"]) == (sb["id"], sb["number"])
     assert rodtep["declaration_date"] == sb_date().isoformat()
     assert rodtep["declaration_data"]["rodtep_claimed"] is True
@@ -280,12 +280,7 @@ async def test_an_amended_shipping_bill_updates_claims_realisations_and_mappings
     made = await _shipped(client, ws)
     sid = made["shipment"]["id"]
     sb = await _sb(client, ws, sid)
-    claim = await post(
-        client,
-        INCENTIVES,
-        {"shipment_id": sid, "programme_code": "RODTEP", "customs_declaration_id": sb["id"]},
-        ws.headers(),
-    )
+    claim = await _opened(client, ws, sid, "RODTEP")  # #703: the filed SB opened it
     p = await payment(client, ws, "12450.00")
     await allocate(client, ws, p["id"], made["invoice"]["id"], "12450.00")
     remittance = await irm(client, ws, "12450.00")
@@ -339,16 +334,7 @@ async def test_a_cancelled_shipping_bill_blocks_the_claim_and_keeps_the_link(
     made = await _shipped(client, ws)
     sid = made["shipment"]["id"]
     sb = await _sb(client, ws, sid)
-    claim = await post(
-        client,
-        INCENTIVES,
-        {
-            "shipment_id": sid,
-            "programme_code": "RODTEP",
-            "declaration_data": {"invoice_value": "12450.00", "invoice_currency": "USD"},
-        },
-        ws.headers(),
-    )
+    claim = await _opened(client, ws, sid, "RODTEP")  # #703: the filed SB opened it
     assert claim["status"] == "eligible"
     r = await client.post(
         f"{DECLARATIONS}/{sb['id']}/transitions",
