@@ -154,7 +154,7 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     await _map(client, ws, a, inv, "6000.00", **_port("INMUN1", "7800005"))
     await _map(client, ws, b, inv, "6405.00", **_port("INNSA1", "7800006"))
     draft = await _advice(client, ws, record)
-    assert _irm_keys(draft) == [None] * 6
+    assert _irm_keys(draft) == [None] * 7
     assert draft["port_code"] is None
 
     # A reversed allocation is ignored.
@@ -169,7 +169,7 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     )
     ok(r)
     draft = await _advice(client, ws, record)
-    assert _irm_keys(draft) == [None] * 6
+    assert _irm_keys(draft) == [None] * 7
 
     # No port code on the allocation: the linked shipping bill's customs office.
     inv = await _invoice(client, ws, bill=True)
