@@ -6,7 +6,7 @@ Create Date: 2026-12-10
 
 Written by hand (#674, ADR 0731).
 
-`down_revision` is the live single head on the branch when this was written ("0732"); the ticket
+`down_revision` is the live single head on the branch when this was written ("0733", re-chained by the orchestrator); the ticket
 only asked that it come after #644's "0745", which it does (ADR 0006: one head).
 
 - `component_demands` (tenant table, forced RLS, entity-scoped, ADR 0130): one row per confirmed
@@ -29,7 +29,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0746"
-down_revision: str | None = "0732"
+down_revision: str | None = "0733"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
