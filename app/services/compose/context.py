@@ -592,6 +592,24 @@ class OriginCertificateSnap(_Frozen):
 # --- end #317
 
 
+# --- #252 insurance declarations (ADR 0354 "Declarations"): what the INS prints of the declaration
+class InsuranceDeclarationSnap(_Frozen):
+    ref: str
+    policy_no: str
+    insurer: str
+    clauses: list[str] = Field(default_factory=list)
+    status: str
+    certificate_no: str | None = None
+    currency: str
+    cif_value: Decimal
+    uplift_pct: Decimal
+    insured_value: Decimal
+    premium: Decimal
+
+
+# --- end #252
+
+
 # --- #66 invoice legends
 class EInvoiceSnap(_Frozen):
     """The e-invoice reference the invoice carries (obtained elsewhere; EximFlow never issues
@@ -762,6 +780,9 @@ class MasterSnapshot(_Frozen):
     wood_packaging: WoodPackagingSnap | None = None
     # --- #646 the SLI's addressee: the shipment's forwarder, else the booking's carrier
     addressee: PartySnap | None = None
+
+    # --- #252 the shipment's live insurance declaration; None on other documents and without one
+    insurance_declaration: InsuranceDeclarationSnap | None = None
     # --- #66 invoice legends: the CI's or PI's invoice's tax legend and e-invoice reference; None
     # on other documents, without an invoice, and in data saved before it (old declarations).
     invoice_tax: InvoiceTaxSnap | None = None
@@ -1180,6 +1201,7 @@ def build_view(
         "buyer_wording": {slot: ctx.buyer_wording.get(slot, "") for slot in WORDING_SLOTS},
         "amount_words": _amount_words(ctx, total, cur, doc_lang),
         "pack_form": _pack_form_view(m.pack_form),  # --- #679 always present
+        "insurance_declaration": _insurance_declaration_view(m.insurance_declaration, words),
     }
 
 
@@ -1737,6 +1759,34 @@ def _origin_certificate_view(
 
 
 # --- end #317
+
+
+# --- #252 insurance declarations (ADR 0354 "Declarations")
+def _insurance_declaration_view(
+    d: InsuranceDeclarationSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """The declaration the INS prints, pre-formatted; the certificate number is empty until the
+    insurer has issued one."""
+    if d is None:
+        return None
+    labels = words["ins_declaration"]
+    return {
+        "ref": d.ref,
+        "policy_no": d.policy_no,
+        "insurer": d.insurer,
+        "clauses": [str(labels.get(f"clause_{c}", c)) for c in d.clauses],
+        "status": str(labels[f"status_{d.status}"]),
+        "certified": d.status == "certified",
+        "certificate_no": d.certificate_no or "",
+        "currency": d.currency,
+        "cif_value": fmt.money(d.cif_value, d.currency),
+        "uplift_pct": f"{d.uplift_pct.normalize():f}",
+        "insured_value": fmt.money(d.insured_value, d.currency),
+        "premium": fmt.money(d.premium, d.currency),
+    }
+
+
+# --- end #252
 
 
 # --- #66 invoice legends (ADR 0230 "Findings", 0281)

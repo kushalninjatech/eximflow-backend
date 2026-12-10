@@ -869,3 +869,9 @@ from app.models.bom import ProductBom, ProductBomLine  # noqa: E402
 
 __all__ += ["ProductBom", "ProductBomLine"]
 # --- end #644
+
+# --- #252 insurance declarations
+from app.models.insurance_declaration import InsuranceDeclaration  # noqa: E402
+
+__all__ += ["InsuranceDeclaration"]
+# --- end #252

@@ -52,3 +52,39 @@ declarations ticket and credit checks (E09) need the policy and its terms as a s
 
 Buyer limits arrive `pending` unless the request says otherwise, so an unconfirmed limit never
 counts as cover. Replacing a credit block keeps the row (and id) of a buyer that stays on it.
+
+## Declarations (#252)
+
+1. **One declaration per shipment under a marine policy** (`insurance_declarations`, migration
+   0435, forced RLS, entity-scoped through the shipment: ADR 0130). A shipment has at most one live
+   declaration (neither cancelled nor archived): 409 `declaration_exists`. The partial unique index
+   also excludes archived rows, so an archived draft doesn't block a new declaration.
+2. **Values are computed on the server**, in the policy currency, each rounded once to its minor
+   unit (ADR 0023): `cif = invoice (+ freight for EXW, FCA, FAS, FOB)`;
+   `insured = cif x (1 + uplift/100)`; `premium = max(insured x rate/100, min premium)`. A freight
+   sent under another term is stored but not added (the price already includes it). The uplift
+   defaults to the policy's; the rate and minimum come from the policy. Invoice or freight in
+   another currency: 422 `declaration_currency_mismatch` (no FX guessing); EXW/FCA/FAS/FOB without
+   freight: 422 `freight_required`.
+3. **Policy checks** at create and on every draft change: the policy must be marine
+   (409 `policy_not_marine`), valid on the sailing date (409 `policy_not_valid_on_date`), and list
+   the mode (409 `mode_not_covered`). Declaring re-checks validity.
+4. **Lifecycle** `draft -> declared -> certified`; draft or declared `-> cancelled` (reason, 5
+   characters or more); certified and cancelled are final (409 `declaration_transition_invalid`).
+   `declared` stamps `declared_at` and `declared_by` and freezes the figures; `certified` needs the
+   insurer's number (422 `certificate_no_required`). Only a draft is edited or archived, or a
+   cancelled one archived. Recording a declaration sends nothing to the insurer (hard rule 2).
+5. **`late`** is computed on read: the declaration date (today for a draft) in the workspace's
+   time zone is after the sailing date plus the policy's `declare_within_days`. Cancelled ones are
+   never late.
+6. **Usage**: `declared_total` and `declarations_count` on the policy add up declared and certified
+   declarations whose sailing date is within the policy period, across every legal entity.
+   Archiving a policy with a live declaration is 409 `policy_in_use`.
+7. **Reference** from the existing `insurance_declaration` numbering series, which the `INS`
+   document number also draws from (one counter for both).
+8. **The `INS` document** prints the shipment's live declaration: policy number, insurer, clauses,
+   certificate number once certified, CIF, uplift, insured value and premium. Without one it
+   prints as before.
+9. **Events** `insurance_declaration.created|updated|declared|certified|cancelled|archived` carry
+   the reference and status, never amounts.
+
