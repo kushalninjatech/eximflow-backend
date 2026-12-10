@@ -29,9 +29,10 @@ PLATFORM = CreditPolicy(D(2000), False, AtZeroMode.CONTINUE_AND_ALERT, D(10), D(
 
 
 def test_defaults_are_the_owner_numbers() -> None:
-    assert CreditPolicy(
-        D(1500), False, AtZeroMode.CONTINUE_AND_ALERT, D(5), D("0.2")
-    ) == DEFAULT_CREDIT_POLICY
+    assert (
+        CreditPolicy(D(1500), False, AtZeroMode.CONTINUE_AND_ALERT, D(5), D("0.2"))
+        == DEFAULT_CREDIT_POLICY
+    )
     assert POLICY_FIELDS == (
         "monthly_grant",
         "rollover",
