@@ -213,6 +213,29 @@ async def test_ac2_top_buyers_ranked_in_base(
     assert rated["share_pct"] is None  # the total has no base value
 
 
+async def test_ranking_without_finance_read_leaks_no_amounts(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await fx_rate(client, ws, "USD", "INR", "84", "2026-11-30")
+    big = await customer(client, ws)  # the larger buyer by value, with one invoice
+    await invoice(
+        client,
+        ws,
+        (await _order(client, ws, big))["id"],
+        amount="9000.00",
+        issue_date="2026-09-01",
+    )
+    busy = await customer(client, ws)  # smaller by value, with more invoices
+    busy_so = await _order(client, ws, busy)
+    for _ in range(3):
+        await invoice(client, ws, busy_so["id"], amount="1000.00", issue_date="2026-09-01")
+    owner = await _dashboard(client, ws.headers())
+    assert [b["party_id"] for b in owner["top_buyers"]] == [big, busy]
+    ops = await _dashboard(client, await ws.add_member(Role.OPERATIONS))
+    assert [b["party_id"] for b in ops["top_buyers"]] == [busy, big]
+    assert [amounts(b["turnover"])[0][1] for b in ops["top_buyers"]] == [None, None]
+
+
 # ---------------------------------------------------------------- AC3
 
 
@@ -277,8 +300,10 @@ async def test_ac3_incentives_pending_matches_the_report(
     rows = {r["programme_code"]: r for r in block["programmes"]}
     assert list(rows) == ["IGST_REFUND", "RODTEP"]
     assert rows["IGST_REFUND"]["count"] == 3
-    assert rows["IGST_REFUND"]["programme_name"]
-    assert rows["RODTEP"]["programme_name"]
+    assert rows["IGST_REFUND"]["programme_name"] == "IGST refund on exports"
+    assert rows["RODTEP"]["programme_name"] == (
+        "RoDTEP (Remission of Duties and Taxes on Exported Products)"
+    )
     assert amounts(rows["IGST_REFUND"]["pending"]) == [("INR", "5000.0000", 3)]
     assert amounts(rows["RODTEP"]["pending"]) == [("INR", "800.0000", 1), ("USD", "200.0000", 1)]
     assert amounts(block["total"]) == [("INR", "5800.0000", 4), ("USD", "200.0000", 1)]
@@ -327,22 +352,26 @@ async def test_ac4_pipeline_counts(client: httpx.AsyncClient, ws: Workspace) -> 
     # An order with a purchase order in production.
     producing = await sales_order(client, ws, cust)
     supplier = await party(client, ws, "Gujarat Solvents Synthetic", ["supplier"], country="IN")
-    po = await post(
-        client,
-        PURCHASE_ORDERS,
-        {
-            "supplier_id": supplier,
-            "sales_order_id": producing["id"],
-            "currency": "INR",
-            "lines": [line(await product(client, ws), "100", "10")],
-        },
-        ws.headers(),
-    )
-    for step in ("issued", "acknowledged", "in_production"):
-        r = await client.post(
-            f"{PURCHASE_ORDERS}/{po['id']}/transitions", json={"to": step}, headers=ws.headers()
+    # Two purchase orders in production on the same order still count the order once.
+    for _ in range(2):
+        po = await post(
+            client,
+            PURCHASE_ORDERS,
+            {
+                "supplier_id": supplier,
+                "sales_order_id": producing["id"],
+                "currency": "INR",
+                "lines": [line(await product(client, ws), "100", "10")],
+            },
+            ws.headers(),
         )
-        assert r.status_code == 200, r.text
+        for step in ("issued", "acknowledged", "in_production"):
+            r = await client.post(
+                f"{PURCHASE_ORDERS}/{po['id']}/transitions",
+                json={"to": step},
+                headers=ws.headers(),
+            )
+            assert r.status_code == 200, r.text
     await sales_order(client, ws, cust)  # nothing yet: ordered
     shipped = await sales_order(client, ws, cust)
     planned = await shipment(client, ws, cust, shipped["id"])  # an active shipment: not ordered
