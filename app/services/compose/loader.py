@@ -339,6 +339,7 @@ class SnapshotLoader:
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
+        loaded = await self.insurance_declaration(doc_type, loaded)  # --- #252
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
         loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
         loaded = await self.wood_packaging(doc_type, loaded)  # --- #678
@@ -1573,6 +1574,44 @@ class SnapshotLoader:
         return replace(loaded, master=master)
 
     # --- end #317
+
+    # --- #252 insurance declarations (ADR 0354 "Declarations")
+    async def insurance_declaration(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The INS prints the shipment's live insurance declaration: policy number, insurer,
+        clauses, certificate number (once issued), insured value and premium. Every other
+        document, and a shipment without one, is as loaded (the INS then prints the 110 % default
+        as before)."""
+        if doc_type is not ComposeDocType.INS or loaded.shipment is None:
+            return loaded
+        from app.repositories.insurance_declaration import InsuranceDeclarationRepository
+        from app.schemas.insurance import MarineTerms
+        from app.services.compose.context import InsuranceDeclarationSnap
+
+        repo = InsuranceDeclarationRepository(self._r.templates.db)
+        decl = await repo.live_for_shipment(loaded.shipment.id)
+        if decl is None:
+            return loaded
+        policy = (await repo.policies([decl.policy_id])).get(decl.policy_id)
+        if policy is None or policy.marine is None:
+            return loaded
+        marine = MarineTerms.model_validate(policy.marine)
+        snap = InsuranceDeclarationSnap(
+            ref=decl.ref,
+            policy_no=policy.policy_no,
+            insurer=policy.insurer_name,
+            clauses=[c.value for c in marine.clauses],
+            status=decl.status,
+            certificate_no=decl.certificate_no,
+            currency=decl.currency,
+            cif_value=decl.cif_amount,
+            uplift_pct=decl.uplift_pct,
+            insured_value=decl.insured_amount,
+            premium=decl.premium_amount,
+        )
+        master = loaded.master.model_copy(update={"insurance_declaration": snap})
+        return replace(loaded, master=master)
+
+    # --- end #252
 
     # --- #66 invoice legends (ADR 0230 "Findings", 0281)
     async def invoice_tax(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:

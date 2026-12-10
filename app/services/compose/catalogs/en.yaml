@@ -550,3 +550,28 @@ pack_form:
   exporter: "Exporter"
   place: "Place"
 # --- end #679
+
+# --- #252 insurance declarations (ADR 0354 "Declarations"): the declaration the INS prints
+ins_declaration:
+  heading: "Declaration under the open cover"
+  declaration_ref: "Declaration"
+  policy_no: "Policy no."
+  insurer: "Insurer"
+  clauses: "Clauses"
+  status: "Status"
+  certificate_no: "Certificate no."
+  cif_value: "CIF value"
+  uplift: "Uplift"
+  insured_value: "Insured value"
+  premium: "Premium"
+  status_draft: "Draft (not yet declared)"
+  status_declared: "Declared to the insurer"
+  status_certified: "Certified"
+  status_cancelled: "Cancelled"
+  clause_icc_a: "Institute Cargo Clauses (A)"
+  clause_icc_b: "Institute Cargo Clauses (B)"
+  clause_icc_c: "Institute Cargo Clauses (C)"
+  clause_icc_air: "Institute Cargo Clauses (Air)"
+  clause_war: "Institute War Clauses"
+  clause_strikes: "Institute Strikes Clauses"
+# --- end #252

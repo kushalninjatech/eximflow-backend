@@ -278,9 +278,20 @@ class InsurancePolicyService:
         return after
 
     async def archive(self, policy_id: uuid.UUID, *, expected_version: int) -> None:
-        """Archive, not delete (ADR 0074). The declarations ticket adds 409 `policy_in_use`."""
+        """Archive, not delete (ADR 0074). 409 `policy_in_use` while a live declaration is under
+        it (#252)."""
         policy = await self._writable(policy_id)
         ensure_version(expected_version, policy.version)
+        # --- #252 insurance declarations
+        in_use = await self._r.policies.live_declarations(policy.id)
+        if in_use:
+            raise ConflictError(
+                copy.INSURANCE_DECLARATIONS["policy_in_use"].format(
+                    policy_no=policy.policy_no, count=in_use
+                ),
+                details={"code": "policy_in_use", "count": in_use},
+            )
+        # --- end #252
         await self._set_archived(policy, clock.now())
 
     async def restore(self, policy_id: uuid.UUID) -> InsurancePolicyRead:
