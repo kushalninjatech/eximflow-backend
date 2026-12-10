@@ -20,7 +20,10 @@ from app.schemas.fx_contract import (
     FxContractCancel,
     FxContractCreate,
     FxContractRead,
+    FxContractRollover,
     FxContractUpdate,
+    FxContractUtilise,
+    Reason,
 )
 from app.schemas.pagination import Page
 from app.services.fx_contract_service import FxContractService
@@ -152,6 +155,71 @@ async def cancel_fx_contract(
     """The gain or loss on the balance is (forward rate - spot rate) x balance, in the quote
     currency."""
     result = await service.cancel(fx_contract_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    f"{ITEM}/utilise",
+    response_model=FxContractRead,
+    dependencies=WRITE,
+    summary="Record a receipt converted under a forward contract",
+    openapi_extra=SCREENS,
+)
+async def utilise_fx_contract(
+    fx_contract_id: uuid.UUID,
+    body: FxContractUtilise,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> FxContractRead:
+    """The gain or loss is (contract rate - spot rate) x amount in the quote currency. With a
+    receipt, it must be in the contract's base currency and not over-used (ADR 0373)."""
+    result = await service.utilise(fx_contract_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    f"{ITEM}/rollover",
+    response_model=FxContractRead,
+    dependencies=WRITE,
+    summary="Roll a forward contract's balance over to a later date and rate",
+    openapi_extra=SCREENS,
+)
+async def rollover_fx_contract(
+    fx_contract_id: uuid.UUID,
+    body: FxContractRollover,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> FxContractRead:
+    result = await service.rollover(fx_contract_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.delete(
+    f"{ITEM}/utilisations/{{utilisation_id}}",
+    response_model=FxContractRead,
+    dependencies=WRITE,
+    summary="Undo a utilisation: balance and status return to what they were",
+    openapi_extra=SCREENS,
+)
+async def undo_fx_contract_utilisation(
+    fx_contract_id: uuid.UUID,
+    utilisation_id: uuid.UUID,
+    response: Response,
+    service: Service,
+    reason: Annotated[Reason, Query(description="Why the utilisation is taken back")],
+    if_match: IfMatch = None,
+) -> FxContractRead:
+    result = await service.undo_utilisation(
+        fx_contract_id,
+        utilisation_id,
+        reason=reason,
+        expected_version=parse_if_match(if_match),
+    )
     response.headers["ETag"] = etag_for(result.version)
     return result
 
