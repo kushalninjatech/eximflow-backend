@@ -40,7 +40,8 @@ async def test_list_and_detail_use_override_line(
     headers = (await make_person(OperatorRole.REVIEWER)).headers(staff_org)
     rows = await one(await client.get(OPS, headers=headers, params={"limit": 500}))
     found, other = row_of(rows, ws), row_of(rows, other_ws)
-    assert found is not None and other is not None
+    assert found is not None
+    assert other is not None
     assert (found["credit_state"], other["credit_state"]) == ("low", "ok")
     d = await one(await client.get(detail_url(ws), headers=headers))
     d_other = await one(await client.get(detail_url(other_ws), headers=headers))
