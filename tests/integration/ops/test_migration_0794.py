@@ -129,13 +129,13 @@ async def test_downgrade(private_stack: PrivateStack) -> None:
     engine = private_stack.owner_engine
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
-    try:
-        script = ScriptDirectory.from_config(cfg).get_revision("0794")
-        assert script is not None
-        below = script.down_revision
-        assert isinstance(below, str)
-        await asyncio.to_thread(command.downgrade, cfg, below)
-        assert not await _exists(engine)
-    finally:
-        await asyncio.to_thread(command.upgrade, cfg, "head")
+    # No `alembic upgrade` back: the module's database is dropped after this module, and one
+    # migration per container is asserted by test_stack_settings (an upgrade on a private_
+    # database fails it when both land on one worker). The upgrade itself ran into the template.
     assert await _exists(engine)
+    script = ScriptDirectory.from_config(cfg).get_revision("0794")
+    assert script is not None
+    below = script.down_revision
+    assert isinstance(below, str)
+    await asyncio.to_thread(command.downgrade, cfg, below)
+    assert not await _exists(engine)
