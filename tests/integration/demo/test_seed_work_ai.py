@@ -104,9 +104,6 @@ async def test_ac2_ac5_rerun_creates_nothing_and_leaves_ai_switches(
         assert await _run(demo_world) == {
             "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
         }
-
-
-        assert await _run(demo_world) == {"work_ai": {"meridian": 0, "nordhafen": 0}}
         assert await api.get("ai/features") == features_before
 
         parties = {
@@ -157,9 +154,6 @@ async def test_task_resume_restores_a_lost_step(
         assert (await _run(demo_world)) == {
             "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
         }
-
-
-        assert (await _run(demo_world)) == {"work_ai": {"meridian": 0, "nordhafen": 0}}
         mine = await _mine(api)
         assert mine[TASKS[3].title]["status"] == "waiting_external"
         assert mine[TASKS[6].title]["checklist_done"] == 2
@@ -239,9 +233,6 @@ async def test_the_module_loads_the_synthetic_list_itself(
     assert await _run(demo_world) == {
         "work_ai": {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}
     }
-
-
-    assert await _run(demo_world) == {"work_ai": {"meridian": 0, "nordhafen": 0}}
     api = await _client(demo_world, "meridian")
     try:
         lists = (await api.get("screening-lists"))["lists"]
@@ -273,9 +264,6 @@ async def test_real_markers_are_written_only_by_a_complete_run(
             "harbourline": SKIPPED,
             "lakeshore": SKIPPED,
         }
-
-
-        "work_ai": {"meridian": SKIPPED, "nordhafen": SKIPPED}
     }
 
     class Probe(WorkAiSeed):
@@ -295,7 +283,4 @@ async def test_real_markers_are_written_only_by_a_complete_run(
     monkeypatch.undo()
     done = await run_modules(demo_world, workspaces, modules=[Probe], only={Probe.key})
     assert done == {Probe.key: {"meridian": 0, "nordhafen": 0, "harbourline": 0, "lakeshore": 0}}
-
-
-    assert done == {Probe.key: {"meridian": 0, "nordhafen": 0}}
     assert await markers.is_seeded(meridian, Probe.key)
