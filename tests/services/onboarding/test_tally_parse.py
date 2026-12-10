@@ -6,6 +6,7 @@ import uuid
 from decimal import Decimal
 from pathlib import Path
 
+from app.core.config import Settings
 from app.core.constants import ActorType
 from app.core.onboarding_constants import (
     FileReason,
@@ -32,6 +33,18 @@ def _parties() -> dict[str, RawProposal]:
         for p in parse_tally_masters(MASTERS, home_country="IN")
         if p.kind is ProposalKind.PARTY
     }
+
+
+def _deps(**settings: int) -> HandlerDeps:
+    return HandlerDeps(
+        sessions=None,  # type: ignore[arg-type]
+        storage=None,  # type: ignore[arg-type]
+        router=None,  # type: ignore[arg-type]
+        renderer=None,  # type: ignore[arg-type]
+        ocr=None,
+        features=None,  # type: ignore[arg-type]
+        settings=Settings(_env_file=None, **settings),  # type: ignore[call-arg]
+    )
 
 
 def _job(data: bytes) -> FileJob:
@@ -126,13 +139,14 @@ def test_cap_at_5000() -> None:
 
 
 async def test_entities_and_broken_xml_are_refused() -> None:
-    handler = build_tally_handler(HandlerDeps(*([None] * 7)))  # type: ignore[arg-type]
+    handler = build_tally_handler(_deps())
     hostile = [
         (FIXTURES / "tally_billion_laughs.xml").read_bytes(),
         MASTERS[:400],  # truncated
         b"<ENVELOPE><BODY/></ENVELOPE>",  # no TALLYMESSAGE
         b"",
         b"\xff\xfe not xml",
+        b'<?xml version="1.0" encoding="x-nope"?><ENVELOPE><TALLYMESSAGE/></ENVELOPE>',
     ]
     for data in hostile:
         result = await handler(_job(data))
@@ -144,3 +158,20 @@ async def test_entities_and_broken_xml_are_refused() -> None:
     assert len(ok.proposals) == 5
     assert ok.facts is not None
     assert ok.facts.doc_type == "tally_masters"
+
+
+def test_bare_tallymessage_root_is_read_once() -> None:
+    xml = (
+        b'<TALLYMESSAGE><LEDGER NAME="Solo Synthetic"><PARENT>Sundry Debtors</PARENT></LEDGER>'
+        b"</TALLYMESSAGE>"
+    )
+    [only] = parse_tally_masters(xml, home_country="IN")
+    assert only.values["legal_name"] == "Solo Synthetic"
+
+
+async def test_oversized_file_is_refused_before_parsing() -> None:
+    deps = _deps(import_max_bytes=len(MASTERS) - 1)
+    result = await build_tally_handler(deps)(_job(MASTERS))
+    assert result.status is FileStatus.NEEDS_MANUAL
+    assert result.reason is FileReason.TALLY_UNREADABLE
+    assert result.proposals == ()

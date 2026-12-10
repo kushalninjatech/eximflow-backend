@@ -13,9 +13,8 @@ may name HSN under `GSTDETAILS.LIST` (handled).
 from __future__ import annotations
 
 from typing import Final
-from xml.etree.ElementTree import Element, ParseError
+from xml.etree.ElementTree import Element
 
-from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from app.core.logging import get_logger
@@ -150,10 +149,9 @@ def parse_tally_masters(data: bytes, *, home_country: str) -> list[RawProposal]:
     be parsed (DTDs and entities are refused unexpanded) or holds no `TALLYMESSAGE`."""
     try:
         root = fromstring(data, forbid_dtd=True)
-    except (ParseError, DefusedXmlException, ValueError, UnicodeError, RecursionError) as exc:
+    except Exception as exc:  # defusedxml/expat raise several types (LookupError for an unknown encoding) for bad or hostile XML
         raise TallyUnreadableError(type(exc).__name__) from exc
-    messages = [root] if root.tag == "TALLYMESSAGE" else []
-    messages.extend(root.iter("TALLYMESSAGE"))
+    messages = list(root.iter("TALLYMESSAGE"))  # includes the root when it is one
     if not messages:
         raise TallyUnreadableError("no_tallymessage")
     out: list[RawProposal] = []
@@ -177,9 +175,11 @@ def parse_tally_masters(data: bytes, *, home_country: str) -> list[RawProposal]:
 
 def build_tally_handler(deps: HandlerDeps) -> FileHandler:
     """Parses the export; `read` with the proposals, or `needs_manual`/`tally_unreadable`."""
-    del deps
+    max_bytes = deps.settings.import_max_bytes
 
     async def handle(job: FileJob) -> HandlerResult:
+        if len(job.data) > max_bytes:
+            return HandlerResult(status=FileStatus.NEEDS_MANUAL, reason=FileReason.TALLY_UNREADABLE)
         try:
             proposals = parse_tally_masters(job.data, home_country=job.home_country)
         except TallyUnreadableError:
