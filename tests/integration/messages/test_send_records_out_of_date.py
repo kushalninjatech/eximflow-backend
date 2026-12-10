@@ -65,11 +65,9 @@ async def test_the_message_remembers_out_of_date_attachments(
     sid = w.shipment["id"]
     stale, fresh = await flagged_and_current(client, ws, sid)
 
-    r = await client.post(
-        f"{API}/messages",
-        json=message(b, sid, [stale["document_id"], fresh["document_id"]]),
-        headers=ws.headers(),
-    )
+    key = {"Idempotency-Key": f"send-{uuid.uuid4().hex}"}
+    payload = message(b, sid, [stale["document_id"], fresh["document_id"]])
+    r = await client.post(f"{API}/messages", json=payload, headers={**ws.headers(), **key})
     sent = await ok(r, 201)  # not blocked
     flags = {a["document_id"]: a["out_of_date"] for a in sent["attachments"]}
     assert flags == {stale["document_id"]: True, fresh["document_id"]: False}
@@ -90,6 +88,13 @@ async def test_the_message_remembers_out_of_date_attachments(
         i=uuid.UUID(sent["id"]),
     )
     assert [str(i) for i in stored[0][0]] == [stale["document_id"]]
+
+    # Read again after the reissue (the send, replayed): the flag is the send-time one.
+    again = await ok(
+        await client.post(f"{API}/messages", json=payload, headers={**ws.headers(), **key}), 201
+    )
+    assert again["id"] == sent["id"]
+    assert {a["document_id"]: a["out_of_date"] for a in again["attachments"]} == flags
 
     # A message with only up-to-date files records nothing.
     clean = await ok(

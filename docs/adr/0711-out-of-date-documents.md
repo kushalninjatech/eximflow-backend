@@ -85,3 +85,6 @@ literal grep misses them). A company-wide event rechecks the issued documents of
   approval payload. The document-set send attaches the merged file, so a merged file counts as out
   of date when any of its items is, and its out-of-date items are listed too. `AttachmentRef.out_of_date`
   reads the stored list (send time), never the current flag. Sending is not blocked.
+- In a set, an out-of-date item that redrafts to the same file is left as it is and listed in
+  `unchanged`; every item goes through the same read path as the single route (entity scope, cost
+  visibility). The single route keeps 409 `reissue_unchanged`.

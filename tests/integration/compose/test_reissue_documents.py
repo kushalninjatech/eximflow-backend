@@ -8,11 +8,13 @@ same lineage drawn from today's master data, the preconditions, the set swap and
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from sqlalchemy import text
 
+from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
 from tests.integration.compose.support import GENERATED, World, generate, get, world
@@ -21,6 +23,18 @@ from tests.integration.payments.money_support import ctx
 from tests.integration.platform_access.support import assign, create_role, member_id
 
 API = "/api/v1"
+
+
+@dataclass(frozen=True)
+class InEntity(Workspace):
+    """The workspace's owner working in one legal entity (`X-Entity-Id`)."""
+
+    entity_id: str = ""
+
+    def headers(self, subject: str | None = None) -> dict[str, str]:
+        return {**super().headers(subject), "X-Entity-Id": self.entity_id}
+
+
 SETS = f"{API}/document-sets"
 OLD_DATE = "2020-01-01"
 NEW_CONSIGNEE = "Synthetic Receivers BV"
@@ -59,9 +73,15 @@ async def change_consignee(client: httpx.AsyncClient, ws: Workspace, shipment_id
 
 
 async def issued(
-    client: httpx.AsyncClient, ws: Workspace, w: World, doc_type: str = "CI", *, flag: bool = True
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    w: World,
+    doc_type: str = "CI",
+    *,
+    flag: bool = True,
+    doc_date: str = OLD_DATE,
 ) -> dict[str, Any]:
-    gen = await generate(client, ws, doc_type, shipment_id=w.shipment["id"], doc_date=OLD_DATE)
+    gen = await generate(client, ws, doc_type, shipment_id=w.shipment["id"], doc_date=doc_date)
     await issue_and_flag(ws, gen["id"], flag=flag)
     return gen
 
@@ -361,3 +381,94 @@ async def test_reissue_needs_documents_write(client: httpx.AsyncClient, ws: Work
     assert r.status_code == 403, r.text
     r = await client.post(f"{SETS}/{made['id']}/reissue", headers={**member, **match(1)})
     assert r.status_code == 403, r.text
+
+
+async def test_get_generated_document_sets_the_etag(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    gen = await generate(client, ws, "CI", shipment_id=w.shipment["id"], doc_date=OLD_DATE)
+    r = await client.get(f"{GENERATED}/{gen['id']}", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    assert r.json()["version"] == 1
+    assert r.headers["etag"] == 'W/"1"'
+
+
+async def test_a_set_skips_an_item_that_redrafts_to_the_same_file(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    ci = await issued(client, ws, w, "CI")
+    pl = await issued(client, ws, w, "PL", doc_date=clock.now().date().isoformat())
+    r = await client.post(
+        SETS,
+        json={
+            "name": "Presentation",
+            "shipment_id": w.shipment["id"],
+            "purpose": "buyer",
+            "items": [{"document_id": d["document_id"]} for d in (ci, pl)],
+        },
+        headers=ws.headers(),
+    )
+    assert r.status_code == 201, r.text
+    made = r.json()
+    r = await client.post(
+        f"{SETS}/{made['id']}/reissue", headers={**ws.headers(), **match(made["version"])}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [p["previous_document_id"] for p in body["reissued"]] == [ci["document_id"]]
+    assert body["unchanged"] == [pl["document_id"]]
+    assert body["document_set"]["items"][1]["document_id"] == pl["document_id"]
+    # The single route keeps the 409 for the same document.
+    single = await reissue(client, ws, pl["id"])
+    assert single.status_code == 409
+    assert single.json()["details"]["code"] == "reissue_unchanged"
+
+
+async def test_a_member_outside_the_entity_cannot_reissue_its_set(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    default = next(
+        e for e in (await get(client, ws, f"{API}/entities"))["items"] if e["is_default"]
+    )
+    dubai = await client.post(
+        f"{API}/entities",
+        json={
+            "code": "DXB",
+            "legal_name": "Synthetic Trading FZE",
+            "country": "AE",
+            "base_currency": "AED",
+            "registered_address": {
+                "line1": "Office 12, Free Zone Tower",
+                "city": "Dubai",
+                "country": "AE",
+            },
+        },
+        headers=ws.headers(),
+    )
+    assert dubai.status_code == 201, dubai.text
+    in_b = InEntity(
+        ws.tenant_id,
+        ws.owner_id,
+        ws.org,
+        ws.owner_subject,
+        ws.sessions,
+        entity_id=dubai.json()["id"],
+    )
+    w = await world(client, in_b)
+    made, _ = await a_set(client, in_b, w)
+    member = await ws.add_member(Role.ADMIN)
+    mid = await member_id(client, ws, member)
+    limited = await client.put(
+        f"{API}/workspace/members/{mid}/entities",
+        json={"entity_ids": [default["id"]]},
+        headers=ws.headers(),
+    )
+    assert limited.status_code == 200, limited.text
+    before = await count(ws, "generated_documents")
+    r = await client.post(
+        f"{SETS}/{made['id']}/reissue", headers={**member, **match(made["version"])}
+    )
+    assert r.status_code == 404, r.text
+    assert await count(ws, "generated_documents") == before

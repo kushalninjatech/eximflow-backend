@@ -222,9 +222,9 @@ class GeneratedDocumentRead(BaseModel):
     changed_fields: list[str] = []
     staleness_checked_at: datetime | None = None
     # --- end #649
-    version: int = (
-        1  # --- #681 reissue: the data editor's ETag counter, the `If-Match` of a reissue
-    )
+    # --- #681 reissue: the data editor's ETag counter, the `If-Match` of a reissue.
+    version: int = 1
+    # --- end #681 reissue
 
     meta: GeneratedDocumentMeta = Field(default_factory=GeneratedDocumentMeta)  # --- #311
 

@@ -49,7 +49,9 @@ class DocumentReissueService:
         old = await self._compose.reissue_source(generated_id)
         await self._check(old)
         ensure_version(parse_if_match(if_match), old.version)
-        return await self._reissue(old, doc_date)
+        result = await self._reissue(old, doc_date)
+        assert result is not None
+        return result
 
     async def reissue_set(
         self, set_id: uuid.UUID, *, if_match: str | None, doc_date: date | None
@@ -59,18 +61,25 @@ class DocumentReissueService:
         flags = await self._sets.staleness_flags([i.document.id for i in items])
         pairs: list[DocumentSetReissued] = []
         swaps: dict[uuid.UUID, uuid.UUID] = {}
+        unchanged: list[uuid.UUID] = []
         for item in items:
             document = item.document
             if not flags.get(document.id, (False, []))[0] or not document.is_current:
                 continue
-            old = await self._r.generated.by_document(document.id)
-            if old is None or old.status != GeneratedStatus.ISSUED.value:
+            found = await self._r.generated.by_document(document.id)
+            if found is None or found.status != GeneratedStatus.ISSUED.value:
                 continue
+            # The same path as the single route: entity scope and cost visibility apply.
+            old = await self._compose.reissue_source(found.id)
             try:
-                result = await self._reissue(old, doc_date)
+                await self._check(old)
+                result = await self._reissue(old, doc_date, skip_unchanged=True)
             except (ConflictError, UnprocessableError) as exc:
                 exc.details = {**(exc.details or {}), "document_id": str(document.id)}
                 raise
+            if result is None:
+                unchanged.append(document.id)
+                continue
             new = result.generated_document
             swaps[document.id] = new.document_id
             pairs.append(
@@ -81,11 +90,15 @@ class DocumentReissueService:
                 )
             )
         if not pairs:
+            if unchanged:
+                raise ConflictError(
+                    copy.REISSUE["unchanged"], details={"code": "reissue_unchanged"}
+                )
             raise ConflictError(
                 copy.REISSUE["nothing_out_of_date"], details={"code": "nothing_out_of_date"}
             )
         read = await self._sets.finish_reissue(row, items, swaps)
-        return DocumentSetReissueRead(document_set=read, reissued=pairs)
+        return DocumentSetReissueRead(document_set=read, reissued=pairs, unchanged=unchanged)
 
     # ---------------------------------------------------------------- steps
 
@@ -103,15 +116,19 @@ class DocumentReissueService:
                 details={"code": "reissue_not_supported"},
             )
 
-    async def _reissue(self, old: GeneratedDocument, doc_date: date | None) -> ReissueRead:
-        await self._check(old)
+    async def _reissue(
+        self, old: GeneratedDocument, doc_date: date | None, *, skip_unchanged: bool = False
+    ) -> ReissueRead | None:
+        """Draft `old` again. The same bytes as the current version: 409 `reissue_unchanged`, or
+        None when `skip_unchanged` (a set leaves such an item as it is)."""
         was_out_of_date = old.out_of_date
         changed = list(old.changed_fields)
         dropped = sorted(old.overrides or {})
         request = await self._compose.reissue_request(old, doc_date)
         new: GeneratedDocumentRead = await self._compose.generate(request)
         if new.id == old.id:
-            # The same bytes as the current version: nothing new was drafted.
+            if skip_unchanged:
+                return None
             raise ConflictError(copy.REISSUE["unchanged"], details={"code": "reissue_unchanged"})
         name = copy.DOCUMENT_TYPES.get(old.document_type_code, old.document_type_code)
         await self._r.audit.record(

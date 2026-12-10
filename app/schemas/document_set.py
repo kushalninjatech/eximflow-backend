@@ -146,6 +146,8 @@ class DocumentSetReissued(BaseModel):
 class DocumentSetReissueRead(BaseModel):
     document_set: DocumentSetRead
     reissued: list[DocumentSetReissued]
+    # Out-of-date items that redraft to the same file: left as they are.
+    unchanged: list[uuid.UUID] = []
 
 
 # --- end #681 reissue
