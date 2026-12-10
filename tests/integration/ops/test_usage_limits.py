@@ -500,6 +500,9 @@ async def test_seats_pause_refuses_invite(
     s = line(r.json(), "seats")
     assert (s["used"], s["unit"], s["paused"]) == ("1.0000", "member", False)
     assert (await invite(client, private_ws)).status_code == 201
+    # The open invitation holds a seat: /ops counts it as the check does.
+    s = line((await client.get(url(private_ws), headers=h)).json(), "seats")
+    assert (s["used"], s["paused"]) == ("2.0000", True)
     r = await invite(client, private_ws)
     assert r.status_code == 409, r.text
     assert r.json()["details"]["code"] == "seat_limit_reached"
@@ -538,3 +541,48 @@ async def test_seats_unlimited_by_default_and_platform_default_applies(
     # A workspace override with no limit exempts it.
     await put_limits(client, private_ws, h, [{"key": "seats", "limit": None}])
     assert (await invite(client, private_ws)).status_code == 201
+
+
+# ---------------------------------------------------------------- plan rows, notices
+
+
+async def test_ops_reports_the_plan_cap_enforcement_uses(
+    client: httpx.AsyncClient, private_ws: Workspace, staff_org: str, make_person: PersonFactory
+) -> None:
+    from decimal import Decimal
+
+    from app.core.ai_usage import AllowanceBehaviour
+    from tests.integration.ai_usage.support import set_allowance
+
+    operator = await make_person(OperatorRole.OPERATOR)
+    h = operator.headers(staff_org)
+    await client.put(
+        DEFAULTS_URL,
+        headers=h,
+        json={"limits": [{"key": "ai_drafts", "limit": "100"}], "reason": "x"},
+    )
+    await set_allowance(private_ws, Meter.AI_DRAFTS, Decimal(2), AllowanceBehaviour.PAUSE)
+    await record(private_ws, Meter.AI_DRAFTS, 2, new_key(Meter.AI_DRAFTS))
+    d = line((await client.get(url(private_ws), headers=h)).json(), "ai_drafts")
+    assert (d["limit"], d["mode"], d["source"], d["paused"], d["overridden"]) == (
+        "2.0000",
+        "pause",
+        "plan",
+        True,
+        False,
+    )
+    usage = (await client.get(USAGE, headers=private_ws.headers())).json()
+    assert usage_line(usage, "ai_drafts")["paused"] is True  # enforcement agrees
+
+
+async def test_changing_a_cap_re_arms_the_notices(
+    client: httpx.AsyncClient, private_ws: Workspace, staff_org: str, make_person: PersonFactory
+) -> None:
+    operator = await make_person(OperatorRole.OPERATOR)
+    h = operator.headers(staff_org)
+    await put_limits(client, private_ws, h, [{"key": "ai_drafts", "limit": "10"}])
+    first = await record(private_ws, Meter.AI_DRAFTS, 9, new_key(Meter.AI_DRAFTS))
+    assert first.warned
+    await put_limits(client, private_ws, h, [{"key": "ai_drafts", "limit": "100"}])
+    again = await record(private_ws, Meter.AI_DRAFTS, 72, new_key(Meter.AI_DRAFTS))
+    assert again.warned  # 81 of 100: the 80% notice went out again

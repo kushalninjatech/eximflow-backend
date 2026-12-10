@@ -27,7 +27,7 @@ LIMIT_KEYS: Final[tuple[str, ...]] = (*(m.value for m in Meter), SEATS)
 # Typo guards, never business limits.
 MAX_METER_LIMIT: Final = Decimal(1_000_000)
 MAX_SEAT_LIMIT: Final = Decimal(100_000)
-Source = Literal["workspace", "platform"]
+Source = Literal["workspace", "plan", "platform"]
 
 
 class LimitMode(StrEnum):

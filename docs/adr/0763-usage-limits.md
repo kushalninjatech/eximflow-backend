@@ -21,8 +21,11 @@ default**.
    its key, `limit_value` NULL = unlimited for this workspace). Effective = override, else
    default (`app.core.usage_limits.effective_limit`).
 4. **Enforcement reuses the allowance machinery.** `AIUsageRepository.effective_allowances`
-   resolves each meter in order: operator override, a cap in the allowance row (a plan, ADR 0214),
-   platform default, none. `alert_only` is `continue`, `pause` is `pause`. `UsageMeter.record`,
+   resolves each meter in order: operator override > plan (a cap in the allowance row, ADR 0214)
+   > platform default > unlimited. Why: an operator's explicit choice for one workspace beats
+   everything; a plan the workspace pays for beats a blanket platform default (which only fills the
+   gap where nothing was agreed). `GET /ops/v1/workspaces/{id}/limits` reports the same winner
+   (`source`: `workspace`, `plan` or `platform`) through the same `resolve_allowance`. `alert_only` is `continue`, `pause` is `pause`. `UsageMeter.record`,
    the 80%/100% notices, `GET /ai/usage` and `paused_meters` all read it, so there is one
    enforcement path. A cap EximFlow set (override or default) is **locked**: the workspace's
    `PUT /ai/usage/allowances/{meter}` answers 409 `allowance_locked` and `GET /ai/usage` shows
@@ -34,6 +37,12 @@ default**.
    workspace override also writes the tenant audit row and `usage_limits.changed`.
 
 ## Consequences
+
+- Notices: a workspace-level change re-arms this month's 80% and 100% notices for the affected
+  meters (as `set_allowance` does). A change to the platform default does not walk every
+  workspace; its notices re-arm at the next month or at a workspace-level change.
+- The seat check is not serialised: two concurrent invites can both pass a `pause` cap. Accepted
+  for V1. The seat `used` in `/ops` is active members plus live invitations, as the check counts.
 
 - No migration touches `ai_usage_allowances`; plan caps keep working underneath overrides.
 - Members added outside the invite path (Clerk-synced joins, `ProvisioningService.add_member`) are

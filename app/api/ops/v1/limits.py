@@ -23,6 +23,9 @@ from app.services.ops_limits_service import OpsLimitsService
 
 router = APIRouter()
 
+# 404 `workspace_not_found` (problem+json) is derived from the `tenant_id` path parameter by
+# `app/api/openapi.py`; declaring it here too would add a second, plain-JSON content type.
+
 
 def get_ops_limits_service(
     operator: Operator = Depends(get_operator),

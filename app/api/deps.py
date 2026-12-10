@@ -257,6 +257,7 @@ from app.repositories.subjects import SubjectRepository
 from app.repositories.tally import TallyRepositories
 from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
+from app.repositories.usage_limits import UsageLimitRepository
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
@@ -4990,7 +4991,3 @@ def get_insurance_declaration_service(
 
 
 # --- end #252
-
-# --- #717 usage limits
-from app.repositories.usage_limits import UsageLimitRepository  # noqa: E402
-# --- end #717

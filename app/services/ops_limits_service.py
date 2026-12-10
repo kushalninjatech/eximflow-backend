@@ -15,7 +15,16 @@ import uuid
 from decimal import Decimal
 
 from app.core import clock, copy
-from app.core.ai_usage import METERS, Meter, format_period, is_paused, period_of
+from app.core.ai_usage import (
+    METERS,
+    AllowanceBehaviour,
+    AllowanceStatus,
+    Meter,
+    allowance_status,
+    format_period,
+    is_paused,
+    period_of,
+)
 from app.core.constants import ActorType, AuditAction, TenantStatus
 from app.core.exceptions import NotFoundError
 from app.core.logging import get_logger
@@ -41,10 +50,11 @@ from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.invitation import InvitationRepository
 from app.repositories.ops_workspaces import OpsWorkspaceRepository
 from app.repositories.platform_ops import PlatformOpsRepository
 from app.repositories.platform_settings import PlatformSettingsRepository
-from app.repositories.usage_limits import UsageLimitRepository
+from app.repositories.usage_limits import UsageLimitRepository, effective_allowances
 from app.schemas.ops_limits import (
     OpsLimitDefaultRead,
     OpsLimitDefaultsRead,
@@ -154,27 +164,47 @@ class OpsLimitsService:
 
     @staticmethod
     async def _read(db: DbSession, tenant: Tenant) -> OpsLimitsRead:
+        """What enforcement uses (`resolve_allowance`): override, plan, platform default."""
         repo = UsageLimitRepository(db)
-        effective = await repo.effective()
+        usage = AIUsageRepository(db)
+        seats = (await repo.effective())[SEATS]
+        meters = await effective_allowances(repo, await usage.allowances())
         overrides = await repo.overrides()
-        period = period_of(clock.now(), tenant.timezone)
-        used: dict[str, Decimal] = {
-            r.meter: r.quantity for r in await AIUsageRepository(db).monthly(period)
-        }
-        used[SEATS] = Decimal(await OpsWorkspaceRepository(db).active_member_count())
+        now = clock.now()
+        period = period_of(now, tenant.timezone)
+        used: dict[str, Decimal] = {r.meter: r.quantity for r in await usage.monthly(period)}
+        # Seats in use = active members plus live invitations, as the invite check counts them.
+        used[SEATS] = Decimal(
+            await OpsWorkspaceRepository(db).active_member_count()
+            + await InvitationRepository(db).count_open(now)
+        )
         lines: list[OpsLimitRead] = []
         for key in LIMIT_KEYS:
-            e = effective[key]
+            if key == SEATS:
+                limit, mode, source = seats.limit.limit, seats.limit.mode, seats.source
+            else:
+                m = meters[Meter(key)]
+                limit = m.included
+                mode = (
+                    LimitMode.PAUSE
+                    if m.behaviour is AllowanceBehaviour.PAUSE and limit is not None
+                    else LimitMode.ALERT_ONLY
+                )
+                source = (
+                    "plan"
+                    if m.source == "plan"
+                    else ("workspace" if m.source == "workspace" else "platform")
+                )
             amount = used.get(key, Decimal(0))
             lines.append(
                 OpsLimitRead(
                     key=key,
                     unit=_unit(key),
-                    limit=e.limit.limit,
-                    mode=e.limit.mode,
-                    source=e.source,
+                    limit=limit,
+                    mode=mode,
+                    source=source,
                     used=amount,
-                    paused=is_paused(amount, e.limit.limit, allowance_behaviour(e.limit.mode)),
+                    paused=is_paused(amount, limit, allowance_behaviour(mode)),
                     overridden=key in overrides,
                 )
             )
@@ -215,6 +245,22 @@ class OpsLimitsService:
                 await self._record(db, ctx, row_id, item.key, before, after, body.reason)
             log.info("usage_limits_set")
             return await self._read(db, tenant)
+
+    @staticmethod
+    async def _re_arm(db: DbSession, tenant: Tenant, meter: Meter) -> None:
+        """A changed cap re-arms this month's 80% and 100% notices, as `set_allowance` does."""
+        usage = AIUsageRepository(db)
+        current = await usage.monthly_row(period_of(clock.now(), tenant.timezone), meter)
+        if current is None:
+            return
+        repo = UsageLimitRepository(db)
+        included = (await effective_allowances(repo, await usage.allowances()))[meter].included
+        status = allowance_status(current.quantity, included)
+        if status in (AllowanceStatus.NO_ALLOWANCE, AllowanceStatus.WITHIN):
+            current.warned_at = None
+        if status is not AllowanceStatus.EXHAUSTED:
+            current.exhausted_at = None
+        await usage.flush()
 
     async def _record(
         self,
