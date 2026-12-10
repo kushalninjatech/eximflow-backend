@@ -294,13 +294,15 @@ async def test_ac4_rfq_to_follow_up(
     #    the follow-up window opens (validity - 3 days, workspace time zone: UTC here).
     r = await transition(client, ws, f"{QT}/{q['id']}", "sent")
     assert r.status_code == 200, r.text
-    waiting = await sales_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.EVENT)
+    # The send's event woke the case (one coalesced wake): its turn runs as the worker would.
+    await fire_wakes(ws, sales_timers)
+    ran = await run_enqueued(turn_queue, sales_runner)
     key = f"quotation_expiring:{q['ref'].lower()}"
-    assert any(r["item_key"] == key and r["outcome"] == "waiting" for r in waiting.results), (
-        waiting.results
-    )
+    assert any(
+        r["item_key"] == key and r["outcome"] == "waiting" for o in ran for r in o.results
+    ), [o.results for o in ran]
     follow_up = datetime.combine(valid - timedelta(days=3), time(0), UTC)
-    assert follow_up in [w.due_at for w in await wakes(ws, case_id)]
+    assert [w.due_at for w in await wakes(ws, case_id)] == [follow_up]
     assert await approvals(ws, case_id, "send_reminder") == []
 
     # 4. The wake fires inside the window: a follow-up to the buyer, before the validity ends.
