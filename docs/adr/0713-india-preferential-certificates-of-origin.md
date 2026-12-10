@@ -114,8 +114,15 @@ the CI while the record isn't cancelled.
   for agricultural products only), listed after the certificate forms, from 1 January 2017. The
   exporter's name and address before the bracket are left to the invoice, which prints them.
 - **EU** (the EU pack's first origin-forms provider): `REX-JP` (EU-JP-EPA, from 1 February 2019,
-  criteria A, B, C1-C4, D, E). For any other partner the EU pack lists nothing, so the core keeps
-  accepting any named form; for Japan a certificate must now be a listed form.
+  criteria A, B, C1-C4, D, E), not for Northern Ireland (XI) exporters, who resolve to the EU
+  pack but aren't EU origin under the EPA: a provider may take the exporting country
+  (`exporting_iso2` keyword, `origin_forms` passes it). A list of statements only stays open
+  (`open_form_list`): an EU exporter keeps recording any named form for Japan (a chamber
+  certificate), REX-JP is added, nothing removed; a listed statement code must match the pack.
+- **Windows:** a recorded statement its pack no longer offers on the document date (window
+  closed) isn't printed; the loader logs `origin_statement_not_offered` (ids and form code only).
+  GSP Regulation (EU) 2026/1395 applies from 1 January 2027: `REX-EU` is to be re-verified
+  before then (register `IN-REX-EU`).
 - **Not loaded:** India: Türkiye's GSP (the Ministry of Trade's REX page didn't answer), the UK's
   DCTS (GOV.UK's origin declaration asks for a customs identification number, not a REX number).
   EU: CETA, EU-Vietnam, EU-UK TCA and EU-Singapore (their texts carry no origin criterion while

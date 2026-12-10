@@ -243,6 +243,40 @@ async def test_eu_exporter_statement_on_the_invoice(
     ) in html
 
 
+async def test_eu_exporter_keeps_its_other_forms_for_japan(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The EU pack only adds REX-JP: a chamber certificate an EU exporter could record for Japan
+    before is still accepted as named."""
+    berlin = await _entity(client, ws, "BRL", "DE")
+    sid, lines, headers = await _shipment(
+        client, ws, origin="DE", destination="JP", pol="DEHAM", pod="JPTYO", entity_id=berlin
+    )
+    r = await client.get(f"{SHIPMENTS}/{sid}/origin-forms", headers=headers)
+    assert r.status_code == 200, r.text
+    assert "REX-JP" in [f["code"] for f in r.json()]
+    cert = await _ok(
+        await client.post(
+            f"{SHIPMENTS}/{sid}/origin-certificates",
+            json={
+                "kind": "non_preferential",
+                "form_code": "chamber_coo",
+                "form_name": "Certificate of Origin (chamber of commerce)",
+                "lines": [{"shipment_line_id": lines[0]["id"]}],
+            },
+            headers=headers,
+        ),
+        201,
+    )
+    assert (cert["form_code"], cert["form_name"]) == (
+        "chamber_coo",
+        "Certificate of Origin (chamber of commerce)",
+    )
+    assert (cert["exporting_country"], cert["importing_country"]) == ("DE", "JP")
+    # It is no statement: nothing printed on the CI.
+    assert "Statement on origin" not in await _ci_html(client, sid, headers)
+
+
 async def test_statement_needs_a_rex_number(client: httpx.AsyncClient, ws: Workspace) -> None:
     sid, lines, headers = await _shipment(client, ws)
     url = f"{SHIPMENTS}/{sid}/origin-certificates"

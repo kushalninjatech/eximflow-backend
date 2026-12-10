@@ -1741,14 +1741,16 @@ class SnapshotLoader:
         official text with `{REX}` = the record's legal entity's REX number in force today (of
         the exporting country, ADR 0130) and `{CRITERION}` = the lines' criteria. Every other
         document, and a shipment without such a statement (or without a live REX number), is as
-        loaded."""
+        loaded; a recorded statement its pack no longer offers is logged (ids only) and dropped."""
         if doc_type is not ComposeDocType.CI or loaded.shipment is None:
             return loaded
+        from app.core.logging import get_logger
         from app.packs.origin import (
             OriginKind,
             criterion_text,
             fill_statement,
             find_form,
+            is_statement_form,
             origin_forms,
         )
         from app.repositories.origin_certificate import (
@@ -1767,6 +1769,14 @@ class SnapshotLoader:
             OriginKind(cert.kind),
             cert.agreement_code,
         )
+        if spec is None and is_statement_form(cert.form_code):
+            # A recorded statement the pack no longer offers (its window closed): not printed.
+            get_logger("compose.origin_statement").info(
+                "origin_statement_not_offered",
+                tenant_id=str(self._tenant_id),
+                certificate_id=str(cert.id),
+                form_code=cert.form_code,
+            )
         if spec is None or not spec.self_certified or spec.declaration is None:
             return loaded
         rex = next(

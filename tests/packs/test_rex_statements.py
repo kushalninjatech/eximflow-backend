@@ -7,10 +7,15 @@ Never asserts the exact set of a pack's forms: later tickets add more.
 from __future__ import annotations
 
 import re
+import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from scripts.verify_report import load_register
+from structlog.testing import capture_logs
 
 from app.core import clock
 from app.core.compose_constants import ComposeDocType
@@ -23,12 +28,15 @@ from app.packs.origin import (
     OriginKind,
     criterion_text,
     fill_statement,
+    is_statement_form,
+    open_form_list,
     origin_forms,
     placeholders,
 )
 from app.packs.registry import get_pack
 from app.services.compose import rendering
 from app.services.compose.context import OriginStatementSnap, build_view
+from app.services.compose.loader import Loaded, SnapshotLoader
 from app.services.compose.sample import sample_context
 
 READ_DATE = re.compile(r"read \d{4}-\d{2}-\d{2}")
@@ -240,9 +248,6 @@ def test_invoice_without_statement_is_unchanged() -> None:
     assert view["origin_statement"] is None
     assert html == rendering.render(ORIGINAL_CI_TEMPLATE, view)
     assert "Statement on origin" not in html
-    # Every other document's sample carries no statement.
-    for doc_type in ComposeDocType:
-        assert sample_context(doc_type).master.origin_statement is None, doc_type
     # With a statement, the CI prints it under its heading.
     text = "The exporter (Number of Registered Exporter INREX0345679308EC001) declares P."
     html, view = _ci(
@@ -260,3 +265,90 @@ def test_invoice_without_statement_is_unchanged() -> None:
     }
     assert "<h3>Statement on origin</h3>" in html
     assert f'<p class="declaration">{text}</p>' in html
+
+
+class _NoRepos:
+    """Repositories that fail when touched: the loader's guard must return before any read."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"repository {name} read")
+
+
+def _loaded() -> Loaded:
+    return Loaded(
+        master=sample_context(ComposeDocType.CI).master,
+        shipment=SimpleNamespace(id=uuid.uuid4(), entity_id=None),  # type: ignore[arg-type]
+        sales_order=None,
+        buyer=None,
+        locale_hint=None,
+    )
+
+
+async def test_other_documents_get_no_statement() -> None:
+    loader = SnapshotLoader(_NoRepos(), uuid.uuid4())  # type: ignore[arg-type]
+    loaded = _loaded()
+    for doc_type in (ComposeDocType.PL, ComposeDocType.PI, ComposeDocType.COO):
+        out = await loader.origin_statement(doc_type, loaded)
+        assert out is loaded, doc_type
+        assert out.master.origin_statement is None
+    # Nor a CI without a shipment.
+    no_shipment = replace(loaded, shipment=None)
+    assert await loader.origin_statement(ComposeDocType.CI, no_shipment) is no_shipment
+
+
+async def test_a_statement_no_longer_offered_is_logged_and_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.repositories.origin_certificate import OriginCertificateRepository
+
+    cert = SimpleNamespace(
+        id=uuid.uuid4(),
+        form_code="REX-EU",
+        kind="preferential",
+        agreement_code="EU-GSP",
+        exporting_country="IN",
+        importing_country="DE",
+    )
+
+    async def latest(self: object, shipment_id: uuid.UUID) -> object:
+        return cert
+
+    monkeypatch.setattr(OriginCertificateRepository, "latest_not_cancelled", latest)
+    repos = SimpleNamespace(templates=SimpleNamespace(db=None))
+    loader = SnapshotLoader(repos, uuid.uuid4())  # type: ignore[arg-type]
+    loaded = _loaded()
+    # The statement's window hadn't opened (or has closed): not offered on this date.
+    with clock.frozen_at(datetime(2016, 6, 1, 6, tzinfo=UTC)), capture_logs() as logs:
+        out = await loader.origin_statement(ComposeDocType.CI, loaded)
+    assert out is loaded
+    events = [e for e in logs if e["event"] == "origin_statement_not_offered"]
+    assert len(events) == 1
+    assert events[0]["certificate_id"] == str(cert.id)
+    assert events[0]["form_code"] == "REX-EU"
+    # Ids and codes only: nothing of the statement's text or the REX number.
+    assert set(events[0]) <= {"event", "log_level", "tenant_id", "certificate_id", "form_code"}
+
+
+def test_eu_statements_add_to_the_list_and_skip_northern_ireland() -> None:
+    with clock.frozen_at(TODAY):
+        assert "REX-JP" in [f.code for f in origin_forms("DE", "JP")]
+        # Northern Ireland resolves to the EU pack but its goods aren't EU origin under the EPA.
+        assert get_pack("XI").code == "EU"
+        assert origin_forms("XI", "JP") == ()
+        assert eu_forms.eu_origin_forms("JP", exporting_iso2="XI") == ()
+        assert eu_forms.eu_origin_forms("JP", exporting_iso2="de") != ()
+        listed = origin_forms("DE", "JP")
+    # A list of statements only stays open: a chamber certificate is still accepted as named...
+    assert open_form_list(listed, "chamber_coo", OriginKind.NON_PREFERENTIAL, None)
+    assert open_form_list(listed, "SYN-FTA-CERT", OriginKind.PREFERENTIAL, "OTHER-FTA")
+    # ...but a listed statement is matched as the pack lists it, never taken as typed.
+    assert not open_form_list(listed, "rex-jp", OriginKind.PREFERENTIAL, "EU-JP-EPA")
+    assert not open_form_list(listed, "REX-JP", OriginKind.NON_PREFERENTIAL, None)
+    # A list with a certificate form (India's) stays closed, as #645 made it.
+    with clock.frozen_at(TODAY):
+        india = origin_forms("IN", "DE")
+    assert not open_form_list(india, "chamber_coo", OriginKind.NON_PREFERENTIAL, None)
+    assert not open_form_list((), "chamber_coo", OriginKind.NON_PREFERENTIAL, None)
+    assert is_statement_form("rex-eu")
+    assert is_statement_form("REX-JP")
+    assert not is_statement_form("IN-NONPREF")

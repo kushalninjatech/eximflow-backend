@@ -882,7 +882,9 @@ REX_NO_COUNTRIES: Final = _src(
 _GSP_CRITERIA: Final = ("P", "W")
 _REX_ISSUER: Final = "the exporter (registered in REX)"
 
-# TODO(verify): IN-REX-EU the EU GSP statement on origin from India (wording, destinations).
+# TODO(verify): IN-REX-EU the EU GSP statement on origin from India (wording, destinations), and
+# under GSP Regulation (EU) 2026/1395 (applies from 2027-01-01): India's beneficiary status and
+# the statement wording.
 REX_EU: Final = OriginFormSpec(
     code="REX-EU",
     name="Statement on origin (REX), EU GSP",
@@ -901,7 +903,8 @@ REX_EU: Final = OriginFormSpec(
     sources=(REX_GSP_EU_TEXT, REX_GSP_EU_PAGE, REX_EIC),
     verify="Annex 22-07 wording as Irish Revenue transcribes it; Implementing Regulation (EU) "
     "2026/1183 modifies Annex 22-07 and EUR-Lex couldn't be read on the read date. Offered for "
-    "the 27 member states from 1 January 2017.",
+    "the 27 member states from 1 January 2017. GSP Regulation (EU) 2026/1395 applies from 1 "
+    "January 2027: India's status and the wording under it are not yet verified.",
 )
 # TODO(verify): IN-REX-CH the Swiss GSP statement on origin from India (wording, destinations).
 REX_CH: Final = OriginFormSpec(

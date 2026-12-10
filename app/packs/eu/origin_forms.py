@@ -13,7 +13,8 @@ Every datum was read on an official source (URL and read date in `sources`) and 
 Not loaded (ADR 0713): EU-Canada CETA, EU-Vietnam FTA, EU-UK TCA and EU-Singapore FTA, whose
 statement or origin declaration texts (read on Irish Revenue's Appendix 2) carry no origin
 criterion while a self-certified form must list its criteria; EU-New Zealand FTA (its text
-couldn't be read on EUR-Lex on the read date).
+couldn't be read on EUR-Lex on the read date). Northern Ireland (XI) exporters resolve to this
+pack but get none of these statements (`NOT_EU_ORIGIN`).
 """
 
 from __future__ import annotations
@@ -67,8 +68,18 @@ _STATEMENTS: Final[tuple[tuple[OriginFormSpec, frozenset[str], date], ...]] = (
 ORIGIN_FORMS: Final = {spec.code: spec for spec, _, _ in _STATEMENTS}
 
 
-def eu_origin_forms(destination_iso2: str) -> tuple[OriginFormSpec, ...]:
-    """The statements on origin an EU exporter may make, shipping to `destination_iso2`."""
+# Exporting territories the EU pack serves whose goods aren't of EU origin under these
+# agreements: Northern Ireland (XI) is in the UK's customs territory, outside the EU-Japan EPA.
+NOT_EU_ORIGIN: Final = frozenset({"XI"})
+
+
+def eu_origin_forms(
+    destination_iso2: str, *, exporting_iso2: str | None = None
+) -> tuple[OriginFormSpec, ...]:
+    """The statements on origin an EU exporter may make, shipping to `destination_iso2`; none
+    for an exporting territory in `NOT_EU_ORIGIN`."""
+    if (exporting_iso2 or "").strip().upper() in NOT_EU_ORIGIN:
+        return ()
     destination = destination_iso2.strip().upper()
     today = clock.now().date()
     return tuple(

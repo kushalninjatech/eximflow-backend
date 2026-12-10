@@ -37,7 +37,13 @@ from app.models.origin_certificate import (
     OriginCertificateStatus,
 )
 from app.models.shipment import Shipment
-from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms
+from app.packs.origin import (  # --- #685 open_form_list
+    OriginFormSpec,
+    OriginKind,
+    find_form,
+    open_form_list,
+    origin_forms,
+)
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.origin_certificate import (
     CertificateLineView,
@@ -470,7 +476,8 @@ class OriginCertificateService:
         if foreign is not None:
             raise _unprocessable("certificate_line_foreign", line=str(foreign))
         listed = self._forms_for(form.exporting_country, form.importing_country)
-        if listed:
+        # --- #685: a list of statements on origin only stays open (ADR 0713)
+        if listed and not open_form_list(listed, form.form_code, form.kind, form.agreement_code):
             spec = find_form(listed, form.form_code, form.kind, form.agreement_code)
             if spec is None:
                 raise _unprocessable(
