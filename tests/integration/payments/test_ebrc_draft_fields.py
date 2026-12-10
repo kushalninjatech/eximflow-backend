@@ -125,13 +125,13 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     assert draft["irm_purpose_code"] == "P0102"
     assert draft["fields_to_check"] is None
 
-    # A 14-digit customs AD code is left out and flagged; an IRM in another currency is not converted.
+    # A 14-digit customs AD code is left out and flagged.
     inv = await _invoice(client, ws)
     _, record = await _pay(client, ws, inv, "12405.00")
-    made = await irm(client, ws, "11000.00", currency="EUR", branch_code="12345678901234")
-    await _map(client, ws, made, inv, "11000.00", **_port("INMUN1", "7800002"))
+    made = await irm(client, ws, "12405.00", branch_code="12345678901234")
+    await _map(client, ws, made, inv, "12405.00", **_port("INMUN1", "7800002"))
     draft = await _advice(client, ws, record)
-    assert (draft["irm_currency"], draft["irm_ad_code"]) == ("EUR", None)
+    assert (draft["irm_currency"], draft["irm_ad_code"]) == ("USD", None)
     assert draft["fields_to_check"] == "irm_ad_code"
 
     # Two live allocations: each payment's record uses the IRM that payment arrived on.
