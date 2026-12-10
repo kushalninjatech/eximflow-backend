@@ -139,24 +139,57 @@ async def test_draft_opens_nothing(client: httpx.AsyncClient, ws: Workspace) -> 
     draft = await _sb(client, ws, sid, number=None, declaration_date=None)
     assert draft["status"] == "draft"
     assert await _claims(client, ws, sid) == {}
-    # A cancelled declaration opens nothing either.
-    filed_elsewhere = await _shipped(client, ws)
-    other_sid = filed_elsewhere["shipment"]["id"]
-    sb = ok(
-        await client.post(
-            DECLARATIONS,
-            json=sb_body(other_sid, lines=_lines(), number=None, declaration_date=None),
-            headers=ws.headers(),
-        ),
-        201,
-    )
+
+
+async def test_cancelled_sb_opens_and_refills_nothing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    # Filed without drawback: only RoDTEP is opened.
+    rodtep_only = [{**ln, "data": {"scheme_code": "00", "rodtep": True,
+                                   "rodtep_amount": ln["data"]["rodtep_amount"]}}
+                   for ln in _lines()]  # fmt: skip
+    sb = await _sb(client, ws, sid, lines=rodtep_only)
+    assert set(await _claims(client, ws, sid)) == {"RODTEP"}
     r = await client.post(
         f"{DECLARATIONS}/{sb['id']}/transitions",
         json={"to": "cancelled", "reason": "Raised in error"},
         headers=if_match(ws.headers(), sb["version"]),
     )
     assert r.status_code == 200, r.text
-    assert await _claims(client, ws, other_sid) == {}
+    cancelled = r.json()
+    before = (await _claims(client, ws, sid))["RODTEP"]
+    assert "declaration_cancelled" in {b["code"] for b in before["blockers"]}
+    # Amending the cancelled bill (drawback added, RoDTEP changed) or recording an event on it
+    # opens nothing and refills nothing, whether customs accepts the write or refuses it.
+    r = await client.patch(
+        f"{DECLARATIONS}/{sb['id']}",
+        json={"lines": _lines(rodtep_first="1500.00")},
+        headers=if_match(ws.headers(), cancelled["version"]),
+    )
+    assert r.status_code in (200, 409, 422), r.text
+    r = await client.post(
+        f"{DECLARATIONS}/{sb['id']}/events",
+        json={"kind": "amendment", "date": sb_date().isoformat(), "ref": "AMD-2"},
+        headers=ws.headers(),
+    )
+    assert r.status_code in (200, 201, 409, 422), r.text
+    after = await _claims(client, ws, sid)
+    assert set(after) == {"RODTEP"}
+    assert (after["RODTEP"]["claimed_amount"], after["RODTEP"]["claimed_amount_source"]) == (
+        before["claimed_amount"],
+        before["claimed_amount_source"],
+    )
+    # A person handing the amount back to the cancelled bill gets nothing refilled.
+    back = ok(
+        await client.patch(
+            f"{INCENTIVES}/{before['id']}",
+            json={"claimed_amount": None},
+            headers=if_match(ws.headers(), after["RODTEP"]["version"]),
+        )
+    )
+    assert (back["claimed_amount"], back["claimed_amount_source"]) == (None, None)
 
 
 async def test_idempotent(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -215,6 +248,65 @@ async def test_amendment_updates_declaration_amounts(
         )
         assert audit, claim["programme_code"]
         assert audit[-1][0][field] == {"from": before, "to": after}
+
+
+async def test_manual_status_kept_amount_follows_sb(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    sb = await _sb(client, ws, sid)
+    rodtep = (await _claims(client, ws, sid))["RODTEP"]
+    assert rodtep["status"] == "eligible", rodtep
+    claimed = ok(
+        await client.patch(
+            f"{INCENTIVES}/{rodtep['id']}",
+            json={"status": "claimed"},
+            headers=if_match(ws.headers(), rodtep["version"]),
+        )
+    )
+    assert claimed["status"] == "claimed"
+    await _patch_sb(client, ws, sb, {"lines": _lines(rodtep_first="1100.00")})
+    after = (await _claims(client, ws, sid))["RODTEP"]
+    assert after["status"] == "claimed"  # a person's status is never recomputed
+    assert (after["claimed_amount"], after["claimed_amount_source"]) == (
+        "1334.5000",
+        "declaration",
+    )
+
+
+async def test_currency_change_clears_declaration_amount(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipped(client, ws)
+    sid = made["shipment"]["id"]
+    sb = await _sb(client, ws, sid)
+    rodtep = (await _claims(client, ws, sid))["RODTEP"]
+    assert (rodtep["currency"], rodtep["claimed_amount"]) == ("INR", "1234.5000")
+    moved = ok(
+        await client.patch(
+            f"{INCENTIVES}/{rodtep['id']}",
+            json={"currency": "USD"},
+            headers=if_match(ws.headers(), rodtep["version"]),
+        )
+    )
+    # The INR amount from the shipping bill is never relabelled USD: it is cleared.
+    assert (moved["currency"], moved["claimed_amount"], moved["claimed_amount_source"]) == (
+        "USD",
+        None,
+        None,
+    )
+    audit = await rows(
+        ws,
+        "SELECT changes FROM audit_log WHERE subject_id = :id ORDER BY created_at",
+        id=rodtep["id"],
+    )
+    assert audit[-1][0]["claimed_amount"] == {"from": "1234.5000", "to": None}
+    assert audit[-1][0]["currency"] == {"from": "INR", "to": "USD"}
+    # A later amendment leaves the USD claim alone.
+    await _patch_sb(client, ws, sb, {"lines": _lines(rodtep_first="1100.00")})
+    after = (await _claims(client, ws, sid))["RODTEP"]
+    assert (after["currency"], after["claimed_amount"]) == ("USD", None)
 
 
 async def test_person_amount_wins(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -346,10 +438,11 @@ async def test_tenant_isolation(
             headers=if_match(other.headers(), claim["version"]),
         )
         assert r.status_code == 404, r.text
-    leaked = await rows(
-        other, "SELECT count(*) FROM incentive_claims WHERE shipment_id = :s", s=uuid.UUID(sid)
+    # Counted in A's own session: B's writes neither added nor removed A's claims.
+    ours = await rows(
+        ws, "SELECT count(*) FROM incentive_claims WHERE shipment_id = :s", s=uuid.UUID(sid)
     )
-    assert leaked[0][0] == 0
+    assert ours[0][0] == len(mine) == 2
 
 
 async def test_viewer_403(client: httpx.AsyncClient, ws: Workspace) -> None:
