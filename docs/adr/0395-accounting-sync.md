@@ -154,3 +154,49 @@ Vendor APIs (each is OAuth 2.0 authorization code with refresh tokens):
 - Xero: whether `Idempotency-Key` is honoured on every POST we use; rotating refresh tokens.
 - All three: how a receipt's bank charges are best posted (a separate expense line or a
   discount) — the DTO carries them separately with their mapped account.
+
+## API and sending (#329, 2026-12-10)
+
+- **Routes** under `/api/v1/integrations/accounting/{provider}` mirror Tally's (status, mapping
+  with `If-Match`, sync log, retry) plus `connect`, `callback`, `options` and `DELETE`.
+  `finance:read` reads status, mapping and log; `integrations:manage` connects, lists the
+  provider's names, maps, retries and disconnects. Status of a provider never connected is
+  `not_connected` (no 404), so the page can offer "Connect".
+- **OAuth.** The OAuth port (`app/clients/accounting/oauth.py`: consent URL, code exchange,
+  revoke; fake for development and test, vendor adapters in their tickets) sits beside the
+  provider port. `connect` returns the consent URL with a `state` sealed by the field-encryption
+  key-encryption key (AES-GCM, ADR 0067: forged or altered states fail; nothing readable), bound
+  to provider, workspace and member, valid 10 minutes. The unauthenticated callback opens the
+  state, checks the member still holds `integrations:manage` in that workspace, spends the
+  state's nonce in the workspace's own transaction (a row in `idempotency_keys` until the state
+  expires: no Redis dependency, and a replay is refused), exchanges the code outside any
+  transaction, stores the tokens encrypted and redirects to
+  `{WEB_APP_URL}/integrations/accounting/{provider}?connected=1`, or `?error=<code>`
+  (`oauth_state_invalid`, `oauth_denied`, `oauth_exchange_failed`,
+  `accounting_already_connected`, `oauth_failed`), never a trace. The redirect URI is the
+  callback route's own URL. States, codes and tokens are never logged. The callback is limited per
+  IP like webhooks.
+- **Disconnect** forgets the tokens and keeps the log, commits, then revokes the tokens at the
+  provider (best effort, after the response's transaction; never under the connection's lock).
+- **Options** read the provider's accounts, tax rates and items in the request: a read, nothing
+  written in the books, so not an outbox side effect.
+- **Status** counts `done_today` from midnight in the workspace's time zone.
+- **Mapping** ETag is the connection's `version` (bumped on every mapping write). Saving requeues
+  items waiting with `mapping_missing`; one still incomplete waits again with its reason.
+- **Sending.** A beat scan (every minute) fans out one task per workspace; it turns due `pending`
+  items whose document can be built into `sending`, each with one `accounting.push` outbox item
+  keyed by the item's idempotency key. Every later send of the same item (after a person's
+  retry) is a new outbox item keyed `<key>#<random suffix>`, cut to the column's 200 characters:
+  a key derived from the attempt count could repeat (an item can go back to waiting without an
+  attempt), and an existing key would leave the item `sending` with nothing to send it, so a
+  taken key fails the whole run instead. The provider always gets the item's own key, so it
+  books a re-sent document once. An item left `sending` with no outbox item still to send it
+  (the outbox gave up) can be retried by a person, and the next run fails it visibly
+  (`provider_unreachable`) if nobody does. The outbox action sender builds the document again from current
+  data, calls the port and records the answer: done with the provider's id; refused → `failed`
+  with the provider's words; sign-in refused → the item waits, the connection is
+  `needs_reconnect` and the people with `integrations:manage` get an `integration_failed`
+  notification; unreachable → the outbox retries with its own backoff and the item is `failed`
+  after the outbox's last attempt. The sender is wired whenever provider adapters can be built.
+- **Hard rule 2.** Pushing the workspace's own documents into its own books is not "leaving the
+  company" (as with Tally): no approval per item.

@@ -200,6 +200,14 @@ async def seed_world(world: SynthWorld, ctx: TenantContext, sessions: SessionMak
                     )
                 )
         for pr in world.products:
+            # The multilingual world shares the products of the English one and is seeded into the
+            # same tenant: reuse a product whose SKU is already there (uq_products_tenant_sku_live).
+            existing = (
+                await s.execute(select(Product.id).where(Product.sku == pr.sku))
+            ).scalar_one_or_none()
+            if existing is not None:
+                seeded.products[pr.key] = existing
+                continue
             product = Product(
                 tenant_id=ctx.tenant_id,
                 sku=pr.sku,

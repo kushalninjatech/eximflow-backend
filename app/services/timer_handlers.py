@@ -453,6 +453,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_licence_timers(registry)
     # --- end #306
+    # --- #730 inbound parking (ADR 0761): items received while the workspace was on hold.
+    from app.services.inbound_parking import register_inbound_parking_timers
+
+    register_inbound_parking_timers(registry)
+    # --- end #730
     return registry
 
 
