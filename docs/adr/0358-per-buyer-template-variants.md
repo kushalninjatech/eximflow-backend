@@ -1,6 +1,6 @@
 # 0358 · Per-buyer template variants: the record, and how compose applies it
 
-- Status: accepted (the record is built; the compose half is completed by the next ticket)
+- Status: accepted (the record, #302; compose applies it, #311)
 - Date: 2026-12-03
 - Extends: ADR 0052 (document templates), 0074 (archive, not delete), 0124 (document languages)
 - Screens: TPL-03, TPL-02 · Build Map: BM-103
@@ -49,6 +49,30 @@ the template's columns and lines, its wording fills the matching slots as escape
 sets the document's language unless the request names one, and its template (when set) is the
 layout used. An explicit request value always wins over the variant. With no variant, nothing
 changes.
+
+## Applying variants (#311)
+
+- **Selection.** In `ComposeService.generate` (and `preview`), after an explicit `template_id` or
+  `language` of the request and before the buyer's language hint: the buyer is the shipment's or
+  order's customer (else the consignee); an archived buyer's variant is ignored. The variant's
+  `template_id` is the explicit template when it is still live and active (otherwise the locale
+  decides, never an error); else its `locale` drives `_pick_template` as if requested, when compose
+  can print that language for the document type. A request's own language or template wins for
+  *template and language*; the variant's switches and wording still apply.
+- **Layout.** The six switches become a frozen `LayoutOptions` on `ComposeContext` (defaults =
+  what the built-ins always did, so a document without a variant is byte for byte unchanged).
+  CI, PL and PI read them; `show_unit_prices` adds the PL's unit price column unless the caller
+  may not see costs (the cost-visibility rule wins). A hidden column is not an expected shared
+  field, so the agreement check compares data, not layout.
+- **Wording** (`buyer_wording`, only the four known slots, trimmed, empty ones dropped) prints as
+  escaped text in fixed slots after the pack's declarations and statements; it is never template
+  source.
+- **Amount in words** is English only (`layout.amount_in_words`): `US DOLLARS ONE HUNDRED FOUR
+  THOUSAND AND CENTS FIFTY ONLY`; the minor part always prints (`ZERO` too). Another language
+  prints no words and the document records the note `amount_in_words_unavailable`
+  (TODO: other languages, E06/E14).
+- **Record.** The applied variant is stored in the document's context (`buyer_variant`: id,
+  version, notes) and read back as `GeneratedDocumentRead.meta`; no new column.
 
 ## Consequences
 
