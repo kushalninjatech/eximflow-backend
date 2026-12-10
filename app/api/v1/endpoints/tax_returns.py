@@ -65,16 +65,19 @@ async def list_tax_return_uploads(
     kind_code: Annotated[str | None, Query(max_length=48)] = None,
     period: Annotated[str | None, Query(pattern=PERIOD)] = None,
     entity_id: uuid.UUID | None = None,
+    tax_id: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
     include_superseded: bool = False,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     service: TaxReturnService = Depends(get_tax_return_service),
 ) -> Page[TaxReturnUploadRead]:
-    """Uploads, newest first; only current versions unless `include_superseded`."""
+    """Uploads, newest first; only current versions unless `include_superseded`; `tax_id` limits
+    them to one GSTIN."""
     return await service.uploads(
         kind_code=kind_code,
         period=period,
         entity_id=entity_id,
+        tax_id=tax_id,
         include_superseded=include_superseded,
         cursor=cursor,
         limit=limit,
@@ -109,10 +112,15 @@ async def get_tax_return_check(
     kind_code: Annotated[str, Query(min_length=1, max_length=48)],
     period: Annotated[str, Query(pattern=PERIOD)],
     entity_id: uuid.UUID | None = None,
+    tax_id: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
     service: TaxReturnService = Depends(get_tax_return_service),
 ) -> TaxReturnCheckRead:
     """Each open refund claim of the entity (default: your current entity) and period matched to
     the current upload's line: matched, mismatch (both values, the likely refund error, the fix)
     or missing from the return; and return lines with tax paid that match no claim. Nothing
-    uploaded for the period: no rows."""
-    return await service.check(kind_code, period, entity_id)
+    uploaded for the period: no rows.
+
+    An entity with several tax ids (a GSTIN per state): each claim is checked against the upload
+    of its own exporter tax id (`gstin`, `gstin_source` on each row); a claim whose tax id has no
+    upload is `no_return_uploaded`; `tax_id` limits the check to one."""
+    return await service.check(kind_code, period, entity_id, tax_id)

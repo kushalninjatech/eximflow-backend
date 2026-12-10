@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.entities import entity_scope
 from app.models.company import CompanyRegistration
+from app.models.orders import SalesOrder
 from app.models.payments import IncentiveClaim, Invoice
 from app.models.tax_return import TaxReturnLine, TaxReturnUpload
 from app.repositories.base import BaseRepository
@@ -30,6 +31,8 @@ class TaxReturnUploadConflictError(Exception):
 class OpenClaim:
     claim: IncentiveClaim
     invoice: Invoice | None
+    # The branch the invoice's order bills from (#919), when it names one.
+    bill_from_location_id: uuid.UUID | None = None
 
 
 class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
@@ -71,6 +74,22 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def current_for_entity_all(
+        self, *, entity_id: uuid.UUID, kind_code: str, period: str, tax_id: str | None = None
+    ) -> builtins.list[TaxReturnUpload]:
+        """The entity's current uploads of the kind and period, one per tax id (#919), newest
+        first; only the tax id's when given."""
+        stmt = select(TaxReturnUpload).where(
+            TaxReturnUpload.entity_id == entity_id,
+            TaxReturnUpload.kind_code == kind_code,
+            TaxReturnUpload.period == period,
+            TaxReturnUpload.superseded_at.is_(None),
+        )
+        if tax_id is not None:
+            stmt = stmt.where(TaxReturnUpload.tax_id == tax_id)
+        stmt = stmt.order_by(TaxReturnUpload.created_at.desc(), TaxReturnUpload.id.desc())
+        return list((await self.db.execute(stmt)).scalars())
 
     async def store(
         self,
@@ -118,6 +137,7 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
         include_superseded: bool,
         cursor: str | None,
         limit: int | None,
+        tax_id: str | None = None,
     ) -> tuple[builtins.list[TaxReturnUpload], str | None]:
         stmt = select(TaxReturnUpload)
         if kind_code is not None:
@@ -126,6 +146,8 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
             stmt = stmt.where(TaxReturnUpload.period == period)
         if entity_id is not None:
             stmt = stmt.where(TaxReturnUpload.entity_id == entity_id)
+        if tax_id is not None:
+            stmt = stmt.where(TaxReturnUpload.tax_id == tax_id)
         if not include_superseded:
             stmt = stmt.where(TaxReturnUpload.superseded_at.is_(None))
         return await self.page(
@@ -155,6 +177,25 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    async def entity_registrations(
+        self, entity_id: uuid.UUID, type_code: str
+    ) -> builtins.list[tuple[str, uuid.UUID | None]]:
+        """The entity's live registrations of the type as `(number, location_id)`, number
+        trimmed and upper-cased (#919)."""
+        stmt = (
+            select(
+                func.upper(func.trim(CompanyRegistration.number)),
+                CompanyRegistration.location_id,
+            )
+            .where(
+                CompanyRegistration.entity_id == entity_id,
+                CompanyRegistration.type_code == type_code,
+                CompanyRegistration.archived_at.is_(None),
+            )
+            .order_by(CompanyRegistration.number)
+        )
+        return [(n, loc) for n, loc in (await self.db.execute(stmt)).all()]
+
     def in_scope(self, entity_id: uuid.UUID) -> bool:
         """Whether the caller may work in the entity (always, unless limited to some)."""
         allowed = entity_scope(self.db.sync_session)
@@ -173,8 +214,9 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
         customs, whose invoice date (else the declaration date) falls in [start, end]."""
         when = func.coalesce(Invoice.issue_date, IncentiveClaim.declaration_date)
         stmt = (
-            select(IncentiveClaim, Invoice)
+            select(IncentiveClaim, Invoice, SalesOrder.bill_from_location_id)
             .outerjoin(Invoice, Invoice.id == IncentiveClaim.invoice_id)
+            .outerjoin(SalesOrder, SalesOrder.id == Invoice.sales_order_id)
             .where(
                 IncentiveClaim.entity_id == entity_id,
                 IncentiveClaim.programme_code == programme_code,
@@ -185,7 +227,7 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
             )
             .order_by(IncentiveClaim.created_at, IncentiveClaim.id)
         )
-        return [OpenClaim(c, i) for c, i in (await self.db.execute(stmt)).all()]
+        return [OpenClaim(c, i, loc) for c, i, loc in (await self.db.execute(stmt)).all()]
 
 
 class TaxReturnLineRepository(BaseRepository[TaxReturnLine]):

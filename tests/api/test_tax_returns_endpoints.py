@@ -32,12 +32,16 @@ def test_operations_and_screens() -> None:
     assert params["kind_code"]["required"]
     assert params["period"]["required"]
     assert not params["entity_id"].get("required", False)
+    assert not params["tax_id"].get("required", False)
+    listing = {p["name"] for p in spec["paths"][f"{API}/uploads"]["get"]["parameters"]}
+    assert "tax_id" in listing
     schemas = spec["components"]["schemas"]
     assert set(schemas["TaxReturnMatchStatus"]["enum"]) == {
         "matched",
         "mismatch",
         "missing_from_return",
         "not_in_records",
+        "no_return_uploaded",
     }
     assert set(schemas["TaxReturnField"]["enum"]) == {
         "declaration_number",
@@ -53,7 +57,10 @@ def test_operations_and_screens() -> None:
         "period",
         "entity_id",
         "tax_id",
+        "gstin",
+        "gstin_source",
         "upload",
+        "uploads",
         "counts",
         "rows",
     }

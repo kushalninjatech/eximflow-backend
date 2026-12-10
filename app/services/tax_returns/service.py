@@ -42,16 +42,19 @@ from app.repositories.tax_return import (
 )
 from app.schemas.pagination import Page
 from app.schemas.tax_returns import (
+    GstinSource,
     TaxReturnCheckCounts,
     TaxReturnCheckRead,
+    TaxReturnCheckRow,
     TaxReturnLineRead,
+    TaxReturnMatchStatus,
     TaxReturnUploadRead,
 )
 from app.services.entity_support import resolve_entity
 from app.services.gov_files.service import pack_label
 from app.services.imports.tabular import XLSX_MAGIC
 from app.services.payments.shipping_bills import ShippingBillDirectory
-from app.services.tax_returns.matcher import ClaimCandidate, match
+from app.services.tax_returns.matcher import ClaimCandidate, finish, match, no_return
 
 log = get_logger("tax_returns")
 
@@ -80,6 +83,10 @@ def _unreadable(reason: str, detail: str) -> UnprocessableError:
     )
 
 
+def _tax_id(value: str | None) -> str | None:
+    return (value.strip().upper() or None) if value is not None else None
+
+
 def _upload_read(upload: TaxReturnUpload) -> TaxReturnUploadRead:
     return TaxReturnUploadRead.model_validate(upload)
 
@@ -97,6 +104,41 @@ def _decimal(value: object) -> Decimal | None:
     except InvalidOperation:
         return None
     return amount if amount.is_finite() else None
+
+
+def _unclaimed(row: TaxReturnCheckRow) -> bool:
+    """A return line no claim matched."""
+    return row.status is TaxReturnMatchStatus.NOT_IN_RECORDS
+
+
+def _stamp(
+    row: TaxReturnCheckRow,
+    sources: dict[uuid.UUID, tuple[str | None, GstinSource]],
+    tax_id: str | None,
+) -> dict[str, Any]:
+    """The GSTIN and source to set on a row: a claim's own; a lone return line's upload."""
+    if row.claim_id is None:
+        return {"gstin": tax_id, "gstin_source": None}
+    gstin, source = sources[row.claim_id]
+    return {"gstin": gstin, "gstin_source": source}
+
+
+def _resolve_gstin(
+    open_claim: OpenClaim,
+    candidate: ClaimCandidate,
+    registrations: list[tuple[str, uuid.UUID | None]],
+) -> tuple[str | None, GstinSource]:
+    """The claim's exporter tax id and where it came from (#919): the shipping bill's declared
+    one, the registration of the branch its invoice bills from, the entity's only registration,
+    else unknown (pooled)."""
+    if candidate.gstin:
+        return candidate.gstin, GstinSource.SHIPPING_BILL
+    at_branch = [n for n, loc in registrations if loc == open_claim.bill_from_location_id]
+    if open_claim.bill_from_location_id is not None and len(at_branch) == 1:
+        return at_branch[0], GstinSource.INVOICE_LOCATION
+    if len(registrations) == 1:
+        return registrations[0][0], GstinSource.ONLY_REGISTRATION
+    return None, GstinSource.POOLED
 
 
 class TaxReturnService:
@@ -297,6 +339,7 @@ class TaxReturnService:
         include_superseded: bool,
         cursor: str | None,
         limit: int | None,
+        tax_id: str | None = None,
     ) -> Page[TaxReturnUploadRead]:
         rows, next_cursor = await self._uploads.search(
             kind_code=kind_code.strip().upper() if kind_code else None,
@@ -305,6 +348,7 @@ class TaxReturnService:
             include_superseded=include_superseded,
             cursor=cursor,
             limit=limit,
+            tax_id=_tax_id(tax_id),
         )
         return Page(items=[_upload_read(r) for r in rows], next_cursor=next_cursor)
 
@@ -322,35 +366,43 @@ class TaxReturnService:
     # ================================================================ check
 
     async def check(
-        self, kind_code: str, period: str, entity_id: uuid.UUID | None
+        self,
+        kind_code: str,
+        period: str,
+        entity_id: uuid.UUID | None,
+        tax_id: str | None = None,
     ) -> TaxReturnCheckRead:
-        """The entity's open refund claims of the period matched to the current upload's lines,
-        recomputed now."""
+        """The entity's open refund claims of the period matched to the current uploads' lines,
+        recomputed now. Each claim is checked against the upload of its own exporter tax id
+        (#919): the declared one on its shipping bill, else the one of the branch its invoice
+        bills from, else the entity's only one; a claim of unknown tax id is matched against every
+        upload. A claim whose tax id has no upload is `no_return_uploaded`. `tax_id` limits the
+        check to that one."""
         code = kind_code.strip().upper()
         entity = await resolve_entity(self._entities, entity_id)
         self._require_scope(entity)
         start, end = _month(period)
+        wanted = _tax_id(tax_id)
         pack = await self._entity_pack(entity)
         kind = pack.tax_return_kind(code) if pack is not None else None
         if kind is None:
             raise _error("tax_return_kind_unknown", kind_code=code)
-        upload = await self._uploads.current_for_entity(
-            entity_id=entity, kind_code=kind.code, period=period
+        uploads = await self._uploads.current_for_entity_all(
+            entity_id=entity, kind_code=kind.code, period=period, tax_id=wanted
         )
-        empty = TaxReturnCheckCounts(matched=0, mismatch=0, missing_from_return=0, not_in_records=0)
-        if upload is None:
+        if not uploads:
             return TaxReturnCheckRead(
                 kind_code=kind.code,
                 period=period,
                 entity_id=entity,
-                tax_id=None,
+                tax_id=wanted,
                 upload=None,
-                counts=empty,
+                counts=TaxReturnCheckCounts(
+                    matched=0, mismatch=0, missing_from_return=0, not_in_records=0
+                ),
                 rows=[],
             )
-        lines = [
-            TaxReturnLineRead.model_validate(r) for r in await self._lines.all_lines(upload.id)
-        ]
+        registrations = await self._uploads.entity_registrations(entity, kind.tax_id_type)
         claims = await self._uploads.open_refund_claims(
             entity_id=entity,
             programme_code=kind.refund_programme,
@@ -358,14 +410,57 @@ class TaxReturnService:
             start=start,
             end=end,
         )
-        candidates = [c for c in [await self._candidate(kind, o) for o in claims] if c]
-        rows, counts = match(kind, candidates, lines)
+        by_tax_id: dict[str, list[ClaimCandidate]] = {}
+        pooled: list[ClaimCandidate] = []
+        sources: dict[uuid.UUID, tuple[str | None, GstinSource]] = {}
+        for open_claim in claims:
+            candidate = await self._candidate(kind, open_claim)
+            if candidate is None:
+                continue
+            gstin, source = _resolve_gstin(open_claim, candidate, registrations)
+            sources[candidate.claim_id] = (gstin, source)
+            if gstin is None:
+                if wanted is None:
+                    pooled.append(candidate)
+            elif wanted is None or gstin == wanted:
+                by_tax_id.setdefault(gstin, []).append(candidate)
+
+        rows: list[TaxReturnCheckRow] = []
+        by_upload = {u.tax_id: u for u in uploads}
+        leftovers: list[TaxReturnLineRead] = []  # lines of no claim of their own tax id
+        for upload in uploads:
+            lines = [
+                TaxReturnLineRead.model_validate(r) for r in await self._lines.all_lines(upload.id)
+            ]
+            got, _ = match(kind, by_tax_id.get(upload.tax_id, []), lines)
+            for row in got:
+                rows.append(row.model_copy(update=_stamp(row, sources, upload.tax_id)))
+            leftovers.extend(r.line for r in got if _unclaimed(r) and r.line is not None)
+        for gstin, candidates in by_tax_id.items():
+            if gstin not in by_upload:
+                for candidate in candidates:
+                    row = no_return(candidate)
+                    rows.append(row.model_copy(update=_stamp(row, sources, gstin)))
+        if pooled:
+            got, _ = match(kind, pooled, leftovers)
+            taken = {r.line.id for r in got if r.line is not None and r.claim_id is not None}
+            rows = [r for r in rows if not (_unclaimed(r) and r.line and r.line.id in taken)]
+            rows.extend(
+                r.model_copy(update=_stamp(r, sources, None)) for r in got if not _unclaimed(r)
+            )
+        rows, counts = finish(rows)
+        claim_sources = {r.gstin_source for r in rows if r.claim_id is not None}
+        shared = next(iter(claim_sources)) if len(claim_sources) == 1 else None
+        shown = wanted or (uploads[0].tax_id if len(uploads) == 1 else None)
         return TaxReturnCheckRead(
             kind_code=kind.code,
             period=period,
             entity_id=entity,
-            tax_id=upload.tax_id,
-            upload=_upload_read(upload),
+            tax_id=shown,
+            gstin=shown,
+            gstin_source=shared,
+            upload=_upload_read(uploads[0]),
+            uploads=[_upload_read(u) for u in uploads],
             counts=counts,
             rows=rows,
         )
@@ -391,6 +486,7 @@ class TaxReturnService:
             port_code=bill.port_code,
             tax_paid=paid if isinstance(paid, bool) else None,
             tax_amount=_decimal(amount),
+            gstin=bill.gstin,
             invoice_number=invoice.ref if invoice is not None else None,
             invoice_date=invoice.issue_date if invoice is not None else None,
         )
