@@ -69,6 +69,14 @@ from app.services.platform_ops_service import PlatformOpsService
 log = get_logger("ops_limits")
 
 SUBJECT = "workspace_usage_limit"
+# Limits and usage read back at the column's scale (Numeric(18, 4)), wherever they come from.
+_SCALE = Decimal("0.0001")
+
+
+def _scaled(value: Decimal | None) -> Decimal | None:
+    return value.quantize(_SCALE) if value is not None else None
+
+
 CHANGED_EVENT = "usage_limits.changed"
 OPERATOR_LABEL = "operator"
 UNIT_SEATS = "member"
@@ -113,7 +121,7 @@ class OpsLimitsService:
                 OpsLimitDefaultRead(
                     key=key,
                     unit=_unit(key),
-                    limit=(item := defaults.get(key, UsageLimit(None))).limit,
+                    limit=_scaled((item := defaults.get(key, UsageLimit(None))).limit),
                     mode=item.mode,
                 )
                 for key in LIMIT_KEYS
@@ -200,10 +208,10 @@ class OpsLimitsService:
                 OpsLimitRead(
                     key=key,
                     unit=_unit(key),
-                    limit=limit,
+                    limit=_scaled(limit),
                     mode=mode,
                     source=source,
-                    used=amount,
+                    used=amount.quantize(_SCALE),
                     paused=is_paused(amount, limit, allowance_behaviour(mode)),
                     overridden=key in overrides,
                 )
@@ -243,6 +251,8 @@ class OpsLimitsService:
                         )
                     ).id
                 await self._record(db, ctx, row_id, item.key, before, after, body.reason)
+                if item.key != SEATS:
+                    await self._re_arm(db, tenant, Meter(item.key))
             log.info("usage_limits_set")
             return await self._read(db, tenant)
 
