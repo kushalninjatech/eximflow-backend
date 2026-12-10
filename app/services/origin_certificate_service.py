@@ -486,6 +486,7 @@ class OriginCertificateService:
                 form_name=spec.name,
                 agreement_code=spec.agreement_code,
             )
+            await _check_statement(self, shipment, form, spec, rows)  # --- #685
         products = await self._r.lookups.product_origins(
             {r.product_id for r in rows.values() if r.product_id is not None}
         )
@@ -600,3 +601,38 @@ class OriginCertificateService:
             )
             for c in rows
         ]
+
+
+# --- #685 REX statements: a statement on origin needs the exporting entity's live REX number and a
+# criterion on every line (ADR 0713 "REX statements on origin").
+REX_TYPE = "REX"
+
+
+async def _check_statement(
+    service: OriginCertificateService,
+    shipment: Shipment,
+    form: _Form,
+    spec: OriginFormSpec,
+    rows: Mapping[uuid.UUID, Any],
+) -> None:
+    """For a self-certified form: 422 `rex_number_required` when the shipment's legal entity has
+    no `REX` registration of the exporting country in force today (ADR 0130: entity-scoped), then
+    422 `origin_criterion_required` for the first line (in the order given) without a criterion."""
+    if not spec.self_certified:
+        return
+    from app.core import clock
+    from app.repositories.company import CompanyRegistrationRepository
+
+    live = await CompanyRegistrationRepository(service._r.certificates.db).live_on(
+        form.exporting_country, clock.now().date(), entity_id=shipment.entity_id
+    )
+    if not any(r.type_code == REX_TYPE for r in live):
+        raise _unprocessable("rex_number_required", form_code=spec.code)
+    for line in form.lines:
+        if not line.origin_criterion:
+            raise _unprocessable(
+                "origin_criterion_required", line_no=rows[line.shipment_line_id].line_no
+            )
+
+
+# --- end #685

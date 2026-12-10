@@ -687,6 +687,17 @@ class PackFormSnap(_Frozen):
 # --- end #679
 
 
+# --- #685 REX statements on origin (ADR 0713): the statement the CI prints, placeholders filled
+class OriginStatementSnap(_Frozen):
+    form_code: str
+    agreement_code: str | None = None
+    rex_number: str
+    text: str
+
+
+# --- end #685
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -791,6 +802,8 @@ class MasterSnapshot(_Frozen):
     export_control: ExportControlSnap | None = None
     # --- #679 the pack document's form (EVD...); None on every other document
     pack_form: PackFormSnap | None = None
+    # --- #685 the CI's statement on origin (REX); None on every other document and without one
+    origin_statement: OriginStatementSnap | None = None
 
 
 class BuyerVariantRef(_Frozen):
@@ -1202,6 +1215,7 @@ def build_view(
         "amount_words": _amount_words(ctx, total, cur, doc_lang),
         "pack_form": _pack_form_view(m.pack_form),  # --- #679 always present
         "insurance_declaration": _insurance_declaration_view(m.insurance_declaration, words),
+        "origin_statement": _origin_statement_view(m.origin_statement),  # --- #685 always present
     }
 
 
@@ -1886,3 +1900,14 @@ def export_control_view(snap: ExportControlSnap | None) -> dict[str, Any] | None
 
 
 # --- end #116
+
+
+# --- #685 REX statements on origin (ADR 0713)
+def _origin_statement_view(snap: OriginStatementSnap | None) -> dict[str, Any] | None:
+    """`origin_statement`: the statement's text and form; None prints nothing (byte for byte)."""
+    if snap is None:
+        return None
+    return {"form_code": snap.form_code, "agreement_code": snap.agreement_code, "text": snap.text}
+
+
+# --- end #685

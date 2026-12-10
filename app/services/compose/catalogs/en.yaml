@@ -575,3 +575,8 @@ ins_declaration:
   clause_war: "Institute War Clauses"
   clause_strikes: "Institute Strikes Clauses"
 # --- end #252
+
+# --- #685 REX statements on origin (ADR 0713): the heading only; the statement comes from the pack
+origin_statement:
+  heading: "Statement on origin"
+# --- end #685

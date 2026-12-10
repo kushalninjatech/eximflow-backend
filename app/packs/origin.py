@@ -68,6 +68,7 @@ class OriginFormSpec:
         if self.kind is OriginKind.NON_PREFERENTIAL and self.agreement_code is not None:
             raise ValueError("a non-preferential origin form has no trade agreement")
         _check_layout(self)  # --- #645
+        _check_statement(self)  # --- #685
 
 
 class OriginForms(Protocol):
@@ -217,3 +218,54 @@ def _check_layout(spec: OriginFormSpec) -> None:
 
 
 # --- end #645
+
+
+# --- #685 statements: a statement on origin is a self-certified form (ADR 0713 "REX statements
+# on origin"). The exporter makes it on the commercial invoice with its REX number; the pack's
+# `declaration` is the scheme's official text with two placeholders, filled when the invoice is
+# composed: `{REX}` (the issuing entity's REX number) and `{CRITERION}` (the lines' criteria).
+STATEMENT_PLACEHOLDERS: Final = frozenset({"REX", "CRITERION"})
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+
+
+def placeholders(text: str) -> frozenset[str]:
+    """The `{NAME}` placeholders a declaration text carries."""
+    return frozenset(_PLACEHOLDER.findall(text))
+
+
+def _check_statement(spec: OriginFormSpec) -> None:
+    """A self-certified form has a declaration with no placeholder other than
+    `STATEMENT_PLACEHOLDERS`, and lists its criteria when the declaration prints one
+    (`{CRITERION}`). A declaration without placeholders (#645's self-issued forms) needs none."""
+    if not spec.self_certified:
+        return
+    if spec.declaration is None:
+        raise ValueError(f"origin form {spec.code}: a self-certified form has a declaration")
+    found = placeholders(spec.declaration)
+    if "CRITERION" in found and not spec.criteria:
+        raise ValueError(f"origin form {spec.code}: a self-certified form lists its criteria")
+    unknown = found - STATEMENT_PLACEHOLDERS
+    if unknown:
+        raise ValueError(
+            f"origin form {spec.code}: placeholders {sorted(unknown)} are not one of "
+            f"{sorted(STATEMENT_PLACEHOLDERS)}"
+        )
+
+
+def criterion_text(criteria: Sequence[tuple[int, str]]) -> str:
+    """`{CRITERION}` for the lines (line no, criterion) in line order: the one value when all
+    lines share it, else `item <line_no>: <criterion>` per line, joined by `; `."""
+    ordered = sorted(criteria, key=lambda c: c[0])
+    distinct = list(dict.fromkeys(c for _, c in ordered))
+    if len(distinct) == 1:
+        return distinct[0]
+    return "; ".join(f"item {no}: {c}" for no, c in ordered)
+
+
+def fill_statement(declaration: str, *, rex: str, criterion: str) -> str:
+    """The statement as printed: the placeholders replaced (plain text replacement, so braces in
+    a number can't be read as a format field)."""
+    return declaration.replace("{REX}", rex).replace("{CRITERION}", criterion)
+
+
+# --- end #685

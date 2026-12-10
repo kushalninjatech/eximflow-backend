@@ -435,6 +435,60 @@ items:
     anchors:
       - {path: app/packs/in_/compose_forms.py, text: "the EVD format (Annexure-A rows and declaration)"}
   # --- end #679
+  # --- #685 REX statements on origin: India
+  - id: IN-REX-NUMBER
+    country: IN
+    topic: Indian REX (registered exporter) number format
+    assumed: "INREX followed by 1-30 upper-case letters or digits is accepted; the EIC gives INREX + the 10-character IEC + a competent-authority code + a local-authority code (e.g. INREX0345679308EC001); a REX number doesn't expire."
+    used_in: Company setup registrations (type REX, India pack) and the statements on origin printed on the commercial invoice.
+    why: A malformed REX number on a statement on origin makes the importing customs refuse the preference; too strict a check blocks a real number.
+    source: "Export Inspection Council, 'Registered Exporter System' (https://www.eicindia.gov.in/WebApp1/resources/PDF/EUGSPPresentation.pdf), 'TIN & REX Number format', read 2026-12-10. No DGFT trade notice giving the format was found."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/registrations.py, text: "IN-REX-NUMBER "}
+  - id: IN-REX-EU
+    country: IN
+    topic: EU GSP statement on origin from India (REX)
+    assumed: "The Annex 22-07 statement with 'Indian preferential origin', the REX number in the brackets and the criterion ('P' or 'W' + HS heading) is offered for the 27 member states from 1 January 2017; the exporter's name and address are left to the invoice."
+    used_in: Statement-on-origin forms offered per destination (origin-forms API) and the statement printed on the commercial invoice (ADR 0713).
+    why: Wrong wording, a missing REX number or criterion, or a destination that doesn't take the statement makes the importing customs refuse the GSP preference.
+    source: "Irish Revenue, Customs Manual on Preferential Origin, Appendix 2 (December 2021), Annex VI (https://www.revenue.ie/en/tax-professionals/tdm/customs/origin/preferential-origin-appendix-2-20211203124225.pdf); European Commission GSP page (https://taxation-customs.ec.europa.eu/customs/rules-origin-goods/preferential-rules-origin/generalised-system-preferences-gsp_en); EIC REX presentation (example statement); all read 2026-12-10. Implementing Regulation (EU) 2026/1183 modifies Annex 22-07 and EUR-Lex refused automated reads, so the amended wording wasn't read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-REX-EU "}
+  - id: IN-REX-CH
+    country: IN
+    topic: Swiss GSP statement on origin from India (REX)
+    assumed: "The FOCBS Annex wording (Generalised System of Preferences of Switzerland) with 'Indian', the REX number and the criterion is offered for CH and LI from 1 January 2017."
+    used_in: Statement-on-origin forms offered per destination (origin-forms API) and the statement printed on the commercial invoice (ADR 0713).
+    why: Wrong wording or a destination that doesn't take the statement makes Swiss customs refuse the GSP preference.
+    source: "FOCBS circular D 31, Introduction of the Registered Exporters (REX) system, update 1 February 2019 (https://www.bazg.admin.ch/dam/en/sd-web/0hIZBanNUMaM/circular-introduction-rex-en.pdf), read 2026-12-10: India issues statements from 1 January 2017; Annex English wording. Whether India stays a Swiss GSP beneficiary beside the India-EFTA TEPA wasn't read separately."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-REX-CH "}
+  - id: IN-REX-NO
+    country: IN
+    topic: Norwegian GSP statement on origin from India (REX)
+    assumed: "Norwegian Customs' example wording (Generalized System of Preferences of Norway) with 'Indian', the REX number and the criterion is offered for NO from 1 January 2017; India is in the Norwegian GSP for agricultural products only (not enforced per product)."
+    used_in: Statement-on-origin forms offered per destination (origin-forms API) and the statement printed on the commercial invoice (ADR 0713).
+    why: Wrong wording, or a statement on goods outside India's Norwegian GSP coverage, means the preference is refused.
+    source: "Norwegian Customs, The different proofs of origin in the GSP scheme (https://www.toll.no/en/corporate/import/free-trade/gsp---generalized-system-of-preference/the-different-proofs-of-origin-in-the-gsp-scheme) and Countries that are a part of the Norwegian GSP system, read 2026-12-10. The page gives an example, not a template."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-REX-NO "}
+  # --- end #685
+  # --- #685 REX statements on origin: EU
+  - id: EU-REX-JP
+    country: EU
+    topic: EU-Japan EPA statement on origin by an EU exporter (REX)
+    assumed: "The Annex 3-D statement with the REX number as the exporter reference number, 'European Union preferential origin' and 'Origin criteria used' (A, B, C1-C4, D, E) is offered for JP from 1 February 2019; the optional period, place and date lines are left out. CETA, EU-VN, EU-UK TCA and EU-SG texts carry no criterion and aren't loaded; EU-NZ wasn't read."
+    used_in: Statement-on-origin forms offered per destination (origin-forms API) and the statement printed on the commercial invoice (ADR 0713).
+    why: Wrong wording, number or criteria make Japan Customs refuse the EPA preference.
+    source: "Irish Revenue, Customs Manual on Preferential Origin, Appendix 2 (December 2021), Annex VIII (https://www.revenue.ie/en/tax-professionals/tdm/customs/origin/preferential-origin-appendix-2-20211203124225.pdf), read 2026-12-10; EUR-Lex refused automated reads, so the agreement's own Annex 3-D wasn't read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/eu/origin_forms.py, text: "EU-REX-JP "}
+  # --- end #685
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
