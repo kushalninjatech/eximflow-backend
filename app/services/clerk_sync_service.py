@@ -51,9 +51,11 @@ from app.repositories.identity import AuthIdentityRepository, TenantRepository, 
 from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.usage_limits import UsageLimitRepository
 from app.services.access_service import accept_invitation, mark_accepted
 from app.services.numbering_service import NumberingService
 from app.services.screening_service import ScreeningService
+from app.services.usage_limit_gate import check_seat_for_join
 
 log = get_logger("clerk_sync")
 
@@ -342,6 +344,15 @@ async def ensure_membership(
             )
             if is_creator and await memberships.count_owners() == 0:
                 role, status, invitation = Role.OWNER, MembershipStatus.ACTIVE, None
+            if status is MembershipStatus.ACTIVE:  # seat limit (#809)
+                await check_seat_for_join(
+                    ctx,
+                    memberships=memberships,
+                    invitations=invitations,
+                    limits=UsageLimitRepository(s),
+                    events=EventRepository(s),
+                    holds_invitation=invitation is not None,
+                )
             membership = await memberships.add(
                 Membership(
                     tenant_id=tenant_id,
@@ -370,6 +381,14 @@ async def ensure_membership(
             status = MembershipStatus.ACTIVE if active else MembershipStatus.DISABLED
             if membership.status == status.value or (active and not reactivate):
                 return True
+            if status is MembershipStatus.ACTIVE:  # seat limit (#809)
+                await check_seat_for_join(
+                    ctx,
+                    memberships=memberships,
+                    invitations=InvitationRepository(s),
+                    limits=UsageLimitRepository(s),
+                    events=EventRepository(s),
+                )
             membership.status = status.value
             await memberships.flush()
             summary = "Member access enabled" if active else "Member removed"

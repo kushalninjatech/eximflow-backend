@@ -30,8 +30,17 @@ default**.
    enforcement path. A cap EximFlow set (override or default) is **locked**: the workspace's
    `PUT /ai/usage/allowances/{meter}` answers 409 `allowance_locked` and `GET /ai/usage` shows
    `locked: true`.
-5. **Seats** are checked in `AccessService.invite` (`usage_limit_gate.check_seat_available`).
-   `alert_only` lets the invite through and appends `usage_limits.seat_limit_exceeded`.
+5. **Seats** are checked on every path that adds an active member, through
+   `usage_limit_gate.check_seat_available`: `AccessService.invite`, the Clerk-synced and
+   just-in-time join and a re-enable by the webhook (`ensure_membership`), an owner re-enabling a
+   member (`TenantService.update_member`), and `ProvisioningService.add_member`. `alert_only` lets
+   the member in and appends `usage_limits.seat_limit_exceeded` on each of them. A person joining
+   on their own open invitation does not count twice (the invitation already held the seat).
+   **Staff provisioning is exempt in `pause` mode:** `add_member` is run by EximFlow staff and
+   tools (seeds, the dev workspace tool), not by the customer, so refusing there would only block
+   our own support work and tests, not a customer's growth. It logs a `seat_limit_exempt` warning
+   instead. The first owner of a new workspace is not checked: an empty workspace has no seat to
+   protect.
 6. **Audit:** every `/ops` write writes an `ops_audit` row (`usage_limits.defaults_changed`,
    `workspace.limit_set`, `workspace.limit_cleared`) in the same transaction as the change; a
    workspace override also writes the tenant audit row and `usage_limits.changed`.
@@ -45,6 +54,7 @@ default**.
   for V1. The seat `used` in `/ops` is active members plus live invitations, as the check counts.
 
 - No migration touches `ai_usage_allowances`; plan caps keep working underneath overrides.
-- Members added outside the invite path (Clerk-synced joins, `ProvisioningService.add_member`) are
-  not refused; a follow-up can alert there.
+- A Clerk-synced join refused in `pause` mode answers the webhook 409, so Clerk retries it until
+  an operator raises the cap or the person is removed from the organisation; a just-in-time sign-in
+  gets 409 `seat_limit_reached`.
 - Daily caps stay out of scope (owner: monthly).
