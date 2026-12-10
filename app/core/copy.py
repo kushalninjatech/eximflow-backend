@@ -10072,3 +10072,14 @@ EVENT_LINES.update(
 )
 SUBJECT_LABELS.update({"report_schedule": "Report schedule"})
 # --- end #264
+
+
+# --- #652 owner dashboard pipeline
+PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
+    "quoted": "Quoted",
+    "ordered": "Ordered",
+    "in_production": "In production",
+    "ready_to_ship": "Ready to ship",
+    "on_the_water": "On the water",
+}
+# --- end #652
