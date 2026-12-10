@@ -23,6 +23,7 @@ from app.core.ids import new_id
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.approval import Approval, AutonomyPolicy, Feedback
+from app.models.desk import DeskCase
 from app.models.party import Contact, Party
 from app.models.shadow import ShadowMatch
 from app.repositories.activity import AuditRepository, EventRepository
@@ -67,7 +68,11 @@ class ApprovalRepository(BaseRepository[Approval]):
     model = Approval
 
     async def by_dedupe_key(self, key: str) -> Approval | None:
-        stmt = select(Approval).where(Approval.dedupe_key == key)
+        # Whatever the caller's entity scope (#631): the key is unique per workspace, so a
+        # restricted proposer must find another entity's approval instead of inserting again.
+        stmt = (
+            select(Approval).where(Approval.dedupe_key == key).execution_options(entity_scope=False)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_locked(self, approval_id: uuid.UUID) -> Approval | None:
@@ -83,8 +88,20 @@ class ApprovalRepository(BaseRepository[Approval]):
                 Approval.status == "pending",
             )
             .with_for_update()
+            # Closing them when the record changes is a system effect (#631).
+            .execution_options(entity_scope=False)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def desk_case_entity(self, desk_case_id: uuid.UUID) -> uuid.UUID | None:
+        """The entity of a desk case, whatever the caller's entity scope (#631)."""
+        stmt = (
+            select(DeskCase.entity_id)
+            .where(DeskCase.id == desk_case_id)
+            .execution_options(entity_scope=False)
+        )
+        found: uuid.UUID | None = (await self.db.execute(stmt)).scalar_one_or_none()
+        return found
 
     async def by_outbox_item(self, outbox_item_id: uuid.UUID) -> Approval | None:
         stmt = select(Approval).where(Approval.outbox_item_id == outbox_item_id).with_for_update()
@@ -163,6 +180,8 @@ class ApprovalRepository(BaseRepository[Approval]):
                 Approval.autonomy_policy_id.is_not(None), Approval.created_at >= window_from
             ),
         ).group_by(Approval.automation)
+        # Workspace-wide accuracy and volume per automation (#631 Decision 5).
+        stmt = stmt.execution_options(entity_scope=False)
         out: dict[str, AutomationCounts] = {}
         for row in (await self.db.execute(stmt)).all():
             out[row[0]] = AutomationCounts(row[0], *(int(v) for v in row[1:]))
@@ -403,6 +422,8 @@ class AutonomyEvidenceRepository:
                 *self._pairs(action_type, recipient_class),
             )
             .group_by(Approval.action_type, Approval.recipient_class)
+            # Policy evidence is workspace-wide (#631 Decision 5).
+            .execution_options(entity_scope=False)
         )
         return {
             (row[0], str(row[1])): ApprovalKeyCounts(*(int(v) for v in row[2:]))
@@ -431,6 +452,8 @@ class AutonomyEvidenceRepository:
                 *self._pairs(action_type, recipient_class),
             )
             .group_by(Approval.action_type, Approval.recipient_class, Approval.reject_reason_code)
+            # Policy evidence is workspace-wide (#631 Decision 5).
+            .execution_options(entity_scope=False)
         )
         out: dict[PairKey, dict[str, int]] = {}
         for at, rc, code, n in (await self.db.execute(stmt)).all():

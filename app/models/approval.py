@@ -200,6 +200,14 @@ class Approval(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
         ForeignKey("desk_cases.id", ondelete="RESTRICT"), default=None
     )
     desk_turn_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    # The legal entity of the record it is about (ADR 0130 §3, #631), filled when it is
+    # proposed; NULL belongs to no entity (rules, memory, settings) and every member sees it.
+    # Not `EntityScopedMixin`: that is NOT NULL and its trigger would put workspace-level
+    # approvals in the default entity. Members limited to entities are filtered in
+    # `app.models.entity_links`.
+    entity_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("legal_entities.id", ondelete="RESTRICT"), index=True, default=None
+    )
     # Where it came from (ADR 0213): the least trusted provenance of the facts that triggered it,
     # and who chose the words. NULL on approvals from before migration 0122 or from callers that
     # didn't say (routed to a person: unknown is untrusted).
