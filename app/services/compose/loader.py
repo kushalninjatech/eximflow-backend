@@ -38,8 +38,6 @@ from app.models.shipment import Container, ContainerContent, Shipment, ShipmentL
 from app.packs.base import DeclarationFacts, RealisationRequestKind, request_rule  # --- #291
 from app.packs.document_wording import declarations_for
 from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms  # --- #686
-
-
 from app.packs.registry import get_pack  # --- #291
 from app.repositories.compose import ComposeRepositories
 from app.repositories.realisation_request import RealisationRequestRepository  # --- #291
