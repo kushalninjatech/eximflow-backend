@@ -19,7 +19,15 @@ Error mapping, checked 2026-12-06 against the botocore 1.44.15 `sesv2` service m
   `AccountSuspendedException`, `SendingPausedException`, `BadRequestException`,
   `NotFoundException`, and any other 4xx.
 
-Logs carry the message id and a hash of the recipient only, never the body or the address.
+Attachments (#890, ADR 0076 amendment 2) ride in `Content.Simple.Attachments` (`RawContent` raw
+bytes, which the SDK base64-encodes; `FileName`; `ContentType`; `ContentDisposition=ATTACHMENT`;
+`ContentTransferEncoding=BASE64`), added only when the email has some. Checked 2026-12-11 against
+the botocore 1.44.15 `sesv2` service model (`Message.Attachments`, `Attachment` with `RawContent`
+and `FileName` required) and the SES v2 API reference
+(https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_Attachment.html).
+
+Logs carry the message id, a hash of the recipient and the attachment count only, never the body,
+the address or a file's name or bytes.
 """
 
 from __future__ import annotations
@@ -101,6 +109,17 @@ class SesSystemMailer:
                 }
             },
         }
+        if email.attachments:
+            params["Content"]["Simple"]["Attachments"] = [
+                {
+                    "RawContent": a.data,
+                    "FileName": a.file_name,
+                    "ContentType": a.mime_type,
+                    "ContentDisposition": "ATTACHMENT",
+                    "ContentTransferEncoding": "BASE64",
+                }
+                for a in email.attachments
+            ]
         if self._config_set:
             params["ConfigurationSetName"] = self._config_set
         try:
@@ -119,7 +138,12 @@ class SesSystemMailer:
             await self._redis.set(key, message_id, ex=SENT_TTL_SECONDS)
         except RedisError as exc:  # SES already accepted it: never fail (a retry would resend)
             log.warning("ses_dedupe_write_failed", message_id=message_id, error=type(exc).__name__)
-        log.info("ses_sent", message_id=message_id, recipient=_recipient_hash(email.to))
+        log.info(
+            "ses_sent",
+            message_id=message_id,
+            recipient=_recipient_hash(email.to),
+            attachments=len(email.attachments),
+        )
         return message_id
 
     @staticmethod

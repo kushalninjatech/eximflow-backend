@@ -73,3 +73,46 @@ depth, at send time:
    `outbox.failed` event, like any other outbox failure. The in-app notification is untouched.
 
 The mailer client stays without database access; the check lives where the data is.
+
+## Amendment 2 (2026-12-11): attachments and report schedule run emails
+
+#890, the prerequisite of report schedule runs (#281, ADR 0393). Still members only: nothing here
+emails an outside address.
+
+**Payload.** A `notification.email` payload keeps `{to, subject, body_text, summary}` and may add
+`user_id` (a UUID; required for a run email) and `attachments: [{storage_key, file_name,
+mime_type}]` with tenant-relative storage keys. `attachments` missing or `[]` is today's email.
+
+**Sender** (`NotificationEmailSender(mailer, storage=get_storage)`). It loads each file in order
+under the item's tenant (`ObjectStorage.get`), only for keys under `ATTACHMENT_KEY_PREFIXES =
+("report-schedules/",)` with no `..` segment, and touches storage only when there are attachments.
+Limits: at most 5 files and 10 MiB (10 × 1024 × 1024 bytes) of raw data per email (`SystemEmail`
+enforces both). A malformed list, a key outside the allow-list, too many files or no storage wired
+→ `malformed notification email`; a missing file → `attachment_missing`; over the size limit →
+`attachments_too_large`; all not retryable, and the dispatcher records them as
+`provider_rejected` (its mapping is unchanged). SES sends them in `Content.Simple.Attachments` of
+SES v2 `SendEmail` (`ContentDisposition=ATTACHMENT`, `ContentTransferEncoding=BASE64`), only when
+present. Logs carry the attachment count, never a file name or bytes.
+
+**Run email re-check.** `subject_type = "report_schedule_run"`, `subject_id` = the run. In order,
+the first failure wins:
+
+1. the run's schedule, through the tenant's RLS session; none → `member_inactive`;
+2. the payload's `user_id` is a recipient entry of that schedule with `external` false; otherwise
+   (missing, not a UUID, not listed, an outside entry) → `member_inactive`;
+3. the schedule is archived → `report_schedule_archived` (a paused schedule still sends: "Send
+   now" works on paused schedules);
+4. that person is an active member (`member_inactive`) whose current email is the payload's `to`
+   (`member_email_changed`);
+5. every attachment key starts with `report-schedules/{run_id}`; otherwise →
+   `attachment_not_allowed`.
+
+There is no record-type read check: the file is rendered with the schedule creator's access by
+design (ADR 0393). Notification and digest emails never carry attachments: a non-empty
+`attachments` on them is refused with `attachment_not_allowed` after their usual checks pass.
+
+Files are sized (`ObjectStorage.size`, a HEAD on S3) before any is downloaded, so a missing or
+oversized set is refused without reading it. They load before the mailer's duplicate check
+(`mailer:sent:<key>`): if the process crashes after SES accepted the email and the file is then
+deleted, the retry records `attachment_missing` although the email went out. That is a wrong
+status, never a double send.

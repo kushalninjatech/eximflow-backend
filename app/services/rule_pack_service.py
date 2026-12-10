@@ -31,6 +31,7 @@ from app.models.rule_pack import (
     RuleSuggestion,
 )
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.identity import TenantRepository
 from app.repositories.rule_pack import (
     DocRequirementRuleRepository,
     DocumentDependencyRepository,
@@ -358,6 +359,12 @@ class RulePackService:
         return "tenant", out
 
     async def preview(self, facts: ShipmentFacts) -> RequiredDocumentsPreview:
+        if facts.on_date is None:
+            # Local import: payments_support pulls in the shipment services, which import this module.
+            from app.services.payments_support import tenant_today
+
+            tenant = await TenantRepository(self._packs.db).get(self._ctx.tenant_id)
+            facts = facts.model_copy(update={"on_date": tenant_today(tenant)})
         source, snapshots = await self.snapshots()
         return RequiredDocumentsPreview(
             source=source,
@@ -366,6 +373,7 @@ class RulePackService:
                 for s in sorted(snapshots, key=lambda s: s.pack_code)
             ],
             documents=required_documents(facts, snapshots),
+            on_date=facts.on_date,
         )
 
     # ------------------------------------------------------------ suggestions
