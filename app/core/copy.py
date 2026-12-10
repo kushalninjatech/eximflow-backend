@@ -9932,7 +9932,7 @@ OPERATOR_MAIL: Final[dict[str, str]] = {
     "status_pending": "pending approval",
     "digest_subject": "EximFlow weekly: {signups} sign-ups, {credits} credits used, ${cost} AI cost",
     "digest_summary": "Weekly platform digest {week}",
-    "digest_head": "EximFlow platform digest, {start} to {end} (UTC)\n",
+    "digest_head": "EximFlow weekly digest, {start} to {end} (UTC)\n",
     "digest_totals": (
         "Workspaces: {workspaces} · New sign-ups: {signups} · Active in the last 7 days: "
         "{active}\n"

@@ -15,15 +15,16 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clients.auth.fake import FakeOrganizationDirectory
 from app.core import clock
 from app.core.config import get_settings
 from app.core.platform_ops_constants import PLATFORM_TENANT_ID, OperatorRole
-from app.db.session import tenant_session
+from app.db.session import system_session, tenant_session
 from app.models.outbox import OutboxItem
+from app.models.tenant import Tenant
 from app.services import workspace_creation_service
 from app.services.operator_mail_service import OperatorMailService
 from app.services.platform_ops_service import PlatformOpsService
@@ -38,9 +39,7 @@ from tests.integration.ops_insights.test_collector import (
 from tests.integration.ops_insights.test_insights_api import at, set_created, snap
 from tests.integration.platform_holds.signup_support import (
     Signup,
-    operator,
     platform,
-    set_switch,
     sign_up,
     switch_off,
     tenant_row,
@@ -91,7 +90,7 @@ async def test_signup_notice_per_operator(
     make_person: PersonFactory,
 ) -> None:
     first = await make_person(OperatorRole.OPERATOR)
-    second = await make_person(OperatorRole.ADMIN)
+    second = await make_person(OperatorRole.REVIEWER)
     signup = await sign_up(
         client,
         directory,
@@ -127,17 +126,22 @@ async def test_signup_notice_per_operator(
 
 
 async def test_pending_signup_says_so(
-    client: httpx.AsyncClient,
     api_sessions: async_sessionmaker[AsyncSession],
-    directory: FakeOrganizationDirectory,
-    staff_org: str,
+    make_workspace: WorkspaceFactory,
     make_person: PersonFactory,
 ) -> None:
-    op = await operator(make_person, staff_org)
-    await set_switch(client, op, True)
-    signup = await sign_up(client, directory, api_sessions)
-    assert (await tenant_row(api_sessions, signup.tenant_id)).platform_hold == "pending_approval"
-    sent = await signup_items(api_sessions, signup)
+    """A workspace held for approval (#713) is reported as such. The hold is set on the row
+    directly: the switch itself is one global row that sign-up approval's own tests own."""
+    await make_person(OperatorRole.OPERATOR)
+    ws = await make_workspace()
+    async with system_session(api_sessions) as s:
+        await s.execute(
+            update(Tenant)
+            .where(Tenant.id == ws.tenant_id)
+            .values(platform_hold="pending_approval", platform_hold_at=clock.now())
+        )
+    assert await service(api_sessions).notify_signup(ws.tenant_id) >= 1
+    sent = await items(api_sessions, f"signup:{ws.tenant_id}:")
     assert sent
     assert all("Status: pending approval" in i.payload["body_text"] for i in sent)
 
