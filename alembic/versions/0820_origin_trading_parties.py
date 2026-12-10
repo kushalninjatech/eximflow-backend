@@ -1,7 +1,7 @@
 """origin trading parties: a worksheet records its exporting and importing countries
 
 Revision ID: 0820
-Revises: 0718
+Revises: 0835
 Create Date: 2026-12-11
 
 Written by hand (ticket #739, ADR 0287 amendment).
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0820"
-down_revision: str | None = "0718"
+down_revision: str | None = "0835"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
