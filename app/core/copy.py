@@ -10709,6 +10709,14 @@ EVENT_LINES.update(
 SUBJECT_LABELS.setdefault("onboarding_import", "Import from old documents")
 # --- end #682
 
+# --- #687 onboarding reading
+AI_RUN_TASK_SUMMARIES["onboarding_read"] = "Read an old document into proposed records"
+AI_RUN_TASK_SUMMARIES["onboarding_read_vision"] = (
+    "Read a scanned old document into proposed records"
+)
+# --- end #687
+
+
 # --- #223 margin (ADR 0371 "Profit")
 MARGIN_LINE_LABELS: Final[dict[str, str]] = {
     "revenue": "Revenue",
