@@ -9,11 +9,13 @@ Rows already present are skipped. Generated totals are left to `make api-coverag
 
 import subprocess
 import sys
+from pathlib import Path
 
-P = "docs/product/API_PLAN.md"
+P = Path("docs/product/API_PLAN.md")
 sha = sys.argv[1]
-base = subprocess.check_output(["git", "merge-base", sha, "origin/dev"], text=True).strip()
-diff = subprocess.check_output(["git", "diff", "-U3", base, sha, "--", P], text=True).splitlines()
+base = subprocess.check_output(["git", "merge-base", sha, "origin/dev"], text=True).strip()  # noqa: S603, S607
+diff = subprocess.check_output(["git", "diff", "-U3", base, sha, "--", str(P)], text=True)  # noqa: S603, S607
+diff = diff.splitlines()
 
 hunks, cur = [], None
 for ln in diff:
@@ -34,7 +36,7 @@ for h in hunks:
     h["rm"] = [r for r in h["rm"] if not r.startswith(GEN)]
     h["add"] = [a for a in h["add"] if not a.startswith(GEN)]
 
-lines = open(P).read().split("\n")
+lines = P.read_text().split("\n")
 changed = 0
 for h in hunks:
     add = [a for a in h["add"] if a not in lines]
@@ -56,5 +58,5 @@ for h in hunks:
     changed += len(add)
     for a in add:
         print("row:", a[:110])
-open(P, "w").write("\n".join(lines))
+P.write_text("\n".join(lines))
 print(f"{changed} row(s) re-inserted")
