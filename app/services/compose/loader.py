@@ -1573,7 +1573,14 @@ class SnapshotLoader:
                 for x in lines
             ],
         )
-        snap = self._origin_form_layout(snap, cert, loaded.master)  # --- #686
+        # --- #686 the form's invoice box: the shipment's current commercial invoice
+        if snap.kind == "preferential":
+            number, on = await self._invoice(loaded.shipment.id)
+            with_invoice = loaded.master.model_copy(
+                update={"invoice_number": number, "invoice_date": on}
+            )
+            snap = self._origin_form_layout(snap, cert, with_invoice)
+        # --- end #686
         master = loaded.master.model_copy(update={"origin_certificate": snap})
         return replace(loaded, master=master)
 
