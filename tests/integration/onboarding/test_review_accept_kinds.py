@@ -303,7 +303,6 @@ async def test_duplicate_links_without_writing(
             "legal_name": PARTY["legal_name"],
             "country": "DE",
             "roles": ["customer"],
-            "tax_ids": [{"type": "VAT", "value": "DE123456789"}],
         },
         headers=h,
     )
@@ -332,7 +331,7 @@ async def test_duplicate_links_without_writing(
         {"kind": "party", "record_type": "party", "record_id": str(existing_id)},
     )
 
-    # Not marked, but the importer's dedupe finds it at accept time (same tax ID): linked too.
+    # Not marked, but the importer's dedupe finds it at accept time (same name and country): linked too.
     found_late = await add_proposal(ws, batch_id, ProposalKind.PARTY, PARTY)
     r = await accept(client, ws, batch_id, found_late)
     assert r.status_code == 200, r.text
