@@ -16,6 +16,7 @@ from tests.integration.e2e.acceptance.case import (
     OpenBuyer,
     PackCase,
     ReceivedDocument,
+    ReceivedReference,
     Registration,
 )
 from tests.integration.e2e.acceptance.marks import not_required
@@ -70,6 +71,8 @@ DE_CASE = PackCase(
     advance_filings=(
         Filing("ISF", "Importer Security Filing: filed by the importer of record (10+2)"),
     ),
+    # The buyer files the ISF and passes on the transaction number it returns (#132).
+    received_references=(ReceivedReference("REF_ISF_TRANSACTION_NUMBER", "SYNISFDE000001"),),
     realisation=False,
     incentives=(),
     step_marks={
