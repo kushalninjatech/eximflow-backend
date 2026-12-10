@@ -10083,3 +10083,8 @@ PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
     "on_the_water": "On the water",
 }
 # --- end #652
+
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
