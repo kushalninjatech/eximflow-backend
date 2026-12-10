@@ -495,3 +495,62 @@ The Mac capped throughput at 3 Docker runs and 1 Playwright run. `scripts/agents
 ### Cloud builders: what works and the traps (2026-12-09, cloud-builder pilot)
 FE #224 (S) and BE #653 (M, migration, Docker tests) were built in Claude Code cloud sessions by Sonnet, blind-reviewed on the Mac, fixed in one follow-up round to the same session, gated with `cloud-gate.sh` from inside the VM and merged/opened as usual; BE #47 stopped in 95 s on a real ticket gap (custom codes fail `UnitCode`/`PackageCode`). Timings: FE build 11 min (lint ~90 s per run is the slowest step), gate 6–7 min; BE build 18 min, of which 12.5 min were 415 in-VM integration tests (testcontainers works after `dockerd` is started by hand), gate 11–15 min plus 3–10 min queue. Traps, in the order hit: (1) `claude --cloud` refuses without a TTY: wrap it in `script -q <log> …`; (2) a never-opened repo/worktree shows a trust prompt the orchestrator must not answer: the owner opens `claude` once in each repo; (3) without the Claude GitHub App on the repo the VM is seeded from a bundle with no `origin` and every push is 403 — `add_repo` grants API access but not pushes; (4) in the VM `gh issue view`/`gh pr` (GraphQL) are 403, `gh api` and `gh run` (REST) work, so builders read tickets with `gh api` and the orchestrator opens PRs; (5) the Playwright browser download is blocked, use `/usr/bin/google-chrome` via a temporary config; (6) branch deletion is rejected by the proxy, so `gate/*` branches pile up: `scripts/agents/gate-cleanup.sh`; (7) a stopped builder pushes nothing, so a watcher that only waits for a push or a gate branch misses it (lost an hour on #47): read the session's last `result:` line every 15 min; (8) `get_run_log` returns the newest 200 events (20–40K tokens): never use it as a poll; (9) a background watcher loop written for bash breaks under zsh (no word splitting on `set -- $s`): wrap loops in `bash -c`.
 
+
+## CI throughput (session s15d, 2026-12-10)
+
+### Committed generated text made every green PR go CONFLICTING (2026-12-10, s15d, #797)
+- **Symptom:** 107 of 164 backend CI runs on 2026-12-10 were cancelled. PR #801 itself went CONFLICTING twice while waiting, and one push got **no CI run at all**: GitHub runs no `pull_request` workflow on a conflicting PR, and nothing says so.
+- **Cause:** every ticket regenerated and committed the totals block of `docs/product/API_PLAN.md` and the whole of `docs/reference/VERIFY.md`, so any merge conflicted with every open PR.
+- **Fix:** #797. The totals are printed (`scripts/api_coverage.py --totals`, plus the dev job summary), not committed. VERIFY.md is git-ignored and uploaded as the `verify-report` artifact on dev pushes, and `verify-report-check` checks only the register.
+- **Rule:** never commit text that every PR regenerates. If a push shows no run after 2 min, check `gh pr view <n> --json mergeable` first.
+
+### Removing a generated file: grep all tests for its path constant, not only the obvious ones (2026-12-10, s15d, #797)
+- **Symptom:** #801's full run failed in 9 pack tests (FileNotFoundError on VERIFY.md). The ticket had approved premise changes only in `tests/scripts`.
+- **Cause:** pack tests asserted `(vr.ROOT / vr.REPORT).read_text() == rendered`, reaching the file through a module constant, so `grep VERIFY.md tests` missed them.
+- **Fix:** orchestrator premise commit that removes that one assertion from each test.
+- **Rule:** before deleting generated content, grep `tests/` for the file name **and** for the constants that point at it (`REPORT`, markers such as `api-coverage:totals`). List every hit as an approved premise in the ticket.
+
+### A safe "affected tests" rule for append-only registries gains little (2026-12-10, s15d, #797)
+- **Symptom:** the first version selected only the users of the names a `copy.py` append defines. A blind review showed that indented appends (enum members, role-set entries, lines inside an existing function), top-level mutations (`OPS[k] = v`, `X.update(...)`), the tests that import the registry itself, and `app/core/copy_catalogs/*.yaml` all fell through to "ALWAYS only".
+- **Fix:** fail closed. Any added line inside an existing definition runs the full suite; mutations count as touching the name; the registry's direct test importers are always selected; non-`.py` files under `app/core/` are full triggers.
+- **Result:** a replay of the last 40 dev merges went from 27 full runs to 25. Widely used names (`SUBJECT_LABELS`, `EVENT_LINES`, `DOCUMENT_TYPES`) and the 544 tests that import `constants.py` push most selections past the 40% rule.
+- **Rule:** the gain on PR runs needs the registries split (#799), not a smarter diff reader. Always replay a selector change over real merges before you trust it.
+
+### The full suite's time is the tests, not the setup (2026-12-10, s15d, #798)
+- **Symptom:** the ticket assumed ~8 min ideal and ~12 min of setup overhead.
+- **Cause:** `shard_durations.json` was stale (187 test-minutes; the real suite is ~340). Per-worker setup (4 containers plus migrate) is only 13–41 s.
+- **Result:** 6 shards 20.8 min, 8 shards 16.4, 10 shards 14.4. The template database saves ~3–4 runner-minutes per run (no migration per `private_stack`). `fsync=off` and the other tests-only settings on tmpfs showed no measurable gain.
+- **Rule:** measure first (#798's timing line `stack ready in …`), and refresh `tests/shard_durations.json` before reasoning about shard counts.
+
+### testcontainers 4.15: `with_kwargs(tmpfs=...)` crashes every integration test (2026-12-10, #798)
+- **Symptom:** every integration test errored at setup within ~3 min: `TypeError: DockerClient.create() got multiple values for keyword argument 'tmpfs'`.
+- **Cause:** `DockerContainer.start()` always passes `tmpfs=self.tmpfs`, then `**self._kwargs`.
+- **Fix:** `.with_tmpfs_mount("/var/lib/postgresql/data")`.
+- **Rule:** read the library's `start()`/`create()` before adding a container kwarg. A one-runner cloud gate is cheaper than a full run that fails in setup.
+
+### Shard time depends on the runner's CPU (2026-12-10, #798)
+- With fresh durations, the packing predicts equal shards, yet real shard times still spread by 0.73x–1.36x: that is the hosted runner's speed.
+- **Rule:** compare configurations by run wall time and by the total test time across all shards, never by one shard. Expect about ±30% noise.
+
+### Pushing a `gate/*` branch also starts `agent-gate.yml` (2026-12-10, #798)
+- A `gate/*` push meant for a `workflow_dispatch` measurement of `ci.yml` also starts `agent-gate` (push trigger on `gate/**`). Cancel it, or it takes runners from the measurement.
+
+### `gh run watch --interval 20` drains the shared REST quota (2026-12-10, s15a/s15d)
+- **Symptom:** with ~10 gates watching at once, the 5,000 requests/h quota ran out and stalled every session's scripts.
+- **Fix:** `scripts/agents/cloud-gate.sh` polls one `gh run view` every 90 s (backend in this PR; the frontend already did).
+- **Rule:** one REST call per 90 s per watcher. Never `gh run watch` in agent scripts.
+
+### `yaml.safe_load` reads a workflow's `on:` key as `True` (2026-12-10, #797)
+- Workflow contract tests: `data.get("on", data.get(True))`.
+
+### The frontend's required check is `ci`, not `check` (2026-12-10, s15d)
+- In the frontend, `check` is a job that is *skipped* on docs-only PRs, and `ci` is the aggregate. A ruleset or merge queue must require `ci` there, and `check` in the backend.
+
+### A session refused `gh run cancel` (2026-12-10, s15b)
+- A session's permission classifier refused `gh run cancel`. Another session must not cancel those runs for it: that would bypass the first session's permissions. Give the run ids to the owner.
+
+### Changing the shard packing surfaces latent cross-file test collisions (2026-12-10, s15d, #798)
+- **Symptom:** the first 8-shard run on #811 failed 1 test of ~26,800: `cases/test_cases_api.py::test_ac3_update_fields_owner_and_if_match`, `MultipleResultsFound`.
+- **Cause:** `member_id()` looked up `User.full_name` across all tenants, and users are global. The new packing put the file on the same worker database as `claims/test_claims_api.py` and `platform_holds/test_ops_workspaces_api.py`, which create members with the same names.
+- **Fix:** scope the lookup to the workspace (`join(Membership) … Membership.tenant_id == ws.tenant_id`). Proved by a gate running the three files in one worker (`cloud-gate.sh -n 0 <a> <b> <cases>`).
+- **Rule:** test lookups by a human-readable name must be scoped to the test's own workspace (or use a unique name). After any change to sharding, expect a failure like this and treat it as a test bug, not a flake.
