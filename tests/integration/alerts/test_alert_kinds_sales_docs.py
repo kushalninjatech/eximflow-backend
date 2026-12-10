@@ -157,7 +157,8 @@ async def test_ac1_low_margin_quotation_names_the_approver(
     assert len(info["amount"]["currency"]) == 3
     assert info["amount"]["amount"] is not None
     assert me["full_name"] in info["message"]
-    assert "2.0%" in info["message"]
+    assert "approved 2.0%" in info["message"]
+    assert "quoted margin 2.0%" in info["message"]
     assert by_key[key(LOW, "quotation", accepted_q["id"])]["severity"] == "warning"
 
 
@@ -336,6 +337,17 @@ async def test_ac3_documents_incomplete_before_departure(
     in_other = await _limited_admin(client, ws, other)
     assert len((await feed(client, in_default, kind=DOCS))["items"]) == 2
     assert (await feed(client, in_other, kind=DOCS))["items"] == []
+
+
+async def test_ac3_shipment_etd_alone_still_alerts(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """No booking at all: the shipment's own ETD inside the window is the departure date."""
+    s = await _shipment(client, ws, etd_in=4, docs=MISSING_TWO)
+    items = (await feed(client, ws.headers(), kind=DOCS))["items"]
+    assert [i["key"] for i in items] == [key(DOCS, "shipment", s["id"])]
+    assert items[0]["severity"] == "warning"
+    assert items[0]["days_left"] == 4
 
 
 async def test_ac4_permissions_tenant_and_fixed_queries(

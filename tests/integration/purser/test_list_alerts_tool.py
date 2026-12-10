@@ -1,6 +1,6 @@
 """Purser's `list_alerts` tool reads the alerts feed (#669, ADR 0058, ADR 0700): the same items in
 the same order as `GET /alerts` for that member, nothing the member may not see, typed input.
-Needs Docker (it runs the toolbox on the real feed); the fixtures are the integration ones."""
+Runs the toolbox on the real feed (Docker)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-import tests.integration.conftest as stack
 from app.ai.purser.tools import TOOLS_BY_NAME, ToolOutcome
 from app.core import clock
 from app.core.constants import Role
@@ -32,24 +31,7 @@ from tests.integration.payments.support import customer, invoice, ok, sales_orde
 from tests.integration.purser.conftest import current_user
 from tests.integration.sales.support import set_limits
 
-# The integration stack's fixtures (Postgres, migrations, workspaces), reused as they are.
-stack_settings = stack.stack_settings
-app_engine = stack.app_engine
-owner_engine = stack.owner_engine
-owner_sessions = stack.owner_sessions
-first_load = stack.first_load
-reference_data = stack.reference_data
-app_sessions = stack.app_sessions
-api_engine = stack.api_engine
-api_sessions = stack.api_sessions
-app = stack.app
-make_workspace = stack.make_workspace
-ws = stack.ws
-
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(not stack._docker_available(), reason="Docker daemon unreachable"),
-]
+pytestmark = pytest.mark.integration
 
 PROCEEDS = {"proceeds_deadline_passed", "proceeds_deadline_near"}
 
