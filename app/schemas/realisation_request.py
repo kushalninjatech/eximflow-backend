@@ -69,6 +69,19 @@ class RealisationRequestCreate(StrictModel):
     amount: Money | None = None
 
 
+# --- #291 rrq letter (ADR 0375)
+class RealisationRequestSend(StrictModel):
+    """`POST /realisation-requests/{request_id}/send`: the bank and its contacts come from master
+    data; the message is the optional covering note of the email."""
+
+    bank_party_id: uuid.UUID
+    contact_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=10)]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+
+
+# --- end #291 rrq letter
+
+
 class RealisationRequestUpdate(StrictModel):
     """PATCH: only the fields sent change. A status change follows the request's transitions;
     `approved` needs a bank reference and records the effects."""

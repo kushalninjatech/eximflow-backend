@@ -260,3 +260,8 @@ DEFAULT_SERIES["export_value_declaration"] = ("EVD/{fy}/{seq:4}", NumberingReset
 # `insurance_declaration`).
 DEFAULT_SERIES["insurance_declaration_ref"] = ("INSD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #252
+
+
+# --- #291 rrq letter (ADR 0375)
+DEFAULT_SERIES["realisation_request_letter"] = ("RRL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #291 rrq letter

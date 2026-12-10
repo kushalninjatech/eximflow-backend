@@ -269,6 +269,9 @@ Rules added by this plan:
 | `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists/{v}/correction-note {note?}` | Draft the correction note to the broker from a returned checklist's corrections, into Approvals (nothing is sent until approved; again returns the same approval) | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/comparison` | Compare the latest pending checklist version field by field (and item by item) with our records: match / blocking / worth a check / not read / nothing to compare with, rounds against version N-1; re-runnable, unchanged differences keep their decision; deterministic, no AI (#647, ADR 0720) | CUS-03 | C4 | main |
+| `GET /shipments/{id}/customs-job/checklists/{v}/comparison` | The stored comparison with its summary and suggested corrections (empty while never compared) | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/findings/{finding_id}/decision {decision, note?}` | Decide a difference: ask the broker, the broker is right, or not important (`If-Match`); open blocking differences hold back approval | CUS-03 | C4 | main |
 | `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | main |
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
@@ -359,7 +362,7 @@ Rules added by this plan:
 | `GET /realisations` · `POST /realisations/{id}/stages` | Register; record stages (FIRA, e-BRC) | RLS-01, RLS-04 | C6 | main |
 | `GET/POST /irms` · `GET /irms/{id}` · `POST /irms/{id}/allocations` · `DELETE /irms/{id}/allocations/{aid}` | Inward remittances and mapping to SB/invoices; undo a mapping | RLS-02/03 | C6 | main |
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
-| `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | main |
+| `GET/POST /realisation-requests` · `PATCH …/{id}` · `POST …/{realisation_request_id}/letter` · `POST …/{realisation_request_id}/send` | Extension, write-off and reduction requests; draft the letter to the bank (document engine, type `REALISATION_REQUEST`) and send it by email after approval; the request becomes `sent` on delivery (#291) | RLS-05 | P1 | main |
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
@@ -388,11 +391,12 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
-| `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts (ADR 0123) | HOM-04 | C7 | main |
+| `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
 | `POST /reports/ask {question}` | A question answered as a catalogue report with its filters (no data, no SQL; ADR 0456) | RPT-01, RPT-02 | AG2 | main |
+| `POST /reports/{key}/summary {query}` | AI highlights on a report result: 3-5 lines, each with its rows and figure; numbers come from code (#107) | RPT-02–14 | AG2 | main (planned) |
 | `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/dashboards` CRUD · `POST /dashboards/{id}/restore` | Saved dashboards: sets of report widgets, personal or team, one team default (ADR 0392) | RPT-01, RPT-15 | C7 | main |
@@ -400,6 +404,8 @@ Rules added by this plan:
 | `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
+| `GET/POST /onboarding-imports` · `GET /onboarding-imports/{id}` · `POST /onboarding-imports/{id}/close` | Import from old documents: start a batch (`Idempotency-Key`), list newest first, file and proposal counts with the AI switch, close it (`If-Match`; refused while files are read) (#682, ADR 0724) | IMX-05 | C0 | main |
+| `GET/POST /onboarding-imports/{id}/files` · `GET /onboarding-imports/{id}/files/{file_id}/content` | Upload old files (PDF, images, Excel/CSV, Tally XML; scanned, classified, queued for reading; a bad file fails alone), follow each file, download one as an attachment (#682, ADR 0724) | IMX-05 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET/POST /integrations/drives` · `PATCH/DELETE /integrations/drives/{id}` | Cloud drives (Google Drive; OneDrive and Dropbox once verified): connect through Composio, choose the root folder, disconnect (#332, ADR 0418) | SET-13 | C3 | main |
@@ -424,6 +430,7 @@ Rules added by this plan:
 | `/insurance-declarations` CRUD · `POST /insurance-declarations/{id}/transitions` | Per-shipment declarations under a marine policy: insured value and premium computed from the policy, draft → declared → certified, late flag (ADR 0354) | INS-01, SHP-03 | P1 | main |
 | `POST /insurance-policies/{id}/restore` | Restore an archived insurance policy (owners and admins, ADR 0354) | INS-01 | P1 | main |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | main |
+| `GET /portal/me` | The signed-in outside person, their company, the workspace and their capabilities; first sign-in links the invitation (#182, ADR 0410 §5) | POR-02 | P2 | main |
 | `GET /portal/shipments` · `POST /portal/shipments/{id}/documents` · `POST /portal/shipments/{id}/milestones` · `GET /portal/orders` · `POST /portal/purchase-orders/{id}/acknowledge` | Portal APIs scoped to the external user | POR-02–06 | P2 | new |
 
 ## 16. AI layer (T)
@@ -436,6 +443,7 @@ Rules added by this plan:
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
 | `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `POST /ai/drafts` · `GET /ai/drafts/kinds` · `POST /ai/drafts/{draft_id}/outcome` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
+| `GET /ai/suggestions` · `POST /ai/suggestions/{ai_suggestion_id}/accept` · `POST /ai/suggestions/{ai_suggestion_id}/dismiss` | AI twins' suggestions on a record (evidence, confidence); a person accepts or dismisses, nothing is ever "cleared" by AI (#179, ADR 0080 amendment) | AI-09 | AI | main |
 | Intake (webhook-driven, no new routes) | Inbox classification and linking | INB-06 | AI | main |
 | `GET /inbox/threads/{id}/analysis` · `POST /inbox/threads/{id}/draft-reply` | Smart inbox card; reply drafted by AI into Approvals | INB-06 | AI | main |
 | `POST /orders/requirements/{id}/analyse` · `GET …/analysis` | AI analysis of an enquiry (manual twin: edit the enquiry's lines) | ENQ-06 | AI | main |

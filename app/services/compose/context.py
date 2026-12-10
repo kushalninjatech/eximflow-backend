@@ -435,6 +435,42 @@ class AnalysisSnap(_Frozen):
     remarks: str | None = None
 
 
+# --- #291 rrq letter (ADR 0375): what the letter to the bank prints about one request
+class RealisationLetterDeclarationSnap(_Frozen):
+    ref: str
+    declared_on: date | None = None
+
+
+class RealisationLetterInvoiceSnap(_Frozen):
+    ref: str
+    issue_date: date
+    currency: str
+    total: Decimal
+    outstanding: Decimal
+
+
+class RealisationLetterSnap(_Frozen):
+    request_ref: str
+    kind: Literal["extension", "write_off", "reduction"]
+    reason: str
+    currency: str | None = None
+    # Write-off / reduction: the amount asked, exactly as the request holds it.
+    amount: Decimal | None = None
+    # Extension: the new deadline asked for and the deadline now in force.
+    requested_date: date | None = None
+    current_deadline: date | None = None
+    outstanding: Decimal
+    authority: str | None = None
+    letter_template: str | None = None
+    declarations: list[RealisationLetterDeclarationSnap] = Field(default_factory=list)
+    invoices: list[RealisationLetterInvoiceSnap] = Field(default_factory=list)
+    # The pack rule's `required_documents`, as an enclosure list.
+    enclosures: list[str] = Field(default_factory=list)
+
+
+# --- end #291 rrq letter
+
+
 # --- #274 container load plan (ADR 0356): what the CLP document prints
 class LoadLineSnap(_Frozen):
     line_no: int
@@ -693,7 +729,14 @@ class MasterSnapshot(_Frozen):
     # A quotation or purchase order prints our company as `seller` (the issuer, on the
     # letterhead) and the counterparty as `buyer`; the templates label them (ADR 0089). A
     # certificate of analysis is issued by us (`seller`) about one inspection (ADR 0135).
-    subject: Literal["shipment", "sales_order", "quotation", "purchase_order", "inspection"]
+    subject: Literal[
+        "shipment",
+        "sales_order",
+        "quotation",
+        "purchase_order",
+        "inspection",
+        "realisation_request",  # --- #291
+    ]
     trade_direction: str = "export"
     seller: PartySnap
     letterhead_lines: list[str] = Field(default_factory=list)
@@ -763,6 +806,8 @@ class MasterSnapshot(_Frozen):
     lc_terms: LcTermsSnap | None = None
     # Certificate of analysis (ADR 0135).
     analysis: AnalysisSnap | None = None
+    # --- #291 the letter to the bank about a realisation request; None on other documents
+    realisation_letter: RealisationLetterSnap | None = None
     # --- #128: statements destination requirements print on documents (ADR 0285).
     requirement_statements: list[RequirementStatementSnap] = Field(default_factory=list)
     # --- #274 the container load plan (CLP)
@@ -1123,6 +1168,7 @@ def build_view(
         ),
         "advice": _advice_view(m.advice),
         "analysis": _analysis_view(m.analysis, words),
+        "realisation_letter": _realisation_letter_view(m.realisation_letter, words),  # --- #291
         "load_plan": _load_plan_view(m.load_plan),  # --- #274
         "bill": (
             {
@@ -1570,6 +1616,51 @@ def _hidden_fields(layout: LayoutOptions) -> re.Pattern[str]:
     if not layout.show_net_weight:
         parts.append(r"lines\.\d+\.net_weight|totals\.net_weight_kg")
     return re.compile("^(?:" + "|".join(parts) + ")$")
+
+
+# --- #291 rrq letter (ADR 0375)
+def _realisation_letter_view(
+    r: RealisationLetterSnap | None, words: catalog.Labels
+) -> dict[str, Any] | None:
+    """Pre-formatted: the subject line names the kind and the shipping bills; amounts print as
+    `<currency> <amount>` through the money formatter."""
+    if r is None:
+        return None
+
+    def amount(value: Decimal, currency: str) -> str:
+        return f"{currency} {fmt.money(value, currency)}"
+
+    refs = [d.ref for d in r.declarations]
+    subject = words["rrq"]["subject_" + r.kind]
+    return {
+        "request_ref": r.request_ref,
+        "kind": r.kind,
+        "subject": f"{subject} \u2014 {', '.join(refs)}" if refs else str(subject),
+        "reason": r.reason,
+        "authority": r.authority or "",
+        "currency": r.currency or "",
+        "amount": amount(r.amount, r.currency) if r.amount is not None and r.currency else "",
+        "requested_date": fmt.iso_date(r.requested_date),
+        "current_deadline": fmt.iso_date(r.current_deadline),
+        "outstanding": amount(r.outstanding, r.currency) if r.currency else "",
+        "declarations": [
+            {"ref": d.ref, "date": fmt.iso_date(d.declared_on)} for d in r.declarations
+        ],
+        "invoices": [
+            {
+                "ref": i.ref,
+                "date": fmt.iso_date(i.issue_date),
+                "currency": i.currency,
+                "total": fmt.money(i.total, i.currency),
+                "outstanding": fmt.money(i.outstanding, i.currency),
+            }
+            for i in r.invoices
+        ],
+        "enclosures": list(r.enclosures),
+    }
+
+
+# --- end #291 rrq letter
 
 
 # --- #274 container load plan (ADR 0356)

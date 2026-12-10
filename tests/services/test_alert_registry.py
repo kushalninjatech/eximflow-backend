@@ -48,16 +48,33 @@ def test_ac7_registry_and_copy_are_complete() -> None:
             produced.add(kind)
         assert source.read_permission in Permission
         assert source.write_permission in Permission
-    # The four kinds of this ticket are built; the rest have no source yet.
+    # --- #668: the money and LC kinds have their source (tests/integration/alerts).
+    from_668 = {
+        AlertKind.EBRC_MISSING,
+        AlertKind.LC_SHIPMENT_DATE_NEAR,
+        AlertKind.LC_PRESENTATION_CLOSING,
+        AlertKind.LC_AMENDMENT_PENDING,
+        AlertKind.FORWARD_COVER_MATURING,
+        AlertKind.INCENTIVE_NOT_CREDITED,
+    }
+    assert from_668 <= produced
+    assert all(registry.source_for(k) is not None for k in from_668)
+    produced = produced - from_668
+    # --- end #668
+    # The four kinds of #651 are built; the rest have no source yet.
     assert produced == {
         AlertKind.PROCEEDS_DEADLINE_PASSED,
         AlertKind.PROCEEDS_DEADLINE_NEAR,
         AlertKind.LOT_EXPIRING_UNALLOCATED,
         AlertKind.REGISTRATION_EXPIRING,
+        # --- #669
+        AlertKind.QUOTATION_BELOW_MARGIN_FLOOR,
+        AlertKind.DOCUMENTS_INCOMPLETE,
+        # --- end #669
     }
-    assert registry.source_for(AlertKind.EBRC_MISSING) is None
+    assert registry.source_for(AlertKind.SCRIP_EXPIRING) is None
 
-    for kind in produced:
+    for kind in produced | from_668:
         texts = copy.ALERT_FEED[kind.value]
         assert texts["title"]
         assert "message" in texts
