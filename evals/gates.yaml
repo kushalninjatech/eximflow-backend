@@ -13,7 +13,6 @@
 version: 1
 
 planned_features:
-  - compliance_assist
   - regulatory_watch
 
 jobs:

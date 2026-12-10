@@ -262,7 +262,30 @@ async def handle_invoice_collection(ctx: TenantContext, uow: UnitOfWork, job: Ti
     signals = ShipmentSignals(ShipmentCoordinator(ctx, uow.shipments), uow.payments.invoices)
     service = CollectionsService(ctx, uow.payments, uow.payment_lookups, approvals, signals)
     # Collections off (ADR 0080): the invoice is still flagged overdue; no reminder is drafted.
-    await service.on_collection_timer(job.subject_id, remind=await _on(uow, AIFeature.COLLECTIONS))
+    remind = await _on(uow, AIFeature.COLLECTIONS)
+    # --- #82 collections desk: an active Collections desk case on the invoice proposes the
+    # reminders itself (ADR 0456 "Collections desk (#82)"); the legacy timer only flags.
+    if remind and await _collections_desk_owns(uow, job.subject_id):
+        remind = False
+    # --- end #82
+    await service.on_collection_timer(job.subject_id, remind=remind)
+
+
+# --- #82 collections desk
+async def _collections_desk_owns(uow: UnitOfWork, invoice_id: uuid.UUID) -> bool:
+    """The Collections desk is on and has an active case on this invoice."""
+    from app.core.desk_constants import DeskCaseStatus, DeskKey
+    from app.repositories.desk import DeskCaseRepository
+
+    if not await _on(uow, AIFeature.COLLECTIONS_DESK):
+        return False
+    case = await uow.repo(DeskCaseRepository).for_record(
+        DeskKey.COLLECTIONS.value, "invoice", invoice_id
+    )
+    return case is not None and case.status == DeskCaseStatus.ACTIVE.value
+
+
+# --- end #82
 
 
 async def handle_free_time(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:

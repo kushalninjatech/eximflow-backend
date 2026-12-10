@@ -30,8 +30,18 @@ default**.
    enforcement path. A cap EximFlow set (override or default) is **locked**: the workspace's
    `PUT /ai/usage/allowances/{meter}` answers 409 `allowance_locked` and `GET /ai/usage` shows
    `locked: true`.
-5. **Seats** are checked in `AccessService.invite` (`usage_limit_gate.check_seat_available`).
-   `alert_only` lets the invite through and appends `usage_limits.seat_limit_exceeded`.
+5. **Seats** are checked on every path that adds an active member, through
+   `usage_limit_gate.check_seat_available`: `AccessService.invite`, the Clerk-synced and
+   just-in-time join and a re-enable by the webhook (`ensure_membership`), an owner re-enabling a
+   member (`TenantService.update_member`), and `ProvisioningService.add_member`. `alert_only` lets
+   the member in and appends `usage_limits.seat_limit_exceeded` on each of them. A person joining
+   on their own open invitation does not count twice (the invitation already held the seat).
+   **Staff provisioning is exempt in `pause` mode:** `add_member` is run by EximFlow staff and
+   tools (seeds, the dev workspace tool), not by the customer, so refusing there would only block
+   our own support work and tests, not a customer's growth. It logs a `seat_limit_exempt` warning
+   instead and also appends `usage_limits.seat_limit_exceeded`. The first owner of a new workspace
+   (including the creator who becomes owner of an empty organisation) is not checked: an empty
+   workspace has no seat to protect, and a cap of 0 must not brick it.
 6. **Audit:** every `/ops` write writes an `ops_audit` row (`usage_limits.defaults_changed`,
    `workspace.limit_set`, `workspace.limit_cleared`) in the same transaction as the change; a
    workspace override also writes the tenant audit row and `usage_limits.changed`.
@@ -45,6 +55,10 @@ default**.
   for V1. The seat `used` in `/ops` is active members plus live invitations, as the check counts.
 
 - No migration touches `ai_usage_allowances`; plan caps keep working underneath overrides.
-- Members added outside the invite path (Clerk-synced joins, `ProvisioningService.add_member`) are
-  not refused; a follow-up can alert there.
+- A Clerk-synced join refused in `pause` mode answers the webhook 409 and the whole transaction,
+  including the replay claim, is rolled back, so nothing records the refused event. Svix retries
+  on its fixed schedule and then gives up; raising the cap later does not replay it. The person
+  appears on their next sign-in through the just-in-time path (which asks Clerk and re-checks the
+  seat), and the refusal is visible only in logs. A just-in-time sign-in refused in `pause` mode
+  gets 409 `seat_limit_reached`.
 - Daily caps stay out of scope (owner: monthly).

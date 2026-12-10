@@ -52,6 +52,20 @@ PHRASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("DRAFT", ("BILL OF EXCHANGE",)),
     ("BC", ("BENEFICIARY CERTIFICATE", "BENEFICIARY'S CERTIFICATE")),
     ("PAYMENT_ADVICE", ("PAYMENT ADVICE", "REMITTANCE ADVICE", "CREDIT ADVICE")),
+    # --- #179 AI twins base: the types the twins read (registry rows in migration 0324). KYC
+    # papers, supplier and vendor bills and product certificates have no title phrase specific
+    # enough to decide on; the `document_type` reader decides those.
+    ("SPEC", ("PRODUCT SPECIFICATION", "TECHNICAL SPECIFICATION", "SPECIFICATION SHEET")),
+    ("DEAL_CONFIRMATION", ("DEAL CONFIRMATION", "FORWARD CONTRACT CONFIRMATION")),
+    (
+        "GUARANTEE",
+        ("BANK GUARANTEE", "PERFORMANCE GUARANTEE", "ADVANCE PAYMENT GUARANTEE", "BID BOND"),
+    ),
+    ("BANK_DISCREPANCY", ("DISCREPANCY NOTICE", "NOTICE OF REFUSAL", "ADVICE OF DISCREPANCY")),
+    (
+        "INSURER_LIMIT",
+        ("CREDIT LIMIT DECISION", "CREDIT LIMIT APPROVAL", "CREDIT LIMIT ENDORSEMENT"),
+    ),
 )
 # A longer phrase that contains a shorter one suppresses the shorter type on the same line
 # ("DRAFT BILL OF LADING" is not also a "BILL OF LADING").

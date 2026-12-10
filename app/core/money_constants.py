@@ -275,3 +275,17 @@ class GuaranteeDeadline(StrEnum):
 
 def guarantee_timer_key(guarantee_id: object, threshold: str, on: object) -> str:
     return f"bank_guarantee:{guarantee_id}:{threshold}:{on}"
+
+
+# --- #652 pipeline
+class PipelineStageKey(StrEnum):
+    """The owner dashboard's pipeline, in order (HOM-04)."""
+
+    QUOTED = "quoted"
+    ORDERED = "ordered"
+    IN_PRODUCTION = "in_production"
+    READY_TO_SHIP = "ready_to_ship"
+    ON_THE_WATER = "on_the_water"
+
+
+# --- end #652

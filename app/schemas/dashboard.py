@@ -8,8 +8,15 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from app.core.money_constants import AlertCode, AlertSeverity, DashboardPeriod, ProceedsSource
+from app.core.money_constants import (
+    AlertCode,
+    AlertSeverity,
+    DashboardPeriod,
+    PipelineStageKey,
+    ProceedsSource,
+)
 from app.core.payment_constants import AgeingBucket
+from app.schemas.alerts import AlertCounts
 from app.schemas.common import Decimal4
 from app.schemas.money import FxRateUsed, MoneyFigure
 from app.schemas.operations import AtRiskShipment
@@ -103,6 +110,52 @@ class Alert(BaseModel):
     link: AlertLink
 
 
+# --- #652 owner dashboard figures
+class TurnoverBlock(BaseModel):
+    # Export commercial invoices issued, net of credit and debit notes (the export register).
+    period: MoneyFigure
+    fiscal_year: MoneyFigure
+    fiscal_year_from: date
+
+
+class TopBuyer(BaseModel):
+    party_id: uuid.UUID
+    name: str
+    turnover: MoneyFigure
+    # Of the fiscal-year base total, 2 dp half-up; null when either base value is unknown.
+    share_pct: Decimal4 | None
+    href: str
+
+
+class IncentiveProgrammeRow(BaseModel):
+    programme_code: str
+    programme_name: str
+    count: int
+    pending: MoneyFigure
+
+
+class IncentivesPendingBlock(BaseModel):
+    # False when the workspace's country pack has no incentive programmes.
+    applies: bool
+    total: MoneyFigure
+    programmes: list[IncentiveProgrammeRow]
+    href: str
+
+
+class PipelineStage(BaseModel):
+    stage: PipelineStageKey
+    label: str
+    count: int
+    href: str
+
+
+class AttentionBlock(AlertCounts):
+    href: str
+
+
+# --- end #652
+
+
 class OwnerDashboard(BaseModel):
     generated_at: datetime
     as_of: date
@@ -118,3 +171,10 @@ class OwnerDashboard(BaseModel):
     shipments_at_risk: ShipmentsAtRisk
     approvals: ApprovalsBlock
     alerts: list[Alert]
+    # --- #652
+    turnover: TurnoverBlock
+    top_buyers: list[TopBuyer]
+    incentives_pending: IncentivesPendingBlock
+    pipeline: list[PipelineStage]
+    attention: AttentionBlock
+    # --- end #652

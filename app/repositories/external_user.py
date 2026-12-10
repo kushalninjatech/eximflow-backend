@@ -266,3 +266,81 @@ def _party_info(p: Party) -> PartyInfo:
         country=p.country,
         roles=tuple(p.roles or ()),
     )
+
+
+# --- #182 portal session (ADR 0410 §5)
+from datetime import datetime  # noqa: E402
+
+from sqlalchemy import text, update  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+
+from app.models.tenant import Tenant  # noqa: E402
+
+
+@dataclass(frozen=True)
+class PortalLink:
+    """Where an outside person has a row: nothing else crosses tenants."""
+
+    tenant_id: uuid.UUID
+    external_user_id: uuid.UUID
+
+
+class PortalLinkLookup:
+    """Cross-tenant lookups for the portal sign-in resolver, through the SECURITY DEFINER
+    functions of migration 0801 (they return tenant and row ids only). Call in a system session."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def for_subject(self, subject: str) -> builtins.list[PortalLink]:
+        """Every row (archived or not) linked to the Clerk user."""
+        return await self._call("SELECT * FROM portal_links_for_subject(:v)", subject)
+
+    async def invitations_for_email(self, email: str) -> builtins.list[PortalLink]:
+        """Live rows invited at the address that no Clerk user is linked to yet."""
+        return await self._call("SELECT * FROM portal_invitations_for_email(:v)", email)
+
+    async def _call(self, sql: str, value: str) -> builtins.list[PortalLink]:
+        rows = (await self.db.execute(text(sql), {"v": value})).all()
+        return [PortalLink(tenant_id=r[0], external_user_id=r[1]) for r in rows]
+
+    async def tenants(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, Tenant]:
+        """The workspaces (a global table) by id."""
+        if not ids:
+            return {}
+        stmt = select(Tenant).where(Tenant.id.in_(list(set(ids))))
+        return {t.id: t for t in (await self.db.execute(stmt)).scalars()}
+
+
+class PortalUserRepository(BaseRepository[ExternalUser]):
+    """The resolver's reads and writes inside the person's tenant (RLS-scoped)."""
+
+    model = ExternalUser
+
+    async def touch_seen(self, external_user_id: uuid.UUID, at: datetime) -> None:
+        """`last_seen_at` only: not a change a member made, so `version` stays."""
+        await self.db.execute(
+            update(ExternalUser)
+            .where(ExternalUser.id == external_user_id)
+            .values(last_seen_at=at)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def granted(
+        self, external_user_id: uuid.UUID
+    ) -> tuple[frozenset[uuid.UUID], frozenset[uuid.UUID]]:
+        """(shipment ids, purchase order ids) granted to the person."""
+        stmt = select(ExternalAccessGrant.subject_type, ExternalAccessGrant.subject_id).where(
+            ExternalAccessGrant.external_user_id == external_user_id
+        )
+        shipments: set[uuid.UUID] = set()
+        orders: set[uuid.UUID] = set()
+        for subject_type, subject_id in (await self.db.execute(stmt)).all():
+            if subject_type == ExternalGrantSubject.SHIPMENT.value:
+                shipments.add(subject_id)
+            elif subject_type == ExternalGrantSubject.PURCHASE_ORDER.value:
+                orders.add(subject_id)
+        return frozenset(shipments), frozenset(orders)
+
+
+# --- end #182

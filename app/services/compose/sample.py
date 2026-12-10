@@ -402,6 +402,52 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 )
             }
         )
+    elif doc_type is ComposeDocType.REALISATION_REQUEST:  # --- #291
+        from app.services.compose.context import (
+            RealisationLetterDeclarationSnap,
+            RealisationLetterInvoiceSnap,
+            RealisationLetterSnap,
+        )
+
+        master = master.model_copy(
+            update={
+                "subject": "realisation_request",
+                "consignee_lines": [],
+                "realisation_letter": RealisationLetterSnap(
+                    request_ref="RRQ/26-27/0001",
+                    kind="extension",
+                    reason="Buyer's bank delayed payment under an LC discrepancy (synthetic)",
+                    currency="USD",
+                    requested_date=date(2027, 12, 31),
+                    current_deadline=date(2027, 9, 1),
+                    outstanding=Decimal("1350.00"),
+                    authority="Authorised Dealer (AD) bank",
+                    declarations=[
+                        RealisationLetterDeclarationSnap(
+                            ref="SB 1234567", declared_on=date(2026, 12, 3)
+                        ),
+                        RealisationLetterDeclarationSnap(ref="SB 1234568"),
+                    ],
+                    invoices=[
+                        RealisationLetterInvoiceSnap(
+                            ref="INV/26-27/0001",
+                            issue_date=date(2026, 12, 1),
+                            currency="USD",
+                            total=Decimal("1000.00"),
+                            outstanding=Decimal("600.00"),
+                        ),
+                        RealisationLetterInvoiceSnap(
+                            ref="INV/26-27/0002",
+                            issue_date=date(2026, 12, 1),
+                            currency="USD",
+                            total=Decimal("1000.00"),
+                            outstanding=Decimal("750.00"),
+                        ),
+                    ],
+                    enclosures=["Request to the AD bank citing the reasons for the delay"],
+                ),
+            }
+        )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

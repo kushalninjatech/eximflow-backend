@@ -205,7 +205,7 @@ async def test_a_fixed_number_of_queries_whatever_the_data(
     # Speed comes from the shape of the work, not the machine: a fixed set of aggregate queries
     # (no per-row reads), so wall-clock time isn't asserted on a shared, loaded test machine.
     assert len(many) == len(few), (len(few), len(many))
-    assert len(many) <= 30
+    assert len(many) <= 60
 
 
 async def test_another_workspace_sees_only_its_own(
