@@ -4382,6 +4382,20 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  # --- #654 Tally purchase vouchers (ADR 0732)
+  - id: IN-TALLY-GST-SPLIT
+    country: IN
+    topic: Input GST split on Tally purchase vouchers
+    assumed: A supplier bill's tax is CGST + SGST (half each, CGST rounded half up) when the supplier's GSTIN state (first two characters) equals the state of our GSTIN for the delivery location, otherwise IGST; a supplier outside India is IGST (import). Place of supply is not modelled.
+    used_in: Tally purchase vouchers built from approved supplier bills (app/services/tally/vouchers.py, gst_route).
+    why: Input tax posted to the wrong head (IGST against CGST + SGST) misstates the input credit the accountant claims.
+    source: "CGST Act 2017 s.9 and IGST Act 2017 ss.5, 7-8 and 10 (legislative.gov.in or cbic-gst.gov.in); not read during #654 (taxinformation.cbic.gov.in returned only a page shell and the cbic.gov.in act PDF returned HTTP 500 on 2026-12-11), so the rule is the V1 default of ADR 0732, unconfirmed."
+    expert: tax adviser
+    anchors:
+      - {path: app/services/tally/vouchers.py, text: "TODO(verify): IN-TALLY-GST-SPLIT"}
+  # --- end #654
+
+
   - id: IN-TALLY-BRIDGE-GUID
     country: global
     topic: Tally GUID via NATIVEMETHOD in ledger and stock item collections
