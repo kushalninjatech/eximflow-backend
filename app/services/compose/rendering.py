@@ -83,6 +83,7 @@ _NAMES = {
     ComposeDocType.NON_HAZ: "Non-hazardous cargo declaration",
     ComposeDocType.NWPD: "Wood packaging declaration",
     # --- end #678 shipper declarations
+    ComposeDocType.EVD: "Export value declaration",  # --- #679
 }
 
 

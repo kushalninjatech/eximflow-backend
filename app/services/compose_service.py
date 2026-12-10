@@ -132,6 +132,7 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.NON_HAZ: "non_hazardous_declaration",
     ComposeDocType.NWPD: "wood_packaging_declaration",
     # --- end #678 shipper declarations
+    ComposeDocType.EVD: "export_value_declaration",  # --- #679
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(

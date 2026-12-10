@@ -34,6 +34,7 @@ from app.rules.requirements import (
 from app.rules.starter import starter_check_rules, starter_packs, starter_snapshots
 
 PACKS = starter_snapshots()
+REACH_OR = "REG_REACH_ONLY_REPRESENTATIVE"  # #132
 
 
 def facts(**overrides: Any) -> ShipmentFacts:
@@ -61,7 +62,7 @@ def by_code(docs: list[RequiredDocument]) -> dict[str, RequiredDocument]:
 
 def test_starter_packs_load_and_are_publishable() -> None:
     packs = starter_packs()
-    assert [p.code for p in packs] == ["EU", "GCC", "KR", "US", "_global"]
+    assert [p.code for p in packs] == ["EU", "GB", "GCC", "KR", "US", "_global"]
     for pack in packs:
         assert pack_problems(pack.rules, pack.dependencies) == []
         assert all(r.source_citation for r in pack.rules), pack.code
@@ -84,7 +85,7 @@ def test_dg_chemicals_to_eu() -> None:
     found = by_code(docs)
     assert codes(docs) == {
         "CI", "PL", "SI", "VGM", "BL", "EXPORT_DECL", "INS", "DRAFT",
-        "DGD", "SDS", "ENS", "REACH_CONF",
+        "DGD", "SDS", "ENS", "REACH_CONF", "REG_REACH_ONLY_REPRESENTATIVE",
     }  # fmt: skip
     assert found["DRAFT"].level is RequirementLevel.CONDITIONAL
     sds = found["SDS"]
@@ -222,8 +223,12 @@ def test_no_jurisdiction_pack_means_global_baseline_only() -> None:
 @pytest.mark.parametrize(
     ("change", "added", "removed"),
     [
-        ({"destination_country": "AE"}, {"COO"}, {"ENS", "REACH_CONF"}),
-        ({"destination_country": "US"}, {"ISF"}, {"ENS", "REACH_CONF"}),
+        ({"destination_country": "AE"}, {"COO"}, {"ENS", "REACH_CONF", REACH_OR}),
+        (
+            {"destination_country": "US"},
+            {"ISF", "REF_ISF_TRANSACTION_NUMBER", "UFLPA_TRACE"},
+            {"ENS", "REACH_CONF", REACH_OR},
+        ),
         ({"payment_method": "lc_sight"}, {"DRAFT"}, set()),
         ({"payment_method": "da"}, {"DRAFT"}, set()),
         ({"incoterm": "CIP"}, {"INS"}, set()),

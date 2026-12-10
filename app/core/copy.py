@@ -9029,6 +9029,22 @@ AI_CREDITS: Final[dict[str, str]] = {
 }
 # --- end #706
 
+# --- #711 ops credits (ADR 0702): operator refusals and the resolved-request notice
+OPS_CREDITS: Final[dict[str, str]] = {
+    "workspace_not_found": "No such workspace.",
+    "request_not_found": "No such credit request in this workspace.",
+    "request_closed": "This credit request has already been answered.",
+    "idempotency_key_required": (
+        "Send an Idempotency-Key header (at most 150 characters) so the change is made only once."
+    ),
+    "request_granted": "{amount} AI credits were added. Balance: {balance}.",
+    "request_declined": "Your request {reference} for more AI credits was not approved.",
+    "state_granted": "request approved",
+    "state_declined": "request declined",
+    "default_top_up_reason": "Top-up request {reference}",
+}
+# --- end #711
+
 
 # --- #663 onboarding import (ADR 0724): the AI switch and why a file needs a person
 AI_FEATURE_NAMES.update({"onboarding_import": "Read old documents into your setup"})
@@ -9672,3 +9688,47 @@ ACCOUNTING_NEEDS_RECONNECT_DETAIL: Final = (
     "Integrations."
 )
 # --- end #329
+
+
+# --- #710 AI credits for the workspace
+AI_CREDIT_ENTRY_KIND_LABELS: Final[dict[str, str]] = {
+    "grant": "Monthly grant",
+    "top_up": "Credits added",
+    "usage": "AI usage",
+    "adjustment": "Adjustment",
+    "expiry": "Unused credits expired",
+}
+
+AI_CREDIT_REQUESTS: Final[dict[str, str]] = {
+    "not_enabled": "This workspace is not on AI credits.",
+    "request_open": "You already have a credit request open. The EximFlow team will reply soon.",
+    "request_not_found": "That credit request was not found.",
+    "request_blank": "Tell us why you need more credits.",
+    "email_subject": "AI credits request {reference} from {workspace}",
+    "email_body": (
+        "Reference: {reference}\n"
+        "Workspace: {workspace} ({tenant_id})\n"
+        "Member: {email} ({user_id})\n"
+        "Balance: {balance}\n"
+        "Credits this cycle: {cycle_credited}\n"
+        "Used this cycle: {used}\n"
+        "Reason: {reason}\n"
+        "\nResolve it in the platform console: /ops/credits\n"
+    ),
+    "email_summary": "AI credits request {reference}",
+    "audit_summary": "Asked for more AI credits ({reference})",
+}
+# --- end #710
+
+
+# --- #708 platform insights (ADR 0703)
+OPS["insights_range"] = "Choose a date range of at most {days} days, with the start before the end."
+OPS["insights_workspace_not_found"] = "No such workspace."
+# --- end #708
+
+# --- #679 pack documents (ADR 0710)
+COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
+    "doc_type_not_offered": "This document is only drafted for companies in {countries}.",
+}
+DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
+# --- end #679

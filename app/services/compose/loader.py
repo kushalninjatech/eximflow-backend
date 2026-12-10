@@ -61,6 +61,8 @@ from app.services.compose.context import (
     MasterSnapshot,
     OrderTotalsSnap,
     PackageSnap,
+    PackFormRowSnap,
+    PackFormSnap,
     PackingTotalsSnap,
     PartySnap,
     RequirementStatementSnap,
@@ -330,6 +332,7 @@ class SnapshotLoader:
                 letterhead_lines=letterhead_lines,
             )
         loaded = await self.company_extras(doc_type, loaded)
+        loaded = await self.pack_form(doc_type, loaded)  # --- #679 (refuses before the rest)
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
@@ -1378,6 +1381,80 @@ class SnapshotLoader:
 
     # --- end #678 shipper declarations
 
+    # --- #679 pack documents (ADR 0710)
+    async def pack_form(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A pack-only type (EVD...): the form the issuing company's country pack registers, each
+        row's value from master data (None: blank, for the person). Refused (422
+        `doc_type_not_offered`) for a company in a country whose pack doesn't register it. Every
+        other type is as loaded."""
+        from app.packs.compose_forms import offered_countries, pack_document, pack_only_types
+
+        if doc_type.value not in pack_only_types():
+            return loaded
+        master = loaded.master
+        country = master.seller.country
+        form = pack_document(country, doc_type.value)
+        if form is None:
+            names = ", ".join(fmt.country_name(c) for c in offered_countries(doc_type.value) or ())
+            raise UnprocessableError(
+                copy.COMPOSE_PACK_FORMS["doc_type_not_offered"].format(countries=names),
+                details={
+                    "code": "doc_type_not_offered",
+                    "type": doc_type.value,
+                    "country": country,
+                },
+            )
+        invoice_number, invoice_date = master.invoice_number, master.invoice_date
+        if invoice_number is None and loaded.shipment is not None:
+            invoice_number, invoice_date = await self._invoice(loaded.shipment.id)
+        bill_number, bill_date, bill_port = await self._shipping_bill(loaded)
+        values = form_values(
+            master,
+            invoice_number=invoice_number,
+            invoice_date=invoice_date,
+            bill_number=bill_number,
+            bill_date=bill_date,
+            bill_port=bill_port,
+        )
+        snap = PackFormSnap(
+            doc_type=form.doc_type,
+            purpose=form.purpose,
+            title=form.title,
+            rows=[
+                PackFormRowSnap(
+                    key=row.key, label=row.label, value=values.get(row.key) if row.key else None
+                )
+                for row in form.rows
+            ],
+            declaration=form.declaration,
+            verified=form.verified,
+        )
+        return replace(loaded, master=master.model_copy(update={"pack_form": snap}))
+
+    async def _shipping_bill(self, loaded: Loaded) -> tuple[str | None, date | None, str | None]:
+        """The number, date and customs office of the shipment's latest export declaration that
+        has a number (not cancelled); all None without one (a draft has no number)."""
+        shipment = loaded.shipment
+        if shipment is None:
+            return None, None, None
+        from app.core.customs_constants import DeclarationStatus
+        from app.repositories.customs import CustomsDeclarationRepository
+
+        rows = await CustomsDeclarationRepository(self._r.templates.db).for_shipment(shipment.id)
+        filed = [
+            d
+            for d in rows
+            if d.number
+            and d.trade_direction == TradeDirection.EXPORT.value
+            and d.status != DeclarationStatus.CANCELLED.value
+        ]
+        if not filed:
+            return None, None, None
+        last = filed[-1]
+        return last.number, last.declaration_date, last.customs_office
+
+    # --- end #679
+
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
         """The shipping instructions print the shipment's draft: master data with the person's
@@ -1775,3 +1852,64 @@ def printed_invoice(
 
 
 # --- end #66
+
+
+# --- #679 pack documents (ADR 0710): the value of each form key, from master data.
+def form_values(
+    master: MasterSnapshot,
+    *,
+    invoice_number: str | None,
+    invoice_date: date | None,
+    bill_number: str | None,
+    bill_date: date | None,
+    bill_port: str | None,
+) -> dict[str, str | None]:
+    """`{FORM_VALUE_KEYS key: printed value or None}`; amounts and dates through the compose
+    formatters. A key with no value in master data is None (the row prints blank)."""
+    from app.services.compose.context import goods_total
+
+    def ids(kind: str) -> str | None:
+        found = [t.value for t in master.seller.tax_ids if t.type.upper() == kind]
+        return ", ".join(found) or None
+
+    def block(party: PartySnap | None) -> str | None:
+        return "\n".join(party.block()) if party is not None else None
+
+    def number_and_date(number: str | None, on: date | None) -> str | None:
+        if not number:
+            return None
+        return f"{number}, {fmt.iso_date(on)}" if on is not None else number
+
+    total = goods_total(master)
+    cur = master.currency
+    descriptions = list(dict.fromkeys(line.description for line in master.lines))
+    hs_codes = list(dict.fromkeys(line.hs_code for line in master.lines if line.hs_code))
+    incoterm = " ".join(x for x in (master.incoterm, master.incoterm_place) if x) or None
+    return {
+        "exporter.name_address": block(master.seller),
+        "exporter.iec": ids("IEC"),
+        "exporter.gstin": ids("GSTIN"),
+        "exporter.pan": ids("PAN"),
+        "buyer.name_address": block(master.buyer),
+        "consignee.name_address": "\n".join(master.consignee_lines) or None,
+        "invoice.number": invoice_number,
+        "invoice.date": fmt.iso_date(invoice_date) or None,
+        "invoice.currency": cur,
+        "invoice.total": fmt.money(total, cur) if total is not None and cur else None,
+        "invoice.number_and_date": number_and_date(invoice_number, invoice_date),
+        "shipping_bill.number": bill_number,
+        "shipping_bill.date": fmt.iso_date(bill_date) or None,
+        "shipping_bill.port": bill_port,
+        "shipping_bill.number_and_date": number_and_date(bill_number, bill_date),
+        "incoterm": incoterm,
+        "payment_terms": master.payment_terms,
+        "pol": " ".join(x for x in (master.pol, master.pol_name) if x) or None,
+        "pod": " ".join(x for x in (master.pod, master.pod_name) if x) or None,
+        "destination_country": fmt.country_name(master.destination_country) or None,
+        "goods.description": "; ".join(descriptions) or None,
+        "goods.hs_codes": ", ".join(hs_codes) or None,
+        "shipment.ref": master.shipment_ref,
+    }
+
+
+# --- end #679

@@ -561,3 +561,10 @@ from app.api.v1.endpoints import accounting_integrations  # noqa: E402
 
 api_router.include_router(accounting_integrations.router)
 # --- end #329
+
+
+# --- #710 AI credits for the workspace
+from app.api.v1.endpoints import ai_credits  # noqa: E402
+
+api_router.include_router(ai_credits.router)
+# --- end #710

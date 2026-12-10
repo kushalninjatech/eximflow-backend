@@ -32,6 +32,7 @@ GLOBAL_TABLES = {
     "pack_updates",
     "published_ai_metrics",
     # --- end #168
+    "ops_workspace_stats",  # --- #708 platform insights: daily aggregates per workspace (ADR 0703)
 }
 REFERENCE_PREFIXES = (
     "countries",

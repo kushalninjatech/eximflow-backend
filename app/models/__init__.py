@@ -842,3 +842,9 @@ from app.models.alert import AlertState  # noqa: E402
 
 __all__ += ["AlertState"]
 # --- end #651
+
+# --- #708 platform insights (ADR 0703)
+from app.models.ops_insights import OpsWorkspaceStat  # noqa: E402
+
+__all__ += ["OpsWorkspaceStat"]
+# --- end #708
