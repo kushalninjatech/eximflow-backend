@@ -121,6 +121,15 @@ class Filing:
     reason: str
 
 
+@dataclass(frozen=True)
+class ReceivedReference:
+    """A reference another party's filing returns (the importer's ISF transaction number) that
+    the exporter is given and records on the shipment's checklist (step 7, #132)."""
+
+    code: str  # the requirement's code: REF_<LABEL>
+    value: str
+
+
 class StepApi(Protocol):
     """The API as the acceptance test calls it (`Api` in the test module), for case handlers."""
 
@@ -325,6 +334,8 @@ class PackCase:
     supplier_documents: tuple[ReceivedDocument, ...] = ()
     advance_filings: tuple[Filing, ...] = ()
     extra_filings: tuple[ExtraFiling, ...] = ()
+    # References the checklist asks for that another party's filing returns (#132).
+    received_references: tuple[ReceivedReference, ...] = ()
     # Proceeds and incentives: does the pack track realisation, and which credits are claimed.
     realisation: bool = False
     proceeds: Proceeds | None = None
@@ -352,6 +363,7 @@ class PackCase:
         handled = [d.code for d in self.supplier_documents]
         handled += [f.code for f in self.advance_filings]
         handled += [f.code for f in self.extra_filings]
+        handled += [r.code for r in self.received_references]
         if len(handled) != len(set(handled)):
             raise ValueError(f"{self.code}: a checklist code is handled twice: {sorted(handled)}")
         bad = [s for s in self.step_marks if not STEP.fullmatch(s)]
