@@ -610,6 +610,7 @@ class OrderRequirementFacts(BaseModel):
     hs_codes: list[str]
     product_categories: list[str]
     product_flags: list[str]
+    on_date: date | None = None
 
 
 class OrderRequiredDocument(RequiredDocument):

@@ -44,7 +44,6 @@ STUB_OWNERS = {
     "desk_plan_sales": "#83",
     "form_draft_text": "#94",
     "form_draft_vision": "#94",
-    "hs_suggest": "#94",
 }
 
 

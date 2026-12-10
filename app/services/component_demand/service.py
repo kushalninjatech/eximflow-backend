@@ -45,7 +45,7 @@ from app.services.component_demand.compute import (
     suggest,
     walk_key,
 )
-from app.services.product_units import UnitConverter, UnitFacts
+from app.services.product_units import UnitConverter, UnitFacts, with_custom_units
 from app.services.purchase_order_service import PurchaseOrderService
 
 PURCHASABLE = frozenset(
@@ -59,9 +59,10 @@ async def converters(
     """A unit converter per product: its typed conversions and the reference SI factors."""
     if not products:
         return {}
-    reference = {
-        u.code: UnitFacts(u.code, u.kind, u.factor_to_base) for u in await boms.reference_units()
-    }
+    reference = with_custom_units(
+        {u.code: UnitFacts(u.code, u.kind, u.factor_to_base) for u in await boms.reference_units()},
+        await boms.custom_units(),
+    )
     rows = await boms.product_units(list(products))
     return {
         pid: UnitConverter(p.unit, {r.unit: r.factor for r in rows.get(pid, [])}, reference)

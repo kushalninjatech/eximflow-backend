@@ -98,7 +98,7 @@ rule 2): like payments out (ADR 0122), it records what finance did.
     independent of allocations and filters: utilisations on receipts by the receipt's value date,
     and utilisations without a receipt by `utilised_on`; groups need not add up to it.
     `GET /payments/{id}` gains `forward_utilisations` (`fx_contract_id`, `ref`, `amount`,
-    `rate` = the spot rate recorded, `gain_loss`).
+    `rate` = the spot rate recorded, `gain_loss`, `quote` = the contract's quote currency, #916).
 15. **Expiry after a rollover**: the maturity task is keyed `fx_contract:<id>:maturity`; when that
     task was finished and the contract expires again, the new task is keyed with the maturity
     date appended, so finance always has an open task for the latest maturity.

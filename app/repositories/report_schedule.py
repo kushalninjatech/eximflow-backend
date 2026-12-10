@@ -151,3 +151,17 @@ class ReportScheduleRepository:
             Approval.id.in_(list(approval_ids))
         )
         return {r[0]: r[1] for r in (await self.db.execute(stmt)).all()}
+
+    # --- #890 member email attachments
+    async def schedule_for_run(self, run_id: uuid.UUID) -> ReportSchedule | None:
+        """The schedule a run belongs to (archived or not), through the tenant's RLS session."""
+        from app.models.report_schedule import ReportScheduleRun
+
+        stmt = (
+            select(ReportSchedule)
+            .join(ReportScheduleRun, ReportScheduleRun.schedule_id == ReportSchedule.id)
+            .where(ReportScheduleRun.id == run_id)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- end #890
