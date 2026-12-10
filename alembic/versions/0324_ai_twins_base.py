@@ -1,7 +1,7 @@
 """AI twins base: the `compliance_assist` switch, `ai_suggestions`, the twins' document types
 
 Revision ID: 0324
-Revises: 0611
+Revises: 0801
 Create Date: 2026-12-10
 
 Written by hand (#179, ADR 0080 amendment "Compliance assistance and AI suggestions", ADR 0210 §6).
@@ -40,7 +40,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0324"
-down_revision: str | None = "0611"
+down_revision: str | None = "0801"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
