@@ -1,7 +1,7 @@
 """incentive claims: where the claimed amount came from (person or declaration)
 
 Revision ID: 0733
-Revises: 0748
+Revises: 0708
 Create Date: 2026-12-10
 
 Written by hand (ticket #703, ADR 0104 amendment 2).
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0733"
-down_revision: str | None = "0748"
+down_revision: str | None = "0708"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
