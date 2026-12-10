@@ -11,8 +11,9 @@
 Every balance change locks the account row (after `UsageMeter`'s key lock, never before). Every
 entry has a `source_key`, unique per workspace: the same key twice writes nothing new. Usage
 debits get no audit row or event of their own (the usage event is the trail); grants, top-ups,
-adjustments and expiry each write one audit row and one event. The low (20% left) and exhausted
-(0) notices go out once per cycle / once until the balance goes above 0 again.
+adjustments and expiry each write one audit row and one event. The low (the credit policy's low
+line, 20% by default, #741) and exhausted (0) notices go out once per cycle / once until the
+balance goes above 0 again.
 
 Entries, events and audit rows carry ids, meters, quantities, amounts and operator-typed
 reasons only; never customer content.
@@ -26,10 +27,10 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.core import clock, copy
+from app.core.ai_credit_policy import CreditPolicy
 from app.core.ai_credits import (
     CREDIT_PLACES,
     FREE_FEATURES,
-    LOW_RATIO,
     MAX_CREDIT,
     ZERO,
     CreditEntryKind,
@@ -48,6 +49,7 @@ from app.models.ai_usage import AIUsageEvent
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_credits import AICreditRepository
 from app.schemas.ai_credits import CreditDebit
+from app.services.ai_credit_policy_service import load_effective_policy
 
 log = get_logger("ai_credits")
 
@@ -124,6 +126,14 @@ class CreditLedger:
         self._repo = repo
         self._events = events
         self._audit = audit
+        # The workspace's credit policy (#741), read at most once per instance and only when a
+        # balance change has to be compared with the low line.
+        self._policy: CreditPolicy | None = None
+
+    async def _low_ratio(self) -> Decimal:
+        if self._policy is None:
+            self._policy = await load_effective_policy(self._repo.db)
+        return self._policy.low_ratio
 
     @classmethod
     def on(cls, ctx: TenantContext, session: DbSession) -> CreditLedger:
@@ -210,7 +220,11 @@ class CreditLedger:
                 },
             )
             return False, True
-        if credited > ZERO and balance <= credited * LOW_RATIO and account.low_notified_at is None:
+        if (
+            credited > ZERO
+            and account.low_notified_at is None
+            and balance <= credited * await self._low_ratio()
+        ):
             account.low_notified_at = now
             await self._notice(
                 LOW_EVENT,
@@ -291,7 +305,10 @@ class CreditLedger:
         account.balance = after
         if after > ZERO:
             account.exhausted_at = None
-            if after > account.cycle_credited * LOW_RATIO:
+            if (
+                account.low_notified_at is not None
+                and after > account.cycle_credited * await self._low_ratio()
+            ):
                 account.low_notified_at = None
         entry = await self._repo.add_entry(
             AICreditEntry(

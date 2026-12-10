@@ -9783,7 +9783,58 @@ EARLY_ACCESS: Final[dict[str, str]] = {
     "audit_subscription_started": "Plan started: {plan}",
 }
 # --- end #707
+# --- #747 tally bridge holds
+TIMER_KIND_LABELS.update({"tally.parked_result": "a Tally result saved during a hold"})
+# --- end #747
 
+
+# --- #741 credit policy
+AI_CREDIT_POLICY: Final[dict[str, str]] = {
+    "override_not_found": "This workspace uses the platform defaults; there is no override to remove.",
+    "rate_exists": "A rate for {meter} already starts at {effective_from}.",
+    "rate_in_past": "A new rate can start now or later, never in the past.",
+    "rate_too_far_ahead": "A new rate can start at most {days} days from now.",
+    "workspace_not_found": "We could not find that workspace.",
+    "grant_top_up_reason": "Early access monthly credits (raised this month)",
+    "audit_override_set": "AI credit policy override saved",
+    "audit_override_cleared": "AI credit policy override removed: platform defaults apply",
+}
+# --- end #741
+
+# --- #713 sign-up approval (ADR 0705)
+SIGNUP_APPROVAL: Final[dict[str, str]] = {
+    "not_found": "Workspace not found.",
+    "not_pending": "This sign-up is not waiting for approval.",
+    "approved_line": "Sign-up approved by EximFlow",
+    "declined_line": "Sign-up declined by EximFlow",
+    "welcome_subject": "Your EximFlow workspace is ready",
+    "welcome_body": (
+        "Hello,\n\n"
+        "Your EximFlow workspace {workspace} is ready.\n\n"
+        "Free during early access, with 1,500 AI credits a month.\n\n"
+        "Sign in to start: {url}\n\n"
+        "The EximFlow team"
+    ),
+    "welcome_summary": "Workspace ready: {workspace}",
+    "decline_subject": "About your EximFlow sign-up",
+    "decline_body": (
+        "Hello,\n\n"
+        "Thank you for your interest in EximFlow. We are not able to open the workspace "
+        "{workspace} for you.\n\n"
+        "Reason: {reason}\n\n"
+        "The workspace will be closed and its data deleted after {days} days. If you think "
+        "this is a mistake, write to us at {support}.\n\n"
+        "The EximFlow team"
+    ),
+    "decline_summary": "Sign-up declined: {workspace}",
+}
+EVENT_LINES.update(
+    {
+        "workspace.signup_approved": "Sign-up approved by EximFlow",
+        "workspace.signup_declined": "Sign-up declined by EximFlow",
+    }
+)
+# --- end #713
 
 # --- #644 bill of materials
 BOM: Final[dict[str, str]] = {

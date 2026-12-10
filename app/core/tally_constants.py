@@ -148,6 +148,9 @@ class LedgerAction(StrEnum):
 class TallyTimer(StrEnum):
     # Reconcile one record's sync items after a domain event (ADR 0116).
     RECONCILE = "tally.reconcile"
+    PARKED_RESULT = (
+        "tally.parked_result"  # a job result posted while the workspace was held (ADR 0761)
+    )
 
 
 # Tokens a party ledger name template may use.
