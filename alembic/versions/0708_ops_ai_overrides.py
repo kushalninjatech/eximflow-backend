@@ -1,7 +1,7 @@
 """Per-workspace platform AI override (operators turn all AI, or chosen features, off)
 
 Revision ID: 0708
-Revises: 0794
+Revises: 0732
 Create Date: 2026-12-10
 
 Written by hand (ticket #716, ADR 0706).
@@ -26,7 +26,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import APP_ROLE
 
 revision: str = "0708"
-down_revision: str | None = "0794"
+down_revision: str | None = "0732"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
