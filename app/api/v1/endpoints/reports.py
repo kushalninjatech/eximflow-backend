@@ -109,3 +109,35 @@ async def ask_report_question(
 
 
 # --- end #99
+
+
+# --- #107 AI highlights on a report
+from app.api.deps import get_report_summary_service  # noqa: E402
+from app.schemas.report_summary import ReportSummaryCreate, ReportSummaryRead  # noqa: E402
+from app.services.report_summary_service import ReportSummaryService  # noqa: E402
+
+
+@router.post(
+    "/{key}/summary",
+    response_model=ReportSummaryRead,
+    operation_id="summarise_report",
+    summary="Three to five highlight lines on a report result",
+    openapi_extra=screens(*(f"RPT-{n:02d}" for n in range(2, 15))),
+    dependencies=[
+        Depends(require(Permission.TRADE_READ)),
+        Depends(require_ai(AIFeature.REPORT_QUESTIONS)),
+    ],
+)
+async def summarise_report(
+    key: Annotated[str, Path(pattern=r"^[a-z][a-z0-9-]{1,39}$")],
+    body: ReportSummaryCreate,
+    service: Annotated[ReportSummaryService, Depends(get_report_summary_service)],
+) -> ReportSummaryRead:
+    """Runs the report with the posted query as the caller sees it, works out the facts in code
+    (totals, top rows, group shares) and has the model word a selection of them. Each line names
+    the rows and the figure it is built from; a line with a number that is not in its fact is
+    dropped. A model failure is a 200 with no highlights. Nothing is stored except the AI run."""
+    return await service.summarise(key, body)
+
+
+# --- end #107

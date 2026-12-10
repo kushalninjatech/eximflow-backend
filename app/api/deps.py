@@ -5046,3 +5046,20 @@ def get_report_schedule_service(
 
 
 # --- end #264
+
+
+
+# --- #107 AI highlights on a report
+from app.ai.reports.summary import ReportSummariser  # noqa: E402
+from app.services.report_summary_service import ReportSummaryService  # noqa: E402
+
+
+def get_report_summary_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportSummaryService:
+    return ReportSummaryService(ctx, reports, ReportSummariser(router))
+
+
+# --- end #107
