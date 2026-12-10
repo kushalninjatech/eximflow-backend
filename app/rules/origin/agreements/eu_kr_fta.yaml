@@ -5,6 +5,7 @@
 #   chapters 50-63, so no textile line is loaded.
 # - value rules: 'value of all the materials used does not exceed X % of the
 #   ex-works price' is loaded as RVC (build-down) of 100 - X on the ex-works price.
+# - price basis (#739): price_bases [EXW]; a worksheet on an FOB price is refused.
 # - cumulation: Art. 3 bilateral (the parties list covers it).
 # Not loaded: 'ex' lines, process rules, exceptions, sub-descriptions, Annex II(a)
 # alternatives, chapters 50-63.
@@ -16,6 +17,7 @@ effective_from: 2011-07-01
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []
+price_bases: [EXW]
 status: to_verify
 source_citation: "EU-Korea FTA Protocol on originating products, OJ L 127, 14.5.2011, Art. 3, 5 and Annex II, Publications Office, https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1 (read 2026-12-10); provisional application notice, OJ L 168, 28.6.2011, https://publications.europa.eu/resource/cellar/34aec449-af80-4dd5-8b59-43e09f1f44db.0003.02/DOC_1 (read 2026-12-10)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: the Annex II codes are the 2011 (HS 2007) ones; check codes changed in HS 2012/2017/2022 (and any Customs Committee transposition) before relying on a line. Value rules are measured on the ex-works price."

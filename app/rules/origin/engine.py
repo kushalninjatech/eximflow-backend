@@ -15,6 +15,9 @@ currencies).
   pass that isn't one.
 - WO: no non-originating input at all (de minimis doesn't apply).
 - CTH_OR_RVC: passes on either.
+- Price basis (#739): a basis the agreement doesn't accept raises `PriceBasisNotAcceptedError`; on
+  an FOB price the agreement's `fob_rvc_uplift_pct` is added to every RVC threshold (at most 100).
+  De minimis is not adjusted.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from app.rules.origin.model import (
     OriginResult,
     OriginRule,
     OriginStatus,
+    PriceBasis,
     RvcMethod,
     expand,
 )
@@ -53,6 +57,15 @@ class NoRuleError(ValueError):
         super().__init__(f"{agreement}: no product-specific rule for HS {hs_code}")
         self.agreement = agreement
         self.hs_code = hs_code
+
+
+class PriceBasisNotAcceptedError(ValueError):
+    """The agreement doesn't measure value on the worksheet's price basis."""
+
+    def __init__(self, agreement: str, basis: PriceBasis) -> None:
+        super().__init__(f"{agreement}: price basis {basis.value} not accepted")
+        self.agreement = agreement
+        self.basis = basis
 
 
 def plain(value: Decimal) -> str:
@@ -115,10 +128,14 @@ def evaluate(
     hs_code: str,
     price: Decimal,
     inputs: Sequence[MaterialInput],
+    price_basis: PriceBasis = PriceBasis.EXW,
 ) -> OriginResult:
-    """Check `hs_code` (digits) priced at `price` (> 0) with `inputs` under `agreement`."""
+    """Check `hs_code` (digits) priced at `price` (> 0, on `price_basis`) with `inputs` under
+    `agreement`."""
     if price <= 0:
         raise ValueError("price must be positive")
+    if price_basis not in agreement.price_bases:
+        raise PriceBasisNotAcceptedError(agreement.code, price_basis)
     psr = agreement.rule_for(hs_code)
     if psr is None:
         raise NoRuleError(agreement.code, hs_code)
@@ -199,8 +216,15 @@ def evaluate(
             originating=originating_value,
             non_originating=non_originating_value,
         )
-        met = value >= psr.rvc_pct
-        rvc_text, threshold = pct_down(value), plain(psr.rvc_pct)
+        effective = psr.rvc_pct
+        uplift = agreement.fob_rvc_uplift_pct
+        if price_basis is PriceBasis.FOB and uplift > 0:
+            effective = min(_HUNDRED, psr.rvc_pct + uplift)
+            sentences.append(
+                t["fob_uplift"].format(uplift=plain(uplift), threshold=plain(effective))
+            )
+        met = value >= effective
+        rvc_text, threshold = pct_down(value), plain(effective)
         sentences.append(
             t["rvc_met" if met else "rvc_short"].format(
                 rvc=rvc_text, method=t[method_used.value], threshold=threshold

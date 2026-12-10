@@ -6,6 +6,12 @@
 # - RVC: Art. 3.5(1)(a) build-down (FOB - VNM) / FOB. The build-up formula (b) adds
 #   labour, overhead and profit to originating materials and is not modelled.
 # - cumulation: Art. 3.4(1) between the Parties (the parties list covers it).
+# - per-party entry into force (#739): effective_from 2023-01-01 is the HS 2022
+#   transposition date; Parties in force before it aren't listed. ID (expected 2023-01-02),
+#   PH (expected 2023-06-02) and MM (disputed) are null, not in force here, because no
+#   official source could be read on 2026-12-11 (rcepsec.org gives no per-party dates; DFAT
+#   timed out; ABF and Japan MOFA refused automated reads). Refuse rather than guess.
+#   TODO(verify): RCEP per-party dates for ID, PH and MM (#739).
 # Lines not loaded (Annex 3A, target chapters): 113 in chapters 50-63, and elsewhere
 # 'CTSH or RVC40', tariff shifts with exceptions, the chemical-reaction alternative
 # (CR) and 'CC or RVC40'.
@@ -17,6 +23,7 @@ effective_from: 2023-01-01
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []
+party_entry_into_force: {ID: null, PH: null, MM: null}
 status: to_verify
 source_citation: "RCEP Annex 3A Product-Specific Rules (HS 2022), Australian Border Force, https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf (read 2026-12-10); RCEP Agreement legal text, Chapter 3, Art. 3.4, 3.5, 3.7, NZ MFAT, https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf (read 2026-12-10)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3A (HS 2022) and whether a later transposition (HS 2028) or Joint Committee decision changed them; confirm each Party's entry into force (the parties list is the 15 signatories). The price is FOB."
