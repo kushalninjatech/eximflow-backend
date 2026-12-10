@@ -17,6 +17,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.core import clock
+from app.core.ai_credit_policy import CreditPolicy, effective_policy
 from app.core.ai_credits import CreditState, credit_state
 from app.core.ai_usage import Meter, format_period, period_bounds, period_of
 from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
@@ -30,6 +31,7 @@ from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.tenant import Tenant
 from app.repositories.ai_credit_ops import AICreditOpsRepository
+from app.repositories.ai_credit_policy import AICreditPolicyRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.billing import WorkspaceSubscriptionRepository
 from app.repositories.ops_workspaces import OpsWorkspaceRepository
@@ -42,6 +44,11 @@ from app.schemas.ops_workspaces import (
 )
 from app.schemas.platform_ops import Operator
 from app.services.ai_credit_ops_service import workspace_not_found
+from app.services.ai_credit_policy_service import (
+    load_defaults,
+    load_effective_policy,
+    override_of,
+)
 from app.services.platform_ops_service import PlatformOpsService
 from app.services.workspace_hold_service import InTxn, WorkspaceHoldService, current_hold
 
@@ -98,7 +105,8 @@ class OpsWorkspaceService:
                 include_deleted=include_deleted,
                 limit=min(limit, MAX_TENANTS),
             )
-        return [await self._summary(t) for t in tenants]
+            defaults = await load_defaults(s)  # once; each row adds only its own override
+        return [await self._summary(t, defaults) for t in tenants]
 
     async def detail(self, tenant_id: uuid.UUID) -> OpsWorkspaceDetail:
         async with system_session(self._sessions) as s:
@@ -158,7 +166,7 @@ class OpsWorkspaceService:
 
     # ------------------------------------------------------------ reads
 
-    async def _summary(self, tenant: Tenant) -> OpsWorkspaceRow:
+    async def _summary(self, tenant: Tenant, defaults: CreditPolicy) -> OpsWorkspaceRow:
         if tenant.status == TenantStatus.DELETED.value:
             return OpsWorkspaceRow(
                 **_row(
@@ -169,6 +177,9 @@ class OpsWorkspaceService:
             repo = OpsWorkspaceRepository(db)
             sub = await WorkspaceSubscriptionRepository(db).get_mine()
             account = await repo.credit_account()
+            policy = effective_policy(
+                defaults, override_of(await AICreditPolicyRepository(db).override())
+            )
             return OpsWorkspaceRow(
                 **_row(
                     tenant,
@@ -177,6 +188,7 @@ class OpsWorkspaceService:
                     state=credit_state(
                         account.balance if account else None,
                         account.cycle_credited if account else None,
+                        policy.low_ratio,
                     ),
                     balance=account.balance if account else None,
                 )
@@ -207,7 +219,10 @@ class OpsWorkspaceService:
             base["plan_code"] = sub.plan_code if sub is not None else None
             account = await repo.credit_account()
             if account is not None:
-                base["credit_state"] = credit_state(account.balance, account.cycle_credited)
+                low_ratio = (await load_effective_policy(db)).low_ratio
+                base["credit_state"] = credit_state(
+                    account.balance, account.cycle_credited, low_ratio
+                )
                 base["credits_balance"] = account.balance
                 extra["credits_cycle_started_at"] = account.cycle_started_at
                 extra["credits_cycle_credited"] = account.cycle_credited
