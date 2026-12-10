@@ -20,6 +20,7 @@ from decimal import Decimal
 from typing import Any, Final
 
 from app.core.access_policy import AccessPolicy
+from app.core.permissions import Permission
 from app.repositories.margin import MarginRepository
 from app.repositories.payments import PaymentRepositories
 from app.repositories.reports import ReportRepository
@@ -88,18 +89,41 @@ def _by_group(costs: ShipmentCostsRead, base: str) -> dict[str, dict[str, Decima
     return out
 
 
-def _driver(groups: dict[str, dict[str, Decimal]], fx: Decimal, variance: Decimal | None) -> str:
-    """The group whose actual differs most from its costed amount (`fx`: the realised exchange
-    difference); `none` when the variance is zero."""
-    if variance is None:
-        return "none"
-    diffs: dict[str, Decimal] = {"fx": abs(fx)}
-    for group, sides in groups.items():
-        diffs[group] = abs(sides.get("actual", ZERO) - sides.get("costed", ZERO))
-    best = max(DRIVER_ORDER, key=lambda g: (diffs.get(g, ZERO), -DRIVER_ORDER.index(g)))
-    if variance == 0 or diffs.get(best, ZERO) == 0:
-        return "none"
-    return best
+# Margin cost line -> the group a variance is attributed to (the lines the variance is made of;
+# bank charges and port charges fall in `other`).
+LINE_GROUP: Final[dict[str, str]] = {
+    "product_cost": "purchase",
+    "freight": "freight",
+    "customs_broker": "local",
+    "inland": "local",
+    "inspection": "local",
+    "insurance": "other",
+    "bank_charges": "other",
+    "other": "other",
+}
+
+
+def variance_and_driver(read: MarginRead) -> tuple[Decimal | None, str]:
+    """Costed cost less actual cost, plus the realised FX (a gain adds, a loss takes off), and the
+    group whose lines (or the FX) move it most. Null unless both sides have cost lines; `none` when
+    the variance is zero. The groups are built from the margin's own cost lines, so they add up to
+    the variance."""
+    costed, actual = _cost_sum(read, "costed"), _cost_sum(read, "actual")
+    if costed is None or actual is None:
+        return None, "none"
+    diffs: dict[str, Decimal] = {g: ZERO for g in DRIVER_ORDER}
+    for line in read.lines:
+        group = LINE_GROUP.get(line.key)
+        if group is not None:
+            diffs[group] += (line.costed or ZERO) - (line.actual or ZERO)
+    fx = next((x for x in read.lines if x.key == "fx"), None)
+    if fx is not None and fx.actual is not None:
+        diffs["fx"] = -fx.actual if fx.kind == "cost" else fx.actual
+    variance = sum(diffs.values(), ZERO)
+    best = max(DRIVER_ORDER, key=lambda g: (abs(diffs[g]), -DRIVER_ORDER.index(g)))
+    if variance == 0 or diffs[best] == 0:
+        return variance, "none"
+    return variance, best
 
 
 def _line(read: MarginRead, key: str, side: str) -> Decimal | None:
@@ -122,6 +146,8 @@ class MarginFreightFacts:
         self, reports: ReportRepository, tenant_id: uuid.UUID, policy: AccessPolicy, base: str
     ) -> None:
         self._base = base
+        # No field hiding here: see `margin`. `policy` is the caller's, kept for the signature.
+        policy = AccessPolicy(frozenset(Permission), frozenset())
         repos = PaymentRepositories.on(reports.db)
         costs_repo = ShipmentCostsRepository(reports.db)
         self._costs = _CachedCosts(tenant_id, costs_repo, policy)
@@ -139,30 +165,27 @@ class MarginFreightFacts:
         return None if value is None else round_money(value, self._base)
 
     async def margin(self, ids: Sequence[uuid.UUID]) -> list[FactRow]:
-        """One row per shipment the caller may see the margin of, in the order of
-        `MARGIN_FACT_COLUMNS` (sources.py)."""
+        """One row per shipment, in the order of `MARGIN_FACT_COLUMNS` (sources.py). The services
+        run without field hiding: each column of the report is shown only to a caller whose own
+        policy shows it (the report removes the others before they are selected, never
+        null-filled), so costs, revenue and margins each follow their own rule."""
         rows: list[FactRow] = []
         for sid in ids:
             read = await self._margin.shipment(sid)
-            if not read.amounts_visible:
-                continue
-            costs = await self._costs.get(sid)
             revenue = _line(read, "revenue", "actual")
             if revenue is None:
                 revenue = _line(read, "revenue", "costed")
-            costed, actual = _cost_sum(read, "costed"), _cost_sum(read, "actual")
-            variance = None if costed is None or actual is None else costed - actual
-            fx = _line(read, "fx", "actual") or ZERO
+            variance, driver = variance_and_driver(read)
             rows.append(
                 (
                     sid,
                     self._money(revenue),
-                    self._money(costed),
+                    self._money(_cost_sum(read, "costed")),
                     read.costed_margin_pct,
-                    self._money(actual),
+                    self._money(_cost_sum(read, "actual")),
                     read.actual_margin_pct,
                     self._money(variance),
-                    _driver(_by_group(costs, self._base), fx, variance),
+                    driver,
                 )
             )
         return rows

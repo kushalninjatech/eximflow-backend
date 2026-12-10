@@ -154,4 +154,6 @@ class FreightMode(StrEnum):
 # The margin and freight reports compute each shipment with the shipment-costs and margin
 # services (one definition of margin); a filtered set larger than this is refused (422).
 REPORT_MARGIN_MAX_SHIPMENTS: Final = 500
+# A request without an ETD filter gets the last this many days, up to today.
+MARGIN_FREIGHT_DEFAULT_DAYS: Final = 90
 # --- end #313

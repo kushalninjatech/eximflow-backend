@@ -1020,6 +1020,16 @@ def _facts(ctx: ReportSqlContext, key: str, columns: tuple[tuple[str, Any], ...]
     return select(*(cast(table.c[n], t).label(n) for n, t in columns)).subquery(name + "_t")
 
 
+def _default_etd(ctx: ReportSqlContext, etd: Any) -> list[ColumnElement[bool]]:
+    """The window a request without an ETD filter gets (set by the service as `default_etd`): the
+    shipments dated inside it, and those with no ETD yet (they belong to no window)."""
+    window = ctx.params.get("default_etd")
+    if not isinstance(window, DateRange):
+        return []
+    inside = [etd >= window.start, etd <= window.end] if window.start and window.end else []
+    return [or_(etd.is_(None), and_(*inside))] if inside else []
+
+
 def margin_report(ctx: ReportSqlContext) -> Source:
     s = Shipment
     cust = aliased(Party, name="cust")
@@ -1045,7 +1055,7 @@ def margin_report(ctx: ReportSqlContext) -> Source:
         .select_from(s)
         .join(cust, cust.id == s.customer_id)
         .outerjoin(mf, mf.c.shipment_id == s.id)
-        .where(*_live_shipment(s), *in_scope(ctx, s))
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
     )
 
 
@@ -1120,7 +1130,7 @@ def freight_report(ctx: ReportSqlContext) -> Source:
         .outerjoin(carrier, carrier.id == b.carrier_id)
         .outerjoin(fwd, fwd.id == forwarder_id)
         .outerjoin(ff, ff.c.shipment_id == s.id)
-        .where(*_live_shipment(s), *in_scope(ctx, s))
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
     )
 
 

@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import date, datetime, tzinfo
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, tzinfo
 from decimal import Decimal
 from typing import Any
 
@@ -28,6 +28,7 @@ from app.core.payment_constants import FxRateSource
 from app.core.permissions import Permission
 from app.core.record_constants import ExportFormat
 from app.core.report_constants import (
+    MARGIN_FREIGHT_DEFAULT_DAYS,
     REPORT_MARGIN_MAX_SHIPMENTS,
     REPORT_MAX_GROUPS,
     ColumnType,
@@ -239,6 +240,9 @@ class PreparedReport:
     rates: Mapping[str, ReportRate]
     zone: tzinfo
     workspace: str
+    # --- #313 filters the service applied because the request sent none (shown with the data)
+    applied: Mapping[str, object] = field(default_factory=dict)
+    # --- end #313
 
     @property
     def report(self) -> Report:
@@ -499,7 +503,13 @@ class ReportService:
             params=params,  # --- #299 sales report
         )
         # --- #313 margin and freight reports
+        applied: dict[str, object] = {}
         if request.report.key in MARGIN_FREIGHT_REPORTS:
+            if "etd" not in request.filters:
+                # The last 90 days up to today; an ETD filter of the request replaces it.
+                window = DateRange(today - timedelta(days=MARGIN_FREIGHT_DEFAULT_DAYS), today)
+                sql = replace(sql, params={**sql.params, "default_etd": window})
+                applied["etd"] = {"from": window.start.isoformat(), "to": today.isoformat()}  # type: ignore[union-attr]
             sql = await self._with_margin_freight(request, sql)
         # --- end #313
         return PreparedReport(
@@ -509,6 +519,7 @@ class ReportService:
             rates=rates,
             zone=tenant_zone(tenant),
             workspace=tenant.name if tenant is not None else "",
+            applied=applied,  # --- #313
         )
 
     # --- #313 margin and freight reports
@@ -662,7 +673,7 @@ class ReportService:
             time_zone=prep.sql.time_zone,
             generated_at=clock.now().astimezone(prep.zone),
             base_currency=prep.base_currency,
-            filters=request.filters_json(),
+            filters={**request.filters_json(), **prep.applied},
             group_by=request.group.key if request.group is not None else _dimension(prep),
             sort=str(request.sort),
             columns=[column_read(c, prep.base_currency) for c in prep.report.columns],

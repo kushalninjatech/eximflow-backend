@@ -9,19 +9,23 @@ two shipments of 600 and 400 KGM). Shipment 1 is invoiced 1800.00 and billed 200
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.constants import Role
+from app.db.session import tenant_session
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import invoice
 from tests.integration.payments.test_shipment_costs_api import (
     NOW,
@@ -32,6 +36,7 @@ from tests.integration.payments.test_shipment_costs_api import (
     to,
 )
 from tests.integration.payments.test_shipment_costs_api import ok as ok_json
+from tests.integration.platform_access.support import create_role, member_with_role
 from tests.integration.reports.support import (
     EXPORTS,
     counting,
@@ -266,3 +271,98 @@ async def test_ac6_export_isolation_queries(
         data = await report(client, h, KEY)
     assert len(data["rows"]) == 4
     assert (len(many) - len(few)) / 2 <= 40
+
+
+async def set_etd(ws: Workspace, shipment_id: str, day: str | None) -> None:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET etd = CAST(:d AS timestamptz) WHERE id = CAST(:id AS uuid)"),
+            {"d": None if day is None else f"{day}T06:00:00+00:00", "id": shipment_id},
+        )
+
+
+async def test_default_window_is_the_last_90_days_and_an_etd_filter_replaces_it(
+    client: httpx.AsyncClient,
+    usd: Workspace,
+    w: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = usd.headers()
+    # Today is 2026-12-10: shipment 1 is inside the window; shipment 2 and two more are older.
+    old = [await shipment(client, usd, w.m.customer) for _ in range(2)]
+    await set_etd(usd, w.s1, "2026-12-01")
+    for sid in (w.s2, *old):
+        await set_etd(usd, sid, "2026-03-01")
+    monkeypatch.setattr("app.services.report_service.REPORT_MARGIN_MAX_SHIPMENTS", 2)
+    # More shipments outside the window than the cap: the default view is still fine, and it
+    # shows the window it applied.
+    data = await report(client, h, KEY)
+    assert [r["values"]["shipment"] for r in data["rows"]] == [await ref_of(client, usd, w.s1)]
+    assert data["filters"]["etd"] == {"from": "2026-09-11", "to": "2026-12-10"}
+    # An ETD filter replaces the default: the three old ones are over the cap of 2 (422); with
+    # room for them the response shows that filter and not the default.
+    wide = {"etd": {"from": "2026-01-01", "to": "2026-04-01"}}
+    r = await client.get(f"{API}/reports/{KEY}", params={"filters": json.dumps(wide)}, headers=h)
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "report_too_large"
+    monkeypatch.setattr("app.services.report_service.REPORT_MARGIN_MAX_SHIPMENTS", 5)
+    older = await report(client, h, KEY, filters=wide)
+    assert len(older["rows"]) == 3
+    assert older["filters"]["etd"] == wide["etd"]
+    # A shipment with no ETD yet belongs to no window and stays in the default view.
+    await set_etd(usd, old[0], "2026-12-02")
+    await set_etd(usd, old[1], None)
+    refs = {r["values"]["shipment"] for r in (await report(client, h, KEY))["rows"]}
+    assert refs == {await ref_of(client, usd, x) for x in (w.s1, old[0], old[1])}
+
+
+async def test_each_column_follows_its_own_policy(
+    client: httpx.AsyncClient, usd: Workspace, w: World
+) -> None:
+    ref = await ref_of(client, usd, w.s1)
+    owner = by_ref(await report(client, usd.headers(), KEY))[ref]
+    base = ["tenant:read", "master:read", "trade:read", "finance:read"]
+    # May see costs, not margins: costs and revenue with the owner's figures; the margin columns
+    # and the filter on them are removed, not blanked.
+    no_margin = await create_role(
+        client,
+        usd,
+        {
+            "name": "Costs without margins",
+            "permissions": base,
+            "hidden_fields": [{"field_class": "margin"}],
+        },
+    )
+    blind = await member_with_role(client, usd, no_margin)
+    data = await report(client, blind, KEY)
+    keys = {c["key"] for c in data["columns"]}
+    kept = {"revenue_base", "costed_cost_base", "actual_cost_base", "variance_base"} | {
+        "variance_driver"
+    }
+    assert keys == {"shipment", "buyer", "etd"} | kept
+    seen = by_ref(data)[ref]
+    for column in kept:
+        assert seen[column] == owner[column], column
+    assert seen["variance_driver"] == "freight"
+    item = next(
+        x
+        for x in (await client.get(f"{API}/reports", headers=blind)).json()["items"]
+        if x["key"] == KEY
+    )
+    assert "below_costed" not in {f["key"] for f in item["filters"]}
+    # May see margins, not costs: the margins and revenue only.
+    no_costs = await create_role(
+        client,
+        usd,
+        {
+            "name": "Margins without costs",
+            "permissions": base,
+            "hidden_fields": [{"field_class": "cost"}],
+        },
+    )
+    data = await report(client, await member_with_role(client, usd, no_costs), KEY)
+    keys = {c["key"] for c in data["columns"]}
+    assert keys == {"shipment", "buyer", "etd", "revenue_base", "costed_margin", "actual_margin"}
+    seen = by_ref(data)[ref]
+    for column in ("actual_margin", "costed_margin", "revenue_base"):
+        assert seen[column] == owner[column], column

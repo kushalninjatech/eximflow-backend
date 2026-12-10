@@ -223,6 +223,18 @@ Key `margin`, one row per live shipment. The figures are the shipment-costs and 
   columns the margin policy (ADR 0145). A caller without them gets neither the columns nor the
   filter `below_costed` or the group `variance_driver`.
 - The `buyer` filter takes one party (the engine's party filters take one id).
+- Default window (both reports): a request without an ETD filter gets the last 90 days up to today
+  in the workspace's time zone, plus shipments with no ETD yet; the window is returned in the
+  response's `filters` (`etd`), and an ETD filter of the request replaces it. The 500-shipment limit
+  applies to what the window or filter keeps.
+- Each column follows its own policy: the services run without field hiding and the report
+  removes the columns a caller may not see before they are selected (never null-filled). A
+  caller who may see costs but not margins gets the cost, variance and revenue columns and no
+  margin column or `below_costed` filter, and the reverse.
+- `variance_base` = costed cost less actual cost, plus the realised FX (a gain adds, a loss takes
+  off); the groups of `variance_driver` are built from the same margin cost lines (bank charges and
+  port charges fall in `other`) and the FX, so they add up to it. An FX loss with equal costs makes
+  `fx` the driver.
 
 ## Freight (#313, RPT-13)
 
