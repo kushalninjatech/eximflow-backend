@@ -22,7 +22,7 @@ from app.clients.queue.base import TaskQueue
 from app.clients.queue.factory import get_task_queue
 from app.clients.storage.factory import get_storage
 from app.core import tenancy
-from app.core.ai_features import AIFeature, AIMode, FeatureReason
+from app.core.ai_features import PAUSE_REASONS, AIFeature, AIMode
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.extraction_constants import ExtractionStatus, ExtractionTrigger
@@ -134,13 +134,10 @@ async def run_extraction(ctx: TenantContext, run_id: uuid.UUID) -> ExtractionSta
     runner = build_runner(sessions)
     decision = await AIFeatureGate.on(sessions).decision(ctx, AIFeature.DOCUMENT_READING)
     if decision.mode is AIMode.OFF:
-        # Turned off (or paused by a used-up allowance, ADR 0214) after the run was queued:
-        # close it without a model call. In shadow (ADR 0212) the runner decides by the run.
-        reason = (
-            decision.reason.value
-            if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED
-            else AI_OFF_REASON
-        )
+        # Turned off (or paused by a used-up allowance, ADR 0214, or by AI credits, #709) after
+        # the run was queued: close it without a model call. In shadow (ADR 0212) the runner
+        # decides by the run.
+        reason = decision.reason.value if decision.reason in PAUSE_REASONS else AI_OFF_REASON
         await runner.skip(ctx, run_id, reason=reason)
         return ExtractionStatus.SKIPPED
     return await runner.run(ctx, run_id, mode=decision.mode)

@@ -59,6 +59,10 @@ class _Features:
         self.asked_at.append(at)
         return self.paused
 
+    async def credit_account(self) -> None:
+        """Not on AI credits (#709): nothing pauses on credits."""
+        return None
+
 
 @dataclass
 class _Repos:

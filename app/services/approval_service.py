@@ -504,7 +504,15 @@ class ApprovalService:
 
     async def _automatic_paused(self) -> bool:
         paused = await AIUsageRepository(self._r.session).paused_meters(clock.now())
-        return Meter.AUTONOMOUS_ACTIONS in paused
+        if Meter.AUTONOMOUS_ACTIONS in paused:
+            return True
+        # --- #709: AI credits at 0 in `pause` mode, or the runaway cap, treat the automatic-
+        # actions meter as paused (same route reason; no new one in V1).
+        from app.repositories.ai_feature import AIFeatureSettingRepository
+        from app.services.ai_feature_service import credit_pause
+
+        credits = await credit_pause(AIFeatureSettingRepository(self._r.session))
+        return credits.exhausted or credits.cap_reached
 
     async def _run_automatically(
         self,
