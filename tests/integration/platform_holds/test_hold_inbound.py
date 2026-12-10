@@ -24,7 +24,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.constants import ActorType, TaskQueueName, TimerStatus
 from app.core.integration_constants import WebhookEventStatus
-from app.core.order_constants import LeadField
+from app.core.order_constants import LEAD_DUPLICATE_WINDOW_DAYS, LeadField
 from app.core.platform_ops_constants import (
     HOLD_EXEMPT_TIMER_KINDS,
     ParkedInboundTimer,
@@ -520,3 +520,23 @@ async def test_unheld_workspace_unaffected(
     assert enquiry["lead_duplicates"] == 1
     assert await _lead_events(ws) == 1
     assert await _parked(ws) == []
+
+
+async def test_retried_lead_is_a_duplicate_after_a_long_hold(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The email + product window is measured from when the parked lead arrived, not from the
+    release: a lead retried during a hold longer than the 14-day window is still a duplicate."""
+    source = await _source(client, ws)
+    await _hold(ws)
+    for _ in range(2):
+        assert (await _post_lead(client, source)).json() == {"status": "accepted"}
+    later = clock.now() + timedelta(days=LEAD_DUPLICATE_WINDOW_DAYS + 1)
+    with clock.frozen_at(later):
+        await _release(ws)
+        report = await _dispatcher(ws, FakeTaskQueue()).fire_due(_ctx(ws), now=clock.now())
+    assert (report.fired, report.failed) == (2, 0)
+    (enquiry,) = await _lead_enquiries(ws)
+    assert enquiry["lead_duplicates"] == 1
+    assert enquiry["received_at"] < later - timedelta(days=LEAD_DUPLICATE_WINDOW_DAYS)
+    assert await _lead_events(ws) == 1

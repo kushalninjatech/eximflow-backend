@@ -49,7 +49,9 @@ release, the parked items are processed. Tracking polls stop for held workspaces
      (UTC ISO-8601). The body is at most 64 KB and lands in `requirements.lead` on release anyway.
      **No dedupe key** (a dedupe key would overwrite a pending timer's payload): a lead retried
      during the hold goes through live duplicate detection when it fires and counts as a
-     duplicate, just as it would live. The handler runs `accept_lead` in the timer's transaction
+     duplicate, just as it would live. The email + product window is measured from the lead's
+     `received_at`, not from the release, so a hold longer than the window doesn't turn a
+     retried lead into a second enquiry. The handler runs `accept_lead` in the timer's transaction
      (no network), so a crash rolls back the enquiry and the timer together. A source that is
      missing, archived or disabled by then drops the lead (`parked_lead_dropped`, timer fired).
 4. **Tracking polls stop.** `due_tracking_poll_tenants` (migration 0792, mirroring 0707) and
@@ -84,6 +86,10 @@ The HTTP contract is unchanged: no new route, field, status or error code.
 - An item already queued to `ingest` (or `INTAKE_TASK`) when a hold lands is not recalled.
 - Tracking push webhooks (`/webhooks/tracking/{provider}`) still record events for a held
   workspace; a separate ticket if the owner wants them parked.
+- The parked message's ingest enqueue runs after commit, and `run_after_commit` is best effort
+  (ADR 0028): if the enqueue fails once the timer has committed as `fired`, the message is not
+  ingested. Its raw event stays in the workspace's object storage (`event_key` in the fired
+  timer's payload), so it can be recovered by hand.
 - A future Meta Cloud WhatsApp webhook (ADR 0217) must park the same way (`park_message`).
 
 ## Consequences

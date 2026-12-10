@@ -322,10 +322,15 @@ class LeadEnquiries:
         return await self._sources.lead_keys(since=since)
 
     async def duplicate_of(
-        self, source: SourceRef | None, values: Mapping[LeadField, str]
+        self,
+        source: SourceRef | None,
+        values: Mapping[LeadField, str],
+        *,
+        received_at: datetime | None = None,
     ) -> Requirement | None:
         """The enquiry this lead repeats, locked; the lead's keys are locked first so two
-        deliveries of one lead can't both create."""
+        deliveries of one lead can't both create. The email + product window is measured from
+        when the lead arrived (`received_at`, a lead parked during a hold, #730), else now."""
         ref = values.get(LeadField.SOURCE_REF)
         email = values.get(LeadField.EMAIL)
         product = lead_text_key(values.get(LeadField.PRODUCT))
@@ -341,7 +346,7 @@ class LeadEnquiries:
             if found is not None:
                 return found
         if email and product:
-            since = clock.now() - timedelta(days=LEAD_DUPLICATE_WINDOW_DAYS)
+            since = (received_at or clock.now()) - timedelta(days=LEAD_DUPLICATE_WINDOW_DAYS)
             return await self._sources.enquiry_by_email_product(email, product, since=since)
         return None
 
@@ -416,7 +421,7 @@ async def accept_lead(
     while the workspace was on hold (#730, `received_at` = when it really arrived)."""
     enquiries = await LeadEnquiries.on(ctx, db)
     ref = SourceRef(source.id, source.name, source.kind, source.default_owner_id)
-    existing = await enquiries.duplicate_of(ref, values)
+    existing = await enquiries.duplicate_of(ref, values, received_at=received_at)
     if existing is not None:
         await enquiries.count_duplicate(existing, ref, via="intake")
         log.info("lead_duplicate", lead_source_id=str(source.id))
