@@ -22,6 +22,7 @@ from tests.integration.tally.support import (
     ctx,
     execute,
     lease,
+    new_key,
     ready,
     reconcile,
     register,
@@ -179,31 +180,32 @@ async def test_parked_result_dropped_when_stale(client: httpx.AsyncClient, ws: W
         "leased"
     )
 
-    # The job was completed with another result before the parked one fires.
-    token2, job2 = await _leased(client, ws)
-    await customer(client, ws)
-    assert token2 == token or token2
-    [item2] = job2["items"] if job2["id"] != job["id"] else [item]
+
+async def test_parked_result_dropped_when_job_completed_otherwise(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token, job = await _leased(client, ws)
+    [item] = job["items"]
     await _hold(ws)
-    await _post(client, token2, job2["id"], [created(item2["id"])])
+    await _post(client, token, job["id"], [created(item["id"])])
     await execute(
         ws,
         "UPDATE tally_jobs SET status = 'completed', result_digest = 'other', "
         "result_summary = '{}'::jsonb WHERE id = :id",
-        id=job2["id"],
+        id=job["id"],
     )
     await _release(ws)
     await _fire(ws)
-    assert await scalar(ws, PENDING) == 0
+    assert await scalar(ws, PARKED + " AND status = 'fired'") == 1
     assert await scalar(
-        ws, "SELECT status FROM tally_sync_items WHERE id = :id", id=item2["id"]
+        ws, "SELECT status FROM tally_sync_items WHERE id = :id", id=item["id"]
     ) == ("leased")
 
 
 async def test_held_bridge_auth_errors_unchanged(client: httpx.AsyncClient, ws: Workspace) -> None:
     token, job = await _leased(client, ws)
     [item] = job["items"]
-    other = await ready(client, ws)  # a second key
+    other = str((await new_key(client, ws, "Second PC"))["token"])
     await register(client, other, machine="OTHER-PC")
     await _hold(ws)
     for headers in ({}, bridge("eftb_nope_nope")):
@@ -212,7 +214,7 @@ async def test_held_bridge_auth_errors_unchanged(client: httpx.AsyncClient, ws: 
         assert "hold" not in r.text and "suspend" not in r.text.lower()
     r = await _post(client, other, job["id"], [created(item["id"])])
     assert r.status_code == 404
-    assert r.json()["details"]["code"] == "job_not_found" or "job" in r.text
+    assert r.json()["details"]["code"] == "job_not_found"
     assert await scalar(ws, PARKED) == 0
     assert (await client.get(f"{BRIDGE}/jobs", headers=bridge(token))).status_code == 200
 
