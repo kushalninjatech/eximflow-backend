@@ -848,3 +848,9 @@ from app.models.ops_insights import OpsWorkspaceStat  # noqa: E402
 
 __all__ += ["OpsWorkspaceStat"]
 # --- end #708
+
+# --- #300 courier dispatches
+from app.models.courier_dispatch import CourierDispatch  # noqa: E402
+
+__all__ += ["CourierDispatch"]
+# --- end #300
