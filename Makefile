@@ -45,17 +45,23 @@ openapi:  ## the contract the frontend and app repos generate types from (ADR 00
 openapi-public:  ## the public API subset (x-public) customers' integrations use (ADR 0146)
 	uv run python scripts/export_public_openapi.py openapi.public.json
 
-api-coverage:  ## refresh docs/product/API_PLAN.md statuses and totals from the live OpenAPI (ADR 0081)
+api-coverage:  ## refresh docs/product/API_PLAN.md row statuses from the live OpenAPI (ADR 0081); totals: scripts/api_coverage.py --totals
 	uv run python scripts/api_coverage.py
 
 api-coverage-check:  ## fail if the API plan says `main`/`change` for a route that doesn't exist (CI)
 	uv run python scripts/api_coverage.py --check
 
-verify-report:  ## regenerate docs/reference/VERIFY.md: every note and pack datum still to verify (ADR 0127)
+verify-report:  ## write docs/reference/VERIFY.md, git-ignored (CI artifact `verify-report` on dev): every note and pack datum still to verify (ADR 0127)
 	uv run python scripts/verify_report.py
 
-verify-report-check:  ## fail if a note or datum to verify has no register entry, or VERIFY.md is stale
+verify-report-check:  ## fail if a note or datum to verify has no register entry, or an entry or anchor is stale
 	uv run python scripts/verify_report.py --check
+
+heads-check:  ## exit 1 unless alembic/versions has exactly one head (#797)
+	uv run python scripts/ci/alembic_heads.py --check
+
+heads-fix:  ## re-chain this branch's new migration onto BASE's head (default origin/dev)
+	uv run python scripts/ci/alembic_heads.py --fix --base $${BASE:-origin/dev}
 
 migrate-check:  ## upgrade 0001->head->base->head on an empty DB + `alembic check` (testcontainers)
 	EXIMFLOW_REQUIRE_DOCKER=1 uv run pytest -q tests/integration/test_migrations.py
@@ -92,4 +98,4 @@ bridge-test:  ## the Tally bridge package: ruff + mypy --strict + pytest (fast, 
 
 check: lint typecheck boundaries test bridge-test  ## the gate: run before every commit
 
-.PHONY: up migrate run worker beat lint fmt typecheck boundaries test bridge-test evals-nightly openapi openapi-public api-coverage api-coverage-check verify-report verify-report-check check image up-app audit secrets migrate-check restore-drill loadtest
+.PHONY: up migrate run worker beat lint fmt typecheck boundaries test bridge-test evals-nightly openapi openapi-public api-coverage api-coverage-check verify-report verify-report-check heads-check heads-fix check image up-app audit secrets migrate-check restore-drill loadtest

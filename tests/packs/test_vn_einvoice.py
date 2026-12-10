@@ -98,7 +98,6 @@ def test_ac3_no_reference_asked() -> None:
 def test_ac4_register_clean() -> None:
     register, result, rendered = vr.build()
     assert result.ok, vr.explain(result)
-    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == rendered
     assert REGISTER_ID not in {i.id for i in register.items}
     assert REGISTER_ID not in rendered
     assert REGISTER_ID not in result.marked_in
