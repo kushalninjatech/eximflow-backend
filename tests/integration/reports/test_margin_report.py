@@ -180,7 +180,8 @@ async def test_ac5_groups(client: httpx.AsyncClient, usd: Workspace, w: World) -
     h = usd.headers()
     plain = await report(client, h, KEY)
     revenue = total(plain["totals"], "revenue_base")
-    assert revenue == [("USD", "1800.00")]
+    # The invoiced shipment 1800.00, the other its costed revenue (400 kg at 3.00).
+    assert revenue == [("USD", "3000.00")]
     by_driver = await report(client, h, KEY, group_by="variance_driver")
     blocks = {g["key"]: g for g in by_driver["groups"]}
     assert {k: g["count"] for k, g in blocks.items()} == {"freight": 1, "none": 1}
@@ -231,7 +232,7 @@ async def test_ac6_export_isolation_queries(
 ) -> None:
     h = usd.headers()
     # Exports to XLSX: the same columns and rows.
-    job = ok(
+    job = await ok(
         await client.post(
             EXPORTS,
             json={"report": KEY, "format": "xlsx", "filters": {"below_costed": True}},
@@ -240,7 +241,7 @@ async def test_ac6_export_isolation_queries(
         202,
     )
     assert await run_export(usd, storage, job["id"]) == "ready"
-    got = ok(await client.get(f"{EXPORTS}/{job['id']}", headers=h))
+    got = await ok(await client.get(f"{EXPORTS}/{job['id']}", headers=h))
     assert got["status"] == "ready"
     assert got["row_count"] == 1
     from io import BytesIO

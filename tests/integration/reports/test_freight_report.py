@@ -286,7 +286,7 @@ async def test_ac6_export_isolation_queries(
     queue: FakeTaskQueue,
 ) -> None:
     h = usd.headers()
-    job = ok(
+    job = await ok(
         await client.post(
             EXPORTS,
             json={"report": KEY, "format": "xlsx", "filters": {"mode": ["sea_fcl"]}},
@@ -295,7 +295,7 @@ async def test_ac6_export_isolation_queries(
         202,
     )
     assert await run_export(usd, storage, job["id"]) == "ready"
-    got = ok(await client.get(f"{EXPORTS}/{job['id']}", headers=h))
+    got = await ok(await client.get(f"{EXPORTS}/{job['id']}", headers=h))
     assert got["row_count"] == 2
     sheet = load_workbook(BytesIO(await export_file(usd, storage, job["id"], ".xlsx"))).worksheets[
         0

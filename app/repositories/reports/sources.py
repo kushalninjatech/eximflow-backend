@@ -1015,7 +1015,9 @@ def _facts(ctx: ReportSqlContext, key: str, columns: tuple[tuple[str, Any], ...]
     rows = ctx.params.get(key)
     if not rows:
         return select(*(cast(null(), t).label(n) for n, t in columns)).where(false()).subquery(name)
-    return values(*(column(n, t) for n, t in columns), name=name).data(list(rows))  # type: ignore[call-overload]
+    table = values(*(column(n, t) for n, t in columns), name=name).data(list(rows))  # type: ignore[call-overload]
+    # A column that is NULL on every row has no type in VALUES: cast each back to its own.
+    return select(*(cast(table.c[n], t).label(n) for n, t in columns)).subquery(name + "_t")
 
 
 def margin_report(ctx: ReportSqlContext) -> Source:
