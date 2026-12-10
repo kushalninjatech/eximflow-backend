@@ -36,7 +36,6 @@ from tests.integration.alerts.test_alerts_api import (
     TODAY,
     _ctx,
     _in,
-    _limited_admin,
     _lut,
     _rows,
     days,
@@ -290,7 +289,17 @@ async def test_ac2_same_records_as_the_feed(client: httpx.AsyncClient, ws: Works
     }
     paid = await _passed_invoice(client, ws)
     async with tenant_session(_ctx(ws), ws.sessions) as s:
-        await s.execute(update(Invoice).where(Invoice.id == uuid.UUID(paid)).values(status="paid"))
+        await s.execute(
+            update(Invoice)
+            .where(Invoice.id == uuid.UUID(paid))
+            .values(
+                status="paid",
+                settled_amount=Invoice.total_amount
+                + Invoice.debited_amount
+                - Invoice.credited_amount,
+                outstanding_amount=0,
+            )
+        )
     absent.add(paid)
     await fx_rate(client, ws, "USD", "INR", "84", days(-2).isoformat())
 
@@ -529,6 +538,25 @@ async def test_ac6_dashboard_block(client: httpx.AsyncClient, ws: Workspace) -> 
 # ---------------------------------------------------------------- AC7
 
 
+async def _limited(
+    client: httpx.AsyncClient, ws: Workspace, entity_id: str, role: Role
+) -> dict[str, str]:
+    """A member of `role` limited to one legal entity (as `_limited_admin`)."""
+    headers = await ws.add_member(role)
+    me = ok(await client.get(f"{API}/me", headers=headers))
+    rows: Any = ok(await client.get(f"{API}/workspace/members", headers=ws.headers()))
+    member = next(m for m in rows if m["user_id"] == me["user_id"])
+    limited = ok(
+        await client.put(
+            f"{API}/workspace/members/{member['membership_id']}/entities",
+            json={"entity_ids": [entity_id]},
+            headers=ws.headers(),
+        )
+    )
+    assert limited["restricted"] is True
+    return headers
+
+
 async def test_ac7_permissions_tenant_and_entity_scope(
     client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
 ) -> None:
@@ -582,7 +610,7 @@ async def test_ac7_permissions_tenant_and_entity_scope(
 
     # A member limited to entity A: A's claims, invoices and LCs; no scrips, no forwards; no
     # recovered figure (the history is workspace-wide).
-    member_a = await _limited_admin(client, ws, a)
+    member_a = await _limited(client, ws, a, Role.FINANCE)
     mine = await get(client, member_a)
     seen = {i["subject"]["id"] for i in mine["items"]}
     assert subjects["a"] <= seen
