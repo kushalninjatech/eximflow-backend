@@ -80,7 +80,10 @@ class CustomsLinkService:
     async def refresh(self, declaration_id: uuid.UUID, shipment_id: uuid.UUID) -> dict[str, int]:
         """Bring every money record that names the declaration up to date. Returns how many
         claims, realisation records and IRM mappings changed."""
-        claims = await self._incentives.refresh_declaration(declaration_id, shipment_id)
+        # #703: a filed declaration that declares a programme opens the shipment's missing claim.
+        opened = await self._incentives.open_from_declaration(declaration_id, shipment_id)
+        refreshed = await self._incentives.refresh_declaration(declaration_id, shipment_id)
+        claims = [*opened, *(c for c in refreshed if c not in opened)]
         bill = await self._bills.get(declaration_id)
         records = mappings = 0
         if bill is not None:  # cancelled or withdrawn: what was copied stays as recorded

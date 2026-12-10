@@ -52,6 +52,10 @@ class FakeRepo:
         """Not on AI credits (#709): nothing pauses on credits."""
         return None
 
+    async def platform_off(self) -> frozenset[str]:
+        """No EximFlow override (#716)."""
+        return frozenset()
+
     async def list(self, *, limit: int = 50, offset: int = 0) -> list[AIFeatureSetting]:
         return list(self.rows.values())
 
