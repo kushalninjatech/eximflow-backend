@@ -35,6 +35,7 @@ from app.repositories.quality import PartyRef, PurchasePrice, QualityRepositorie
 from app.schemas.quality import SupplierCreate, SupplierPage, SupplierRead, SupplierUpdate
 from app.services.product_catalog_service import converter_for, unit_facts
 from app.services.product_records import ProductRecords
+from app.services.product_units import with_custom_units
 from app.services.record_support import ensure_can_see_archived, jsonable
 from app.services.subject_access import ensure_not_archived
 
@@ -307,7 +308,9 @@ class ProductSupplierService:
         converter = converter_for(
             product,
             await self._units.for_product(product.id),
-            unit_facts(await self._reference.units()),
+            with_custom_units(
+                unit_facts(await self._reference.units()), await self._reference.custom_units()
+            ),
         )
         for unit in wanted:
             if converter.factor(unit) is None:

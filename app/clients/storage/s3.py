@@ -71,6 +71,17 @@ class S3Storage:
         )
         return await asyncio.to_thread(resp["Body"].read)
 
+    async def size(self, ctx: TenantContext, key: str) -> int | None:
+        try:
+            resp = await asyncio.to_thread(
+                self._client.head_object, Bucket=self._bucket, Key=tenant_key(ctx, key)
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                return None
+            raise
+        return int(resp["ContentLength"])
+
     async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
         root = tenant_root(ctx)
         if prefix:

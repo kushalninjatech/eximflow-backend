@@ -151,9 +151,11 @@ async def test_ac1_utilise_part_against_a_receipt(client: httpx.AsyncClient, ws:
             "ref": c["ref"],
             "amount": "40000.0000",
             "rate": "83.900000",
+            "quote": c["quote"],
             "gain_loss": "14000.0000",
         }
     ]
+    assert c["quote"] == "INR"
     other = await payment(client, ws, "10")
     plain = ok(await client.get(f"{PAYMENTS}/{other['id']}", headers=ws.headers()))
     assert plain["forward_utilisations"] == []
