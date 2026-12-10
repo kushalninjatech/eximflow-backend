@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -19,6 +20,7 @@ from app.models.ai_feature import AIFeatureSetting
 from app.repositories.ai_credits import AICreditRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.base import BaseRepository
+from app.repositories.ops_ai_override import OpsAIOverrideRepository, off_of
 
 
 class AIFeatureSettingRepository(BaseRepository[AIFeatureSetting]):
@@ -54,6 +56,12 @@ class AIFeatureSettingRepository(BaseRepository[AIFeatureSetting]):
     async def cycle_credit_usage(self, since: datetime) -> Decimal:
         """This cycle's AI credit usage, charged plus unfunded (#709's runaway cap)."""
         return await AICreditRepository(self.db).cycle_usage(since)
+
+    async def platform_off(self) -> frozenset[str] | Literal["all"]:
+        """What EximFlow turned off for this workspace from `/ops/v1` (#716, ADR 0706): `"all"`,
+        the feature keys, or nothing. Reads the row of the session's tenant (`app.tenant_id`);
+        one primary-key read, no lock."""
+        return off_of(await OpsAIOverrideRepository(self.db).current())
 
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         stmt = select(AIFeatureSetting).where(AIFeatureSetting.feature == key)

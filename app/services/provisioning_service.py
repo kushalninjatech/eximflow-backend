@@ -13,14 +13,17 @@ from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.membership import Membership
 from app.models.tenant import Tenant
-from app.repositories.activity import AuditRepository
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
+from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.usage_limits import UsageLimitRepository
 from app.schemas.auth import TenantProvision
 from app.services.numbering_service import NumberingService
 from app.services.screening_service import ScreeningService
+from app.services.usage_limit_gate import check_seat_for_join
 
 
 class ProvisioningService:
@@ -145,6 +148,16 @@ class ProvisioningService:
         async with tenant_session(ctx, self._sessions) as s:
             memberships = MembershipRepository(s)
             existing = await memberships.get_by_user(user_id)
+            if existing is None or existing.status != MembershipStatus.ACTIVE.value:
+                # Seat limit (#809): staff provisioning is exempt in `pause` mode (ADR 0763).
+                await check_seat_for_join(
+                    ctx,
+                    memberships=memberships,
+                    invitations=InvitationRepository(s),
+                    limits=UsageLimitRepository(s),
+                    events=EventRepository(s),
+                    exempt=True,
+                )
             if existing is None:
                 await memberships.add(
                     Membership(tenant_id=tenant_id, user_id=user_id, role=role.value)

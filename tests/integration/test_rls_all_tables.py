@@ -34,6 +34,7 @@ GLOBAL_TABLES = {
     # --- end #168
     "ops_workspace_stats",  # --- #708 platform insights: daily aggregates per workspace (ADR 0703)
     "platform_settings",  # --- #741 credit policy: platform-wide settings from /ops (ADR 0760)
+    "ops_workspace_ai_overrides",  # --- #716 platform AI override, one row per workspace (ADR 0706)
 }
 REFERENCE_PREFIXES = (
     "countries",

@@ -900,6 +900,12 @@ from app.models.report_schedule import ReportSchedule, ReportScheduleRun  # noqa
 __all__ += ["ReportSchedule", "ReportScheduleRun"]
 # --- end #264
 
+# --- #716 platform AI override
+from app.models.ops_ai_override import OpsWorkspaceAIOverride  # noqa: E402
+
+__all__ += ["OpsWorkspaceAIOverride"]
+# --- end #716
+
 
 # --- #179 AI twins base: AI suggestions
 from app.models.ai_suggestion import AISuggestion  # noqa: E402

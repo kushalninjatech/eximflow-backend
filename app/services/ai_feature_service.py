@@ -25,6 +25,7 @@ from app.core.ai_features import (
     DeploymentSwitches,
     FeatureDecision,
     FeatureReason,
+    PlatformOff,
     decide,
     disabled_error,
     master_decision,
@@ -96,6 +97,7 @@ async def feature_decision(
     workspace, modes = await repo.state()
     paused = await repo.paused_features(clock.now())
     credits = await credit_pause(repo)
+    platform_off = await repo.platform_off()
     return decide(
         feature,
         switches,
@@ -104,6 +106,7 @@ async def feature_decision(
         paused=paused,
         credits_exhausted=credits.exhausted,
         credits_cap_reached=credits.cap_reached,
+        platform_off=platform_off,
     )
 
 
@@ -162,6 +165,7 @@ class AIFeatureService:
         self._cache: tuple[dict[str, bool], dict[str, AIMode]] | None = None
         self._paused: frozenset[str] | None = None
         self._credits: CreditPause | None = None
+        self._platform: PlatformOff | None = None
 
     async def _state(self) -> tuple[Mapping[str, bool], Mapping[str, AIMode]]:
         if self._cache is None:
@@ -180,6 +184,12 @@ class AIFeatureService:
             self._credits = await credit_pause(self._repo)
         return self._credits
 
+    async def _platform_off(self) -> PlatformOff:
+        """What EximFlow turned off for the workspace (#716), read once per service instance."""
+        if self._platform is None:
+            self._platform = await self._repo.platform_off()
+        return self._platform
+
     async def decision(self, feature: AIFeature) -> FeatureDecision:
         if not self._deployment.allows(feature):
             return decide(feature, self._deployment, {})
@@ -193,6 +203,7 @@ class AIFeatureService:
             paused=await self._paused_features(),
             credits_exhausted=credits.exhausted,
             credits_cap_reached=credits.cap_reached,
+            platform_off=await self._platform_off(),
         )
 
     async def enabled(self, feature: AIFeature) -> bool:
@@ -211,7 +222,8 @@ class AIFeatureService:
         rows = {r.feature: r for r in await self._repo.list(limit=len(SETTING_KEYS))}
         switches = {k: r.enabled for k, r in rows.items()}
         modes = {k: AIMode(r.mode) for k, r in rows.items() if r.mode is not None}
-        master = master_decision(self._deployment, switches, modes)
+        platform_off = await self._platform_off() if self._deployment.ai_enabled else frozenset()
+        master = master_decision(self._deployment, switches, modes, platform_off=platform_off)
         workspace_master = _stored_mode(rows.get(MASTER_KEY))
         paused = await self._paused_features() if self._deployment.ai_enabled else frozenset()
         credits = await self._credit_pause() if self._deployment.ai_enabled else NO_CREDIT_PAUSE
@@ -225,6 +237,7 @@ class AIFeatureService:
                 paused=paused,
                 credits_exhausted=credits.exhausted,
                 credits_cap_reached=credits.cap_reached,
+                platform_off=platform_off,
             )
             row = rows.get(feature.value)
             features.append(
@@ -248,7 +261,11 @@ class AIFeatureService:
                     updated_by=row.updated_by if row else None,
                 )
             )
-        mode = master_mode(self._deployment, switches, modes)
+        mode = (
+            AIMode.OFF
+            if master is FeatureReason.PLATFORM_OVERRIDE
+            else master_mode(self._deployment, switches, modes)
+        )
         return AIFeaturesRead(
             enabled=master is FeatureReason.ON,
             mode=mode,
@@ -349,6 +366,7 @@ class AIFeatureService:
         self._cache = None
         self._paused = None
         self._credits = None
+        self._platform = None
         await self._repo.refresh(row)
         return await self.overview()
 
@@ -381,6 +399,7 @@ class AIFeatureGate:
             workspace, modes = await repo.state()
             paused = await repo.paused_features(clock.now())
             credits = await credit_pause(repo)
+            platform_off = await repo.platform_off()
         return decide(
             feature,
             switches,
@@ -389,6 +408,7 @@ class AIFeatureGate:
             paused=paused,
             credits_exhausted=credits.exhausted,
             credits_cap_reached=credits.cap_reached,
+            platform_off=platform_off,
         )
 
     async def enabled(self, ctx: TenantContext, feature: AIFeature) -> bool:
