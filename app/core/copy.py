@@ -9740,3 +9740,8 @@ EARLY_ACCESS: Final[dict[str, str]] = {
     "audit_subscription_started": "Plan started: {plan}",
 }
 # --- end #707
+# --- #747 tally bridge holds
+TIMER_KIND_LABELS.update(
+    {"tally.parked_result": "applying a Tally result held while the workspace was on hold"}
+)
+# --- end #747

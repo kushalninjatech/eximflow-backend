@@ -24,18 +24,23 @@ from app.core.exceptions import (
     UnprocessableError,
 )
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import PlatformHold
 from app.core.tally_constants import (
     BridgeKeyStatus,
     ItemOutcome,
     JobStatus,
     SyncKind,
     SyncStatus,
+    TallyTimer,
 )
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.tally import TallyBridge, TallyJob, TallySyncItem
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.identity import TenantRepository
+from app.repositories.reliability import TimerRepository
 from app.repositories.tally import TallyBridgeKeyRepository, TallyRepositories
+from app.repositories.tally_parking import ParkedResultRepository
 from app.schemas.tally import (
     BridgeItem,
     BridgeRegister,
@@ -49,6 +54,7 @@ from app.schemas.tally import (
 from app.services.tally.engine import ResolvedError, TallySyncEngine, WaitForError
 from app.services.tally.outcomes import lease_expired
 from app.services.tally.vouchers import BuildProblemError
+from app.services.workspace_hold_service import current_hold
 
 log = get_logger("tally.bridge")
 
@@ -58,6 +64,10 @@ JOB_SUBJECT = "tally_job"
 MASTERS_STALE = timedelta(hours=24)
 # Candidates looked at per lease, per item leased (some wait for others or need a mapping).
 CANDIDATE_FACTOR = 4
+# A held workspace's bridge is told to come back late (ADR 0761); after release it asks again soon
+# while parked results are still waiting for their timer.
+HELD_POLL_S = 300
+PARKED_WAIT_POLL_S = 10
 
 
 @dataclass(frozen=True)
@@ -66,6 +76,8 @@ class BridgeIdentity:
     key_row_id: uuid.UUID
     key_id: str
     bridge_id: uuid.UUID | None
+    # tenants.platform_hold at authentication (ADR 0704, 0761).
+    hold: PlatformHold | None = None
 
     def context(self, request_id: str | None = None) -> TenantContext:
         return TenantContext(
@@ -108,7 +120,9 @@ class BridgeAuthenticator:
             if not usable or key is None:
                 raise UnauthorizedError(copy.TALLY["key_unauthorized"])
             await keys.touch(key, now=now, ip=ip)
-            return BridgeIdentity(tenant_id, key.id, key.key_id, key.bridge_id)
+            tenant = await TenantRepository(s).get(tenant_id)
+            hold = current_hold(tenant) if tenant is not None else None
+            return BridgeIdentity(tenant_id, key.id, key.key_id, key.bridge_id, hold=hold)
 
 
 def result_digest(result: JobResult) -> str:
@@ -248,6 +262,11 @@ class TallyBridgeService:
         """Work for the bridge. While sync is off only name exports are handed out, so the
         mapping screen can offer Tally's ledgers before anything is posted."""
         bridge = await self._bridge()
+        if self._id.hold is not None:
+            return LeaseResponse(jobs=[], poll_after_s=HELD_POLL_S)
+        # A result parked while held may not be applied yet: leasing now could post it twice.
+        if await ParkedResultRepository(self._r.jobs.db).any_pending():
+            return LeaseResponse(jobs=[], poll_after_s=PARKED_WAIT_POLL_S)
         mapping = await self._engine.mapping()
         settings = await self._r.settings.current()
         company = settings.company_name if settings and settings.company_name else None
@@ -323,6 +342,40 @@ class TallyBridgeService:
 
     # ============================================================ results
 
+    async def _park(self, job: TallyJob, result: JobResult, digest: str) -> JobResultRead:
+        """Hold the result until the workspace is released (ADR 0761): a timer due now, which the
+        scheduler's claim skips while the hold lasts. Nothing else is written."""
+        dedupe_key = f"{TallyTimer.PARKED_RESULT.value}:{job.id}"
+        db = self._r.jobs.db
+        existing = await ParkedResultRepository(db).pending_for_job(job.id)
+        if existing is not None:
+            if existing.payload.get("digest") != digest:
+                raise ConflictError(
+                    copy.TALLY["job_already_reported"], details={"code": "job_already_reported"}
+                )
+        else:
+            await TimerRepository(db).schedule(
+                tenant_id=self._ctx.tenant_id,
+                kind=TallyTimer.PARKED_RESULT.value,
+                subject_type=JOB_SUBJECT,
+                subject_id=job.id,
+                due_at=clock.now(),
+                payload={
+                    "key_row_id": str(self._id.key_row_id),
+                    "key_id": self._id.key_id,
+                    "bridge_id": str(self._id.bridge_id),
+                    "digest": digest,
+                    "result": result.model_dump(mode="json"),
+                },
+                dedupe_key=dedupe_key,
+            )
+        return JobResultRead(
+            job_id=job.id,
+            items=[ItemStatus(id=r.id, status=SyncStatus.LEASED) for r in result.items],
+            released=[],
+            parked=True,
+        )
+
     async def report(self, job_id: uuid.UUID, result: JobResult) -> JobResultRead:
         job = await self._r.jobs.get_one(job_id, lock=True)
         if job is None or job.bridge_id != self._id.bridge_id:
@@ -334,6 +387,8 @@ class TallyBridgeService:
             raise ConflictError(
                 copy.TALLY["job_already_reported"], details={"code": "job_already_reported"}
             )
+        if self._id.hold is not None:
+            return await self._park(job, result, digest)
         items = {i.id: i for i in await self._r.items.for_job(job.id, lock=True)}
         for r in result.items:
             item = items.get(r.id)
