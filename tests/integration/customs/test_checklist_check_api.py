@@ -356,6 +356,17 @@ async def test_decide_not_decidable(client: httpx.AsyncClient, ws: Workspace) ->
     assert code(late) == "checklist_decided"
 
 
+async def test_decide_on_superseded_version_409(client: httpx.AsyncClient, ws: Workspace) -> None:
+    case = await shipment_case(client, ws)
+    qty = by_key(await compare(client, ws, case.sid))[("line.quantity", "line:1")]
+    await checklist_version(client, ws, case.sid, header={}, row={})  # v2 supersedes v1
+    r = await decide(client, ws, case.sid, qty, "dismissed")
+    assert r.status_code == 409
+    assert code(r) == "checklist_decided"
+    assert r.json()["details"]["status"] == "superseded"
+    assert await events(ws, case.sid, "customs_checklist.finding_decided") == 0
+
+
 async def test_decide_needs_if_match(client: httpx.AsyncClient, ws: Workspace) -> None:
     case = await shipment_case(client, ws)
     qty = by_key(await compare(client, ws, case.sid))[("line.quantity", "line:1")]

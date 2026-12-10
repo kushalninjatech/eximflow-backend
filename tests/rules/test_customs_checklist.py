@@ -20,6 +20,7 @@ from app.rules.customs_checklist import (
     pair_lines,
     round_statuses,
     rules_for,
+    unit_code,
 )
 
 IN_RULES = rules_for("IN")
@@ -271,3 +272,16 @@ def test_round_statuses() -> None:
         ("goods.hs_code", None): None,
     }
     assert set(round_statuses({}, current).values()) == {None}
+
+
+def test_single_letter_units_stay_as_written() -> None:
+    # "M" can mean thousand as well as metre; "T" is ambiguous too: never mapped.
+    assert unit_code("M") == "M"
+    assert unit_code("T") == "T"
+    assert unit_code("MTR") == "MTR"
+    assert unit_code("mts") == "TNE"
+    found = _lines(
+        [ck_line(0, "52081100", "Cotton fabric", "1000", unit="M")],
+        [our_line(1, "52081100", "Cotton fabric", "1000", unit="MTR")],
+    )
+    assert found[("line.quantity", "line:1")].result == "blocking"

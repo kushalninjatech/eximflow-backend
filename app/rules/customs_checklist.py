@@ -307,9 +307,9 @@ def _result(present_ck: bool, present_ours: bool, agree: bool, severity: str) ->
 _UNITS: Final[dict[str, str]] = {
     **dict.fromkeys(("KG", "KGS", "KGM", "KILO", "KILOS", "KILOGRAM", "KILOGRAMS"), "KGM"),
     **dict.fromkeys(("G", "GR", "GRS", "GRM", "GRAM", "GRAMS"), "GRM"),
-    **dict.fromkeys(("MT", "MTS", "TNE", "T", "TON", "TONS", "TONNE", "TONNES"), "TNE"),
+    **dict.fromkeys(("MT", "MTS", "TNE", "TON", "TONS", "TONNE", "TONNES"), "TNE"),
     **dict.fromkeys(("L", "LTR", "LTRS", "LITRE", "LITRES", "LITER", "LITERS"), "LTR"),
-    **dict.fromkeys(("M", "MTR", "MTRS", "METRE", "METRES", "METER", "METERS"), "MTR"),
+    **dict.fromkeys(("MTR", "MTRS", "METRE", "METRES", "METER", "METERS"), "MTR"),
     **dict.fromkeys(("M2", "MTK", "SQM", "SQ M"), "MTK"),
     **dict.fromkeys(("M3", "MTQ", "CBM"), "MTQ"),
     **dict.fromkeys(("PC", "PCS", "NOS", "NO", "NMB", "H87", "C62", "UNIT", "UNITS", "EA"), "H87"),
@@ -321,7 +321,10 @@ _UNITS: Final[dict[str, str]] = {
 
 
 def unit_code(unit: str | None) -> str | None:
-    """'KGS', 'kg' and 'KGM' are one unit (UN/ECE Rec 20); an unknown unit stays as written."""
+    """'KGS', 'kg' and 'KGM' are one unit (UN/ECE Rec 20); an unknown unit stays as written.
+
+    No single-letter aliases: "M" may mean metre or thousand, "T" tonne or a count, so they stay
+    as written (a difference blocks rather than guesses)."""
     if unit is None or not unit.strip():
         return None
     text = " ".join(unit.upper().replace(".", " ").split())
