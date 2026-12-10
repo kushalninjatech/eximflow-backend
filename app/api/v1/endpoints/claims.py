@@ -9,22 +9,46 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from app.api.deps import get_claim_service, get_idempotency_service, require
 from app.api.screens import screens
-from app.core.claim_constants import ClaimDirection, ClaimGroupBy, ClaimKind, ClaimStatus
+from app.api.uploads import read_capped
+from app.core.claim_constants import (
+    ClaimDirection,
+    ClaimEvidenceKind,
+    ClaimGroupBy,
+    ClaimKind,
+    ClaimStatus,
+)
+from app.core.config import get_settings
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.claim import (
     ClaimBoard,
     ClaimCreate,
     ClaimDetail,
+    ClaimEvidenceInput,
+    ClaimEvidenceRead,
     ClaimFilter,
     ClaimRead,
     ClaimTransition,
     ClaimUpdate,
 )
+from app.schemas.document import UploadedFile
 from app.schemas.pagination import Page
 from app.services.claim_service import ClaimService
 from app.services.idempotency_service import IdempotencyService
@@ -181,3 +205,51 @@ async def transition_claim(
 )
 async def archive_claim(claim_id: uuid.UUID, service: Service, if_match: IfMatch = None) -> None:
     await service.archive(claim_id, expected_version=parse_if_match(if_match))
+
+
+# --- #322 claim evidence
+@router.post(
+    f"{ITEM}/evidence",
+    response_model=ClaimEvidenceRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    summary="Attach a file or an existing document to a claim as evidence",
+    openapi_extra=SCREENS,
+)
+async def add_claim_evidence(
+    claim_id: uuid.UUID,
+    service: Service,
+    kind: Annotated[ClaimEvidenceKind, Form()],
+    file: Annotated[UploadFile | None, File(description="PDF, PNG, JPEG or TIFF")] = None,
+    document_id: Annotated[uuid.UUID | None, Form()] = None,
+    note: Annotated[str | None, Form(max_length=500)] = None,
+) -> ClaimEvidenceRead:
+    """Either `file` (stored like every document) or `document_id` (an existing document, not
+    copied): 422 `evidence_file_or_document` otherwise; 415 for a type documents don't take."""
+    try:
+        data = ClaimEvidenceInput(kind=kind, document_id=document_id, note=note or None)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**e, "loc": ("body", *e["loc"])} for e in exc.errors(include_url=False)]
+        ) from None
+    upload = None
+    if file is not None:
+        content = await read_capped(file, get_settings().document_max_bytes)
+        upload = UploadedFile(file.filename, file.content_type, content)
+    return await service.add_evidence(claim_id, data, upload)
+
+
+@router.delete(
+    f"{ITEM}/evidence/{{evidence_id}}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=WRITE,
+    summary="Remove evidence from a claim (the document is kept)",
+    openapi_extra=SCREENS,
+)
+async def remove_claim_evidence(
+    claim_id: uuid.UUID, evidence_id: uuid.UUID, service: Service
+) -> None:
+    await service.remove_evidence(claim_id, evidence_id)
+
+
+# --- end #322

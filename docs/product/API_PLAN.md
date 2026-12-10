@@ -75,6 +75,7 @@ Rules added by this plan:
 | `POST /interactions` · `GET /interactions?subject_type=&subject_id=&created_by=&kind=&from=&to=&contact_id=` · `GET/PATCH/DELETE /interactions/{id}` | Log a call, meeting or follow-up (optionally with a follow-up task); my calls across records; edit by the author within 7 days; archive | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
+| `GET/POST /calendar/holidays` · `DELETE /calendar/holidays/{id}` · `GET /calendar/business-days?country=&from=&days=` | Workspace holiday overrides (add a moon-sighted or local holiday, make a library holiday a working day) and N business days after a date | CAL-01, SET-01 | P1 | main |
 | `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
 
 ## 2. Access, workspace and settings (A, B, Q)
@@ -395,7 +396,7 @@ Rules added by this plan:
 | `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/dashboards` CRUD · `POST /dashboards/{id}/restore` | Saved dashboards: sets of report widgets, personal or team, one team default (ADR 0392) | RPT-01, RPT-15 | C7 | main |
-| `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
+| `/report-schedules` CRUD · `POST /report-schedules/{id}/pause` · `POST /report-schedules/{id}/resume` · `POST /report-schedules/{id}/restore` | Scheduled email: definitions, cadence, pause/resume, archive/restore; outside recipients approved once (ADR 0393) | RPT-15 | P1 | main |
 | `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
@@ -411,7 +412,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
+| `/claims` CRUD + `/transitions` + `POST /claims/{id}/evidence` · `DELETE /claims/{id}/evidence/{evidence_id}` (#322) + `/settlement` | Claims | CLM-01/02 | P1 | change |
 | `GET/POST /cases` · `GET/PATCH /cases/{id}` · `POST /cases/{id}/links` · `DELETE /cases/{id}/links/{link_id}` · `POST /cases/{id}/transitions` · `GET/PUT /settings/cases` | Cases: buyer and supplier complaints and requests with owner, priority and response target; resolving needs a note; response targets per priority (`settings:manage`) | CAS-01, CAS-02 | P1 | main |
 | `POST /inbox/threads/{id}/case` | Open a case from a conversation (one case per conversation; the party comes from the conversation) | INB-01, CAS-01, CAS-02 | P1 | main |
 | `GET /returns` | Returns of rejected goods by status, buyer and shipment (#294, ADR 0413) | RET-01 | P2 | main |

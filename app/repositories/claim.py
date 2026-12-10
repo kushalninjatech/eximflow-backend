@@ -13,11 +13,13 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.claim_constants import CLOSED_CLAIM_STATUSES, ClaimDirection, ClaimGroupBy
 from app.core.payment_constants import InvoiceStatus
 from app.core.permissions import Permission
-from app.models.claim import Claim, ClaimEvent
+from app.models.claim import Claim, ClaimEvent, ClaimEvidence
+from app.models.document import Document
 from app.models.insurance import InsurancePolicy
 from app.models.orders import SalesOrder
 from app.models.party import Party
@@ -26,6 +28,7 @@ from app.models.shipment import Shipment
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.repositories.base import BaseRepository
+from app.repositories.cost_documents import cost_bearing
 from app.repositories.records import MemberDirectory
 from app.schemas.claim import ClaimFilter
 
@@ -49,6 +52,13 @@ class GroupTotal:
     visible_sum: Decimal | None
 
 
+@dataclass(frozen=True)
+class EvidenceRow:
+    evidence: ClaimEvidence
+    document: Document
+    uploader: str | None
+
+
 @dataclass
 class ClaimLabels:
     shipments: dict[uuid.UUID, Linked] = field(default_factory=dict)
@@ -57,6 +67,7 @@ class ClaimLabels:
     policies: dict[uuid.UUID, str] = field(default_factory=dict)
     users: dict[uuid.UUID, str] = field(default_factory=dict)
     parties: dict[uuid.UUID, str] = field(default_factory=dict)
+    evidence_counts: dict[uuid.UUID, int] = field(default_factory=dict)
 
 
 def _escape_like(value: str) -> str:
@@ -177,6 +188,91 @@ class ClaimRepository(BaseRepository[Claim]):
         await self.db.flush()
         return event
 
+    # ---------------------------------------------------------------- evidence
+
+    async def evidence_rows(
+        self,
+        claim_id: uuid.UUID,
+        *,
+        evidence_id: uuid.UUID | None = None,
+        hide_cost: bool = False,
+    ) -> builtins.list[EvidenceRow]:
+        """The claim's evidence with the file facts, oldest first. `hide_cost`: leave out the
+        documents that show supplier costs (ADR 0025) for readers who may not see them."""
+        stmt = (
+            select(ClaimEvidence, Document, User.full_name)
+            .join(Document, Document.id == ClaimEvidence.document_id)
+            .outerjoin(User, User.id == ClaimEvidence.created_by)
+            .where(ClaimEvidence.claim_id == claim_id)
+            .order_by(ClaimEvidence.created_at, ClaimEvidence.id)
+        )
+        if evidence_id is not None:
+            stmt = stmt.where(ClaimEvidence.id == evidence_id)
+        if hide_cost:
+            stmt = stmt.where(~cost_bearing())
+        return [
+            EvidenceRow(e, d, None if name is None else str(name))
+            for e, d, name in (await self.db.execute(stmt)).all()
+        ]
+
+    async def evidence_ids(
+        self, claim_id: uuid.UUID, *, hide_cost: bool = False
+    ) -> builtins.set[uuid.UUID]:
+        stmt = (
+            select(ClaimEvidence.id)
+            .join(Document, Document.id == ClaimEvidence.document_id)
+            .where(ClaimEvidence.claim_id == claim_id)
+        )
+        if hide_cost:
+            stmt = stmt.where(~cost_bearing())
+        return set((await self.db.execute(stmt)).scalars())
+
+    async def evidence_counts(
+        self, claim_ids: Sequence[uuid.UUID], *, hide_cost: bool = False
+    ) -> dict[uuid.UUID, int]:
+        if not claim_ids:
+            return {}
+        stmt = (
+            select(ClaimEvidence.claim_id, func.count())
+            .join(Document, Document.id == ClaimEvidence.document_id)
+            .where(ClaimEvidence.claim_id.in_(set(claim_ids)))
+            .group_by(ClaimEvidence.claim_id)
+        )
+        if hide_cost:
+            stmt = stmt.where(~cost_bearing())
+        return {r[0]: int(r[1]) for r in (await self.db.execute(stmt)).all()}
+
+    async def evidence_for_document(
+        self, claim_id: uuid.UUID, document_id: uuid.UUID
+    ) -> ClaimEvidence | None:
+        stmt = select(ClaimEvidence).where(
+            ClaimEvidence.claim_id == claim_id, ClaimEvidence.document_id == document_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def add_evidence(self, evidence: ClaimEvidence) -> ClaimEvidence | None:
+        """None when the document is already on the claim (also under a concurrent insert: the
+        unique key decides, inside a savepoint so the transaction stays usable)."""
+        try:
+            async with self.db.begin_nested():
+                self.db.add(evidence)
+                await self.db.flush()
+        except IntegrityError:
+            return None
+        return evidence
+
+    async def remove_evidence(
+        self, claim_id: uuid.UUID, evidence_id: uuid.UUID
+    ) -> ClaimEvidence | None:
+        stmt = select(ClaimEvidence).where(
+            ClaimEvidence.id == evidence_id, ClaimEvidence.claim_id == claim_id
+        )
+        found = (await self.db.execute(stmt)).scalar_one_or_none()
+        if found is not None:
+            await self.db.delete(found)
+            await self.db.flush()
+        return found
+
     # ---------------------------------------------------------------- what a claim links to
 
     async def base_currency(self, tenant_id: uuid.UUID) -> str:
@@ -241,7 +337,7 @@ class ClaimRepository(BaseRepository[Claim]):
         stmt = select(User.id, User.full_name).where(User.id.in_(set(ids)))
         return {r[0]: str(r[1]) for r in (await self.db.execute(stmt)).all()}
 
-    async def labels(self, claims: Sequence[Claim]) -> ClaimLabels:
+    async def labels(self, claims: Sequence[Claim], *, hide_cost: bool = False) -> ClaimLabels:
         """Numbers, buyer names, owner names and policy numbers for a page of claims."""
         out = ClaimLabels()
         shipment_ids = {c.shipment_id for c in claims if c.shipment_id}
@@ -276,6 +372,9 @@ class ClaimRepository(BaseRepository[Claim]):
             )
             out.policies = {r[0]: str(r[1]) for r in (await self.db.execute(pstmt)).all()}
         out.users = await self.user_names(owner_ids)
+        out.evidence_counts = await self.evidence_counts(
+            [c.id for c in claims], hide_cost=hide_cost
+        )
         customers = {
             linked.customer_id
             for table in (out.shipments, out.orders, out.invoices)
