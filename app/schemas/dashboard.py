@@ -199,8 +199,9 @@ class OwnerProfit(BaseModel):
     currency: str
     amounts_visible: bool
     shipments: int
-    provisional: int
-    excluded: int
+    # Null when the caller may not see margins: the flags can't be known without the amounts.
+    provisional: int | None
+    excluded: int | None
     truncated: bool
     revenue: Decimal4 | None
     actual_margin: Decimal4 | None

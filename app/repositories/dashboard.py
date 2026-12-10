@@ -569,7 +569,7 @@ class OwnerProfitRepository(DashboardRepository):
         was issued in the range, most recent first; one statement, `limit` rows at most."""
         first = func.min(Invoice.issue_date)
         stmt = (
-            select(Invoice.shipment_id, Shipment.ref, first)
+            select(Shipment.id, Shipment.ref, first)
             .join(Shipment, Shipment.id == Invoice.shipment_id)
             .where(
                 *self._export_invoices(),
@@ -577,16 +577,12 @@ class OwnerProfitRepository(DashboardRepository):
                 Shipment.archived_at.is_(None),
                 *self._in_scope(Shipment),
             )
-            .group_by(Invoice.shipment_id, Shipment.ref)
+            .group_by(Shipment.id, Shipment.ref)
             .having(first >= date_from, first <= date_to)
-            .order_by(first.desc(), Shipment.ref, Invoice.shipment_id)
+            .order_by(first.desc(), Shipment.ref, Shipment.id)
             .limit(limit)
         )
-        return [
-            InvoicedShipment(r[0], r[1], r[2])
-            for r in (await self.db.execute(stmt)).all()
-            if r[0] is not None
-        ]
+        return [InvoicedShipment(r[0], r[1], r[2]) for r in (await self.db.execute(stmt)).all()]
 
 
 # --- end #670

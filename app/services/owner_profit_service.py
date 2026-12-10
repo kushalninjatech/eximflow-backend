@@ -99,8 +99,9 @@ class OwnerProfitService:
         best: list[ShipmentProfitRow] = []
         worst: list[ShipmentProfitRow] = []
         if hidden:
-            provisional = excluded = 0
+            provisional_out = excluded_out = None
         else:
+            provisional_out, excluded_out = provisional, excluded
             margin = sum((m for _, m, _ in included), ZERO)
             revenue = sum((r for _, _, r in included), ZERO)
             if revenue != 0:
@@ -117,8 +118,8 @@ class OwnerProfitService:
             currency=base,
             amounts_visible=not hidden,
             shipments=len(rows),
-            provisional=provisional,
-            excluded=excluded,
+            provisional=provisional_out,
+            excluded=excluded_out,
             truncated=truncated,
             revenue=revenue,
             actual_margin=margin,

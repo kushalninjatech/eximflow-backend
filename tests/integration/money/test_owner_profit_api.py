@@ -140,12 +140,10 @@ async def test_ac1_totals_equal_the_shipment_margins(
     assert D(read["actual_margin"]) == expected == D("2700")  # 1500 + 1200
     assert D(read["revenue"]) == D("1800") + D("1200")
     assert D(read["margin_pct"]) == D("90")
-    assert [r["shipment_id"] for r in read["best"]] == [w.s1, w.s2] or [
-        r["shipment_id"] for r in read["best"]
-    ] == [w.s2, w.s1]
+    assert [r["shipment_id"] for r in read["best"]] == [w.s1, w.s2]
     first = read["best"][0]
     assert first["href"] == f"/shipments/{first['shipment_id']}/money"
-    assert first["provisional"] is (first["shipment_id"] == w.s2)
+    assert first["provisional"] is False
 
     # The fiscal quarter (Oct-Dec) and year (from April) also hold last month's shipment; an
     # unknown period is a 422.
@@ -267,12 +265,32 @@ async def test_ac3_margin_hidden(client: httpx.AsyncClient, w: World, usd: Works
         read = await profit(client, headers)
         assert read["amounts_visible"] is False
         assert read["shipments"] == 2
+        assert read["provisional"] is None
+        assert read["excluded"] is None
         for field in ("revenue", "actual_margin", "margin_pct"):
             assert read[field] is None, field
         assert read["best"] == []
         assert read["worst"] == []
+    # Margins visible but not the costs behind them: the margin read is hidden, so is this.
+    no_costs = await create_role(
+        client,
+        ws,
+        {
+            "name": "Seller seeing margins, not costs",
+            "permissions": ["tenant:read", "master:read", "trade:read", "finance:read"],
+            "hidden_fields": [{"field_class": "cost"}],
+        },
+    )
+    costless = await profit(client, await member_with_role(client, ws, no_costs))
+    assert costless["amounts_visible"] is False
+    assert costless["shipments"] == 2
+    assert costless["provisional"] is None
+    assert costless["excluded"] is None
+    assert costless["actual_margin"] is None
+    assert costless["best"] == []
     seen = await profit(client, await ws.add_member(Role.FINANCE))
     assert seen["amounts_visible"] is True
+    assert seen["provisional"] is not None
     assert D(seen["actual_margin"]) == D("1500")
 
 
