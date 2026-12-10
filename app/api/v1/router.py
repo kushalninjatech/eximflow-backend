@@ -592,3 +592,9 @@ from app.api.v1.endpoints import calendar_holidays  # noqa: E402
 
 api_router.include_router(calendar_holidays.router)
 # --- end #35
+
+# --- #264 report schedules
+from app.api.v1.endpoints import report_schedules  # noqa: E402
+
+api_router.include_router(report_schedules.router)
+# --- end #264

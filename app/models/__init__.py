@@ -888,3 +888,9 @@ from app.models.calendar import HolidayOverride  # noqa: E402
 
 __all__ += ["HolidayOverride"]
 # --- end #35
+
+# --- #264 report schedules
+from app.models.report_schedule import ReportSchedule, ReportScheduleRun  # noqa: E402
+
+__all__ += ["ReportSchedule", "ReportScheduleRun"]
+# --- end #264
