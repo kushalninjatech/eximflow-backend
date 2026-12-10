@@ -26,7 +26,6 @@ from tests.integration.tally.support import (
     ready,
     reconcile,
     register,
-    report,
     scalar,
 )
 
@@ -80,7 +79,8 @@ async def _post(
 async def test_held_lease_hands_out_nothing(client: httpx.AsyncClient, ws: Workspace) -> None:
     token, job = await _leased(client, ws)
     await execute(
-        ws, "UPDATE tally_jobs SET lease_expires_at = now() - interval '1 hour' WHERE id = :id",
+        ws,
+        "UPDATE tally_jobs SET lease_expires_at = now() - interval '1 hour' WHERE id = :id",
         id=job["id"],
     )
     before = await scalar(
@@ -141,7 +141,8 @@ async def test_parked_result_applied_after_release(
     await _release(ws)
     # The parked result is not applied yet: nothing is leased again meanwhile.
     await execute(
-        ws, "UPDATE tally_jobs SET lease_expires_at = now() - interval '1 hour' WHERE id = :id",
+        ws,
+        "UPDATE tally_jobs SET lease_expires_at = now() - interval '1 hour' WHERE id = :id",
         id=job["id"],
     )
     waiting = await client.get(f"{BRIDGE}/jobs", headers=bridge(token))
@@ -158,16 +159,16 @@ async def test_parked_result_applied_after_release(
     assert await scalar(ws, "SELECT status FROM tally_jobs WHERE id = :id", id=job["id"]) == (
         "completed"
     )
-    assert await scalar(
-        ws, "SELECT count(*) FROM domain_events WHERE type = 'tally.job_reported'"
-    ) == 1
+    assert (
+        await scalar(ws, "SELECT count(*) FROM domain_events WHERE type = 'tally.job_reported'")
+        == 1
+    )
     after = await client.get(f"{BRIDGE}/jobs", headers=bridge(token))
     assert after.json()["poll_after_s"] != 10
 
 
 async def test_parked_result_dropped_when_stale(client: httpx.AsyncClient, ws: Workspace) -> None:
     token, job = await _leased(client, ws)
-    [item] = job["items"]
     stranger = "0193a9f0-1c00-7000-8000-0000000000ff"
     await _hold(ws)
     assert (await _post(client, token, job["id"], [created(stranger)])).json()["parked"] is True
@@ -211,7 +212,8 @@ async def test_held_bridge_auth_errors_unchanged(client: httpx.AsyncClient, ws: 
     for headers in ({}, bridge("eftb_nope_nope")):
         r = await client.get(f"{BRIDGE}/jobs", headers=headers)
         assert r.status_code == 401
-        assert "hold" not in r.text and "suspend" not in r.text.lower()
+        assert "hold" not in r.text
+        assert "suspend" not in r.text.lower()
     r = await _post(client, other, job["id"], [created(item["id"])])
     assert r.status_code == 404
     assert r.json()["details"]["code"] == "job_not_found"
