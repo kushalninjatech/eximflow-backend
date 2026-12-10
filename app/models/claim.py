@@ -13,13 +13,24 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, Numeric, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.claim_constants import (
     ClaimDirection,
     ClaimEventKind,
+    ClaimEvidenceKind,
     ClaimKind,
     ClaimStatus,
     CounterpartyRole,
@@ -160,3 +171,28 @@ class ClaimEvent(UUIDPrimaryKeyMixin, TenantMixin, Base):
     from_status: Mapped[str | None] = mapped_column(String(16), default=None)
     to_status: Mapped[str | None] = mapped_column(String(16), default=None)
     text: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+# --- #322 claim evidence
+class ClaimEvidence(UUIDPrimaryKeyMixin, TenantMixin, Base):
+    """A document attached to a claim with its kind and a note. Removing it deletes only this
+    link: the document stays (it may be used elsewhere)."""
+
+    __tablename__ = "claim_evidence"
+    __table_args__ = (
+        enum_check("kind", ClaimEvidenceKind),
+        UniqueConstraint("claim_id", "document_id", name="uq_claim_evidence_claim_document"),
+        Index("ix_claim_evidence_claim", "tenant_id", "claim_id"),
+    )
+
+    claim_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claims.id", ondelete="RESTRICT"))
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="RESTRICT"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str | None] = mapped_column(String(500), default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+
+
+# --- end #322
