@@ -1,7 +1,7 @@
 """report schedules: definitions and runs, and the never-automatic approve_report_schedule
 
 Revision ID: 0494
-Revises: 0791
+Revises: 0470
 Create Date: 2026-12-10
 
 Written by hand (#264, ADR 0393).
@@ -34,7 +34,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0494"
-down_revision: str | None = "0791"
+down_revision: str | None = "0470"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
