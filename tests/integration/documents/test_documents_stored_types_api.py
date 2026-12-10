@@ -84,7 +84,7 @@ async def test_the_bytes_decide_not_the_name(
     assert body["original_filename"] == "invoice.pdf"
     nameless = await client.post(
         URL,
-        files={"file": ("", s.EML, "application/octet-stream")},
+        files={"file": (" . ", s.EML, "application/octet-stream")},
         headers=ws.headers(),
     )
     assert nameless.status_code == 201, nameless.text
