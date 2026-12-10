@@ -875,3 +875,10 @@ from app.models.insurance_declaration import InsuranceDeclaration  # noqa: E402
 
 __all__ += ["InsuranceDeclaration"]
 # --- end #252
+
+
+# --- #675 tally read-back
+from app.models.tally import TallyMasterReview, TallyStockItemLink  # noqa: E402
+
+__all__ += ["TallyMasterReview", "TallyStockItemLink"]
+# --- end #675
