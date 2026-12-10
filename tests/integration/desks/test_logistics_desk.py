@@ -75,6 +75,18 @@ TASK = "desk_plan_logistics"
 # ---------------------------------------------------------------- fixtures
 
 
+# A fixed instant for every test that plans from "now" (cut-offs 20 h out, an ETD 15 days out), so
+# the outcome never depends on the wall clock the suite happens to run at: 10:00 UTC on a Thursday
+# is working hours for the Indian forwarder (15:30) and the German buyer (11:00).
+FROZEN_AT = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def frozen_clock() -> Iterator[datetime]:
+    with clock.frozen_at(FROZEN_AT):
+        yield FROZEN_AT
+
+
 @pytest.fixture
 def logistics() -> Iterator[LogisticsDesk]:
     """The Logistics desk is this deployment's only desk; the event hook subscribes to it."""
@@ -281,6 +293,7 @@ async def steps(
 # ---------------------------------------------------------------- AC3
 
 
+@pytest.mark.usefixtures("frozen_clock")
 async def test_ac3_rolled_container_flow(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -347,6 +360,7 @@ async def test_ac3_rolled_container_flow(
 # ---------------------------------------------------------------- AC4
 
 
+@pytest.mark.usefixtures("frozen_clock")
 async def test_ac4_booking_confirmation_record_change(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -408,6 +422,7 @@ async def test_ac4_booking_confirmation_record_change(
 # ---------------------------------------------------------------- AC5
 
 
+@pytest.mark.usefixtures("frozen_clock")
 async def test_ac5_ai_off(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -522,6 +537,7 @@ async def ready_export(
     return sid, case.id
 
 
+@pytest.mark.usefixtures("frozen_clock")
 async def test_a_booking_confirmation_read_later_wakes_the_case(
     client: httpx.AsyncClient,
     ws: Workspace,
@@ -557,6 +573,7 @@ async def test_a_booking_confirmation_read_later_wakes_the_case(
     assert approval.action_type == "apply_record_change"
 
 
+@pytest.mark.usefixtures("frozen_clock")
 async def test_the_case_wakes_when_the_booking_window_opens(
     client: httpx.AsyncClient,
     ws: Workspace,

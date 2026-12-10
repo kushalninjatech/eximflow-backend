@@ -344,7 +344,7 @@ Rules added by this plan:
 | `GET /orders/sales-orders/{id}/money` | An order's money: invoiced, advances received, applied and remaining, what is owed | SO-02f | C5 | main |
 | `GET /parties/{id}/statement` | A buyer's statement of account per currency, advances included | PTY-03h | C5 | main |
 | `GET /payments/realised-fx` | Realised FX gain or loss per allocation, summed by month, buyer, shipment, invoice or receipt (ADR 0123) | FX-01, INV-02, PAY-01, RCP-01 | C5 | main |
-| `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` | Forward contracts | FX-02 | P1 | change — missing: `/fx-contracts/{id}/utilise`, `/fx-contracts/{id}/rollover` |
+| `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` · `DELETE /fx-contracts/{id}/utilisations/{uid}` | Forward contracts; utilise against a receipt, roll over, undo a utilisation | FX-02 | P1 | main |
 | `/vendor-bills` CRUD + `PUT /vendor-bills/{id}/lines/{id}/allocations` | Costs and vendor bills: goods and service bills, a service line charged to shipments and sales orders (ADR 0370) | CST-01/02 | P1 | main |
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
 | `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
@@ -479,7 +479,7 @@ New endpoints by phase:
 | C6 | 0 |
 | C7 | 0 |
 | **Core v1 (C0–C7)** | **2** |
-| P1 | 24 |
+| P1 | 22 |
 | P2 | 5 |
 | AI | 2 |
 
