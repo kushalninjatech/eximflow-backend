@@ -122,6 +122,11 @@ class DocumentSetRepository(BaseRepository[DocumentSet]):
         stmt = select(LetterOfCredit).where(LetterOfCredit.id == lc_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def staleness_flags(  # --- #681 reissue
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
+        return await staleness_flags(self.db, document_ids)
+
 
 # --- #681 reissue (ADR 0711)
 async def staleness_flags(

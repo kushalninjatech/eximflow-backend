@@ -47,7 +47,7 @@ from app.core.tenancy import TenantContext
 from app.models.document import Document
 from app.models.document_set import DocumentSet, DocumentSetItem
 from app.repositories.activity import AuditRepository, EventRepository
-from app.repositories.document_set import DocumentSetRepository, ItemRow, staleness_flags
+from app.repositories.document_set import DocumentSetRepository, ItemRow
 from app.schemas.document import GeneratedFile
 from app.schemas.document_set import (
     DocumentSetChannel,
@@ -691,7 +691,7 @@ class DocumentSetService:
         self, document_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
         """`(out_of_date, changed_fields)` of the generated documents among these documents."""
-        return await staleness_flags(self._r.sets.db, document_ids)
+        return await self._r.sets.staleness_flags(document_ids)
 
     async def begin_reissue(
         self, set_id: uuid.UUID, *, expected_version: int
