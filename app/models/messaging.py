@@ -115,6 +115,12 @@ class OutboundMessage(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMix
     attachments: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid()), default=list, server_default=text("'{}'")
     )
+    # --- #681 reissue: attached documents that were out of date when this was sent (kept as
+    # history: a later reissue doesn't change it).
+    out_of_date_document_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid()), default=list, server_default=text("'{}'")
+    )
+    # --- end #681 reissue
     template_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("message_templates.id", ondelete="SET NULL"), default=None
     )

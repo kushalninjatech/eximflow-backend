@@ -16,6 +16,7 @@ from app.core.integration_constants import MessageDirection, ThreadChannel
 from app.core.subjects import SubjectType
 from app.models.compose import GeneratedDocument
 from app.models.document import Document
+from app.models.document_set import DocumentSet, DocumentSetItem
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import Message, MessageThread
 from app.models.messaging import MessageTemplate, OutboundMessage
@@ -185,6 +186,38 @@ class OutboundMessageRepository(BaseRepository[OutboundMessage]):
             .limit(limit)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+
+# --- #681 reissue (ADR 0711)
+async def out_of_date_documents(
+    db: AsyncSession, document_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of these documents, those whose generated document is out of date now; a merged
+    document-set file counts, with its out-of-date items, when any of its items is."""
+    if not document_ids:
+        return set()
+    flagged: set[uuid.UUID] = set(
+        (
+            await db.execute(
+                select(GeneratedDocument.document_id).where(
+                    GeneratedDocument.document_id.in_(document_ids), GeneratedDocument.out_of_date
+                )
+            )
+        ).scalars()
+    )
+    stmt = (
+        select(DocumentSet.merged_document_id, GeneratedDocument.document_id)
+        .join(DocumentSetItem, DocumentSetItem.set_id == DocumentSet.id)
+        .join(GeneratedDocument, GeneratedDocument.document_id == DocumentSetItem.document_id)
+        .where(DocumentSet.merged_document_id.in_(document_ids), GeneratedDocument.out_of_date)
+    )
+    for merged_id, item_id in (await db.execute(stmt)).all():
+        if merged_id is not None:
+            flagged.update((merged_id, item_id))
+    return flagged
+
+
+# --- end #681 reissue
 
 
 def thread_filter(subject_type: SubjectType, subject_id: uuid.UUID) -> ColumnElement[bool] | None:

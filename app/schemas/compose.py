@@ -222,6 +222,9 @@ class GeneratedDocumentRead(BaseModel):
     changed_fields: list[str] = []
     staleness_checked_at: datetime | None = None
     # --- end #649
+    # --- #681 reissue: the data editor's ETag counter, the `If-Match` of a reissue.
+    version: int = 1
+    # --- end #681 reissue
 
     meta: GeneratedDocumentMeta = Field(default_factory=GeneratedDocumentMeta)  # --- #311
 
@@ -255,3 +258,20 @@ class TemplatePreviewRequest(StrictModel):
 
 def finding_summaries(rows: list[dict[str, Any]]) -> list[FindingSummary]:
     return [FindingSummary.model_validate(r) for r in rows]
+
+
+# --- #681 reissue (ADR 0711)
+class ReissueRequest(StrictModel):
+    """Optional body of a reissue: the date to print (today when left out)."""
+
+    doc_date: date | None = None
+
+
+class ReissueRead(BaseModel):
+    """The new version and the old version's override paths, which master data replaced."""
+
+    generated_document: GeneratedDocumentRead
+    dropped_overrides: list[str] = []
+
+
+# --- end #681 reissue

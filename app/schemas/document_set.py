@@ -106,6 +106,10 @@ class DocumentSetItemRead(BaseModel):
     page_count: int | None
     # Finalised (locked) documents are final; anything else is a draft.
     final: bool
+    # --- #681 reissue: from the item's generated document (false/empty for uploaded documents).
+    out_of_date: bool = False
+    changed_fields: list[str] = []
+    # --- end #681 reissue
 
 
 class DocumentSetRead(BaseModel):
@@ -130,3 +134,20 @@ class DocumentSetRead(BaseModel):
 
 
 DocumentSetPage = Page[DocumentSetRead]
+
+
+# --- #681 reissue (ADR 0711)
+class DocumentSetReissued(BaseModel):
+    previous_document_id: uuid.UUID
+    document_id: uuid.UUID
+    generated_document_id: uuid.UUID
+
+
+class DocumentSetReissueRead(BaseModel):
+    document_set: DocumentSetRead
+    reissued: list[DocumentSetReissued]
+    # Out-of-date items that redraft to the same file: left as they are.
+    unchanged: list[uuid.UUID] = []
+
+
+# --- end #681 reissue

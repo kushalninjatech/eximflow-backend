@@ -11,7 +11,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.compose import GeneratedDocument
 from app.models.document import Document
 from app.models.document_set import DocumentSet, DocumentSetItem
 from app.models.letter_of_credit import LetterOfCredit
@@ -119,3 +121,29 @@ class DocumentSetRepository(BaseRepository[DocumentSet]):
     async def lc(self, lc_id: uuid.UUID) -> LetterOfCredit | None:
         stmt = select(LetterOfCredit).where(LetterOfCredit.id == lc_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def staleness_flags(  # --- #681 reissue
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
+        return await staleness_flags(self.db, document_ids)
+
+
+# --- #681 reissue (ADR 0711)
+async def staleness_flags(
+    db: AsyncSession, document_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
+    """`(out_of_date, changed_fields)` of the generated documents among these documents."""
+    if not document_ids:
+        return {}
+    stmt = select(
+        GeneratedDocument.document_id,
+        GeneratedDocument.out_of_date,
+        GeneratedDocument.changed_fields,
+    ).where(GeneratedDocument.document_id.in_(document_ids))
+    return {
+        doc_id: (bool(flag), list(fields))
+        for doc_id, flag, fields in (await db.execute(stmt)).all()
+    }
+
+
+# --- end #681 reissue

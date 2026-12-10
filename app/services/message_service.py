@@ -54,6 +54,7 @@ from app.repositories.messaging import (
     OutboundMessageRepository,
     ReceivedRow,
     SentRow,
+    out_of_date_documents,
     sent_filter,
     thread_filter,
 )
@@ -192,6 +193,7 @@ class MessageService:
         # An invoice in scope of e-invoicing leaves only with its reference (#496, ADR 0453):
         # checked before the approval and the outbox item exist.
         await EInvoiceSendGate(self._documents.db).require_documents([d.id for d in attachments])
+        out_of_date_ids = await self._out_of_date_ids(attachments)  # --- #681 reissue
         if channel is MessageChannel.WHATSAPP and attachments:
             self._check_whatsapp_file(attachments[0], body)
         record = subject.label
@@ -204,6 +206,8 @@ class MessageService:
             "subject": subject_line if channel is MessageChannel.EMAIL else None,
             "body": body,
             "attachments": [str(d.id) for d in attachments],
+            # --- #681 reissue: what the approver should know about the files
+            "out_of_date_document_ids": [str(i) for i in out_of_date_ids],
         }
         if whatsapp_template is not None:
             payload["whatsapp_template"] = whatsapp_template
@@ -248,6 +252,7 @@ class MessageService:
                 body=body,
                 preview=" ".join(body.split())[:PREVIEW],
                 attachments=[d.id for d in attachments],
+                out_of_date_document_ids=out_of_date_ids,  # --- #681 reissue
                 template_id=template.id if template else None,
                 whatsapp_template_name=whatsapp_template["name"] if whatsapp_template else None,
                 thread_id=thread.id if thread else None,
@@ -391,6 +396,18 @@ class MessageService:
                 copy.MESSAGES["whatsapp_caption"].format(limit=f"{WHATSAPP_CAPTION_MAX:,}"),
                 details={"code": "whatsapp_caption_too_long", "field": "body"},
             )
+
+    # --- #681 reissue (ADR 0711)
+    async def _out_of_date_ids(
+        self, attachments: builtins.list[Document]
+    ) -> builtins.list[uuid.UUID]:
+        """The attached documents whose generated document is out of date right now, then the
+        items behind an attached merged document-set file."""
+        ids = [d.id for d in attachments]
+        flagged = await out_of_date_documents(self._documents.db, ids)
+        return [i for i in ids if i in flagged] + sorted(flagged - set(ids), key=str)
+
+    # --- end #681 reissue
 
     async def _attachments(self, ids: builtins.list[uuid.UUID]) -> builtins.list[Document]:
         """Documents the sender may read, current and not archived, within the size limit.
@@ -538,6 +555,7 @@ class MessageService:
                     document_id=d.id,
                     document_type_code=d.document_type_code,
                     filename=d.original_filename,
+                    out_of_date=d.id in m.out_of_date_document_ids,  # --- #681 reissue
                 )
                 for d in docs
             ],
