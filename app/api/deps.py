@@ -5053,7 +5053,6 @@ def get_report_schedule_service(
 # --- end #264
 
 
-
 # --- #107 AI highlights on a report
 from app.ai.reports.summary import ReportSummariser  # noqa: E402
 from app.services.report_summary_service import ReportSummaryService  # noqa: E402
