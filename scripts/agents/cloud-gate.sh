@@ -42,7 +42,14 @@ if [ -z "$id" ]; then echo "cloud-gate: no run started for $gate" >&2; exit 3; f
 
 url=$(gh run view "$id" --json url --jq .url)
 echo "cloud-gate: running ${url} (args: ${args:-none})"
-if gh run watch "$id" --exit-status --interval 20 >/dev/null 2>&1; then
+# Poll one REST call every 90 s (gh run watch at 20 s drained the shared 5000/h quota, 2026-12-10).
+concl=""
+for _ in $(seq 1 80); do
+  sleep 90
+  st=$(gh run view "$id" --json status,conclusion --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)
+  case "$st" in completed*) concl=${st#completed }; break;; esac
+done
+if [ "$concl" = "success" ]; then
   echo "cloud-gate: PASSED ${url}"
   exit 0
 fi

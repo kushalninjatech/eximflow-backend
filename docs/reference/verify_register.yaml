@@ -4370,6 +4370,108 @@ items:
     anchors:
       - {path: app/core/courier_constants.py, text: "TODO(verify): Blue Dart tracking page"}
   # --- end #300
+  # --- HK (#48)
+  - id: HK-BRN-SHAPE
+    country: HK
+    topic: Business Registration Number shape and check digit
+    assumed: The BRN is 8 digits with no check digit (format check only, ChecksumStatus.NONE); dummy BRNs with an alphabetic prefix, which the Companies Registry gives companies exempt from business registration, are refused.
+    used_in: The company's BRN (tax id), printed on trade documents; the BRN part of the profits tax file number.
+    why: A wrong shape refuses a real BRN or accepts a typo printed on every invoice.
+    source: "IRD form IR1263A notes, 12/2023 (https://www.ird.gov.hk/eng/pdf/ir1263a.pdf), read 2026-12-10: 'Business Registration Number (\"BRN\") (i.e. the first 8 digits of the Business Registration Certificate number) is a number assigned by the Business Registration Office of this Department.' IRD AEOI TIN page (https://www.ird.gov.hk/eng/tax/aeoi/res_tin.htm), read 2026-12-10: 'The TIN equivalent for entities includes 8 numerals at the front of BR certificate number.' Neither states a check digit. IRD UBI page (https://www.ird.gov.hk/eng/tax/bre_ubi.htm), read 2026-12-10: 'the Registry has assigned a dummy BRN with an alphabetic prefix to these companies / entities' (companies registered before 27 December 2023 without a BRN)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/hk/identity.py, text: "BRN is 8 digits with no check digit"}
+  - id: HK-PROFITS-TAX-FILE
+    country: HK
+    topic: Profits tax file number shape
+    assumed: The IRD profits tax file number is a 2-digit prefix, a slash and the 8-digit BRN (NN/NNNNNNNN).
+    used_in: The PROFITS_TAX_FILE company registration.
+    why: A wrong shape refuses the number IRD prints on the profits tax return.
+    source: "IRD iXBRL data preparation tools user guide (https://www.ird.gov.hk/eng/tax/ixbrl/user_guide_of_IRD_data_preparation_tools.pdf), read 2026-12-10: 'The IRD file number is in the format of {2-digit prefix}/ {8-digit Business Registration number}, e.g. 01/23456789.' A software guide, not a statutory text; whether every prefix is two digits is not stated."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/hk/identity.py, text: "IRD profits tax file number shape"}
+  - id: HK-BR-CERTIFICATE
+    country: HK
+    topic: Business registration certificate validity and number
+    assumed: A BR certificate expires (one year, or three years when the operator selects it); its full number is free text.
+    used_in: The BR_CERTIFICATE company registration and its expiry reminders.
+    why: A certificate that lapses unnoticed means trading without a valid registration.
+    source: "IRD 'Business Registration Certificate for 3 years' (https://www.ird.gov.hk/eng/tax/bre_brc.htm), read 2026-12-10: 'Business operators may select for issue of business registration certificates that are valid for three years instead of one.' The certificate number's full shape was not found (IRD specimen certificates are images)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/hk/identity.py, text: "BR certificate validity of one or three years"}
+  - id: HK-DUTIABLE-COMMODITIES-LICENCE
+    country: HK
+    topic: Dutiable commodities licences
+    assumed: C&ED dutiable commodities licences (import and export, warehouse, manufacturer) are valid one year; a trader may hold several; the licence number is free text.
+    used_in: The DUTIABLE_COMMODITIES_LICENCE company registration and its expiry reminders.
+    why: Importing or exporting liquor, tobacco, hydrocarbon oil or methyl alcohol on a lapsed licence is an offence.
+    source: "C&ED User Guidebook for Dutiable Commodities, version July 2024 (https://www.customs.gov.hk/hcms/filemanager/en/content_184/User_Guidebook_for_Dutiable_Commodities_en.pdf), read 2026-12-10: 4.1.1 'Import and Export Licence; Warehouse Licence (General Bonded Warehouse Licence, Public Bonded Warehouse Licence and Licensed Warehouse Licence); Manufacturer's Licence.' 4.2.3 'A licence is valid for one year. A licensee has to submit application for renewal of the licence at least one month before, and no earlier than two months before, the expiration of the licence.' Licence number shape not found. A 2014-15 LegCo brief proposed a two-year liquor licence (a different licence); not checked."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/hk/identity.py, text: "dutiable commodities licences valid one year"}
+  - id: HK-BUSINESS-RECORDS
+    country: HK
+    topic: Business records retention (IRO s.51C)
+    assumed: Records of income and expenditure are kept 7 years, counted from the record's date; longer where losses are carried forward.
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks s.51C (fine up to HKD 100,000).
+    source: "IRD Record Keeping (https://www.ird.gov.hk/eng/tax/bus_rke.htm), read 2026-12-10: 'Section 51C of the Inland Revenue Ordinance requires every person carrying on a trade, profession or business in Hong Kong to keep sufficient records in the English or Chinese language of his income and expenditure ... Such records shall be retained for a period of not less than 7 years.' IRD pamphlet A Guide to Keeping Business Records (https://www.ird.gov.hk/eng/pdf/51c_pam.pdf), read 2026-12-10: 'All records must be retained for seven years from the transaction date' and 'it is a good idea to keep all of the records until 7 years after the end of the year in which the losses have been fully set off.' s.51C itself not read (e-Legislation needs a browser)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:HK:retention:BUSINESS_RECORDS"}
+  - id: HK-RECORDS-LANGUAGE
+    country: HK
+    topic: Language of business records
+    assumed: Business records may be kept in English or in Chinese.
+    used_in: Document-language checks for the books and records.
+    why: A wrong rule would demand translations no one needs, or allow records IRD can't accept.
+    source: "IRD Record Keeping (https://www.ird.gov.hk/eng/tax/bus_rke.htm), read 2026-12-10: 'keep sufficient records in the English or Chinese language'."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:HK:document_language:RECORDS"}
+  - id: HK-CUSTOMS-RECORDS
+    country: HK
+    topic: Customs record keeping for import and export declarations
+    assumed: No C&ED retention period for import and export declarations (TDEC) is modelled; only IRO s.51C applies.
+    used_in: Retention of customs declarations.
+    why: If the Import and Export Ordinance (Cap. 60) or its regulations set a period, it is missing.
+    source: "Not found, 2026-12-10: searches of customs.gov.hk and the Import and Export (Registration) Regulations (Cap. 60E) turned up no record-keeping period; e-Legislation needs a browser."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/hk/facts.py, text: "no customs (C&ED) record-keeping period"}
+  - id: HK-PDPO-TRANSFERS
+    country: HK
+    topic: PDPO cross-border transfers and localisation
+    assumed: PDPO s.33 has never been brought into force; the PCPD model clauses are voluntary; no data localisation.
+    used_in: Residency advice for Hong Kong workspaces (cell ap-1).
+    why: If s.33 came into force, transfers to the ap-1 cell would need safeguards.
+    source: "PCPD guidance on cross-border transfers (https://www.pcpd.org.hk/english/resources_centre/publications/guidance/files/GN_crossborder_e.pdf) and model contractual clauses of May 2022 (https://www.pcpd.org.hk/english/resources_centre/publications/files/guidance_model_contractual_clauses.pdf): both refused automated reads on 2026-12-10 (bot challenge). Web search found no 2023-2026 amendment touching s.33; research row 9 records the 2022 position."
+    expert: lawyer
+    anchors:
+      - {data: "pack:HK:residency:PDPO_TRANSFERS"}
+  - id: HK-CALENDAR
+    country: HK
+    topic: Business calendar and general holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (HK), whose default (`public`) category omits Good Friday and the day following it, until follow-up #818 (PackCalendar holiday categories).
+    used_in: Business-day deadlines for Hong Kong (TDEC and later tickets).
+    why: A missing holiday puts a business-day deadline one day early (safe side); Saturday as a working day would move deadlines later.
+    source: "GovHK General holidays for 2026 (https://www.gov.hk/en/about/abouthk/holiday/2026.htm) and 2027 (https://www.gov.hk/en/about/abouthk/holiday/2027.htm), read 2026-12-10: 2026: 1 Jan, 17-19 Feb, 3, 4, 6, 7 Apr, 1 May, 25 May, 19 Jun, 1 Jul, 26 Sep, 1 Oct, 19 Oct, 25-26 Dec; 2027: 1 Jan, 6, 8, 9 Feb, 26, 27, 29 Mar, 5 Apr, 1 May, 13 May, 9 Jun, 1 Jul, 16 Sep, 1 Oct, 8 Oct, 25, 27 Dec; plus 'Every Sunday'. The holidays package 0.109 'optional' category matches both lists exactly; its default ('public') lacks Good Friday and the day following. Picking the category needs a core change (PackCalendar has no category field): follow-up #818. Saturday working for C&ED not confirmed."
+    expert: customs broker
+    anchors:
+      - {data: "pack:HK:calendar"}
+  - id: HK-INVOICE-NUMBERING
+    country: HK
+    topic: Invoice numbering
+    assumed: Hong Kong has no statutory invoice numbering rule.
+    used_in: Invoice numbering (CI); the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "IRD Record Keeping (https://www.ird.gov.hk/eng/tax/bus_rke.htm), read 2026-12-10: lists the records to keep (books of account, vouchers, bills, receipts, invoices) and states no numbering rule. Hong Kong has no VAT/GST."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
+  # --- end HK (#48)
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
