@@ -8,10 +8,11 @@ booking, and the letter of credit's terms. Nothing comes from message text.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence  # --- #680 Mapping
+from dataclasses import dataclass, field, replace  # --- #680 field
 from datetime import date
 from decimal import Decimal
+from typing import Any  # --- #680
 
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
@@ -36,6 +37,7 @@ from app.models.quality import Inspection
 from app.models.realisation_request import RealisationRequest  # --- #291
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.packs.base import DeclarationFacts, RealisationRequestKind, request_rule  # --- #291
+from app.packs.compose_forms import PackDocument  # --- #680
 from app.packs.document_wording import declarations_for
 from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms  # --- #686
 from app.packs.registry import get_pack  # --- #291
@@ -67,6 +69,7 @@ from app.services.compose.context import (
     OrderTotalsSnap,
     OriginCertificateSnap,  # --- #686
     PackageSnap,
+    PackFormItemSnap,  # --- #680
     PackFormRowSnap,
     PackFormSnap,
     PackingTotalsSnap,
@@ -96,6 +99,7 @@ BANK_DOC_TYPES = frozenset(
         ComposeDocType.LC_COVER,
         # The terms sheet names our bank as the advising bank (ADR 0137).
         ComposeDocType.LC_TERMS,
+        ComposeDocType.AD_LETTER,  # --- #680 the letter is addressed to our AD bank
     }
 )
 # Documents drawn on the buyer or its bank for the invoice value (ADR 0095).
@@ -329,6 +333,7 @@ class SnapshotLoader:
         language: str = catalog.DEFAULT_LANGUAGE,
         options: LabelOptions | None = None,  # --- #324
         realisation_request_id: uuid.UUID | None = None,  # --- #291
+        purpose: str | None = None,  # --- #680 what a pack letter is for
     ) -> Loaded:
         """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
         statements) is in `language`."""
@@ -360,7 +365,7 @@ class SnapshotLoader:
                 letterhead_lines=letterhead_lines,
             )
         loaded = await self.company_extras(doc_type, loaded)
-        loaded = await self.pack_form(doc_type, loaded)  # --- #679 (refuses before the rest)
+        loaded = await self.pack_form(doc_type, loaded, purpose)  # --- #679 (refuses first), #680
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
@@ -1477,18 +1482,23 @@ class SnapshotLoader:
     # --- end #678 shipper declarations
 
     # --- #679 pack documents (ADR 0710)
-    async def pack_form(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+    async def pack_form(
+        self,
+        doc_type: ComposeDocType,
+        loaded: Loaded,
+        purpose: str | None = None,  # --- #680
+    ) -> Loaded:
         """A pack-only type (EVD...): the form the issuing company's country pack registers, each
         row's value from master data (None: blank, for the person). Refused (422
         `doc_type_not_offered`) for a company in a country whose pack doesn't register it. Every
         other type is as loaded."""
-        from app.packs.compose_forms import offered_countries, pack_document, pack_only_types
+        from app.packs.compose_forms import offered_countries, pack_only_types
 
         if doc_type.value not in pack_only_types():
             return loaded
         master = loaded.master
         country = master.seller.country
-        form = pack_document(country, doc_type.value)
+        form = _pack_letter_form(country, doc_type.value, purpose)  # --- #680 with its purpose
         if form is None:
             names = ", ".join(fmt.country_name(c) for c in offered_countries(doc_type.value) or ())
             raise UnprocessableError(
@@ -1503,6 +1513,7 @@ class SnapshotLoader:
         if invoice_number is None and loaded.shipment is not None:
             invoice_number, invoice_date = await self._invoice(loaded.shipment.id)
         bill_number, bill_date, bill_port = await self._shipping_bill(loaded)
+        letter = await self.pack_letter(form, loaded, bill_number)  # --- #680 guards, broker, IRMs
         values = form_values(
             master,
             invoice_number=invoice_number,
@@ -1510,6 +1521,7 @@ class SnapshotLoader:
             bill_number=bill_number,
             bill_date=bill_date,
             bill_port=bill_port,
+            broker=letter.broker,  # --- #680
         )
         snap = PackFormSnap(
             doc_type=form.doc_type,
@@ -1523,6 +1535,8 @@ class SnapshotLoader:
             ],
             declaration=form.declaration,
             verified=form.verified,
+            addressee=letter.addressee,  # --- #680
+            items=letter.items,  # --- #680
         )
         return replace(loaded, master=master.model_copy(update={"pack_form": snap}))
 
@@ -1549,6 +1563,61 @@ class SnapshotLoader:
         return last.number, last.declaration_date, last.customs_office
 
     # --- end #679
+
+    # --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+    async def pack_letter(
+        self, form: PackDocument, loaded: Loaded, bill_number: str | None
+    ) -> PackLetter:
+        """A pack letter's addressee and table, and the guards that refuse it (409): the letter of
+        authority needs the shipment's customs broker; a bill-submission or EDPMS-closure letter
+        needs the shipping bill number; an IRM letter needs a remittance mapped to the shipment
+        (its active allocations, reversed ones left out). Any other pack document: nothing."""
+        shipment = loaded.shipment
+        if form.doc_type == ComposeDocType.CB_AUTH.value:
+            broker = await self.party(shipment.cha_id if shipment is not None else None)
+            if broker is None:
+                raise ConflictError(
+                    copy.COMPOSE_PACK_LETTERS["customs_broker_required"],
+                    details={"code": "customs_broker_required"},
+                )
+            return PackLetter(broker=broker, addressee=broker.block())
+        if form.doc_type != ComposeDocType.AD_LETTER.value:
+            return PackLetter()
+        bank = loaded.master.bank
+        addressee = (
+            [bank.bank_name, *_text_lines(bank.bank_address or "")] if bank is not None else []
+        )
+        if form.purpose in ("bill_submission", "edpms_closure") and not bill_number:
+            raise ConflictError(
+                copy.COMPOSE_PACK_LETTERS["shipping_bill_required"],
+                details={"code": "shipping_bill_required"},
+            )
+        if form.purpose != "irm_realisation":
+            return PackLetter(addressee=addressee)
+        rows = (
+            await self._r.lookups.remittance_allocations_for_shipment(shipment.id)
+            if shipment is not None
+            else []
+        )
+        if not rows:
+            raise ConflictError(
+                copy.COMPOSE_PACK_LETTERS["no_remittance_allocated"],
+                details={"code": "no_remittance_allocated"},
+            )
+        items = [
+            PackFormItemSnap(
+                reference=remittance.reference,
+                date=remittance.remittance_date,
+                currency=remittance.currency,
+                amount=allocation.amount,
+                declaration_ref=allocation.declaration_ref,
+                port_code=allocation.port_code,
+            )
+            for allocation, remittance in rows
+        ]
+        return PackLetter(addressee=addressee, items=items)
+
+    # --- end #680
 
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
@@ -2183,6 +2252,7 @@ def form_values(
     bill_number: str | None,
     bill_date: date | None,
     bill_port: str | None,
+    broker: PartySnap | None = None,  # --- #680 the shipment's customs broker (CB_AUTH)
 ) -> dict[str, str | None]:
     """`{FORM_VALUE_KEYS key: printed value or None}`; amounts and dates through the compose
     formatters. A key with no value in master data is None (the row prints blank)."""
@@ -2229,7 +2299,91 @@ def form_values(
         "goods.description": "; ".join(descriptions) or None,
         "goods.hs_codes": ", ".join(hs_codes) or None,
         "shipment.ref": master.shipment_ref,
+        **_letter_values(master, broker),  # --- #680
     }
 
 
 # --- end #679
+
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+@dataclass(frozen=True)
+class PackLetter:
+    """What a pack letter adds to its form: the customs broker (CB_AUTH), the addressee's lines
+    and the IRM table (AD_LETTER irm_realisation)."""
+
+    broker: PartySnap | None = None
+    addressee: list[str] = field(default_factory=list)
+    items: list[PackFormItemSnap] = field(default_factory=list)
+
+
+def _pack_letter_form(
+    country: str | None, doc_type: str, purpose: str | None
+) -> PackDocument | None:
+    """The pack document of `country` for `doc_type` and `purpose`; None when the country's pack
+    doesn't register the type (422 `doc_type_not_offered`). Where it does: a type with purposes
+    needs one of them (422 `purpose_required` / `purpose_unknown`), a type without refuses one
+    (422 `purpose_not_supported`)."""
+    from app.packs.compose_forms import offered_in, pack_document, purposes
+
+    if not offered_in(country, doc_type):
+        return None
+    allowed = purposes(country, doc_type)
+    if allowed:
+        if purpose is None:
+            raise UnprocessableError(
+                copy.COMPOSE_PACK_LETTERS["purpose_required"].format(purposes=", ".join(allowed)),
+                details={"code": "purpose_required", "type": doc_type, "purposes": list(allowed)},
+            )
+        if purpose not in allowed:
+            raise UnprocessableError(
+                copy.COMPOSE_PACK_LETTERS["purpose_unknown"].format(
+                    purpose=purpose, purposes=", ".join(allowed)
+                ),
+                details={
+                    "code": "purpose_unknown",
+                    "type": doc_type,
+                    "purpose": purpose,
+                    "purposes": list(allowed),
+                },
+            )
+    elif purpose is not None:
+        raise purpose_not_supported(doc_type, purpose)
+    return pack_document(country, doc_type, purpose)
+
+
+def purpose_not_supported(doc_type: str, purpose: str) -> UnprocessableError:
+    """422 `purpose_not_supported`: a purpose given for a type that has none."""
+    return UnprocessableError(
+        copy.COMPOSE_PACK_LETTERS["purpose_not_supported"],
+        details={"code": "purpose_not_supported", "type": doc_type, "purpose": purpose},
+    )
+
+
+def _letter_values(master: MasterSnapshot, broker: PartySnap | None) -> dict[str, str | None]:
+    """The broker and bank keys. The broker's licence has no home in party data yet (India's pack
+    has no tax-id type for it), so its row prints blank for the person to fill. The account
+    number prints in full, as the invoice's bank block prints it."""
+    bank = master.bank
+    return {
+        "broker.name_address": "\n".join(broker.block()) if broker is not None else None,
+        "broker.licence": None,
+        "bank.name_address": (
+            "\n".join([bank.bank_name, *_text_lines(bank.bank_address or "")])
+            if bank is not None
+            else None
+        ),
+        "bank.ad_code": bank.ad_code if bank is not None else None,
+        "bank.account_number": bank.account_number if bank is not None else None,
+    }
+
+
+def stored_purpose(context: Mapping[str, Any]) -> str | None:
+    """The purpose a stored document was drafted for (`master.pack_form.purpose`), so a refresh
+    loads the same letter."""
+    form = (context.get("master") or {}).get("pack_form") or {}
+    purpose = form.get("purpose")
+    return purpose if isinstance(purpose, str) else None
+
+
+# --- end #680

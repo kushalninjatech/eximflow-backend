@@ -133,3 +133,56 @@ shipment documents we did not have. V1 must match it. The work is split in four 
 - #680 registers `CB_AUTH` and `AD_LETTER` through the same registry (with `purpose`) and appends
   its keys and resolvers in its own blocks.
 - `tests/services/compose/test_rtl_view.py` gets the `EVD` hash in a premise commit.
+
+## CB_AUTH and AD_LETTER (#680)
+
+### Decision
+
+1. **Two more India pack documents through the #679 registry.** `CB_AUTH` (letter of authority
+   to the customs broker; series `customs_broker_authority` `CBA/{fy}/{seq:4}`) and `AD_LETTER`
+   (letter to the AD bank; series `ad_bank_letter` `ADL/{fy}/{seq:4}`), migration 0718 (pack `IN`
+   in `document_types`, the three CHECK lists extended from their live values). India's pack
+   registers `CB_AUTH` without a purpose and `AD_LETTER` three times, one per purpose:
+   `bill_submission`, `irm_realisation`, `edpms_closure`. Sources: the Customs Brokers Licensing
+   Regulations, 2018 (regulation 10(a): the broker obtains the client's authorisation; 10(n):
+   IEC, GSTIN, identity and address; regulation 7: the licence) and the RBI Master Direction -
+   Export of Goods and Services (updated as on July 17, 2026: B.2 documents with the shipping bill
+   to the AD bank within 21 days; C.2 / C.30 remittances and realisations reported in EDPMS; C.31
+   closing EDPMS entries on the exporter's declaration). No prescribed form exists for either, so
+   the letters are clear drafts with the particulars these name; `verified=False`, register
+   entries `IN-CB-AUTH-LETTER`, `IN-AD-BANK-LETTERS`.
+2. **Purpose.** `GenerateRequest.purpose` (`^[a-z][a-z0-9_]{0,39}$`). For a pack document, after
+   the `doc_type_not_offered` guard, the loader checks it against the purposes the company's pack
+   registers for the type: missing → 422 `purpose_required` `{type, purposes}`; not one of them →
+   422 `purpose_unknown` `{type, purpose, purposes}`; given for a type registered without
+   purposes → 422 `purpose_not_supported`. Every other type refuses a purpose in the service
+   before loading (same code). The purpose is stored as `master.pack_form.purpose`; the data
+   editor's refresh and the out-of-date check read it back from the stored context.
+3. **One lineage per (type, purpose).** A purposed letter always has its own lineage
+   (`own_lineage`, as per-container VGMs): `generate()` continues the lineage and number of the
+   shipment's latest generated letter of the same type whose `context.master.pack_form.purpose`
+   matches (`GeneratedDocumentRepository.latest_with_purpose`), else starts a new lineage with a
+   new number; drafting is serialised per (shipment, type, purpose) by an advisory lock. A second
+   `bill_submission` letter supersedes only the first one; the IRM and closure letters stay.
+4. **Values and guards.** New `FORM_VALUE_KEYS`: `broker.name_address` (the shipment's
+   `cha_id` party), `broker.licence` (always blank: party data has no licence id type, India's
+   pack none for broker licences; the person fills it), `bank.name_address`, `bank.ad_code`,
+   `bank.account_number` (from `master.bank`, the default account of the shipment's currency,
+   which `AD_LETTER` now loads like the invoice; the number prints in full as the invoice's bank
+   block prints it). `PackFormSnap` gains `addressee` (broker or bank lines, printed under "To")
+   and `items` (`PackFormItemSnap`: the shipment's inward remittance allocations that are not
+   reversed, with the remittance's reference, date and currency and the allocated amount,
+   formatted by the compose formatters). Guards (409): `customs_broker_required` (CB_AUTH, no
+   live broker on the shipment), `shipping_bill_required` (bill submission or closure without a
+   numbered export declaration), `no_remittance_allocated` (IRM letter without an active
+   allocation).
+5. **Templates without jurisdiction wording.** `cb_auth.html.j2` and `ad_letter.html.j2` print the
+   pack's title, addressee, rows, wording and (AD) the remittance table under generic catalog
+   words (`pack_letter:` section); the sample contexts are synthetic.
+
+### Consequences
+
+- Different from #291's `REALISATION_REQUEST` (a request to extend or write off the realisation
+  period, drafted from a realisation request record): the AD letters are routine requests drafted
+  from the shipment. Both stay.
+- `tests/services/compose/test_rtl_view.py` gets the `CB_AUTH` and `AD_LETTER` hashes.

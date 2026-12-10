@@ -144,6 +144,16 @@ class GenerateRequest(StrictModel):
     language: Locale | None = None
     # --- #324 labels: only valid for type LABELS (422 options_not_supported otherwise).
     options: LabelOptions | None = None
+    # --- #680 what a pack letter is for (AD_LETTER: bill_submission, irm_realisation,
+    # edpms_closure); 422 purpose_required / purpose_unknown / purpose_not_supported otherwise.
+    purpose: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")] | None = Field(
+        None,
+        description=(
+            "What a pack letter is for: `AD_LETTER` takes `bill_submission`, `irm_realisation` or"
+            " `edpms_closure`; every other type refuses it (`purpose_not_supported`)."
+        ),
+    )
+    # --- end #680
 
     @model_validator(mode="after")
     def _one_subject(self) -> Self:

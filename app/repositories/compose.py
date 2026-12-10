@@ -32,7 +32,12 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
-from app.models.payments import Invoice, PaymentAllocation
+from app.models.payments import (  # --- #680
+    Invoice,
+    InwardRemittance,
+    PaymentAllocation,
+    RemittanceAllocation,
+)
 from app.models.product import Product
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
@@ -195,6 +200,26 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
             limit=limit,
             descending=True,
         )
+
+    # --- #680 one lineage per (type, purpose) of a pack letter (ADR 0710)
+    async def latest_with_purpose(
+        self, shipment_id: uuid.UUID, document_type_code: str, purpose: str
+    ) -> GeneratedDocument | None:
+        """The shipment's latest generated document of the type drafted for `purpose`
+        (`context.master.pack_form.purpose`), any status; None when there is none."""
+        stmt = (
+            select(GeneratedDocument)
+            .where(
+                GeneratedDocument.shipment_id == shipment_id,
+                GeneratedDocument.document_type_code == document_type_code,
+                GeneratedDocument.context["master"]["pack_form"]["purpose"].astext == purpose,
+            )
+            .order_by(GeneratedDocument.created_at.desc(), GeneratedDocument.id.desc())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- end #680
 
 
 class ComposeLookupRepository(BaseRepository[SalesOrder]):
@@ -387,6 +412,30 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
             .order_by(DocumentField.document_id, DocumentField.field_key, DocumentField.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    # --- #680 the inward remittances an AD bank letter lists (ADR 0710)
+    async def remittance_allocations_for_shipment(
+        self, shipment_id: uuid.UUID
+    ) -> builtins.list[tuple[RemittanceAllocation, InwardRemittance]]:
+        """The shipment's allocations that are not reversed, each with its remittance, oldest
+        remittance first (one query)."""
+        stmt = (
+            select(RemittanceAllocation, InwardRemittance)
+            .join(InwardRemittance, InwardRemittance.id == RemittanceAllocation.remittance_id)
+            .where(
+                RemittanceAllocation.shipment_id == shipment_id,
+                RemittanceAllocation.reversed_at.is_(None),
+            )
+            .order_by(
+                InwardRemittance.remittance_date,
+                InwardRemittance.reference,
+                RemittanceAllocation.created_at,
+                RemittanceAllocation.id,
+            )
+        )
+        return [(a, r) for a, r in (await self.db.execute(stmt)).tuples()]
+
+    # --- end #680
 
 
 @dataclass(frozen=True)
