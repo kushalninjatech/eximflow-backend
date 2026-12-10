@@ -565,14 +565,15 @@ class OutboxDispatcher:
         try:
             async with repos.session.begin_nested():
                 await hook(ctx, repos, approval, item)
-        except Exception as exc:  # a hook bug must not undo a delivered message
+        except Exception as exc:  # noqa: BLE001 - a hook bug must not undo a delivered message
             fields = {
                 "item_id": str(item_id),
                 "approval_id": str(approval_id),
                 "subject_type": subject_type,
                 "error": type(exc).__name__,
             }
-            log.exception("outbox.sent_hook_failed", **fields)
+            # The type only: an exception message can carry SQL parameters (payload, PII).
+            log.error("outbox.sent_hook_failed", **fields)
             await repos.events.append(
                 ctx,
                 type="outbox.sent_hook_failed",
