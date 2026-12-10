@@ -104,6 +104,17 @@ def _apply_roles(pg: PostgresContainer) -> None:
         raise RuntimeError(output.decode())
 
 
+def _pg_container() -> PostgresContainer:
+    """Postgres for tests only, without durability (PostgreSQL docs, "Non-Durable Settings"): no
+    fsync, no synchronous commit, no full-page writes, the data directory in memory. A crash loses
+    the container, which is thrown away anyway. Never in docker-compose.yml, infra/ or deploy/."""
+    return (
+        PostgresContainer(PG_IMAGE, username="postgres", password="postgres", dbname="eximflow")
+        .with_command("postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off")
+        .with_kwargs(tmpfs={"/var/lib/postgresql/data": "rw"})
+    )
+
+
 @dataclass
 class StackTiming:
     """How long this worker's integration stack took to start (seconds), printed once per worker."""
@@ -140,9 +151,7 @@ def _report(config: pytest.Config, line: str) -> None:
 def stack_settings(request: pytest.FixtureRequest) -> Iterator[Settings]:
     started = time.monotonic()
     with (
-        PostgresContainer(
-            PG_IMAGE, username="postgres", password="postgres", dbname="eximflow"
-        ) as pg,
+        _pg_container() as pg,
         RedisContainer(REDIS_IMAGE) as redis,
         DockerContainer(QDRANT_IMAGE).with_exposed_ports(6333) as qdrant,
         DockerContainer(RUSTFS_IMAGE).with_exposed_ports(9000) as rustfs,
