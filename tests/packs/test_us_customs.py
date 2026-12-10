@@ -556,7 +556,7 @@ _BASE_CONSTANTS = (
     "TAX_TREATMENTS", "RETENTION", "CUSTOMS_VALUE_RULES", "ADVANCE_FILINGS", "CALENDAR",
     "RESIDENCY", "DE_MINIMIS_PARAMETERS", "DOCUMENT_LANGUAGES", "NOTES",
 )  # fmt: skip
-_BASE_DIGEST = "a2c45218d68008ea9e947df7e0606514a68940442ed289a47a24d7d932d47f64"
+_BASE_DIGEST = "aa688efc603c9d1200acc51ef4047caf8056018963b1b0955d407d4dd12bf58e"  # #818: CalendarFacts gained holiday_categories (approved)
 
 
 def _fact_key(fact: Any) -> tuple[str, str]:

@@ -104,7 +104,7 @@ PATH_RE = re.compile(r"[a-z_]+(\[\d+\])?(\.[a-z_]+(\[\d+\])?)*")
 # (3bdab55b) before the first pack edit of #657. A union row a later ticket adds isn't listed.
 UNION_SNAPSHOT: dict[str, str] = {
     "advance_filing:ENS": "585cd688eb9028c236f2878b44d5b77948890a86666528b16b413665d7dbbcfa",
-    "calendar": "31bfcba1eadb4180f469c5ad8bc291b06761edbb9c9d971f8a45f8e52153f2dd",
+    "calendar": "bf72268c9a8f28c8615d58163a877cddd0ce2f1db1b5c0bd751ce01cf1a8a0ac",  # #818: CalendarFacts gained holiday_categories (approved)
     "customs_value": "fc634b4136f3e13d70725b43d3411e5c0f7f54e4a4d642bbbe74ebec05b58b06",
     "customs_value:AT:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01..": "e0c5a4925f24ab46db9944e07899c66b8a617983044e0e55431edd0395328155",
     "customs_value:BE:2025-07-01..:levy:CUSTOMS_DUTY:2025-07-01..": "e0c5a4925f24ab46db9944e07899c66b8a617983044e0e55431edd0395328155",

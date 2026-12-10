@@ -648,10 +648,15 @@ class PackCalendar(PackFact):
     # ISO alpha-2 country whose public holidays apply; None: each EU member state's own.
     holiday_country: str | None
     holiday_subdivision: str | None = None  # ISO 3166-2 (e.g. "GB-NIR"); None: national
+    # `holidays` package categories (#818); () = the package default (public)
+    holiday_categories: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
+        if not all(re.fullmatch(r"[a-z_]+", c) for c in self.holiday_categories):
+            raise ValueError("holiday_categories are lower-case package category names")
+        _unique(self.holiday_categories, "holiday categories")
         if not 1 <= len(self.weekend) <= 3:
             raise ValueError("a weekend is one to three days")
         _unique(self.weekend, "weekend days")
