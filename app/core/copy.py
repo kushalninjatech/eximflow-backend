@@ -9165,6 +9165,19 @@ NOTIFICATION_PUSH_TEXT["alert_assigned"] = {
 # --- end #651
 
 
+# --- #669 alert feed text: quotations approved below the margin floor, documents not ready
+ALERT_FEED["quotation_below_margin_floor"] = {
+    "title": "Quotation {ref} was approved below the margin floor",
+    "message": "{customer} · {approver} approved {approved_pct}% (quoted margin {margin_pct}%)",
+}
+ALERT_FEED["documents_incomplete"] = {
+    "title": "{ref} {verb} {date} with {count} {noun} not ready",
+    "message": "{names}",
+}
+PURSER_TOOL_LABELS["list_alerts"] = "what needs attention"
+# --- end #669
+
+
 # --- #714 platform holds (ADR 0704): what members of a held workspace see, and the 403 detail
 WORKSPACE_HOLD: Final[dict[str, dict[str, str]]] = {
     "pending_approval": {
