@@ -17,7 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.clients.auth.fake import FakeOrganizationDirectory
 from app.core import copy
 from app.core.ai_credits import CreditEntryKind
+from app.core.exceptions import NotFoundError
+from app.models.outbox import OutboxItem
 from app.repositories.platform_ops import PlatformOpsRepository
+from app.repositories.reliability import OutboxRepository
+from app.schemas.data_rights import DataRequestRead
+from app.services.data_rights_service import DataRightsService
 from app.services.platform_ops_service import PlatformOpsService
 from tests.integration.ai_credits.support import entries
 from tests.integration.billing.support import subscription
@@ -96,8 +101,6 @@ async def test_approve_email_failure_rolls_back_the_release(
     make_person: PersonFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.repositories.reliability import OutboxRepository
-
     op = await operator(make_person, staff_org)
     await set_switch(client, op, True)
     signup = await sign_up(client, directory, api_sessions)
@@ -133,7 +136,10 @@ async def test_decline_audit_failure_is_retried_to_completion(
         _fail_audit(m, "signup.declined")
         failed = await client.post(url, headers=op.headers(), json={"reason": "No"})
     assert failed.status_code == 500
-    # The audit write and the deletion step share one transaction: neither happened.
+    # The hold change and the email stand; the audit write and the deletion step share one
+    # transaction: neither happened.
+    assert (await tenant_row(api_sessions, signup.tenant_id)).platform_hold == "declined"
+    assert len(await _mails(api_sessions, signup.email)) == 1
     assert await ops_rows(api_sessions, str(signup.tenant_id)) == []
     assert await delete_requests(ws) == []
     assert await purge_timers(ws) == []
@@ -144,9 +150,79 @@ async def test_decline_audit_failure_is_retried_to_completion(
     assert r.status_code == 200, r.text
     assert len(await ops_rows(api_sessions, str(signup.tenant_id), "signup.declined")) == 1
     assert len(await delete_requests(ws)) == 1
-    mails = [
-        m
-        for m in await outbox(platform(api_sessions), "operator.email")
-        if m.payload.get("to") == signup.email
+    assert len(await _mails(api_sessions, signup.email)) == 1  # once across both attempts
+
+
+async def _mails(sessions: async_sessionmaker[AsyncSession], to: str) -> list[OutboxItem]:
+    return [
+        m for m in await outbox(platform(sessions), "operator.email") if m.payload.get("to") == to
     ]
-    assert len(mails) == 1  # queued once across the failed attempt and the retry
+
+
+async def test_decline_email_failure_is_retried(
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    directory: FakeOrganizationDirectory,
+    staff_org: str,
+    make_person: PersonFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The email enqueue fails right after the switch: the sign-up is `declined` with nothing
+    else done; a retry queues the email once and schedules the deletion."""
+    op = await operator(make_person, staff_org)
+    await set_switch(client, op, True)
+    signup = await sign_up(client, directory, api_sessions)
+    ws = signup.workspace
+    url = f"{SIGNUPS}/{signup.tenant_id}/decline"
+    real = OutboxRepository.enqueue
+
+    async def boom(self: OutboxRepository, **kw: Any) -> OutboxItem:
+        raise RuntimeError("outbox down")
+
+    with monkeypatch.context() as m:
+        m.setattr(OutboxRepository, "enqueue", boom)
+        failed = await client.post(url, headers=op.headers(), json={"reason": "No"})
+    assert failed.status_code == 500
+    assert real is OutboxRepository.enqueue
+    assert (await tenant_row(api_sessions, signup.tenant_id)).platform_hold == "declined"
+    assert await _mails(api_sessions, signup.email) == []
+    assert await delete_requests(ws) == []
+    assert await ops_rows(api_sessions, str(signup.tenant_id)) == []
+
+    r = await client.post(url, headers=op.headers(), json={"reason": "No"})
+    assert r.status_code == 200, r.text
+    assert len(await _mails(api_sessions, signup.email)) == 1
+    assert len(await delete_requests(ws)) == 1
+    assert len(await ops_rows(api_sessions, str(signup.tenant_id), "signup.declined")) == 1
+
+
+async def test_decline_race_loser_writes_nothing(
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    directory: FakeOrganizationDirectory,
+    staff_org: str,
+    make_person: PersonFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry that sees no deletion yet but loses the race to schedule it is a 409 and adds no
+    second tenant audit, event or `ops_audit` row."""
+    op = await operator(make_person, staff_org)
+    await set_switch(client, op, True)
+    signup = await sign_up(client, directory, api_sessions)
+    ws = signup.workspace
+    url = f"{SIGNUPS}/{signup.tenant_id}/decline"
+    done = await client.post(url, headers=op.headers(), json={"reason": "No"})
+    assert done.status_code == 200, done.text
+
+    async def not_yet(self: DataRightsService) -> DataRequestRead:
+        raise NotFoundError("no deletion yet")  # the loser's stale check
+
+    with monkeypatch.context() as m:
+        m.setattr(DataRightsService, "current_delete", not_yet)
+        lost = await client.post(url, headers=op.headers(), json={"reason": "No"})
+    assert lost.status_code == 409
+    assert lost.json()["details"]["code"] == "signup_not_pending"
+    assert len(await delete_requests(ws)) == 1
+    assert len(await ops_rows(api_sessions, str(signup.tenant_id), "signup.declined")) == 1
+    assert len(await events(ws, "workspace.signup_declined")) == 1
+    assert len(await tenant_audits(ws, copy.SIGNUP_APPROVAL["declined_line"])) == 1

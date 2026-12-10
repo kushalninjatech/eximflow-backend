@@ -73,8 +73,13 @@ nothing runs for it until then.
   event; repeating the decline detects that (hold already `declined`, no delete scheduled) and
   finishes the steps. The email has one idempotency key, queued before the deletion step so a
   retry can never lose it and never sends it twice. Once the deletion is scheduled a repeat is
-  409 `signup_not_pending`.
-- The hourly early-access cycle still backfills a missed grant. Approving twice, or a
+  409 `signup_not_pending`; so is the loser of two racing retries (its transaction is rolled back,
+  so it writes no second audit, event or `ops_audit` row). Trade-offs accepted: (a) because the
+  email is queued before the deletion, it can go out ("deleted in N days") while the deletion is
+  not yet scheduled, if scheduling keeps failing, until an operator retries the decline; (b) a
+  retry with a different `reason` leaves the email and the tenant row with the first reason,
+  while `ops_audit` gets the new one.
+- Approving twice, or a
   second operator racing, gets 409 from the hold's row lock.
 - A pending workspace is never auto-expired in V1.
 - Un-declining is manual (contact support).

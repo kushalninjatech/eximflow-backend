@@ -313,8 +313,10 @@ class SignupApprovalService:
                     raise not_pending()  # declined and the deletion is scheduled: done already
             try:
                 scheduled = await rights.schedule_delete_by_platform(reason)
-            except ConflictError:  # `delete_already_scheduled`: a parallel retry did it
-                scheduled = await rights.current_delete()
+            except ConflictError as exc:
+                # `delete_already_scheduled`: a parallel retry finished the decline. Leave this
+                # transaction without a second audit, event or `ops_audit` row.
+                raise not_pending() from exc
             await self._record(
                 s, ctx, SIGNUP_DECLINED_EVENT, copy.SIGNUP_APPROVAL["declined_line"], tenant_id
             )
