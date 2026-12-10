@@ -5255,3 +5255,31 @@ def get_onboarding_import_service(
 
 
 # --- end #682
+
+
+# --- #674 component demand
+from app.repositories.component_demand import ComponentDemandRepository  # noqa: E402
+from app.services.component_demand.service import ComponentDemandService  # noqa: E402
+
+
+def get_component_demand_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> ComponentDemandService:
+    """Component demand from BOMs (ADR 0731); POs are created through the purchase order service."""
+    return ComponentDemandService(
+        ctx,
+        ComponentDemandRepository(db),
+        BomRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        purchase_orders,
+        suppliers_visible=field_visible(
+            current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
+        ),
+    )
+
+
+# --- end #674

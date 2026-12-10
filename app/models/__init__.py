@@ -919,3 +919,10 @@ from app.models.customs import CustomsChecklistFinding  # noqa: E402
 
 __all__ += ["CustomsChecklistFinding"]
 # --- end #647
+
+
+# --- #674 component demand
+from app.models.component_demand import ComponentDemand, PurchaseOrderLineDemand  # noqa: E402
+
+__all__ += ["ComponentDemand", "PurchaseOrderLineDemand"]
+# --- end #674

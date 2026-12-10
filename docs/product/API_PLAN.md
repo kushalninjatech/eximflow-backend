@@ -186,6 +186,7 @@ Rules added by this plan:
 | `POST /orders/sales-orders/{id}/lines/{line_id}/cancel {qty, reason}` | Cancel a line, or short-close | SO-05 | C1 | main |
 | `GET /orders/sales-orders/{id}/fulfilment` | Ordered, shipped and balance per line | SO-02b, RPT-03 | C1 | main |
 | `POST /orders/sales-orders/{id}/purchase-orders` | Split into supplier POs | SO-07 | C1 | main |
+| `GET /orders/sales-orders/{id}/procurement` | Component demand and procurement coverage of one order | SO-07 | C1 | main |
 | `POST /orders/sales-orders/{id}/shipments` | Create a shipment from selected lines and quantities | SO-06 | C2 | main |
 | `GET /orders/sales-orders/{id}/requirements` | Documents required for the order | SO-02c | C2 | main |
 | `POST /orders/sales-orders/{id}/issue-proforma` | Allocate the PI number | PI-01 | C1 | main |
@@ -208,6 +209,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/orders/purchase-orders` CRUD + `/transitions` `/restore` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | main |
+| `GET /purchasing/demand` · `POST /purchasing/demand/purchase-orders` · `POST /purchasing/demand/{id}/review` | Component demand from BOMs, suggestions net of stock and open POs, POs with per-order shares | PO-01 | C1 | main |
 | `GET/POST /outgoing-payments` · `GET/PATCH …/{id}` · `POST …/{id}/transitions` | Advances and payments to suppliers: drafted → recorded → cancelled; recorded, never made (ADR 0122) | PO-02, PO-05 | C5 | main |
 | `GET /orders/purchase-orders/{id}/requirements` | Import purchase orders: documents, licences and permits the destination's rule packs require, and its import declarations (ADR 0139) | PO-02 | P1 | main |
 | `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt: received, accepted and rejected per PO line, into a location or a container; reversal with a reason (ADR 0139) | GRN-01, PO-02 | P1 | main |

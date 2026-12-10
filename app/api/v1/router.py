@@ -619,3 +619,11 @@ from app.api.v1.endpoints import onboarding_imports  # noqa: E402
 
 api_router.include_router(onboarding_imports.router)
 # --- end #682
+
+
+# --- #674 component demand
+from app.api.v1.endpoints import component_demand  # noqa: E402
+
+api_router.include_router(component_demand.router)
+api_router.include_router(component_demand.orders_router)
+# --- end #674
