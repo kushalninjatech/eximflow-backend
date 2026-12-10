@@ -4561,6 +4561,28 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- ADR 0217 (member channel)
+  - id: GLOBAL-WA-CLICK-TO-CHAT
+    country: global
+    topic: WhatsApp click-to-chat link behaviour
+    assumed: "`https://wa.me/<number>?text=<urlencoded>` opens a chat with that number with the text prefilled, on phone and desktop, without saving the contact."
+    used_in: "[Open in WhatsApp] on draft messages to a party (ADR 0217): the member presses send."
+    why: If the link format or prefill behaviour changed, the button opens an empty or wrong chat.
+    source: "WhatsApp Help Center, 'How to use click to chat' (faq.whatsapp.com): check the current URL form and the text parameter on Android, iOS and WhatsApp Desktop."
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0217-*.md, text: "`TODO(verify)` current behaviour"}
+  - id: GLOBAL-WA-CHAT-EXPORT-FORMAT
+    country: global
+    topic: WhatsApp "Export chat" line format per phone OS and locale
+    assumed: Each exported line carries date, time, sender display name and text, with a format that differs between Android and iOS and by locale (date order, 12/24-hour clock, separators).
+    used_in: Chat import (ADR 0217, app/services/chat_import/), which turns each line into a message.
+    why: A wrong parser drops or mis-dates messages, or attributes them to the wrong sender.
+    source: "Synthetic exports made on Android and iOS in at least three locales (en-IN, en-US, de-DE), compared line by line; no official format specification is published."
+    expert: engineer
+    anchors:
+      - {path: docs/adr/0217-*.md, text: "`TODO(verify)`: a fixture per OS × three locales"}
+  # --- end ADR 0217
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

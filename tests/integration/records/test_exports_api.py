@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from openpyxl import load_workbook
 from sqlalchemy import text
 
-from app.api import deps
+from app.api.deps import base as deps_base  # #799: patch where the provider reads it
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.storage.fake import FakeStorage
 from app.core.constants import Role
@@ -151,7 +151,7 @@ async def test_row_limit_columns_filters_and_permissions(
     )
     assert r.status_code == 422
     monkeypatch.setattr(
-        deps,
+        deps_base,
         "export_settings",
         lambda _s: SETTINGS.__class__(2, SETTINGS.ttl, SETTINGS.signed_url_ttl),
     )

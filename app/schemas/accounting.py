@@ -13,11 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.core.accounting_constants import (
     AccountingProviderKey,
+    AccountingSyncStatus,
     AccountKey,
     ItemKey,
     SyncAction,
     SyncRecordType,
-    SyncStatus,
 )
 
 
@@ -124,7 +124,7 @@ class AccountingSyncItemRead(BaseModel):
     # The invoice or note number, the customer's name: how a person finds the record.
     record_ref: str | None
     action: SyncAction
-    status: SyncStatus
+    status: AccountingSyncStatus
     attempts: int
     external_id: str | None
     error_code: str | None
