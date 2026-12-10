@@ -42,6 +42,10 @@ class OpsAuditAction(StrEnum):
     CREDIT_REQUEST_GRANTED = "credit_request.granted"
     CREDIT_REQUEST_DECLINED = "credit_request.declined"
     # --- end #711
+    # --- #715 ops workspaces
+    WORKSPACE_SUSPENDED = "workspace.suspended"
+    WORKSPACE_RESUMED = "workspace.resumed"
+    # --- end #715
     # --- #741 credit policy
     CREDIT_POLICY_DEFAULTS_CHANGED = "credit_policy.defaults_changed"
     CREDIT_POLICY_OVERRIDE_SET = "credit_policy.override_set"

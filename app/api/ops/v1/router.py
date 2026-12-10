@@ -26,6 +26,12 @@ ops_router.include_router(insights.router)
 # --- end #708
 
 
+# --- #715 ops workspaces
+from app.api.ops.v1 import workspaces  # noqa: E402
+
+ops_router.include_router(workspaces.router)
+# --- end #715
+
 # --- #741 credit policy
 from app.api.ops.v1 import credit_policy  # noqa: E402
 
