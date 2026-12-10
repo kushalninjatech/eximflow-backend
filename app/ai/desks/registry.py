@@ -81,6 +81,12 @@ def default_registry() -> DeskRegistry:
 
     registered.append(LogisticsDesk())
     # --- end #81
+    # --- #83 sales desk
+    from app.ai.desks.sales import SalesDesk
+
+    registered.append(SalesDesk())
+    # --- end #83
+
     # --- #82 collections desk
     from app.ai.desks.collections import CollectionsDesk
 

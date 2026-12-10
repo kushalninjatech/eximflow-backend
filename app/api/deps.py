@@ -1044,6 +1044,8 @@ def get_tenant_service(
         entities=LegalEntityRepository(db),
         roles=roles,
         role_repo=CustomRoleRepository(db),
+        invitations=InvitationRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -5291,3 +5293,33 @@ def get_onboarding_review_service(
 
 
 # --- end #690
+
+
+
+# --- #223 margin
+from app.repositories.margin import MarginRepository  # noqa: E402
+from app.services.margin_service import MarginService  # noqa: E402
+from app.services.realised_fx_service import RealisedFxCalculator  # noqa: E402
+
+
+def get_margin_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> MarginService:
+    """Profit of a shipment or a sales order; amounts follow the caller's margin and cost
+    visibility (ADR 0371 "Profit", 0145)."""
+    repos = PaymentRepositories.on(db)
+    costs_repo = ShipmentCostsRepository(db)
+    return MarginService(
+        ctx.tenant_id,
+        MarginRepository(db),
+        ShipmentCostsService(ctx.tenant_id, costs_repo, current.policy),
+        costs_repo,
+        RealisedFxCalculator(repos.realised_fx, repos.fx_rates),
+        repos.realised_fx,
+        current.policy,
+    )
+
+
+# --- end #223

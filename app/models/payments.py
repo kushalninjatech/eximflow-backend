@@ -543,6 +543,11 @@ class IncentiveClaim(
             name="amounts_have_currency",
         ),
         Index("ix_incentive_claims_status", "tenant_id", "status"),
+        # #703: who the claimed amount came from (0733).
+        CheckConstraint(
+            "claimed_amount_source IS NULL OR claimed_amount_source IN ('person', 'declaration')",
+            name="claimed_amount_source_values",
+        ),
     )
 
     pack_code: Mapped[str] = mapped_column(String(8))
@@ -564,6 +569,9 @@ class IncentiveClaim(
     currency: Mapped[str | None] = mapped_column(String(3), default=None)
     expected_amount: Mapped[Decimal | None] = mapped_column(default=None)
     claimed_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    # `person`: entered, never overwritten; `declaration`: filled from the filed shipping bill
+    # and kept in step with it (#703).
+    claimed_amount_source: Mapped[str | None] = mapped_column(String(16), default=None)
     received_amount: Mapped[Decimal | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(String(16), default=IncentiveStatus.ELIGIBLE)
     # [{"code", "message", "action"}] from the pack's rules, re-evaluated on every write.

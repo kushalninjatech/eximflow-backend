@@ -162,21 +162,20 @@ async def _world(client: httpx.AsyncClient, ws: InEntity, tag: str, price: str) 
     inv = await invoice(
         client, ws, so["id"], shipment_id=sid, issue_date="2026-10-15", payment_terms_days=30
     )
+    # #703: the filed shipping bill opened the RoDTEP claim; fill in what was POSTed before.
+    opened = await ok(await client.get(f"{API}/incentives", params={"shipment_id": sid}, headers=h))
+    (found,) = [c for c in opened["items"] if c["programme_code"] == "RODTEP"]
     claim = await ok(
-        await client.post(
-            f"{API}/incentives",
+        await client.patch(
+            f"{API}/incentives/{found['id']}",
             json={
-                "shipment_id": sid,
-                "programme_code": "RODTEP",
-                "customs_declaration_id": sb["id"],
                 "declaration_data": {"invoice_value": "12450.00", "invoice_currency": "USD"},
                 "currency": "INR",
                 "expected_amount": "8715.00",
                 "claim_deadline": "2026-12-30",
             },
-            headers=h,
-        ),
-        201,
+            headers={**h, "If-Match": f'W/"{found["version"]}"'},
+        )
     )
     lc = await create_lc(client, ws, lc_number=lc_number, sales_order_id=so["id"])
     bank_id = await bank(client, ws, name=f"Synthetic Trade Bank {mark}")

@@ -825,4 +825,148 @@ def india_origin_forms(destination_iso2: str) -> tuple[OriginFormSpec, ...]:
         for spec, windows in _PREFERENTIAL
         if (window := windows.get(destination)) is not None and window.covers(today)
     ]
-    return (IN_NONPREF, *offered)
+    return (IN_NONPREF, *offered, *_rex_statements(destination, today))  # --- #685
+
+
+# --- #685 REX statements: statements on origin an Indian registered exporter makes on its invoice
+# (ADR 0713 "REX statements on origin"). Self-certified: no issuing body signs them. `{REX}` is the
+# exporting entity's REX number, `{CRITERION}` the lines' criteria ("P", or "W" + HS heading).
+# Wording: each scheme's official text, the country of origin "Indian", the REX number in the
+# brackets "(Number of Registered Exporter …)"; the exporter's name and address before them are
+# left to the invoice, which prints them (FOCBS circular, Annex note 4: "reference can be made to
+# this information in another part of the commercial document"). Loaded only where an official source says the scheme takes REX
+# statements from Indian exporters on the read date. Not loaded: Türkiye's GSP (the Ministry of
+# Trade's REX page did not answer on the read date) and the UK's DCTS (GOV.UK's origin
+# declaration asks for a "customs identification number", not a REX number).
+REX_GSP_EU_TEXT: Final = _src(
+    "https://www.revenue.ie/en/tax-professionals/tdm/customs/origin/"
+    "preferential-origin-appendix-2-20211203124225.pdf",
+    "Irish Revenue, Customs Manual on Preferential Origin, Appendix 2 (December 2021), Annex VI: "
+    "the statement on origin of Annex 22-07 to Implementing Regulation (EU) 2015/2447 and its "
+    "notes 5 (country of origin) and 6 ('P'; 'W' followed by a heading of the Harmonised System)",
+)
+REX_GSP_EU_PAGE: Final = _src(
+    "https://taxation-customs.ec.europa.eu/customs/rules-origin-goods/preferential-rules-origin/"
+    "generalised-system-preferences-gsp_en",
+    "European Commission, GSP: 'Exporters must be registered in REX and declare the origin of "
+    "goods by producing a statement on origin'; India in regional cumulation group III; "
+    "Regulation (EU) 2026/1395 applies from 1 January 2027",
+)
+REX_EIC: Final = _src(
+    "https://www.eicindia.gov.in/WebApp1/resources/PDF/EUGSPPresentation.pdf",
+    "Export Inspection Council, 'Registered Exporter System': REX in India from 01/01/2017; "
+    "from 01/07/2018 only the statement on origin is valid in the EU, Norway and Switzerland; "
+    "example 'The exporter INREX0345679308EC001 of the products covered by this document "
+    "declares ...'",
+)
+REX_CH_CIRCULAR: Final = _src(
+    "https://www.bazg.admin.ch/dam/en/sd-web/0hIZBanNUMaM/circular-introduction-rex-en.pdf",
+    "FOCBS circular D 31 'Introduction of the Registered Exporters (REX) system' (update 1 "
+    "February 2019): India may issue statements on origin from 1 January 2017; the Annex's "
+    "English wording and notes 3/6 on the criterion; valid in the Swiss customs territory "
+    "including Liechtenstein; a REX number above CHF 10 300 of originating products",
+)
+REX_NO_PROOFS: Final = _src(
+    "https://www.toll.no/en/corporate/import/free-trade/gsp---generalized-system-of-preference/"
+    "the-different-proofs-of-origin-in-the-gsp-scheme",
+    "Norwegian Customs, 'The different proofs of origin in the GSP scheme' (updated 30/09/2026): "
+    "except China and Guatemala a REX statement on origin must be used; 'P' / 'W' + HS heading; "
+    "the example statement's wording",
+)
+REX_NO_COUNTRIES: Final = _src(
+    "https://www.toll.no/en/corporate/import/free-trade/gsp---generalized-system-of-preference/"
+    "countries-that-are-a-part-of-the-norwegian-gsp-system",
+    "Norwegian Customs, countries in the Norwegian GSP (updated 29/09/2026): 'India (applicable "
+    "for agricultural products only)'",
+)
+_GSP_CRITERIA: Final = ("P", "W")
+_REX_ISSUER: Final = "the exporter (registered in REX)"
+
+# TODO(verify): IN-REX-EU the EU GSP statement on origin from India (wording, destinations), and
+# under GSP Regulation (EU) 2026/1395 (applies from 2027-01-01): India's beneficiary status and
+# the statement wording.
+REX_EU: Final = OriginFormSpec(
+    code="REX-EU",
+    name="Statement on origin (REX), EU GSP",
+    kind=OriginKind.PREFERENTIAL,
+    agreement_code="EU-GSP",
+    issuing_body_kind=_REX_ISSUER,
+    verified=False,
+    criteria=_GSP_CRITERIA,
+    declaration=(
+        "The exporter (Number of Registered Exporter {REX}) of the products covered by this "
+        "document declares that, except where otherwise clearly indicated, these products are of "
+        "Indian preferential origin according to rules of origin of the Generalised System of "
+        "Preferences of the European Union and that the origin criterion met is {CRITERION}."
+    ),
+    self_certified=True,
+    sources=(REX_GSP_EU_TEXT, REX_GSP_EU_PAGE, REX_EIC),
+    verify="Annex 22-07 wording as Irish Revenue transcribes it; Implementing Regulation (EU) "
+    "2026/1183 modifies Annex 22-07 and EUR-Lex couldn't be read on the read date. Offered for "
+    "the 27 member states from 1 January 2017. GSP Regulation (EU) 2026/1395 applies from 1 "
+    "January 2027: India's status and the wording under it are not yet verified.",
+)
+# TODO(verify): IN-REX-CH the Swiss GSP statement on origin from India (wording, destinations).
+REX_CH: Final = OriginFormSpec(
+    code="REX-CH",
+    name="Statement on origin (REX), Swiss GSP",
+    kind=OriginKind.PREFERENTIAL,
+    agreement_code="CH-GSP",
+    issuing_body_kind=_REX_ISSUER,
+    verified=False,
+    criteria=_GSP_CRITERIA,
+    declaration=(
+        "The exporter (Number of Registered Exporter {REX}) of the products covered by this "
+        "document declares that, except where otherwise clearly indicated, these products are of "
+        "Indian preferential origin according to the rules of origin of the Generalised System "
+        "of Preferences of Switzerland and that the origin criterion met is {CRITERION}."
+    ),
+    self_certified=True,
+    sources=(REX_CH_CIRCULAR, REX_EIC),
+    verify="Offered for Switzerland and Liechtenstein from 1 January 2017; whether India stays a "
+    "Swiss GSP beneficiary beside the India-EFTA TEPA wasn't read separately.",
+)
+# TODO(verify): IN-REX-NO the Norwegian GSP statement on origin from India (wording, scope).
+REX_NO: Final = OriginFormSpec(
+    code="REX-NO",
+    name="Statement on origin (REX), Norwegian GSP",
+    kind=OriginKind.PREFERENTIAL,
+    agreement_code="NO-GSP",
+    issuing_body_kind=_REX_ISSUER,
+    verified=False,
+    criteria=_GSP_CRITERIA,
+    declaration=(
+        "The exporter {REX} of the products covered by this document declares that, except "
+        "where otherwise clearly indicated, these products are of Indian preferential origin "
+        "according to the rules of origin of the Generalized System of Preferences of Norway and "
+        "that the origin criterion met is {CRITERION}."
+    ),
+    self_certified=True,
+    sources=(REX_NO_PROOFS, REX_NO_COUNTRIES, REX_EIC),
+    verify="Wording from Norwegian Customs' example (no template published on the page). India "
+    "is in the Norwegian GSP for agricultural products only. Offered from 1 January 2017.",
+)
+
+_EU_MEMBER_STATES: Final = (
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
+    "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+)  # fmt: skip
+# Each statement with its destinations, after the certificate forms (#645's order).
+_REX_STATEMENTS: Final[tuple[tuple[OriginFormSpec, Mapping[str, _Window]], ...]] = (
+    (REX_EU, _same(date(2017, 1, 1), *_EU_MEMBER_STATES)),
+    (REX_CH, _same(date(2017, 1, 1), "CH", "LI")),
+    (REX_NO, _same(date(2017, 1, 1), "NO")),
+)
+REX_STATEMENT_FORMS: Final = MappingProxyType({f.code: f for f, _ in _REX_STATEMENTS})
+
+
+def _rex_statements(destination: str, today: date) -> tuple[OriginFormSpec, ...]:
+    """The statements on origin offered for `destination` on `today` (India's date)."""
+    return tuple(
+        spec
+        for spec, windows in _REX_STATEMENTS
+        if (window := windows.get(destination)) is not None and window.covers(today)
+    )
+
+
+# --- end #685
