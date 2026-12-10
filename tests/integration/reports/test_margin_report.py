@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -273,11 +274,15 @@ async def test_ac6_export_isolation_queries(
     assert (len(many) - len(few)) / 2 <= 40
 
 
+def at(day: str) -> datetime:
+    return datetime.fromisoformat(f"{day}T06:00:00").replace(tzinfo=UTC)
+
+
 async def set_etd(ws: Workspace, shipment_id: str, day: str | None) -> None:
     async with tenant_session(ctx(ws), ws.sessions) as s:
         await s.execute(
             text("UPDATE shipments SET etd = CAST(:d AS timestamptz) WHERE id = CAST(:id AS uuid)"),
-            {"d": None if day is None else f"{day}T06:00:00+00:00", "id": shipment_id},
+            {"d": None if day is None else at(day), "id": shipment_id},
         )
 
 
