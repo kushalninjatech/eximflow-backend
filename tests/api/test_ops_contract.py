@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -106,5 +107,9 @@ def test_ac7_platform_models_import_allow_list() -> None:
             if _imports_platform_models(tree, module):
                 importers.add(module)
     assert importers - ALLOWED == set()
-    # The allow-list isn't stale: the repository and the package init do import it.
-    assert {"app.repositories.platform_ops", "app.models"} <= importers
+    # The allow-list isn't stale: the repository imports it, and the package init's discovery
+    # (#799) loads it at run time.
+    assert {"app.repositories.platform_ops"} <= importers
+    import app.models  # noqa: F401
+
+    assert MODULE in sys.modules
