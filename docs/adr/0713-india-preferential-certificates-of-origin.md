@@ -85,3 +85,47 @@ the form's numbered boxes, the origin criteria it accepts and the exporter's dec
 - #686 prints each form's draft from `boxes`, and prefills a line's criterion through
   `criterion_for_rule` from a confirmed worksheet; #685 adds self-certified forms
   (`self_certified=True`) and REX placeholders in `declaration`.
+
+## REX statements on origin
+
+<!-- #685 -->
+A statement on origin is a self-certified origin form (`self_certified=True`): the registered
+exporter makes it on the commercial invoice, no body signs it. It is recorded with the existing
+`POST /shipments/{shipment_id}/origin-certificates` (no new table, route or status) and printed on
+the CI while the record isn't cancelled.
+
+- **Placeholders.** A self-certified form's `declaration` is the scheme's official text with
+  `{REX}` (the exporting entity's REX number) and `{CRITERION}` (the lines' criteria) only; any
+  other placeholder is a `ValueError` at spec construction (`STATEMENT_PLACEHOLDERS`,
+  `app/packs/origin.py`). A text with `{CRITERION}` lists its criteria. A declaration without
+  placeholders (#645's self-issued forms) needs neither, so #645's specs stay valid.
+- **Filling** (compose loader, CI only): `{REX}` = the shipment's legal entity's `REX`
+  registration of the certificate's exporting country in force today (ADR 0130: never another
+  entity's); `{CRITERION}` = the one criterion when all lines share it, else
+  `item <line_no>: <criterion>; …` in line order. No live REX number: nothing printed.
+  `master.origin_statement` is None on every other document type and when the shipment's latest
+  non-cancelled certificate isn't on a listed self-certified form; the CI's block is absent then,
+  so its bytes are unchanged.
+- **Guards** (`OriginCertificateService`, create and update): a self-certified form without the
+  entity's live `REX` registration is 422 `rex_number_required` `{form_code}`; then a line
+  without a criterion is 422 `origin_criterion_required` `{line_no}`.
+- **India** (`REX` registration type, `INREX` + 1-30 letters or digits): `REX-EU` (EU-GSP, the 27
+  member states), `REX-CH` (CH-GSP, CH and LI), `REX-NO` (NO-GSP; India is in the Norwegian GSP
+  for agricultural products only), listed after the certificate forms, from 1 January 2017. The
+  exporter's name and address before the bracket are left to the invoice, which prints them.
+- **EU** (the EU pack's first origin-forms provider): `REX-JP` (EU-JP-EPA, from 1 February 2019,
+  criteria A, B, C1-C4, D, E), not for Northern Ireland (XI) exporters, who resolve to the EU
+  pack but aren't EU origin under the EPA: a provider may take the exporting country
+  (`exporting_iso2` keyword, `origin_forms` passes it). A list of statements only stays open
+  (`open_form_list`): an EU exporter keeps recording any named form for Japan (a chamber
+  certificate), REX-JP is added, nothing removed; a listed statement code must match the pack.
+- **Windows:** a recorded statement its pack no longer offers on the document date (window
+  closed) isn't printed; the loader logs `origin_statement_not_offered` (ids and form code only).
+  GSP Regulation (EU) 2026/1395 applies from 1 January 2027: `REX-EU` is to be re-verified
+  before then (register `IN-REX-EU`).
+- **Not loaded:** India: Türkiye's GSP (the Ministry of Trade's REX page didn't answer), the UK's
+  DCTS (GOV.UK's origin declaration asks for a customs identification number, not a REX number).
+  EU: CETA, EU-Vietnam, EU-UK TCA and EU-Singapore (their texts carry no origin criterion while
+  every statement line must carry one), EU-New Zealand (text not read). EUR-Lex refused automated
+  reads; the EU texts are as Irish Revenue's Appendix 2 transcribes them, and Implementing
+  Regulation (EU) 2026/1183's change to Annex 22-07 wasn't read (register `IN-REX-EU`).

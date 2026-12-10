@@ -364,6 +364,7 @@ class SnapshotLoader:
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
+        loaded = await self.origin_statement(doc_type, loaded)  # --- #685
         loaded = await self.insurance_declaration(doc_type, loaded)  # --- #252
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
         loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
@@ -1822,6 +1823,75 @@ class SnapshotLoader:
         return replace(loaded, master=master.model_copy(update={"export_control": snap}))
 
     # --- end #116
+
+    # --- #685 REX statements on origin (ADR 0713 "REX statements on origin")
+    async def origin_statement(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The CI prints the exporter's statement on origin when the shipment's latest certificate
+        of origin not cancelled is on a form its pack lists as self-certified: the form's
+        official text with `{REX}` = the record's legal entity's REX number in force today (of
+        the exporting country, ADR 0130) and `{CRITERION}` = the lines' criteria. Every other
+        document, and a shipment without such a statement (or without a live REX number), is as
+        loaded; a recorded statement its pack no longer offers is logged (ids only) and dropped."""
+        if doc_type is not ComposeDocType.CI or loaded.shipment is None:
+            return loaded
+        from app.core.logging import get_logger
+        from app.packs.origin import (
+            OriginKind,
+            criterion_text,
+            fill_statement,
+            find_form,
+            is_statement_form,
+            origin_forms,
+        )
+        from app.repositories.origin_certificate import (
+            OriginCertificateLineRepository,
+            OriginCertificateRepository,
+        )
+        from app.services.compose.context import OriginStatementSnap
+
+        db = self._r.templates.db
+        cert = await OriginCertificateRepository(db).latest_not_cancelled(loaded.shipment.id)
+        if cert is None:
+            return loaded
+        spec = find_form(
+            origin_forms(cert.exporting_country, cert.importing_country),
+            cert.form_code,
+            OriginKind(cert.kind),
+            cert.agreement_code,
+        )
+        if spec is None and is_statement_form(cert.form_code):
+            # A recorded statement the pack no longer offers (its window closed): not printed.
+            get_logger("compose.origin_statement").info(
+                "origin_statement_not_offered",
+                tenant_id=str(self._tenant_id),
+                certificate_id=str(cert.id),
+                form_code=cert.form_code,
+            )
+        if spec is None or not spec.self_certified or spec.declaration is None:
+            return loaded
+        rex = next(
+            (
+                r.number
+                for r in await self._r.registrations.live_on(
+                    cert.exporting_country, clock.now().date(), entity_id=loaded_entity(loaded)
+                )
+                if r.type_code == "REX"
+            ),
+            None,
+        )
+        if rex is None:
+            return loaded
+        lines = await OriginCertificateLineRepository(db).views([cert.id])
+        criteria = [(x.line_no, x.origin_criterion) for x in lines if x.origin_criterion]
+        snap = OriginStatementSnap(
+            form_code=spec.code,
+            agreement_code=spec.agreement_code,
+            rex_number=rex,
+            text=fill_statement(spec.declaration, rex=rex, criterion=criterion_text(criteria)),
+        )
+        return replace(loaded, master=loaded.master.model_copy(update={"origin_statement": snap}))
+
+    # --- end #685
 
 
 def _plain(value: Decimal) -> str:

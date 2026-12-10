@@ -37,7 +37,14 @@ from app.models.origin_certificate import (
     OriginCertificateStatus,
 )
 from app.models.shipment import Shipment
-from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms
+from app.packs.origin import (  # --- #685 open_form_list
+    OriginFormSpec,
+    OriginKind,
+    find_form,
+    open_form_list,
+    origin_forms,
+    placeholders,
+)
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.origin_certificate import (
     CertificateLineView,
@@ -470,7 +477,8 @@ class OriginCertificateService:
         if foreign is not None:
             raise _unprocessable("certificate_line_foreign", line=str(foreign))
         listed = self._forms_for(form.exporting_country, form.importing_country)
-        if listed:
+        # --- #685: a list of statements on origin only stays open (ADR 0713)
+        if listed and not open_form_list(listed, form.form_code, form.kind, form.agreement_code):
             spec = find_form(listed, form.form_code, form.kind, form.agreement_code)
             if spec is None:
                 raise _unprocessable(
@@ -486,6 +494,7 @@ class OriginCertificateService:
                 form_name=spec.name,
                 agreement_code=spec.agreement_code,
             )
+            await _check_statement(self, shipment, form, spec, rows)  # --- #685
         products = await self._r.lookups.product_origins(
             {r.product_id for r in rows.values() if r.product_id is not None}
         )
@@ -600,3 +609,41 @@ class OriginCertificateService:
             )
             for c in rows
         ]
+
+
+# --- #685 REX statements: a statement on origin needs the exporting entity's live REX number and a
+# criterion on every line (ADR 0713 "REX statements on origin").
+REX_TYPE = "REX"
+
+
+async def _check_statement(
+    service: OriginCertificateService,
+    shipment: Shipment,
+    form: _Form,
+    spec: OriginFormSpec,
+    rows: Mapping[uuid.UUID, Any],
+) -> None:
+    """For a self-certified form whose declaration prints `{REX}`: 422 `rex_number_required` when
+    the shipment's legal entity has no `REX` registration of the exporting country in force today
+    (ADR 0130: entity-scoped). When it prints `{CRITERION}`: 422 `origin_criterion_required` for
+    the first line (in the order given) without a criterion. A declaration without placeholders
+    (#645's self-issued forms) needs neither (ADR 0713)."""
+    marks = placeholders(spec.declaration or "") if spec.self_certified else frozenset()
+    if not marks:
+        return
+    from app.core import clock
+    from app.repositories.company import CompanyRegistrationRepository
+
+    live = await CompanyRegistrationRepository(service._r.certificates.db).live_on(
+        form.exporting_country, clock.now().date(), entity_id=shipment.entity_id
+    )
+    if "REX" in marks and not any(r.type_code == REX_TYPE for r in live):
+        raise _unprocessable("rex_number_required", form_code=spec.code)
+    for line in form.lines if "CRITERION" in marks else ():
+        if not line.origin_criterion:
+            raise _unprocessable(
+                "origin_criterion_required", line_no=rows[line.shipment_line_id].line_no
+            )
+
+
+# --- end #685

@@ -10730,3 +10730,17 @@ MARGIN_PROVISIONAL_REASONS: Final[dict[str, str]] = {
     "actual_missing": "A costed category has no bill yet.",
 }
 # --- end #223
+
+# --- #685 REX statements on origin (ADR 0713)
+ORIGIN_CERTIFICATES.update(
+    {
+        "rex_number_required": (
+            "Add the company's REX number (company setup) before making a statement on origin."
+        ),
+        "origin_criterion_required": (
+            "Line {line_no} needs its origin criterion: a statement on origin states one for"
+            " every line."
+        ),
+    }
+)
+# --- end #685
