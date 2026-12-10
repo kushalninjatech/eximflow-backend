@@ -100,6 +100,15 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         Index("ix_generated_documents_quotation", "tenant_id", "quotation_id"),
         Index("ix_generated_documents_purchase_order", "tenant_id", "purchase_order_id"),
         Index("ix_generated_documents_inspection", "tenant_id", "inspection_id"),
+        # --- #649 out-of-date documents
+        CheckConstraint("cardinality(changed_fields) <= 50", name="changed_fields_max"),
+        Index(
+            "ix_generated_documents_out_of_date",
+            "tenant_id",
+            "shipment_id",
+            postgresql_where=text("out_of_date"),
+        ),
+        # --- end #649
     )
 
     document_id: Mapped[uuid.UUID] = mapped_column(
@@ -162,6 +171,14 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
     version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    # --- #649 out-of-date documents (ADR 0711): issued, current documents whose source data has
+    # changed since; `changed_fields` are the data paths that differ from master data today.
+    out_of_date: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    changed_fields: Mapped[list[str]] = mapped_column(
+        ARRAY(String(200)), default=list, server_default=text("'{}'")
+    )
+    staleness_checked_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- end #649
 
 
 class DocumentDataOverride(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):

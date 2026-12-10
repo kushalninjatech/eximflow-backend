@@ -549,3 +549,9 @@ from app.api.v1.endpoints import shipment_costs  # noqa: E402
 
 api_router.include_router(shipment_costs.router)
 # --- end #216
+
+# --- #714 platform holds
+from app.api.v1.endpoints import workspace_access  # noqa: E402
+
+api_router.include_router(workspace_access.router)
+# --- end #714

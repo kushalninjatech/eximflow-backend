@@ -221,10 +221,10 @@ items:
   - id: IN-LUT-EXPORT-WINDOW
     country: IN
     topic: Export window for goods under LUT (Rule 96A)
-    assumed: Goods exported under LUT leave India within three months of the invoice date; the shipping bill is the evidence.
+    assumed: Goods exported under LUT leave India within three months of the invoice date; the shipping bill is the evidence. If not, tax plus s.50(1) interest is due 15 days after the three months (or the longer period the Commissioner allowed), the LUT is withdrawn and the amount recovered (r.96A(1)(a), (3)).
     used_in: Invoice tax treatments, legends and evidence tasks (invoice-tax, ADR 0231).
     why: The evidence task falls due on the wrong day; a missed export makes IGST payable.
-    source: CGST Rules r.96A(1)(a) (CBIC).
+    source: CGST Rules r.96A (CBIC, https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-05.
     expert: tax adviser
     anchors:
       - {data: "pack:IN:tax_treatment:EXPORT_LUT:evidence"}
@@ -311,6 +311,118 @@ items:
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "the error shape of a refused request in the bulk download"}
       - {path: app/packs/in_/gov_files.py, text: "IRP status codes in the signed JSON besides"}
+  # --- #645 India certificates of origin (ADR 0713)
+  - id: IN-COO-NONPREF
+    country: IN
+    topic: Non-preferential certificate of origin
+    assumed: "Any Indian exporter can get a non-preferential certificate for any destination from an agency of Appendix 2E (chambers of commerce, export bodies); the platform's box layout isn't loaded."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "DGFT Public Notice 17/2026-27 (https://egazette.gov.in/WriteReadData/2026/273229.pdf) and Appendix 2E as on 06.01.2023 (content.dgft.gov.in), read 2026-12-10. coo.dgft.gov.in didn't answer automated reads, so the non-preferential format wasn't read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-NONPREF "}
+  - id: IN-COO-IN-AE-CEPA
+    country: IN
+    topic: India-UAE CEPA certificate of origin
+    assumed: "Annexure-E of CBIC Notification 39/2022-Customs (N.T.): 12 boxes, criteria WO / PSR (every product-specific rule is PSR), the exporter's declaration verbatim, Annexure-C agencies; in force 1 May 2022."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "CBIC Notification 39/2022-Customs (N.T.) (https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1009298/ENG), UAE MoE CEPA text Annex 3E, PIB 1 May 2022; read 2026-12-10. The overleaf notes say 'Box 5' for the criterion, the form's box is 6."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-AE-CEPA "}
+  - id: IN-COO-IN-AU-ECTA
+    country: IN
+    topic: India-Australia ECTA certificate of origin
+    assumed: "Annexure-A of CBIC Notification 112/2022-Customs (N.T.): 12 boxes, criteria WO / PSR; the rule 4 codes (CTSH + QVC 35 Build-up / 45 Build-down) aren't listed (longer than 10 characters); in force 29 December 2022."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "CBIC Notification 112/2022-Customs (N.T.) (https://taxinformation.cbic.gov.in/api/cbic-notification-msts/download/1009582/ENG), ABF ECTA guide, DGFT PN 44/2015-20, PIB 29 Dec 2022; read 2026-12-10. DFAT's Annex 4A (https://www.dfat.gov.au/sites/default/files/aiecta-04a-minimum-information-requirements.pdf) didn't answer automated reads."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-AU-ECTA "}
+  - id: IN-COO-IN-GB-CETA
+    country: IN
+    topic: India-UK CETA certificate of origin
+    assumed: "Annex 3C template: 12 boxes (6 split a-c), criteria WO / PE / PSR, declaration verbatim; issued by India's designated issuing authorities; in force 15 July 2026. Boxes 1, 5, 8, 9, 10 have no box key and print empty."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "gov.uk CETA Annex 3C and chapter 3 (assets.publishing.service.gov.uk), PIB 15 July 2026 (PRID 2285085); read 2026-12-10. The CBIC rules (Notification 62/2026-Customs (N.T.)) and DGFT PN 10/2026-27 (Appendix 2B agencies) weren't read on an official copy."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-GB-CETA "}
+  - id: IN-COO-IN-EFTA-TEPA
+    country: IN
+    topic: India-EFTA TEPA certificate of origin
+    assumed: "Appendix 2.A.3 Attachment 1 (issued by authorised agencies): 10 boxes (the first four unnumbered on the form, numbered 1-4 here), criteria WO / PSR / cumulation; in force 1 October 2025 for CH, IS, LI, NO."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "efta.int TEPA Appendix 2.A.3 and Annex 2.A, efta.int India page, PIB 30 Sep 2025; read 2026-12-10. The CBIC rules (Notification 59/2025-Customs (N.T.)) weren't read on an official copy."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-EFTA-TEPA "}
+  - id: IN-COO-ASEAN-IN-TIG
+    country: IN
+    topic: ASEAN-India FTA Form AI
+    assumed: "Form AI of the OCP (Appendix D): 13 boxes, criterion WO only (the general rule entry 'RVC [ ]% + CTSH' is longer than 10 characters); EIC, MPEDA, Textiles Committee issue; in force per member 2010-2011."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "Thai MFA copy of the agreement with Appendix D and Form AI (https://image.mfa.go.th/mfa/0/6p4M7ae5k9/ASEAN-India.pdf), asean.org agreement text, WTO RTA-IS 438, DGFT Appendix 2B; read 2026-12-10. CBIC Notification 189/2009-Customs (N.T.) not read on an official copy."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-ASEAN-IN-TIG "}
+  - id: IN-COO-SAFTA
+    country: IN
+    topic: SAFTA certificate of origin
+    assumed: "OCP Appendix-I: 13 boxes, criteria A-D (B, C, D followed by a percentage), FOB in US $; offered for AF, BD, BT, MV, NP, PK, LK including Pakistan, with no official suspension of SAFTA found."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "Bangladesh Trade Portal copy of SAFTA Annex-B OCP, WTO RTA-IS 966, WIPO Lex, DGFT Appendix 2B, PIB 3 May 2025 (import prohibition from Pakistan); read 2026-12-10. saarc-sec.org and CBIC Notification 75/2006-Customs (N.T.) not readable."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-SAFTA "}
+  - id: IN-COO-APTA
+    country: IN
+    topic: APTA certificate of origin
+    assumed: "APTA revised rules of origin sample certificate: 12 boxes, criteria A-E; offered for BD, KR, LA, LK from 17 June 1976, CN from its accession (1 January 2002), MN from its 2020 accession deposit."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "unescap.org APTA rules of origin, participating states, Mongolia accession; PIB 1537323; WTO RTA-IS 140 and 46 (China accession); DGFT Appendix 2B (APTA agencies per Appendix 2D, not read); read 2026-12-10. The date Mongolia's concessions apply wasn't found."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-APTA "}
+  - id: IN-COO-IN-JP-CEPA
+    country: IN
+    topic: India-Japan CEPA certificate of origin
+    assumed: "Implementing procedures Appendix 1: 10 boxes, criteria A / B (every non-WO rule is B, art. 29); in force 1 August 2011."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "Japan Customs india4.pdf, Embassy of India Tokyo, DGFT Appendix 2B; read 2026-12-10. India's rules notification (reported as 55/2011-Customs (N.T.)) not read on an official copy."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-JP-CEPA "}
+  - id: IN-COO-IN-KR-CEPA
+    country: IN
+    topic: India-Korea CEPA certificate of origin
+    assumed: "Annex 4-B: 14 boxes, criteria WO, CC, CTH, CTSH, SP, Others, OP; value-content entries not listed; EIC issues; in force 1 January 2010."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "Korea MOTIR FTA portal Annex 4-A and 4-B, DGFT Appendix 2B; read 2026-12-10. CBIC Notification 187/2009-Customs (N.T.) not read on an official copy."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-IN-KR-CEPA "}
+  - id: IN-COO-GSP
+    country: IN
+    topic: GSP Form A from India
+    assumed: "Form A (12 boxes, criteria P / W) is offered for Japan and, until 14 July 2028, the UK (DCTS, no stamp needed); not for the EU, CH, NO (REX), US (GSP ended 2019), EAEU, Canada; Australia, Turkey and New Zealand not loaded."
+    used_in: Certificate of origin forms offered per destination (DOC-14 drawer, origin-forms API) and their draft print (#686).
+    why: A wrong box, criterion, declaration or destination makes the issuing body or the importing customs refuse the certificate, and the buyer pays full duty.
+    source: "gov.uk Form A specimen and Notes (2013), Japan Customs FAQ 1502/1504 and GSP authorities list, gov.uk DCTS graduation notice and guidance; read 2026-12-10. UNCTAD's proposed Notes (2026) weren't adopted on the read date."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/origin_forms.py, text: "IN-COO-GSP "}
+  # --- end #645
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
@@ -3853,6 +3965,19 @@ items:
       - {path: app/core/config.py, text: "the preset's window is 10 minutes"}
       - {path: docs/adr/0269-*.md, text: "the `strict_mfa` window"}
   # --- end #168
+
+  # --- #520 IN proof of export: LUT consequence and IGST-paid refund
+  - id: IN-IGST-EXPORT-EVIDENCE
+    country: IN
+    topic: Evidence for an export on payment of IGST (Rule 96)
+    assumed: The shipping bill is the IGST refund application once the carrier files the departure manifest, export manifest or export report covering it and a valid GSTR-3B is furnished (CGST Rules r.96(1)); so the exporter needs the shipping bill (CUSTOMS_DEC) and the exit report (EXIT_CONFIRMATION), with no evidence deadline. The refund limit is two years from the day the ship or aircraft leaves India (CGST Act s.54(1), read from the 28-09-2022 consolidated copy; later amendments not confirmed).
+    used_in: Invoice tax treatments and evidence tasks for exports on payment of IGST (invoice-tax, ADR 0231).
+    why: The exporter would not know the refund waits for the exit report, or would miss the two-year limit.
+    source: CGST Rules r.96(1) (CBIC, https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96_v1.00.html); IGST Act s.16(1) (CBIC); CGST Act s.54(1), consolidated copy dated 28-09-2022 (CBIC); all read 2026-12-05.
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_treatment:EXPORT_IGST_PAID:evidence"}
+  # --- end #520
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:

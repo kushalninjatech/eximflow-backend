@@ -8693,6 +8693,25 @@ AI_DRAFT_MISSING["unsupported_fact"] = "Mentions a figure or link that isn't in 
 # --- end #604
 
 
+# --- #96 Draft with AI: sales_order and purchase_order
+AI_DRAFTS["kind_sales_order"] = "Sales order"
+AI_DRAFTS["kind_purchase_order"] = "Purchase order"
+AI_DRAFTS["source_quotation"] = "Quotation {ref}"
+AI_DRAFTS["source_sales_order"] = "Sales order {ref}"
+AI_DRAFTS["source_party"] = "Party {name}"
+AI_DRAFTS["source_cost"] = "Sales order {ref}, line cost"
+AI_DRAFT_FIELDS["customer_po_number"] = "Customer PO number"
+AI_DRAFT_FIELDS["customer_po_date"] = "Customer PO date"
+AI_DRAFT_FIELDS["latest_ship_date"] = "Latest ship date"
+AI_DRAFT_FIELDS["supplier_id"] = "Supplier"
+AI_DRAFT_FIELDS["sales_order_id"] = "Sales order"
+AI_DRAFT_FIELDS["order_date"] = "Order date"
+AI_DRAFT_FIELDS["cargo_ready_date"] = "Cargo ready date"
+AI_DRAFT_MISSING["supplier_required"] = "Pick the supplier first"
+AI_DRAFT_MISSING["no_cost_price"] = "No cost price on the sales order"
+# --- end #96
+
+
 # --- #99 report questions
 REPORT_QUESTIONS: Final[dict[str, str]] = {
     "failed": "We couldn't match your question to a report. Open the report and set its filters yourself.",
@@ -9123,6 +9142,313 @@ NOTIFICATION_PUSH_TEXT["alert_assigned"] = {
 }
 # --- end #651
 
+
+# --- #714 platform holds (ADR 0704): what members of a held workspace see, and the 403 detail
+WORKSPACE_HOLD: Final[dict[str, dict[str, str]]] = {
+    "pending_approval": {
+        "title": "We're reviewing your sign-up",
+        "message": (
+            "Thanks for signing up. We'll email you as soon as your workspace is ready, usually "
+            "within one working day."
+        ),
+        "refused": "Your workspace is waiting for approval.",
+        "held": "Sign-up placed under review by EximFlow",
+        "released": "Sign-up review finished by EximFlow",
+    },
+    "suspended": {
+        "title": "This workspace is paused",
+        "message": "Your data is safe. Contact us to find out more and to get it working again.",
+        "refused": "This workspace is paused by EximFlow.",
+        "held": "Workspace paused by EximFlow",
+        "released": "Workspace resumed by EximFlow",
+    },
+    "declined": {
+        "title": "We couldn't approve this sign-up",
+        "message": "Contact us if you think this is a mistake. Your workspace will be closed.",
+        "refused": "This sign-up was not approved.",
+        "held": "Sign-up not approved by EximFlow",
+        "released": "Sign-up decision withdrawn by EximFlow",
+    },
+}
+WORKSPACE_HOLD_NONE: Final[dict[str, str]] = {
+    "title": "Your workspace is ready",
+    "message": "Everything is working as usual.",
+}
+# Who the tenant's audit says put the hold on or lifted it: never the operator's identity.
+WORKSPACE_HOLD_ACTOR: Final = "EximFlow"
+WORKSPACE_HOLD_ERRORS: Final[dict[str, str]] = {
+    "not_found": "Workspace not found.",
+    "already_held": "This workspace is already on hold.",
+    "not_held": "This workspace doesn't have that hold.",
+}
+EVENT_LINES.update(
+    {
+        "workspace.held": "Workspace put on hold by EximFlow",
+        "workspace.released": "Workspace hold lifted by EximFlow",
+    }
+)
+# --- end #714
+
+
+# --- #80 documentation desk (ADR 0456 "Documentation desk (#80)")
+# One line of the plan per rule code (Next steps on the shipment; the manual twin).
+DESK_DOCUMENTATION_ITEMS: Final[dict[str, str]] = {
+    "required_doc_missing": "{document}: not on file yet",
+    "required_doc_overdue": "{document}: overdue",
+    "bl_draft_awaited": "{document} draft not received yet",
+    "bl_draft_to_check": "{document} draft v{version}: check it",
+    "bl_correction_pending": "{document} draft v{version}: {finding}",
+    "bl_final_awaited": "{document} draft approved: waiting for the issued copy",
+    "consistency_finding_open": "Document check: {finding}",
+    "lc_presentation_window": "Present the documents under LC {lc}",
+    "coo_or_certificate_missing": "{document}: certificate not on file yet",
+    "requirements_stale": "Required documents not worked out yet",
+    "collections_handoff": "Invoice {invoice}: payment follow-up starts (BL issued)",
+}
+# What each candidate does ("does" for the selector, the next action on Next steps), the tasks
+# it asks a person to do, and the messages it proposes (our own templates; values from records).
+DESK_DOCUMENTATION: Final[dict[str, str]] = {
+    "finding": "{field} differs from the {source}",
+    "finding_plain": "{field} needs checking",
+    "transport_document": "Bill of lading",
+    "no_lc_number": "(no number)",
+    "no_invoice_number": "(draft)",
+    # Candidate labels.
+    "ask_upload": "Ask a person to upload or generate the {document}",
+    "ask_chase": "Ask a person to chase {party} for the {document}",
+    "remind_party": "Send a reminder to {party} for the {document}",
+    "wait_draft": "Wait for the {document} draft from {party}",
+    "wait_final": "Wait for the issued {document} from {party}",
+    "ask_check_draft": "Ask a person to check {document} draft v{version}",
+    "request_amendment": "Send correction request to {party}",
+    "ask_amendment": "Ask a person to request a corrected {document} draft",
+    "ask_finding": "Ask a person to review the document check finding",
+    "ask_present": "Ask a person to present the documents under LC {lc}",
+    "send_bank_set": "Send the bank set to {bank}",
+    "refresh_requirements": "Work out the required documents again",
+    "handoff": "Hand invoice {invoice} to the Collections desk",
+    # Task titles and details (a person's to-do on the shipment).
+    "task_upload": "Upload or generate the {document} for {ref}",
+    "task_chase": "Chase {party} for the {document} for {ref}",
+    "task_check_draft": "Check {document} draft v{version} for {ref}",
+    "task_amendment": "Ask {party} for a corrected {document} draft for {ref}",
+    "task_finding": "Review the document check finding on {ref}: {finding}",
+    "task_present": "Present the documents for {ref} under LC {lc} by {date}",
+    "task_present_detail": "The bank must receive the documents by {date} (presentation period "
+    "from the shipment date, capped by the LC's expiry).",
+    "no_contact": "no contact with an email address",
+    # Messages.
+    "reminder_subject": "{ref}: {document}",
+    "reminder_body": (
+        "Hello,\n\nFor our shipment {ref} we are still waiting for the {document}{due}. "
+        "Please send it as soon as you can.\n\nThank you."
+    ),
+    "reminder_due": " (needed by {date})",
+    "amendment_subject": "{ref}: please correct the {document} draft",
+    "amendment_body": (
+        "Hello,\n\nWe checked {document} draft v{version} for our shipment {ref} against our "
+        "records and it needs these corrections:\n{lines}\n\nPlease send a corrected draft."
+        "\n\nThank you."
+    ),
+    "amendment_line": "- {field}: shows {found}, should be {expected} as per our {source}",
+    "amendment_line_expected": "- {field}: should be {expected} as per our {source}",
+    "amendment_line_plain": "- {field}: please check it against our {source}",
+    "bank_set_subject": "{ref}: documents under LC {lc}",
+    "bank_set_body": (
+        "Hello,\n\nPlease find attached the documents for our shipment {ref} under letter of "
+        "credit {lc}, for presentation by {date}.\n\nThank you."
+    ),
+    # Reasoning shown on the approval.
+    "reminder_trigger": "The {document} for {ref} is overdue.",
+    "reminder_reasoning": "{party} provides it and it hasn't reached the shipment yet.",
+    "reminder_if_approved": "A reminder goes to {party}'s contact from master data.",
+    "draft_trigger": "The {document} draft for {ref} hasn't arrived; the documents cut-off is "
+    "close.",
+    "draft_reasoning": "The draft must be checked before the cut-off.",
+    "final_trigger": "The issued {document} for {ref} hasn't arrived.",
+    "final_reasoning": "The draft was approved and the issued copy is due.",
+    "amendment_trigger": "The document check found {count} open finding(s) on {document} draft "
+    "v{version} for {ref}.",
+    "amendment_reasoning": "The draft differs from our records; the forwarder corrects drafts.",
+    "amendment_if_approved": "The correction request goes to {party}'s contact from master data.",
+    "bank_set_trigger": "The {document} for {ref} is issued and the documents the LC asks for "
+    "are final.",
+    "bank_set_reasoning": "Documents under LC {lc} must reach the bank by {date}.",
+    "bank_set_if_approved": "The documents go to {bank}'s contact from master data.",
+}
+# --- end #80
+
+
+# --- #81 logistics desk (ADR 0456 "Desks: items, candidates and handoffs")
+# Open item titles; `{at}` is a time in the port's own zone ("Fri 12 Dec 14:00 (Nhava Sheva)").
+DESK_LOGISTICS_ITEMS: Final[dict[str, str]] = {
+    "no_booking_near_etd": "No booking yet; ETD {at}",
+    "booking_window": "No booking yet; book from {at} (10 days before ETD)",
+    "booking_unconfirmed": "Booking not confirmed by the carrier yet",
+    "booking_confirmation_to_apply": "Booking confirmation differs from the shipment",
+    "si_cutoff": "SI cut-off {at}; SI not sent",
+    "vgm_cutoff": "VGM cut-off {at}; VGM not declared",
+    "docs_cutoff": "Documents cut-off {at}; {count} required documents open",
+    "gate_in_cutoff": "Gate-in cut-off {at}; container not gated in",
+    "cargo_ready_unknown": "Cargo-ready date not known",
+    "cargo_ready_late": "Cargo ready {ready}, after the cut-off {at}",
+    "tracking_alert_open": "Tracking alert open",
+    "exception_open": "Shipment exception open: {kind}",
+    "container_rolled": "Booking rolled to another sailing; new ETD {at}",
+}
+DESK_LOGISTICS_EXCEPTION_KINDS: Final[dict[str, str]] = {
+    "rolled_container": "rolled container",
+    "missed_cutoff": "missed cut-off",
+    "transshipment_delay": "transshipment delay",
+    "eta_slip": "ETA slip",
+}
+# What each candidate does, as the selector and the Next steps list show it.
+DESK_LOGISTICS_LABELS: Final[dict[str, str]] = {
+    "ask_quotes": "Ask a person to get freight quotes",
+    "select_quote": "Choose the cheapest freight quote from {party}",
+    "remind_booking": "Remind {party} to confirm the booking",
+    "apply_etd": "Propose the ETD from the booking confirmation",
+    "apply_voyage": "Propose the voyage from the booking confirmation",
+    "ask_vessel": "Ask a person to check the vessel on the booking confirmation",
+    "send_si": "Send SI to {party}",
+    "ask_si": "Ask a person to prepare and send the SI",
+    "remind_vgm": "Remind {party} to declare the VGM",
+    "ask_vgm": "Ask a person to declare the VGM",
+    "ask_docs": "Ask a person to finish the required documents",
+    "remind_gate_in": "Remind {party} to gate in the container",
+    "ask_gate_in": "Ask a person to arrange the gate-in",
+    "remind_cargo_ready": "Ask {party} for the cargo-ready date",
+    "ask_cargo_ready": "Ask a person to record the cargo-ready date",
+    "ask_cargo_late": "Ask a person to plan around the late cargo",
+    "buyer_update": "Send a buyer update to {party}",
+    "risk_refresh": "Refresh the shipment's risk",
+    "ask_alert": "Ask a person to look at the tracking alert",
+    "ask_exception": "Ask a person to choose a recovery plan",
+    "remind_rolled": "Ask {party} to confirm the new sailing and cut-offs",
+    "ask_late": "Ask a person: the cut-off has passed",
+    "ask_booking": "Ask a person to get the booking confirmed",
+    "wait_window": "Wait until 10 days before ETD",
+}
+# Task titles for questions to a person (`AskPerson`).
+DESK_LOGISTICS_TASKS: Final[dict[str, str]] = {
+    "ask_quotes": "Get freight quotes for {ref}",
+    "ask_vessel": "Check the vessel on the booking confirmation for {ref}",
+    "ask_si": "Prepare and send the shipping instructions for {ref}",
+    "ask_vgm": "Declare the VGM for {ref}",
+    "ask_docs": "Finish the required documents for {ref}",
+    "ask_gate_in": "Arrange the gate-in for {ref}",
+    "ask_cargo_ready": "Record the cargo-ready date for {ref}",
+    "ask_cargo_late": "Cargo for {ref} is ready after the cut-off: plan the sailing",
+    "ask_alert": "Look at the tracking alert on {ref}",
+    "ask_exception": "Choose a recovery plan for {ref}",
+    "ask_late": "The cut-off for {ref} has passed: decide what to do",
+    "ask_booking": "Get the booking for {ref} confirmed",
+}
+# Message templates (our own wording; recipients come from master data).
+DESK_LOGISTICS_MESSAGES: Final[dict[str, dict[str, str]]] = {
+    "remind_booking": {
+        "subject": "{ref}: booking confirmation",
+        "body": "Hello,\n\nCould you confirm the booking for shipment {ref}? The first cut-off "
+        "is {at}.\n\nThank you.",
+    },
+    "send_si": {
+        "subject": "{ref}: shipping instructions",
+        "body": "Hello,\n\nPlease find attached the shipping instructions for shipment {ref}. "
+        "The SI cut-off is {at}.\n\nThank you.",
+    },
+    "remind_vgm": {
+        "subject": "{ref}: VGM declaration",
+        "body": "Hello,\n\nCould you send the VGM for shipment {ref}? The VGM cut-off is {at}."
+        "\n\nThank you.",
+    },
+    "remind_gate_in": {
+        "subject": "{ref}: gate-in",
+        "body": "Hello,\n\nCould you confirm the container for shipment {ref} will be gated in "
+        "before the cut-off, {at}?\n\nThank you.",
+    },
+    "remind_cargo_ready": {
+        "subject": "{ref}: cargo-ready date",
+        "body": "Hello,\n\nCould you tell us the date the cargo for {ref} will be ready? The "
+        "first cut-off is {at}.\n\nThank you.",
+    },
+    "buyer_update": {
+        "subject": "{ref}: shipment update",
+        "body": "Hello,\n\nAn update on shipment {ref}: {news}. We will keep you informed."
+        "\n\nKind regards.",
+    },
+    "remind_rolled": {
+        "subject": "{ref}: new sailing",
+        "body": "Hello,\n\nThe booking for shipment {ref} was rolled to another sailing (new ETD "
+        "{at}). Could you confirm the new vessel and cut-offs?\n\nThank you.",
+    },
+}
+DESK_LOGISTICS_NEWS: Final[dict[str, str]] = {
+    "container_rolled": "the booking was rolled to another sailing; the new ETD is {at}",
+    "cargo_ready_late": "the cargo will be ready after the cut-off, so the sailing may change",
+    "exception_open": "there is a delay we are working on, and we will confirm the new plan",
+}
+DESK_LOGISTICS_REASONING: Final[dict[str, dict[str, str]]] = {
+    "select_quote": {
+        "trigger": "Shipment {ref} has no booking and sails within 10 days.",
+        "reasoning": "This is the cheapest freight quote received for the shipment.",
+        "if_approved": "The quote from {party} is chosen and a booking request is drafted.",
+    },
+    "remind_booking": {
+        "trigger": "The booking for {ref} is not confirmed yet.",
+        "reasoning": "The first cut-off is {at}; the forwarder confirms the booking.",
+        "if_approved": "{party} gets a templated reminder to confirm the booking.",
+    },
+    "apply_etd": {
+        "trigger": "The booking confirmation for {ref} was read.",
+        "reasoning": "It gives a sailing date that differs from the shipment's ETD.",
+        "if_approved": "The shipment's ETD is set to {value}.",
+    },
+    "apply_voyage": {
+        "trigger": "The booking confirmation for {ref} was read.",
+        "reasoning": "It gives a voyage number that differs from the booking.",
+        "if_approved": "The booking's voyage is set to {value}.",
+    },
+    "send_si": {
+        "trigger": "The SI cut-off for {ref} is {at} and the SI was not sent.",
+        "reasoning": "The forwarder needs the shipping instructions before the cut-off.",
+        "if_approved": "The shipping instructions are sent to {party}.",
+    },
+    "remind_vgm": {
+        "trigger": "The VGM cut-off for {ref} is {at} and no VGM is declared.",
+        "reasoning": "Without a VGM the container can't be loaded.",
+        "if_approved": "{party} gets a templated reminder to declare the VGM.",
+    },
+    "remind_gate_in": {
+        "trigger": "The gate-in cut-off for {ref} is {at} and the container isn't gated in.",
+        "reasoning": "A container gated in late misses the sailing.",
+        "if_approved": "{party} gets a templated reminder about the gate-in.",
+    },
+    "remind_cargo_ready": {
+        "trigger": "Shipment {ref} has no cargo-ready date.",
+        "reasoning": "The cut-offs can only be planned with the cargo-ready date.",
+        "if_approved": "{party} gets a templated request for the cargo-ready date.",
+    },
+    "buyer_update": {
+        "trigger": "Something changed on shipment {ref}.",
+        "reasoning": "The buyer should hear about it from us first.",
+        "if_approved": "{party} gets a templated shipment update.",
+    },
+    "remind_rolled": {
+        "trigger": "The booking for {ref} was rolled to another sailing.",
+        "reasoning": "The new vessel and cut-offs must be confirmed by the forwarder.",
+        "if_approved": "{party} gets a templated request to confirm the new sailing.",
+    },
+}
+# A time on the port's clock; without the port's own zone, the zone used is named instead.
+DESK_LOGISTICS_PORT_CLOCK: Final[dict[str, str]] = {
+    "exact": "{time} ({port})",
+    "approximate": "{time} ({zone} time; the port's own zone is unknown)",
+}
+DESK_LOGISTICS_WEEKDAYS: Final = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+DESK_LOGISTICS_MONTHS: Final = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)  # fmt: skip
+# --- end #81
 # --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
 SHIPMENT_DOCUMENTS: Final[dict[str, str]] = {
     "forwarder_required": "Add the freight forwarder (or the booking's carrier) to the shipment"
@@ -9212,3 +9538,12 @@ SHIPMENT_COSTS: Final[dict[str, str]] = {
     "costed": "Costed in {quotation_ref}",
 }
 # --- end #216
+
+# --- #649 out-of-date documents
+EVENT_LINES["document.out_of_date_changed"] = (
+    "Document {document_type_code} checked against its source data: out of date is {out_of_date}"
+)
+TIMER_KIND_LABELS["compose.staleness_check"] = (
+    "a check of issued documents against their source data"
+)
+# --- end #649

@@ -82,6 +82,127 @@ no desk is registered and no endpoint exists; the AI settings screen lists six m
 - **`tasks.add` (#673).** The `AIGateway` command a desk on an `invoice` or a `requirement` uses to ask a person: args `{subject_type, subject_id, task: {title, detail, due_at, assignee_type=human, assignee_user_id}}`; it adds one task (`source = ai`, `dedupe_key` = the turn's key, no reminder) with the `task.created` audit and event, and returns the task as `ref_id`.
 - **Its rules.** Only `invoice` and `requirement` (shipments keep `shipment.task_add`; others 403 `ai_command_not_allowed` `record_type_not_allowed`); the record's version must equal the turn's (`stale_record` 409) and does not change; a repeated dedupe key returns the first task, `changed=False`, before the version check (the record row is locked, so a concurrent repeat waits and finds it); a key already used on another record is refused (403, `dedupe_key_other_record`); another tenant's record is 404; a dedupe key is required.
 
+### Documentation desk (#80)
+
+`app/ai/desks/documentation/` (`DocumentationDesk`, key `documentation`, switch and automation
+`documentation_desk`, subject `shipment`, selector `desk_plan_documentation`). Commands:
+`shipment.task_add`, `shipment.task_update`, `shipment.requirements_refresh`, `desk.handoff`; no
+jobs. Opens on `shipment.created`; wakes on the requirement, transport-document, booking,
+cut-off, document and LC events listed in `desk.py` (all verified on dev). Links: the shipment's
+LC (`shipments.lc_id`) and its invoices. Done when the shipment is `closed` or `cancelled`.
+
+| Code | Raised when | Deadline | Candidates |
+|---|---|---|---|
+| `required_doc_missing:<code>` | a required document row is `missing` (not waived, not a transport document or certificate) | the row's `due_at`, else the booking's documents cut-off | ask a person |
+| `required_doc_overdue:<code>` | same, deadline passed | same | ask a person; reminder to the forwarder/carrier/supplier (import shipper) contact when one is on file |
+| `coo_or_certificate_missing:<code>` | a certificate row (CoO, phyto, health, COA, insurance ...) is `missing` | the row's `due_at`, else the cut-off | ask a person |
+| `bl_draft_awaited` | booking `confirmed`, no transport document recorded | documents cut-off | wait until cut-off − 48 h, then a reminder to the forwarder (carrier without one; a person without a contact) |
+| `bl_draft_to_check:v<n>` | newest transport document `draft`, no open finding on it | documents cut-off | ask a person ("Check … draft v<n>") |
+| `bl_correction_pending:v<n>` | newest transport document `draft` with an open finding on it (`subject_source` `BL_DRAFT`, or the draft's document) | documents cut-off | `request_amendment` to the forwarder's contact (template: each finding's field, the value found and the value our records expect); a person without a contact |
+| `bl_final_awaited` | draft approved, not issued | booking ETD (else shipment ETD) + 2 days | wait, then a reminder |
+| `consistency_finding_open:<id>` | open finding not on the draft | none | ask a person |
+| `lc_presentation_window` | shipment under an LC, transport document issued/released, no live drawing under the LC covers the shipment | `min(shipped + presentation days, expiry)` at 00:00 UTC (shipped = on-board date, else issue date) | ask a person; `send_document` of the bank set when ready |
+| `requirements_stale` | the shipment has no required-document rows | now | `shipment.requirements_refresh` |
+| `collections_handoff:<invoice id>` | transport document issued, an issued invoice of the shipment not yet handed over | none | `desk.handoff` (invoice → `collections`, reason `bl_issued`) |
+
+Decisions:
+
+1. **Handoff runs once by facts, not by id.** `desk.handoff` has no dedupe key, so the snapshot
+   asks `EventRepository.subjects_with` which of the shipment's invoices already have a
+   `desk.handoff` from this desk to Collections (no time window); those drop out. All the
+   shipment's invoices are read; the five oldest not yet handed over are offered per turn, the
+   next ones on the following turn. The handoff is an item so it shows on Next steps; with the
+   desk off nobody hands over (Collections picks invoices up on its own).
+2. **Bank set folded into the presentation window.** The optional `bank_set_ready` item would
+   duplicate the `send_document` proposal; the window offers it when every document the LC lists
+   has a final current document. The recipient is the bank of the newest drawing under the LC
+   (the LC record names its banks only as text); with none, only the task. Attachments are those
+   documents (at most 20).
+3. **Certificates are their own code**, not also `required_doc_missing` (no duplicate lines).
+4. **Which draft a finding is on.** A finding that names a document is on the draft only when
+   that is the draft recorded now; one without a document id falls back to its source
+   (`BL_DRAFT`). A `BL_DRAFT` finding naming an earlier draft is superseded and dropped (v2
+   replaced v1). A finding on the draft stops counting once the draft is approved or issued; a
+   person approved over it, and a re-run checks the issued document.
+5. **Stale requirements.** Route and party facts recompute requirements in the coordinator
+   (`FACT_FIELDS`); the only staleness dev can read is "never computed". Party changes outside
+   `FACT_FIELDS` have no timestamp to compare against: follow-up.
+6. **Caps** (in the snapshot, oldest first): 16 missing documents, 8 findings, 5 invoices. A turn
+   then has at most 33 items and 50 candidates (limits 40/60).
+7. **Facts (decided: safer for data).** The value a finding found on a document read from
+   outside the company (the forwarder's BL draft PDF, a received invoice) is
+   `ai_untrusted_input`, codes only (a value that isn't a short code is dropped). Items it raises
+   carry that provenance, so the `request_amendment` built from them is flagged
+   `untrusted_context` by the runtime and always goes to a person. The finding itself (check
+   engine output) is `deterministic`; the expected value and its source (master data, booking,
+   LC, export declaration) are our records (`person`). Parties and contacts are `master_data`;
+   records are `person`. Versions: the shipment, the LC and each invoice.
+8. **Reminders and corrections are e-mail** to the party's first contact with an address
+   (primary first). The supplier is the shipper of an import shipment only (an export's shipper is
+   usually ourselves).
+9. Transport documents: the desk follows the newest recorded one; its draft version is the draft
+   document's version (1 without a file).
+
+### Logistics desk (#81)
+
+`app/ai/desks/logistics/` (`LogisticsDesk`, registered in `default_registry()`): key `logistics`,
+switch `logistics_desk`, automation `logistics_desk`, subject `shipment`, selector
+`desk_plan_logistics` (`desk_selection.v1`), commands `shipment.task_add`, `shipment.task_update`,
+`shipment.risk_refresh`, no jobs. Opens on `shipment.created`; wakes on the booking, cut-off, SI,
+VGM, milestone, schedule, exception, risk and `tracking.alert` events of the shipment and on
+`document.fields_extracted` of a booking confirmation: the desk event hook also wakes the cases
+linked to the shipment a document is on (one lookup, document events only), so a confirmation
+read after the last turn wakes the case; the newest one is then linked each turn. Done when the
+shipment is closed or cancelled, or has departed with no open exception.
+
+1. **Snapshot.** One read per source (shipment, current booking, milestones, SI draft, VGM
+   declarations, required documents, linked purchase orders, received freight quotes, open
+   tracking-alert tasks, open exceptions, roll-overs, the newest `BKG` document's fields), no
+   writes. Only the shipment's version is listed: the commands write only the shipment, and a
+   booking has no version of its own (it changes through the shipment's coordinator, which bumps
+   the shipment's). Recipients
+   are each role's primary contact with an email (else any with email, else WhatsApp) from master
+   data: forwarder = the booking's, else the shipment's; buyer = the customer of an export;
+   suppliers = the distinct suppliers of the sales order's purchase orders (the first one is the
+   gate-in reminder's). A booking confirmation's
+   ETD (date) and voyage (code) are facts with provenance `ai_untrusted_input` (`person` once a
+   reviewer confirmed or corrected the field); its vessel name is prose, so the snapshot only
+   keeps whether it differs from the booking's.
+2. **Time.** Every deadline is a record's time: a cut-off, the ETD, a roll-over's new ETD. Day
+   offsets are counted on the calendar of the port of loading's zone (`ports.time_zone`, else the
+   UN/LOCODE country's zone, else UTC), so "ETD − 10 days" keeps its local time across a DST
+   change. Titles show the port's clock ("Sat 12 Dec 14:00 (Nhava Sheva)"); without the port's
+   own zone they name the zone used and say the port's is unknown. No source, no deadline.
+3. **Items** (before sailing unless noted; key `<code>` or `<code>:<record id hex>`):
+
+   | Code | Raised when | Deadline | Candidates |
+   |---|---|---|---|
+   | `booking_window` | no live booking, now < ETD − 10 days | ETD − 10 days | `wait` until then (so the case wakes when the window opens) |
+   | `no_booking_near_etd` | no live booking, now ≥ ETD − 10 days | ETD − 10 days | ask (quotes); `select_freight_quote` for the cheapest quote `ensure_selectable` accepts (received, reviewed, still valid, priced) when those share one currency (money from the quote; an AI-read quote's amount makes the item untrusted) |
+   | `booking_unconfirmed` | booking not `confirmed`/`completed` | earliest cut-off | `send_reminder` to the forwarder (ask without a contact) |
+   | `booking_confirmation_to_apply` | the newest `BKG` differs on ETD (port-local date), voyage or vessel | earliest cut-off | `apply_record_change` ETD (`details_updated`, read date at the current ETD's local time, midnight without one) and voyage (`booking_updated`), at the snapshot's version; ask for the vessel |
+   | `si_cutoff` | SI cut-off set, SI not sent (draft `sent_at`, `SI_SUBMITTED`) | SI cut-off | `submit_shipping_instructions` to the forwarder with the SI draft's document; ask |
+   | `vgm_cutoff` | VGM cut-off set, no VGM declaration nor `VGM_SUBMITTED` | VGM cut-off | `send_reminder` to the forwarder; ask |
+   | `docs_cutoff` | docs cut-off set, required documents not approved/waived | docs cut-off | ask |
+   | `gate_in_cutoff` | CY cut-off set, no `GATE_IN` | CY cut-off | `send_reminder` to the supplier; ask |
+   | `cargo_ready_unknown` | no `CARGO_READY`, no planned date, not every linked PO dated | earliest cut-off − 3 days | `send_reminder` to each distinct supplier (ask without one) |
+   | `cargo_ready_late` | cargo-ready date after the CY (else SI) cut-off's local date | that cut-off | ask; `send_buyer_update` |
+   | `tracking_alert_open` (any time) | an open task the tracking service raised (`tracking:` dedupe key) | none | `shipment.risk_refresh`; ask |
+   | `exception_open` (any time) | an open shipment exception | none (no plan chosen yet) | ask; `send_buyer_update` |
+   | `container_rolled` | a roll-over of the current booking | its new ETD | `send_buyer_update`; `send_reminder` to the forwarder |
+
+   Once a cut-off item's deadline has passed, its only candidate is a question for a person.
+   Tracking alerts, exceptions, roll-overs and suppliers are capped at the 5 oldest each, so a turn stays
+   within `MAX_ITEMS`/`MAX_CANDIDATES`.
+4. **Wording and routing.** Labels, task titles, message subjects and bodies and the reasoning
+   lines are `copy.DESK_LOGISTICS_*`; no model writes text. Routing is `ApprovalService.propose`'s
+   (proposals from a booking confirmation's facts carry `untrusted_context`). The deterministic
+   cut-off reminder timers stay as they are and run with the desk off.
+5. **Known limits.** A pending `apply_record_change` goes stale when anything writes the shipment
+   (a person, or the desk's own task in a later turn): approving it is 409 `record_changed` and
+   the next turn proposes it again at the new version. Without
+   a selector reply, the default order takes each item's first candidate.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
@@ -144,6 +265,37 @@ kinds `quotation`, `party`, `contact`; #96 and #97 add kinds to `app/ai/drafts/k
 10. **`source_mode`.** Event `ai_draft.offered` carries `source_mode`: `text` (messages, pasted
    text, enquiries, documents with words), `ocr` or `vision`. `run.prompt_version` is the version
    of the task that ran.
+
+**Order kinds (#96).** `sales_order` (from a buyer's PO) and `purchase_order` (from a supplier's
+offer), validated by `SalesOrderCreate` / `PurchaseOrderCreate`:
+
+11. **Subjects.** `sales_order`: `quotation`, `party` (the buyer), `document`; `purchase_order`:
+    `sales_order`, `party` (the supplier), `document`; any other subject is 422
+    `draft_subject_unsupported`. `current.customer_id` / `current.supplier_id` are access-checked
+    like a quotation's customer. A subject alone is not a source: text, message or document is
+    still required.
+12. **Parties and terms from records** (`Resolver.ORDER_PARTIES`). `customer_id` from `current`,
+    else the quotation's, else the `party` subject; `supplier_id` from `current` or the `party`
+    subject (else `missing` `supplier_required`); `sales_order_id` from the `sales_order` subject.
+    With a quotation subject, `currency`, `incoterm`, `incoterm_place` and `payment_terms` are
+    offered from the quotation (`record` evidence) and the model's values for them are dropped.
+    Offers on filled paths are dropped before any resolver runs.
+13. **Sales order prices** (`Resolver.QUOTED_PRICE`). The quotation line with the same product
+    and unit (record evidence `quotation`), only when its currency is the one in force (the
+    person's, else the offered) and the buyer is the quotation's; else the price list lookup
+    (`unit_price` only: an order line has no price source); else `no_list_price`.
+14. **Purchase order prices** (`Resolver.COST_PRICE`). The subject sales order's line with the
+    same product (and unit when known) whose `unit_cost` is set and whose `supplier_id` is null or
+    the resolved supplier, only when the sales order's currency is the one in force and the
+    person did not pick another sales order; record evidence `sales_order`. Never from the
+    supplier's text. The cost is offered only to a caller who sees cost and supplier fields on
+    sales orders (`field_visible`, ADR 0145); otherwise `no_cost_price`.
+15. **New missing reasons** (append-only): `supplier_required`, `no_cost_price`. The golden set
+    gains 50 samples per kind (`FD-S-`, `FD-O-`), both gated; the run has no subjects, so ids
+    and prices are graded only for leaks.
+16. **Party subject role.** A `party` subject is used as the buyer or supplier without checking
+    the party's role (customer or supplier); the person reviews the draft and the create schema
+    does not constrain it.
 
 ## Questions answered as reports
 
