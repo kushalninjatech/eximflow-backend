@@ -7,7 +7,7 @@ variant take `If-Match`; creating takes an optional `Idempotency-Key`.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -119,3 +119,7 @@ async def archive_template_variant(
 ) -> Response:
     await service.archive(doc_type, variant_id, expected_version=parse_if_match(if_match))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1110

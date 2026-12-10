@@ -4,7 +4,7 @@ columns -> fix invalid rows -> confirm -> result."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import (
     APIRouter,
@@ -190,3 +190,7 @@ async def confirm_import(
     """Import the valid rows. Safe to repeat: rows already imported are skipped, so a second
     confirm creates nothing; rows fixed since the last confirm are imported."""
     return await service.confirm(import_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 670

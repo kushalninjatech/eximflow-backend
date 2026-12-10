@@ -4,7 +4,7 @@ decides. Writes take `If-Match`; creates accept an `Idempotency-Key`; `DELETE` a
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -135,3 +135,7 @@ async def restore_master_entry(
     entry = await service.restore(ENTRY_KIND_OF[kind], entry_id)
     response.headers["ETag"] = etag_for(entry.version)
     return entry
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1090

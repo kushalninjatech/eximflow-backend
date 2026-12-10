@@ -5,7 +5,7 @@ Never returns what a run read or produced: ids, labels, counts and short codes o
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -94,3 +94,7 @@ async def list_ai_activity(
     """Runs about that record (its `shipment_id` or subject references), newest first."""
     filters = AIRunFilters(subject=(subject_type, subject_id))
     return await service.list_runs(filters, cursor=cursor, limit=limit)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1180

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -241,3 +241,7 @@ async def put_dangerous_goods(
     service: ProductService = Depends(get_product_service),
 ) -> DGInfoRead:
     return await service.put_dg(product_id, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 190

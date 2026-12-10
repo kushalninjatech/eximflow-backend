@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -122,3 +122,7 @@ async def archive_playbook(
     if_match: Annotated[str | None, Header()] = None,
 ) -> None:
     await service.archive(playbook_id, expected_version=parse_if_match(if_match))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1170

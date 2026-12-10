@@ -8,7 +8,7 @@ Reads need `trade:read`; changing data and revising need `documents:write`; fina
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -143,3 +143,7 @@ async def diff_document_versions(
     service: DocumentEditorService = Depends(get_document_editor_service),
 ) -> DocumentDiffRead:
     return await service.diff(document_id, against)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 300

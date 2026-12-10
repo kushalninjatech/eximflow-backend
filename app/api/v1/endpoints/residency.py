@@ -3,7 +3,7 @@ and the workspace's entities with their suggested cells. Read-only and thin."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path
 
@@ -47,3 +47,7 @@ async def get_country_pack_residency(
     """Any signed-in caller: a country's suggested cells and rules (empty when its pack has none).
     404 for an unknown country."""
     return await service.for_country(code)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1380

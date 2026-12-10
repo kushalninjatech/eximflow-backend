@@ -9,7 +9,7 @@ so a malformed one gets the same 404 as an unknown one, not a 422.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Request
 
@@ -56,3 +56,7 @@ async def preview_invitation(
     404 `invitation_not_found` for an unknown or malformed id or a deleted workspace; 429 past 30
     requests a minute from one address."""
     return await service.preview(invitation_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1550

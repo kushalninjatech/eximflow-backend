@@ -5,7 +5,7 @@ Never the internal cost. Thin."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path, Query, status
 
@@ -97,3 +97,7 @@ async def get_credit_request(
     request_id: Annotated[uuid.UUID, Path()], service: Service
 ) -> CreditRequestRead:
     return await service.get_request(request_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1670

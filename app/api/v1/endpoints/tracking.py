@@ -7,7 +7,7 @@ Exception plans show freight alternatives (our costs), so reading them needs cos
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Response, status
 
@@ -149,3 +149,7 @@ async def choose_option(
     )
     response.headers["ETag"] = etag_for(plan.version)
     return plan
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 340

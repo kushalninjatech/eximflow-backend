@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import (
     APIRouter,
@@ -822,4 +822,15 @@ routers = (
     incentives_router,
     fx_router,
     reminders_router,
+)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (770, payments_router),
+    (780, invoices_router),
+    (790, realisation_router),
+    (800, incentives_router),
+    (810, fx_router),
+    (820, reminders_router),
 )

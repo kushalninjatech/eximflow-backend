@@ -5,7 +5,7 @@ Downloads and page previews go through `/documents/{id}/download` and `/document
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -113,3 +113,8 @@ async def update_file_link(
 )
 async def unlink_file(file_link_id: uuid.UUID, service: Service) -> None:
     await service.unlink(file_link_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 700
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((710, links_router),)

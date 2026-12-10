@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -396,3 +396,8 @@ async def create_export_licence_drawdown(
 
 
 # --- end #510
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1460
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((1450, products_router),)

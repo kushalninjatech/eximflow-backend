@@ -4,7 +4,7 @@ shipment's final documents to the drive; import a file from the drive as a docum
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -163,3 +163,11 @@ async def import_document_from_drive(
     body: DriveImport, service: DriveService = Depends(get_drive_import_service)
 ) -> DocumentUploadResult:
     return await service.import_file(body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1510
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (1520, shipments_router),
+    (1530, documents_router),
+)

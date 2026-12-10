@@ -3,6 +3,8 @@ stores it and queues the email. Any signed-in member may send; 10 per member per
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends, Request, status
 
 from app.api.deps import get_current_user, get_support_request_service
@@ -51,3 +53,7 @@ async def create_support_request(
     service: SupportRequestService = Depends(get_support_request_service),
 ) -> SupportRequestRead:
     return await service.create(body, user_agent=request.headers.get("user-agent"))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1120

@@ -7,7 +7,7 @@ archives (409 lists the registrations and open orders still using the location).
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -137,3 +137,7 @@ async def delete_location(
     service: LocationService = Depends(get_location_service),
 ) -> None:
     await service.archive(location_id, expected_version=parse_if_match(if_match))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 110

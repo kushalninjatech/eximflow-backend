@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
@@ -114,3 +114,7 @@ async def business_days(
     days: Annotated[int, Query(ge=0, le=MAX_BUSINESS_DAYS)],
 ) -> BusinessDay:
     return await service.business_days(country, start, days)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1710

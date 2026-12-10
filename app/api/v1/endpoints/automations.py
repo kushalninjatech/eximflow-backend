@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_automation_readiness_service, get_automation_service, require
@@ -77,3 +79,7 @@ async def put_policy(
     ask" needs the autonomy gate met on this workspace's evidence: 409 `autonomy_gate_not_met`
     names what is missing (ADR 0213). Lowering always works."""
     return await service.put_policy(key, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 480

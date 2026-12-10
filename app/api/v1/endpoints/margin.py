@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -56,3 +56,7 @@ async def get_shipment_margin(shipment_id: uuid.UUID, service: Margins) -> Margi
 )
 async def get_sales_order_margin(sales_order_id: uuid.UUID, service: Margins) -> MarginRead:
     return await service.sales_order(sales_order_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1790

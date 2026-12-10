@@ -10,7 +10,7 @@ read. No status means "clear" or "final".
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query
 
@@ -89,3 +89,7 @@ async def dismiss_ai_suggestion(
     `ai_suggestion_not_found`; 409
     `ai_suggestion_already_decided`."""
     return await service.dismiss(ai_suggestion_id, body or AISuggestionDismiss())
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1740

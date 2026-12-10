@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
 from fastapi import APIRouter, Depends
 
@@ -65,3 +66,7 @@ async def report_wrong(
 
 
 # --- end #30
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 530

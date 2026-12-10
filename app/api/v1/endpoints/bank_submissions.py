@@ -9,7 +9,7 @@ up). Versioned records answer with an `ETag`; writes take `If-Match`; creates ac
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -226,3 +226,7 @@ async def accept_bank_submission(
     sub = await service.accept(bank_submission_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(sub.version)
     return sub
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 450

@@ -7,9 +7,12 @@ Errors are non-2xx so Svix retries.
 
 from __future__ import annotations
 
+from typing import Any, Final
+
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import get_webhook_service
+from app.api.ratelimits import webhook_limit
 from app.api.screens import screens
 from app.schemas.integration import WebhookReceipt
 from app.services.webhook_service import WebhookService
@@ -27,3 +30,8 @@ async def clerk_webhook(
 ) -> WebhookReceipt:
     ack = await service.clerk(await request.body(), dict(request.headers))
     return WebhookReceipt(status=ack.status)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1030
+ROUTER_INCLUDE: Final[dict[str, Any]] = {"dependencies": [Depends(webhook_limit("clerk"))]}

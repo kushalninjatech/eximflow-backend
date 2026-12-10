@@ -4,7 +4,7 @@ reply; save an attachment to a record. The manual twins of Smart inbox."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -115,3 +115,7 @@ async def create_case_from_thread(
     result = await service.create_from_thread(thread_id, body)
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 600

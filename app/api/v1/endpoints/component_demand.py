@@ -5,7 +5,7 @@ sales order's procurement coverage (SO-07)."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
@@ -113,3 +113,8 @@ async def sales_order_procurement(
     service: ComponentDemandService = Depends(get_component_demand_service),
 ) -> SalesOrderProcurement:
     return await service.procurement(sales_order_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1760
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((1770, orders_router),)

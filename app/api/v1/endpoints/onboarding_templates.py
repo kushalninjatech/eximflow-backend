@@ -5,6 +5,7 @@ it to template from a sample."""
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
 from fastapi import APIRouter, Depends
 
@@ -32,3 +33,7 @@ async def list_template_candidates(
     certificate of origin) found at least twice among the read PDFs, the file to hand to
     template from a sample. Empty while nothing qualifies (or AI reading was off)."""
     return TemplateCandidates(items=await service.candidates(onboarding_import_id))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1800

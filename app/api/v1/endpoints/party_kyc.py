@@ -7,7 +7,7 @@ Reads need `master:read`, writes `master:write`; writes take `If-Match`, creates
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -156,3 +156,7 @@ async def list_kyc_documents(
     """`status=expiring`: expiring within 30 days or already expired; `status=expired`: past
     their expiry date."""
     return await service.list(status=status, party_id=party_id, cursor=cursor, limit=limit)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 130

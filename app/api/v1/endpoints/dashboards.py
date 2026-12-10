@@ -3,6 +3,8 @@ money amounts other than the order book need `finance:read`."""
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_owner_dashboard_service, require_any
@@ -201,3 +203,7 @@ async def restore_dashboard(
 
 
 router.routes.extend(reports_router.routes)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 900

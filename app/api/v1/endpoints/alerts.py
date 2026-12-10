@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -111,3 +111,7 @@ async def assign_alert(
 ) -> AlertItem:
     """Hand the alert to an active member (`null` clears it); they are told in the app."""
     return await service.assign(alert_key, data)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1630

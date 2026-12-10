@@ -8,7 +8,7 @@ elsewhere (`finance:write`, `If-Match`). Choosing a treatment is `PATCH /invoice
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Response
 
@@ -59,3 +59,7 @@ async def put_invoice_e_invoice(
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1070

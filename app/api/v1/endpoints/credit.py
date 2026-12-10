@@ -8,7 +8,7 @@ approvers. A credit approval needs `approvals:decide` and an approval limit (own
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -183,3 +183,7 @@ async def decide_credit(
     result = await service.decide_credit(sales_order_id, body, expected_version=expected)
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 120

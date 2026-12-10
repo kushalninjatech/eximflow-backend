@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Response, status
 
@@ -87,3 +87,7 @@ async def list_bom_revisions(
     service: BomService = Depends(get_bom_service),
 ) -> BomRevisionList:
     return await service.revisions(product_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1690

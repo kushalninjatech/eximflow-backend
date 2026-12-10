@@ -4,7 +4,7 @@ type (admins), and running the Document check for a shipment now — thin."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Path, Response, status
 
@@ -131,3 +131,7 @@ async def ai_check_shipment(
     and address differences, and correction requests drafted into Approvals. The manual twin is
     `POST /shipments/{id}/check-runs` plus `POST /discrepancies/{id}/request-correction`."""
     return await service.run(ctx, shipment_id, trigger=CheckRunTrigger.MANUAL)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 310

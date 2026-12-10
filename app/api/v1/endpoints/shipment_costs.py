@@ -4,7 +4,7 @@ it), per cost category, in the workspace's base currency (ADR 0371). Read only."
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -39,3 +39,7 @@ async def get_shipment_costs(
     service: Annotated[ShipmentCostsService, Depends(get_shipment_costs_service)],
 ) -> ShipmentCostsRead:
     return await service.get(shipment_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1640

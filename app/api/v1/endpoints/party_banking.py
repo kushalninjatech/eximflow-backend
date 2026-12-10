@@ -4,7 +4,7 @@ ADR 0078/0079)."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -177,3 +177,7 @@ async def verify_party_bank_account(
     account = await service.verify_party_account(current, party_id, bank_account_id, body)
     response.headers["ETag"] = etag_for(account.version)
     return account
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 160

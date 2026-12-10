@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
@@ -207,3 +207,12 @@ async def get_party_statement(
 
 
 routers = (payment_advances_router, router, order_money_router, statement_router)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 860
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (850, payment_advances_router),
+    (870, order_money_router),
+    (880, statement_router),
+)

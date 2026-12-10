@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -153,3 +153,7 @@ async def restore_insurance_policy(
     policy = await service.restore(policy_id)
     response.headers["ETag"] = etag_for(policy.version)
     return policy
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1100

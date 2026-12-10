@@ -3,7 +3,7 @@ accuracy, and a desk's turns. Reads work with AI off. Thin: validate, call the s
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query
 
@@ -48,3 +48,7 @@ async def list_desk_turns(
 ) -> DeskTurnPage:
     """Newest first, across the desk's cases on records the caller may read."""
     return await service.turns(desk, current, cursor=cursor, limit=limit)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1590

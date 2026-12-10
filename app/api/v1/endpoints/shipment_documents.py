@@ -6,7 +6,7 @@ Responses carry the shipment's `ETag`; writes check `If-Match` when sent (ADR 00
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -389,3 +389,7 @@ async def release_transport_document(
     )
     response.headers["ETag"] = etag_for(version)
     return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 330

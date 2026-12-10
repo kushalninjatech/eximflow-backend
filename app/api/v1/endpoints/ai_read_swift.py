@@ -7,7 +7,7 @@ saved: the person reviews the text in the paste box, then creates or amends the 
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 
@@ -44,3 +44,7 @@ async def read_swift_from_document(
     422 nothing readable."""
     data = await read_capped(file, MAX_BYTES)
     return await service.read(kind, file.filename, data)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1490

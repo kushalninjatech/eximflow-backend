@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -32,3 +32,7 @@ async def get_shipment_consistency(
     AI turned off). Computed when asked; nothing is recorded — run the document check
     (`POST /shipments/{id}/check-runs`) to record the findings and decide them."""
     return await service.view(shipment_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 430

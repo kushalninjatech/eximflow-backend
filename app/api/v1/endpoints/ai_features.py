@@ -3,7 +3,7 @@ features off (or back on, within what the deployment allows). Thin."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path
 
@@ -44,3 +44,7 @@ async def set_ai_feature(
     (409 `ai_feature_unavailable`); `shadow` for a feature that can't run unseen is 409
     `ai_shadow_unsupported`."""
     return await service.set(key, body.enabled, mode=body.mode)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 490

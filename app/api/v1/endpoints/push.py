@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Response, status
 
@@ -60,3 +60,7 @@ async def create_push_subscription(
 async def delete_push_subscription(body: PushSubscriptionDelete, service: Service) -> Response:
     await service.unsubscribe(body)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1500
