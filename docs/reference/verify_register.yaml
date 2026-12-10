@@ -4285,13 +4285,14 @@ items:
   - id: ORIGIN-RCEP
     country: global
     topic: RCEP starter rules of origin
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only. One date (2023-01-01) for all 15 signatories although entry into force differs by Party (later Parties include PH, 2023-06-02; MM disputed; per-Party dates not read from an official source). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force for ID (expected 2023-01-02), PH (expected 2023-06-02) and MM (disputed) is null, so worksheets involving them are refused, because no official per-Party date could be read (#739); worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; rows extracted by script, not yet checked line by line by a person."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
+      - {path: app/rules/origin/agreements/rcep.yaml, text: "RCEP per-party dates for ID, PH and MM (#739)"}
   - id: ORIGIN-EU-JP-EPA
     country: EU
     topic: EU-Japan EPA starter rules of origin
@@ -4315,7 +4316,7 @@ items:
   - id: ORIGIN-EU-VN-FTA
     country: EU
     topic: EU-Viet Nam FTA starter rules of origin
-    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price."
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). price_bases [EXW]: a worksheet on an FOB price is refused (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
@@ -4325,7 +4326,7 @@ items:
   - id: ORIGIN-EU-KR-FTA
     country: EU
     topic: EU-Korea FTA starter rules of origin
-    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
@@ -4335,7 +4336,7 @@ items:
   - id: ORIGIN-IN-EFTA-TEPA
     country: IN
     topic: India-EFTA TEPA starter rules of origin
-    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price (on an FOB price note 9 makes the VNM limit 5 points stricter, which the engine doesn't apply)."
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). price_bases [EXW, FOB] with fob_rvc_uplift_pct 5: on an FOB price every RVC threshold is 5 points higher (note 9 makes the VNM limit 5 points stricter), capped at 100 (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
@@ -4355,13 +4356,14 @@ items:
   - id: ORIGIN-CPTPP
     country: global
     topic: CPTPP starter rules of origin
-    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. One date (2018-12-30) for all Parties although later Parties joined later (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12, UK 2024-12-15). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/cptpp.yaml, text: "starter rules of origin for CPTPP (#153)"}
+      - {path: app/rules/origin/agreements/cptpp.yaml, text: "CPTPP per-party dates (#739)"}
   # --- end #153
 
   # --- #335 Zoho Books adapter (ADR 0395)
