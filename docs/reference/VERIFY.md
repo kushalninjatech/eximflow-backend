@@ -43,7 +43,7 @@
 |---|---|
 | customs broker | 150 |
 | tax adviser | 106 |
-| engineer | 46 |
+| engineer | 47 |
 | lawyer | 32 |
 | banker | 22 |
 | **Total** | **356** |
