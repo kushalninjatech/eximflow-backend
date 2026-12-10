@@ -185,7 +185,10 @@ async def test_features_overview_reason(
     view = await one(await client.get(FEATURES, headers=ws.headers()))
     assert (view["enabled"], view["mode"], view["reason"]) == (False, "off", "platform_override")
     assert view["reason_label"] == "Off: turned off by EximFlow"
-    assert all(f["reason"] == "platform_override" for f in view["features"])
+    # Every feature the deployment allows reads the override; the deployment's own "off" wins.
+    reasons = {f["key"]: f["reason"] for f in view["features"]}
+    assert set(reasons.values()) <= {"platform_override", "feature_off_for_deployment"}
+    assert reasons["purser"] == reasons["form_drafts"] == "platform_override"
 
 
 # ---------------------------------------------------------------- AC3 set and clear
@@ -197,8 +200,8 @@ async def test_set_and_clear_audited(
     person = await make_person(OperatorRole.OPERATOR)
     h = person.headers(staff_org)
     since = clock.now()
-    # The workspace's own choice: document drafting off. The override sits above it.
-    await turn_off(ws.sessions, ws.tenant_id, AIFeature.DOCUMENT_DRAFTING)
+    # The workspace's own choice: Draft with AI off. The override sits above it.
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.FORM_DRAFTS)
     # `none` with no row: 200, nothing written.
     none = await one(await put(client, ws, h, mode="none"))
     assert none == {
@@ -239,7 +242,7 @@ async def test_set_and_clear_audited(
     assert await stored(ws) is None
     view = await one(await client.get(FEATURES, headers=ws.headers()))
     assert feature(view, "purser")["reason"] == "on"
-    assert feature(view, "document_drafting")["reason"] == "feature_off_for_workspace"
+    assert feature(view, "form_drafts")["reason"] == "feature_off_for_workspace"
     assert (await client.post(PURSER, json={}, headers=ws.headers())).status_code == 201
 
     rows = await ops_rows(ws, since)
