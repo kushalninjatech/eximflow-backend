@@ -61,6 +61,14 @@ def test_ac7_registry_and_copy_are_complete() -> None:
     assert all(registry.source_for(k) is not None for k in from_668)
     produced = produced - from_668
     # --- end #668
+    # --- #661: incentives not claimed and scrips expiring have their source
+    # (tests/integration/money_at_risk).
+    from_661 = {AlertKind.INCENTIVE_UNCLAIMED, AlertKind.SCRIP_EXPIRING}
+    assert from_661 <= produced
+    assert all(registry.source_for(k) is not None for k in from_661)
+    produced = produced - from_661
+    from_668 = from_668 | from_661
+    # --- end #661
     # The four kinds of #651 are built; the rest have no source yet.
     assert produced == {
         AlertKind.PROCEEDS_DEADLINE_PASSED,
@@ -72,7 +80,8 @@ def test_ac7_registry_and_copy_are_complete() -> None:
         AlertKind.DOCUMENTS_INCOMPLETE,
         # --- end #669
     }
-    assert registry.source_for(AlertKind.SCRIP_EXPIRING) is None
+    # --- #661: every declared kind now has a source.
+    assert all(registry.source_for(k) is not None for k in AlertKind)
 
     for kind in produced | from_668:
         texts = copy.ALERT_FEED[kind.value]
