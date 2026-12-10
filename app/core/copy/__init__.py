@@ -765,3 +765,11 @@ from app.core.copy.reissue import (
     REISSUE as REISSUE,
 )
 from app.core.copy import purser_quotation_handler  # noqa: F401 - runs the block
+from app.core.copy.cb_auth_and_ad_letter import (
+    COMPOSE_PACK_LETTERS as COMPOSE_PACK_LETTERS,
+)
+
+# Discovery: every other module of the package runs too, in name order (new feature modules).
+from app.core.discovery import import_submodules as _import_submodules
+
+_import_submodules(__name__, __path__)

@@ -57,7 +57,7 @@ from app.services.compose import overrides as ov
 from app.services.compose.agreement import extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap
 from app.services.compose.finalize import blocking_rules, doc_name, ensure_finalizable
-from app.services.compose.loader import SnapshotLoader
+from app.services.compose.loader import SnapshotLoader, stored_purpose  # --- #680
 from app.services.compose.rendering import builtin
 from app.services.compose_service import (
     LC_DESCRIPTION_TYPES,
@@ -430,6 +430,7 @@ class DocumentEditorService(ComposeService):
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
             realisation_request_id=gen.realisation_request_id,  # --- #291
+            purpose=stored_purpose(gen.context),  # --- #680
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:

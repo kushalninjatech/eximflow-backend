@@ -70,7 +70,11 @@ def test_the_template_has_no_jurisdiction_wording() -> None:
         assert word not in source
 
 
-@pytest.mark.parametrize("doc_type", [t for t in ComposeDocType if t.value not in {"EVD"}])
+@pytest.mark.parametrize(
+    "doc_type",
+    # --- #680 the pack-only letters carry a synthetic sample form too (orchestrator, #680)
+    [t for t in ComposeDocType if t.value not in {"EVD", "CB_AUTH", "AD_LETTER"}],
+)
 def test_other_types_have_no_pack_form(doc_type: ComposeDocType) -> None:
     ctx = sample_context(doc_type)
     assert ctx.master.pack_form is None

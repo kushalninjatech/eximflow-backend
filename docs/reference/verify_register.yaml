@@ -489,6 +489,29 @@ items:
     anchors:
       - {path: app/packs/eu/origin_forms.py, text: "EU-REX-JP "}
   # --- end #685
+
+  # --- #680 CB_AUTH and AD_LETTER: the letter of authority to the customs broker and the AD bank letters
+  - id: IN-CB-AUTH-LETTER
+    country: IN
+    topic: Letter of authority to the customs broker (CB_AUTH)
+    assumed: "The exporter authorises its customs broker by a letter per shipment that prints the exporter's name and address, IEC and GSTIN, the broker's name and address and licence number (blank until party data holds it), the shipment reference, invoice number and date and the port of export, then the scope (act as Customs Broker at the Customs Station for this shipment's clearance, including filing the shipping bill) and 'valid for this shipment only'. No prescribed CBIC form for the authorisation was found."
+    used_in: CB_AUTH generated documents (ADR 0710, app/packs/in_/compose_forms.py).
+    why: A broker may need a standing authorisation or one on its own letterhead; a letter customs or the broker won't accept delays clearance.
+    source: "Customs Brokers Licensing Regulations, 2018, regulation 10 (https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/regulations/customs_brokers_licensing_regulations_2018/active/regulation10_v1.00.html), read 2026-12-10: (a) 'obtain an authorisation from each of the companies, firms or individuals by whom he is for the time being employed as a Customs Broker and produce such authorisation whenever required by the Deputy Commissioner of Customs or Assistant Commissioner of Customs'; (n) verify the client's IEC, GSTIN, identity and address. Regulation 7 (https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/regulations/customs_brokers_licensing_regulations_2018/active/regulation7_v1.00.html), read 2026-12-10: the licence is granted in Form B / B2. No CBIC circular prescribing the authorisation's form was found."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/compose_forms.py, text: "the CB_AUTH letter (rows, scope wording, validity for one shipment)"}
+  - id: IN-AD-BANK-LETTERS
+    country: IN
+    topic: Letters to the AD bank (AD_LETTER bill submission, IRM realisation, EDPMS closure)
+    assumed: "Each letter prints the AD bank's name and address, AD code, the exporter's name and address, IEC and account number, the shipping bill number, date and port code, and the invoice number, date, currency and value, then the request: lodge the export documents with the shipping bill particulars for collection or negotiation and report them in EDPMS (bill_submission); apply the listed inward remittances (IRM reference, date, currency, allocated amount, shipping bill, port) against the shipping bill and update EDPMS (irm_realisation); a declaration that the proceeds are realised and a request to close the shipping bill in EDPMS (edpms_closure)."
+    used_in: AD_LETTER generated documents (ADR 0710, app/packs/in_/compose_forms.py).
+    why: Banks have their own formats; a letter missing a particular the bank needs delays realisation reporting and EDPMS closure, which drive the realisation deadline and incentives.
+    source: "RBI Master Direction - Export of Goods and Services, RBI/FED/2015-16/11, updated as on July 17, 2026 (https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=10395), read 2026-12-10: B.2(ii) the shipping bill's EC copy is submitted to the AD bank within 21 days from the date of export for collection/negotiation (not needed where the shipping bill data is integrated with EDPMS); B.1(iv)-(v) documents with an extra copy of the invoice, the AD reports through EDPMS; C.2(1) AD banks report all inward remittances for exports to EDPMS; C.30 AD banks update EDPMS with export proceeds as and when realised; C.31 entries of up to Rs 10 lakh are closed on the exporter's declaration that the amount has been realised. The Master Direction names no AD code or port code; they come from the shipping bill and the bank account (AD code registered with customs)."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/compose_forms.py, text: "the AD bank letters (bill submission, IRM realisation, EDPMS closure)"}
+  # --- end #680
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN

@@ -742,6 +742,22 @@ class PackFormRowSnap(_Frozen):
     value: str | None = None
 
 
+# --- #680 one inward remittance (IRM) allocated to the shipment, in the remittance's currency.
+_Date = date  # the field below is named `date`
+
+
+class PackFormItemSnap(_Frozen):
+    reference: str
+    date: _Date | None = None
+    currency: str
+    amount: Decimal
+    declaration_ref: str | None = None
+    port_code: str | None = None
+
+
+# --- end #680
+
+
 class PackFormSnap(_Frozen):
     doc_type: str
     purpose: str | None = None
@@ -749,6 +765,11 @@ class PackFormSnap(_Frozen):
     rows: list[PackFormRowSnap]
     declaration: str | None = None
     verified: bool = False
+    # --- #680 a letter's addressee (the customs broker, the AD bank) and the IRM table; empty
+    # elsewhere
+    addressee: list[str] = Field(default_factory=list)
+    items: list[PackFormItemSnap] = Field(default_factory=list)
+    # --- end #680
 
 
 # --- end #679
@@ -1308,6 +1329,20 @@ def _pack_form_view(form: PackFormSnap | None) -> dict[str, Any] | None:
         "rows": [{"label": r.label, "value": r.value or ""} for r in form.rows],
         "declaration": [line for line in (form.declaration or "").splitlines() if line.strip()],
         "verified": form.verified,
+        # --- #680 the letter's addressee lines and the IRM table, pre-formatted
+        "addressee": list(form.addressee),
+        "items": [
+            {
+                "reference": i.reference,
+                "date": fmt.iso_date(i.date),
+                "currency": i.currency,
+                "amount": fmt.money(i.amount, i.currency),
+                "declaration_ref": i.declaration_ref or "",
+                "port_code": i.port_code or "",
+            }
+            for i in form.items
+        ],
+        # --- end #680
     }
 
 
