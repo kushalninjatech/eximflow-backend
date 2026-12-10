@@ -311,7 +311,8 @@ def test_tally_routes_carry_the_screen_tag(app: FastAPI) -> None:
     assert len(tally_paths) == 15  # + reviews, reviews/{id}/resolve (#675), sync (#29)
     for path in tally_paths:
         for op in spec["paths"][path].values():
-            assert op["x-screens"] == ["TLY-01"], path
+            # Sync now (#29) also serves the integrations list (SET-13).
+            assert "TLY-01" in op["x-screens"], path
 
 
 def test_lease_and_result_round_trip_money_exactly() -> None:
