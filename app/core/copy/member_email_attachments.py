@@ -10,3 +10,8 @@ OUTBOX_ERRORS.update(
         "attachment_not_allowed": "Not sent: the attached file doesn't belong to this email.",
     }
 )
+
+
+from app.core.localization import localize_groups  # noqa: E402
+
+localize_groups(globals())
