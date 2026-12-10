@@ -848,3 +848,10 @@ from app.models.ops_insights import OpsWorkspaceStat  # noqa: E402
 
 __all__ += ["OpsWorkspaceStat"]
 # --- end #708
+
+# --- #741 credit policy
+from app.models.ai_credit_policy import AICreditPolicyOverride  # noqa: E402
+from app.models.platform_settings import PlatformSetting  # noqa: E402
+
+__all__ += ["AICreditPolicyOverride", "PlatformSetting"]
+# --- end #741
