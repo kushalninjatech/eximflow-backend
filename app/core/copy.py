@@ -9621,7 +9621,6 @@ TIMER_KIND_LABELS.update(
 # --- end #306
 
 
-
 # --- #710 AI credits for the workspace
 AI_CREDIT_ENTRY_KIND_LABELS: Final[dict[str, str]] = {
     "grant": "Monthly grant",
