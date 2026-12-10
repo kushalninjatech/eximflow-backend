@@ -334,8 +334,16 @@ class Quotation(EntityScopedMixin, _PricedHeader, Base):
     margin_approval_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     margin_approval_at: Mapped[datetime | None] = mapped_column(default=None)
     # The approval this quotation was created from (Purser's drafted quotation, #632).
+    # use_alter: without it this edge closes an FK cycle (approvals, quotations, sales_orders,
+    # shipments, ...) and scrambles the workspace purge's delete order (data_rights.tenant_tables).
     source_approval_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("approvals.id", ondelete="SET NULL"), default=None
+        ForeignKey(
+            "approvals.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_quotations_source_approval_id_approvals",
+        ),
+        default=None,
     )
 
 
