@@ -431,7 +431,12 @@ async def test_document_types_catalogue(client: httpx.AsyncClient, ws: Workspace
     from app.packs.registry import has_deep_pack
 
     pack_types = pack_only_types()
-    assert all(t["pack_code"] == "_global" for c, t in types.items() if c not in pack_types)
+    # A generated type outside the pack documents is core; received pack-scoped types (#179:
+    # BOE_IN, CUSTOMS_DRAFT_AE...) carry their pack without a PackDocument, which is for drafting.
+    for c, t in types.items():
+        if t["pack_code"] != "_global":
+            assert c in pack_types or not t["we_generate"], c
+            assert has_deep_pack(t["pack_code"]), c
     for code in pack_types & set(types):
         assert types[code]["pack_code"] != "_global"
         assert has_deep_pack(types[code]["pack_code"]), code

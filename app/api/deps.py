@@ -5150,6 +5150,30 @@ async def get_portal_session(
 # --- end #182
 
 
+# --- #179 AI twins base: AI suggestions
+from app.repositories.ai_suggestion import AISuggestionRepository  # noqa: E402
+from app.services.ai_suggestion_service import AISuggestionService  # noqa: E402
+
+
+def get_ai_suggestion_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AISuggestionService:
+    """AI suggestions (#179): the permissions to read and decide follow each subject type."""
+    return AISuggestionService(
+        ctx,
+        db,
+        suggestions=AISuggestionRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+# --- end #179
+
+
 # --- #682 onboarding import API
 from app.repositories.onboarding_import import OnboardingRepositories  # noqa: E402
 from app.services.onboarding_import_service import (  # noqa: E402
