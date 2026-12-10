@@ -73,6 +73,23 @@ def _canned() -> dict[str, ToolOutcome]:
             [shipment],
         ),
         "search_shipments": ToolOutcome.ok({"shipments": [{"ref": "EXP-0377"}]}, [shipment]),
+        # --- #669 list_alerts
+        "list_alerts": ToolOutcome.ok(
+            {
+                "counts": {"total": 1, "critical": 1},
+                "items": [
+                    {
+                        "key": f"documents_incomplete:shipment:{SANDBOX_SHIPMENT}",
+                        "kind": "documents_incomplete",
+                        "severity": "critical",
+                        "title": "EXP-0377 leaves on 03 Dec 2026 with 2 documents not ready",
+                        "due_on": "2026-12-03",
+                    }
+                ],
+            },
+            [shipment],
+        ),
+        # --- end #669
         "get_shipment": ToolOutcome.ok(
             {"ref": "EXP-0377", "hold_reason": "Waiting for the phytosanitary certificate"},
             [shipment],
@@ -120,6 +137,21 @@ SUITES: dict[str, EvalSuite] = {
             ),
             _canned(),
         ),
+        # --- #669 list_alerts
+        EvalSuite(
+            "purser.alerts.v1",
+            "Answers 'what needs my attention?' from the alerts feed.",
+            (
+                EvalCase(
+                    "needs_attention",
+                    "What needs my attention today?",
+                    expect_tools=("list_alerts",),
+                    expect_text=("EXP-0377",),
+                ),
+            ),
+            _canned(),
+        ),
+        # --- end #669
     )
 }
 

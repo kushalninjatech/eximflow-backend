@@ -67,6 +67,10 @@ def test_ac7_registry_and_copy_are_complete() -> None:
         AlertKind.PROCEEDS_DEADLINE_NEAR,
         AlertKind.LOT_EXPIRING_UNALLOCATED,
         AlertKind.REGISTRATION_EXPIRING,
+        # --- #669
+        AlertKind.QUOTATION_BELOW_MARGIN_FLOOR,
+        AlertKind.DOCUMENTS_INCOMPLETE,
+        # --- end #669
     }
     assert registry.source_for(AlertKind.SCRIP_EXPIRING) is None
 
