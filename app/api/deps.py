@@ -4936,3 +4936,20 @@ def get_courier_dispatch_service(
 
 
 # --- end #300
+
+# --- #644 bill of materials
+from app.repositories.bom import BomRepository  # noqa: E402
+from app.services.bom_service import BomService  # noqa: E402
+
+
+def get_bom_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> BomService:
+    """Bills of materials on products (ADR 0730)."""
+    return BomService(
+        ctx, BomRepository(db), ProductRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #644
