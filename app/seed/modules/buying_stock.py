@@ -536,7 +536,6 @@ class BuyingStockModule:
         }
 
     async def _importer(self, warehouse: str) -> None:
-        # TODO(#242): Lakeshore does not exist yet; its run is untested until it does.
         supplier, product = await self._supplier_and_product()
         body = self._import_body(supplier, product, "16000.0000", "1.0500")
         received = await self._purchase_order("import1", body, "issued")
@@ -574,7 +573,6 @@ class BuyingStockModule:
         )
         if supplier is None:
             supplier, _ = await self._supplier_and_product()
-        # TODO(#242): Harbourline does not exist yet; this branch is untested until it does.
         by_id = {str(p["id"]): p for p in parties.values()}
         us_orders = [
             o

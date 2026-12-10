@@ -398,8 +398,12 @@ class CustomsSeed:
                     "seed_customs_no_payload", country=ctx.ws.country, type_code=dtype["code"]
                 )
                 return
+            # The type came from the workspace's own pack, so file it under the workspace's
+            # country: a merchant trader's shipment can start in another country (#242).
             declaration = await ctx.api.post(
-                "customs-declarations", {**body, "shipment_id": shipment["id"]}, user=OPS
+                "customs-declarations",
+                {**body, "shipment_id": shipment["id"], "country": ctx.ws.country},
+                user=OPS,
             )
             self.created += 1
         if state == "cleared":
