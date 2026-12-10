@@ -22,38 +22,42 @@
   {% if transport.pod %}<tr><th>{{ t.transport.pod }}</th><td>{{ m.f("transport.pod", transport.pod) }} {{ transport.pod_name }}</td></tr>{% endif %}
 </table>
 <table class="grid">
-  <tr><th>#</th><th>{{ t.goods.marks }}</th><th>{{ t.goods.description }}</th><th>{{ t.goods.hs_code }}</th><th class="num">{{ t.goods.quantity }}</th><th>{{ t.goods.unit }}</th><th class="num">{{ t.goods.packages }}</th><th>{{ t.goods.type }}</th><th class="num">{{ t.goods.net }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.wt_unit }}</th></tr>
+  <tr><th>#</th><th>{{ t.goods.marks }}</th><th>{{ t.goods.description }}</th>{% if layout.show_hs_codes %}<th>{{ t.goods.hs_code }}</th>{% endif %}{% if layout.show_origin_per_line %}<th>{{ t.buyer_variant.origin }}</th>{% endif %}<th class="num">{{ t.goods.quantity }}</th><th>{{ t.goods.unit }}</th>{% if layout.show_unit_prices %}<th class="num">{{ t.goods.unit_price }}</th>{% endif %}<th class="num">{{ t.goods.packages }}</th><th>{{ t.goods.type }}</th>{% if layout.show_net_weight %}<th class="num">{{ t.goods.net }}</th>{% endif %}<th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.wt_unit }}</th></tr>
   {% for l in lines %}{% set i = loop.index0 %}
-  <tr><td>{{ l.no }}</td><td>{{ l.marks }}</td><td>{{ m.f("lines." ~ i ~ ".description", l.description) }}</td><td>{% if l.hs_code %}{{ m.f("lines." ~ i ~ ".hs_code", l.hs_code) }}{% endif %}</td><td class="num">{{ m.f("lines." ~ i ~ ".quantity", l.quantity) }}</td><td>{{ m.f("lines." ~ i ~ ".unit", l.unit) }}</td><td class="num">{% if l.packages %}{{ m.f("lines." ~ i ~ ".packages", l.packages) }}{% endif %}</td><td>{% if l.package_type %}{{ m.f("lines." ~ i ~ ".package_type", l.package_type) }}{% endif %}</td><td class="num">{% if l.net_weight %}{{ m.f("lines." ~ i ~ ".net_weight", l.net_weight) }}{% endif %}</td><td class="num">{% if l.gross_weight %}{{ m.f("lines." ~ i ~ ".gross_weight", l.gross_weight) }}{% endif %}</td><td>{% if l.weight_unit %}{{ m.f("lines." ~ i ~ ".weight_unit", l.weight_unit) }}{% endif %}</td></tr>
+  <tr><td>{{ l.no }}</td><td>{{ l.marks }}</td><td>{{ m.f("lines." ~ i ~ ".description", l.description) }}</td>{% if layout.show_hs_codes %}<td>{% if l.hs_code %}{{ m.f("lines." ~ i ~ ".hs_code", l.hs_code) }}{% endif %}</td>{% endif %}{% if layout.show_origin_per_line %}<td>{{ l.origin }}</td>{% endif %}<td class="num">{{ m.f("lines." ~ i ~ ".quantity", l.quantity) }}</td><td>{{ m.f("lines." ~ i ~ ".unit", l.unit) }}</td>{% if layout.show_unit_prices %}<td class="num">{{ l.unit_price }}</td>{% endif %}<td class="num">{% if l.packages %}{{ m.f("lines." ~ i ~ ".packages", l.packages) }}{% endif %}</td><td>{% if l.package_type %}{{ m.f("lines." ~ i ~ ".package_type", l.package_type) }}{% endif %}</td>{% if layout.show_net_weight %}<td class="num">{% if l.net_weight %}{{ m.f("lines." ~ i ~ ".net_weight", l.net_weight) }}{% endif %}</td>{% endif %}<td class="num">{% if l.gross_weight %}{{ m.f("lines." ~ i ~ ".gross_weight", l.gross_weight) }}{% endif %}</td><td>{% if l.weight_unit %}{{ m.f("lines." ~ i ~ ".weight_unit", l.weight_unit) }}{% endif %}</td></tr>
   {% endfor %}
 </table>
 {% if packages %}
 <h3 style="margin-top:5mm">{{ t.pl.packages_heading }}</h3>
 {% if packing and packing.shipping_marks %}<p><strong>{{ t.pl.shipping_marks }}</strong> {{ packing.shipping_marks }}</p>{% endif %}
 <table class="grid">
-  <tr><th>{{ t.pl.package_nos }}</th><th class="num">{{ t.goods.qty }}</th><th>{{ t.goods.type }}</th><th>{{ t.pl.line }}</th><th>{{ t.goods.marks }}</th><th>{{ t.pl.batch }}</th><th>{{ t.pl.pallet }}</th><th>{{ t.goods.container }}</th><th class="num">{{ t.pl.contents }}</th><th class="num">{{ t.pl.net_kg }}</th><th class="num">{{ t.pl.gross_kg }}</th><th>{{ t.pl.dimensions }}</th><th class="num">{{ t.pl.cbm }}</th></tr>
+  <tr><th>{{ t.pl.package_nos }}</th><th class="num">{{ t.goods.qty }}</th><th>{{ t.goods.type }}</th><th>{{ t.pl.line }}</th><th>{{ t.goods.marks }}</th><th>{{ t.pl.batch }}</th><th>{{ t.pl.pallet }}</th><th>{{ t.goods.container }}</th><th class="num">{{ t.pl.contents }}</th>{% if layout.show_net_weight %}<th class="num">{{ t.pl.net_kg }}</th>{% endif %}<th class="num">{{ t.pl.gross_kg }}</th><th>{{ t.pl.dimensions }}</th><th class="num">{{ t.pl.cbm }}</th></tr>
   {% for p in packages %}
-  <tr><td>{{ p.numbers }}</td><td class="num">{{ p.count }}</td><td>{{ p.package_type }}</td><td>{{ p.line_no }}</td><td>{{ p.marks }}</td><td>{{ p.batch }}</td><td>{{ p.pallet_no }}</td><td>{{ p.container }}</td><td class="num">{{ p.quantity }} {{ p.quantity_unit }}</td><td class="num">{{ p.net_weight_kg }}</td><td class="num">{{ p.gross_weight_kg }}</td><td>{{ p.dimensions }}</td><td class="num">{{ p.volume_m3 }}</td></tr>
+  <tr><td>{{ p.numbers }}</td><td class="num">{{ p.count }}</td><td>{{ p.package_type }}</td><td>{{ p.line_no }}</td><td>{{ p.marks }}</td><td>{{ p.batch }}</td><td>{{ p.pallet_no }}</td><td>{{ p.container }}</td><td class="num">{{ p.quantity }} {{ p.quantity_unit }}</td>{% if layout.show_net_weight %}<td class="num">{{ p.net_weight_kg }}</td>{% endif %}<td class="num">{{ p.gross_weight_kg }}</td><td>{{ p.dimensions }}</td><td class="num">{{ p.volume_m3 }}</td></tr>
   {% endfor %}
 </table>
 {% endif %}
 <table class="totals grid">
   {% if totals.packages %}<tr><th>{{ t.totals.total_packages }}</th><td class="num">{{ m.f("totals.packages", totals.packages) }}</td></tr>{% endif %}
-  {% if totals.net_weight_kg %}<tr><th>{{ t.totals.total_net_weight_kg }}</th><td class="num">{{ m.f("totals.net_weight_kg", totals.net_weight_kg) }}</td></tr>{% endif %}
+  {% if totals.net_weight_kg and layout.show_net_weight %}<tr><th>{{ t.totals.total_net_weight_kg }}</th><td class="num">{{ m.f("totals.net_weight_kg", totals.net_weight_kg) }}</td></tr>{% endif %}
   {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.total_gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
   {% if totals.volume_m3 %}<tr><th>{{ t.totals.total_volume_m3 }}</th><td class="num">{{ totals.volume_m3 }}</td></tr>{% endif %}
 </table>
 {% if containers %}
 <h3 style="margin-top:5mm">{{ t.pl.containers_heading }}</h3>
 <table class="grid">
-  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.goods.packages }}</th><th class="num">{{ t.goods.net }}</th><th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
+  <tr><th>{{ t.goods.container }}</th><th>{{ t.goods.size_type }}</th><th>{{ t.goods.seals }}</th><th class="num">{{ t.goods.packages }}</th>{% if layout.show_net_weight %}<th class="num">{{ t.goods.net }}</th>{% endif %}<th class="num">{{ t.goods.gross }}</th><th>{{ t.goods.unit }}</th></tr>
   {% for c in containers %}{% set i = loop.index0 %}
-  <tr><td>{% if c.number %}{{ m.f("containers." ~ i ~ ".number", c.number) }}{% endif %}</td><td>{% if c.size_type %}{{ m.f("containers." ~ i ~ ".size_type", c.size_type) }}{% endif %}</td><td>{% if c.seals %}{{ m.f("containers." ~ i ~ ".seals", c.seals) }}{% endif %}</td><td class="num">{{ c.packages }}</td><td class="num">{{ c.net_weight }}</td><td class="num">{{ c.gross_weight }}</td><td>{{ c.content_weight_unit }}</td></tr>
+  <tr><td>{% if c.number %}{{ m.f("containers." ~ i ~ ".number", c.number) }}{% endif %}</td><td>{% if c.size_type %}{{ m.f("containers." ~ i ~ ".size_type", c.size_type) }}{% endif %}</td><td>{% if c.seals %}{{ m.f("containers." ~ i ~ ".seals", c.seals) }}{% endif %}</td><td class="num">{{ c.packages }}</td>{% if layout.show_net_weight %}<td class="num">{{ c.net_weight }}</td>{% endif %}<td class="num">{{ c.gross_weight }}</td><td>{{ c.content_weight_unit }}</td></tr>
   {% endfor %}
 </table>
 {% endif %}
 {# --- #128 destination requirements: statements the rules ask this document to print #}
 {% for s in doc.statements %}<p class="statement">{{ s }}</p>
 {% endfor %}
+{% if buyer_wording.marks_note %}<p class="marks-note buyer-wording" style="white-space: pre-line">{{ buyer_wording.marks_note }}</p>
+{% endif %}
+{% if buyer_wording.footer %}<p class="footer-note buyer-wording" style="white-space: pre-line">{{ buyer_wording.footer }}</p>
+{% endif %}
 <div class="signature">{{ t.signature.for_company }} {{ seller.name }}<br><br>{{ t.signature.authorised_signatory }}</div>
 {% endblock %}
