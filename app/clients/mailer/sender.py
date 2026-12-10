@@ -13,7 +13,7 @@ from pydantic import JsonValue, ValidationError
 
 from app.clients.channels.base import SendError, SendResult
 from app.clients.mailer.base import MailerError, SystemEmail, SystemMailer
-from app.core.platform_ops_constants import OPERATOR_EMAIL_KIND
+from app.core.platform_ops_constants import OPERATOR_EMAIL_KIND, PLATFORM_TENANT_ID
 from app.core.record_constants import NOTIFICATION_EMAIL_KIND, SUPPORT_EMAIL_KIND
 from app.core.tenancy import TenantContext
 
@@ -111,6 +111,9 @@ class OperatorEmailSender:
         *,
         idempotency_key: str,
     ) -> SendResult:
+        if ctx.tenant_id != PLATFORM_TENANT_ID:
+            # Only the platform workspace's outbox may carry it (ADR 0705).
+            raise SendError("operator email outside the platform workspace", retryable=False)
         try:
             email = SystemEmail.model_validate(
                 {k: payload.get(k) for k in ("to", "subject", "body_text")}

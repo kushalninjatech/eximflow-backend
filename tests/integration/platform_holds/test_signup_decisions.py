@@ -11,6 +11,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clients.auth.fake import FakeOrganizationDirectory
@@ -19,6 +20,8 @@ from app.core.ai_credits import CreditEntryKind
 from app.core.ai_usage import format_period, period_of
 from app.core.config import get_settings
 from app.core.platform_ops_constants import PLATFORM_TENANT_ID
+from app.schemas.data_rights import DataRequestRead
+from app.services.data_rights_service import DataRightsService
 from tests.integration.ai_credits.support import balance, entries
 from tests.integration.billing.support import cycle, subscription
 from tests.integration.ops.conftest import PersonFactory, make_person, staff_org
@@ -292,3 +295,49 @@ async def test_unknown_or_platform_404(
             assert r.json()["details"]["code"] == "workspace_not_found"
     assert (await tenant_row(api_sessions, staffed.tenant_id)).platform_hold is None
     assert await delete_requests(staffed) == []
+
+
+async def test_decline_is_retryable_after_the_deletion_fails(
+    client: httpx.AsyncClient,
+    api_sessions: async_sessionmaker[AsyncSession],
+    directory: FakeOrganizationDirectory,
+    staff_org: str,
+    make_person: PersonFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    op = await operator(make_person, staff_org)
+    signup = await _pending(client, directory, api_sessions, op)
+    ws = signup.workspace
+    real = DataRightsService.schedule_delete_by_platform
+    calls = {"n": 0}
+
+    async def flaky(self: DataRightsService, reason: str) -> DataRequestRead:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient database error")
+        return await real(self, reason)
+
+    monkeypatch.setattr(DataRightsService, "schedule_delete_by_platform", flaky)
+    url = f"{SIGNUPS}/{signup.tenant_id}/decline"
+    with pytest.raises(RuntimeError):
+        await client.post(url, headers=op.headers(), json={"reason": SECRET})
+    # The hold changed, nothing else did.
+    assert (await tenant_row(api_sessions, signup.tenant_id)).platform_hold == "declined"
+    assert await delete_requests(ws) == []
+    assert await ops_rows(api_sessions, str(signup.tenant_id), "signup.declined") == []
+
+    r = await client.post(url, headers=op.headers(), json={"reason": SECRET})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "declined"
+    assert r.json()["deletion_scheduled_for"] is not None
+    (request,) = await delete_requests(ws)
+    assert request.status == "scheduled"
+    assert len(await purge_timers(ws)) == 1
+    assert len(await ops_rows(api_sessions, str(signup.tenant_id), "signup.declined")) == 1
+    assert len(await events(ws, "workspace.signup_declined")) == 1
+    assert len(await outbox(platform(api_sessions), "operator.email")) >= 1
+    # Declined and scheduled: a third decline is the usual conflict.
+    again = await client.post(url, headers=op.headers(), json={"reason": SECRET})
+    assert again.status_code == 409
+    assert again.json()["details"]["code"] == "signup_not_pending"
+    assert len(await delete_requests(ws)) == 1

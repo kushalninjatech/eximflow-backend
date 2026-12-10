@@ -253,21 +253,36 @@ class SignupApprovalService:
 
     async def decline(self, operator: Operator, tenant_id: uuid.UUID, reason: str) -> OpsSignupRead:
         tenant, email = await self._target(tenant_id)
-        try:
-            await self._holds.switch(
-                tenant_id,
-                expected=PlatformHold.PENDING_APPROVAL,
-                new=PlatformHold.DECLINED,
-                reason=reason,
-                actor_label=operator.email,
-            )
-        except ConflictError as exc:
-            raise _translate(exc) from exc
-        except NotFoundError as exc:
-            raise workspace_not_found() from exc
+        # A decline that stopped after the hold changed (the deletion not scheduled) is retried:
+        # the hold stays as it is and the remaining steps run.
+        resume = tenant.platform_hold == PlatformHold.DECLINED.value
+        if not resume:
+            try:
+                await self._holds.switch(
+                    tenant_id,
+                    expected=PlatformHold.PENDING_APPROVAL,
+                    new=PlatformHold.DECLINED,
+                    reason=reason,
+                    actor_label=operator.email,
+                )
+            except ConflictError as exc:
+                raise _translate(exc) from exc
+            except NotFoundError as exc:
+                raise workspace_not_found() from exc
         ctx = _system(tenant_id, operator)
         async with tenant_session(ctx, self._sessions) as s:
-            scheduled = await self._data_rights(ctx, s).schedule_delete_by_platform(reason)
+            rights = self._data_rights(ctx, s)
+            if resume:
+                try:
+                    await rights.current_delete()
+                except NotFoundError:
+                    pass
+                else:
+                    raise not_pending()  # declined and the deletion is scheduled: done already
+            try:
+                scheduled = await rights.schedule_delete_by_platform(reason)
+            except ConflictError:  # `delete_already_scheduled`: a parallel retry did it
+                scheduled = await rights.current_delete()
             await self._record(
                 s, ctx, SIGNUP_DECLINED_EVENT, copy.SIGNUP_APPROVAL["declined_line"], tenant_id
             )
