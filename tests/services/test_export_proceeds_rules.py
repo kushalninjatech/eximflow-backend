@@ -15,7 +15,7 @@ from app.core.export_proceeds_constants import (
     DueDateBasis,
     NextAction,
     ProceedsBand,
-    StepStatus,
+    ProceedsStepStatus,
 )
 from app.packs.base import CautionRule, RealisationRequestKind, RealisationScheme
 from app.packs.registry import get_pack
@@ -207,36 +207,39 @@ def test_steps_follow_the_pack_and_the_irm_rule() -> None:
     ]
     # No invoice: invoice missing, the rest not yet.
     steps = {s.step: s.status for s in rules.steps_for(scheme, [], [], {})}
-    assert steps["invoice"] is StepStatus.MISSING
-    assert steps["payment_received"] is StepStatus.NOT_YET
+    assert steps["invoice"] is ProceedsStepStatus.MISSING
+    assert steps["payment_received"] is ProceedsStepStatus.NOT_YET
     assert rules.missing_step(rules.steps_for(scheme, [], [], {}), closed=False) == "invoice"
     # Unpaid: payment missing, later stages not yet.
     inv = _invoice()
     steps = {s.step: s.status for s in rules.steps_for(scheme, [inv], [], {})}
     assert (steps["payment_received"], steps["bank_advice"]) == (
-        StepStatus.MISSING,
-        StepStatus.NOT_YET,
+        ProceedsStepStatus.MISSING,
+        ProceedsStepStatus.NOT_YET,
     )
     # Paid in full, no IRM: bank advice missing.
     paid = dataclasses.replace(inv, outstanding_amount=Decimal(0))
     rec = _record(paid)
     steps = {s.step: s.status for s in rules.steps_for(scheme, [paid], [rec], _reach([rec]))}
     assert (steps["payment_received"], steps["bank_advice"]) == (
-        StepStatus.DONE,
-        StepStatus.MISSING,
+        ProceedsStepStatus.DONE,
+        ProceedsStepStatus.MISSING,
     )
     # A mapped IRM proves stage 1, not later ones.
     steps = {
         s.step: s.status for s in rules.steps_for(scheme, [paid], [rec], _reach([rec], irm=True))
     }
-    assert (steps["bank_advice"], steps["ebrc_filed"]) == (StepStatus.DONE, StepStatus.MISSING)
+    assert (steps["bank_advice"], steps["ebrc_filed"]) == (
+        ProceedsStepStatus.DONE,
+        ProceedsStepStatus.MISSING,
+    )
     # Part paid: payment partial; one of two records at e-BRC filed -> partial.
     part = dataclasses.replace(inv, outstanding_amount=Decimal("2000.00"))
     a = _record(part, amount="5000", stage="ebrc_filed")
     b = _record(part, amount="5000")
     steps = {s.step: s.status for s in rules.steps_for(scheme, [part], [a, b], _reach([a, b]))}
-    assert steps["payment_received"] is StepStatus.PARTIAL
-    assert steps["bank_advice"] is StepStatus.PARTIAL
+    assert steps["payment_received"] is ProceedsStepStatus.PARTIAL
+    assert steps["bank_advice"] is ProceedsStepStatus.PARTIAL
     # IRM rule needs a remittance scheme and two stages.
     assert rules.irm_rule_applies(scheme, True) is True
     assert rules.irm_rule_applies(scheme, False) is False

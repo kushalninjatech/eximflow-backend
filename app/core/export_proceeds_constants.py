@@ -16,7 +16,7 @@ class ProceedsBand(StrEnum):
     NO_DUE_DATE = "no_due_date"
 
 
-class StepStatus(StrEnum):
+class ProceedsStepStatus(StrEnum):
     DONE = "done"
     PARTIAL = "partial"
     MISSING = "missing"

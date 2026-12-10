@@ -9,7 +9,12 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from app.core.export_proceeds_constants import DueDateBasis, NextAction, ProceedsBand, StepStatus
+from app.core.export_proceeds_constants import (
+    DueDateBasis,
+    NextAction,
+    ProceedsBand,
+    ProceedsStepStatus,
+)
 from app.packs.base import RealisationRequestKind
 from app.schemas.common import Decimal4
 from app.schemas.realisation_request import RealisationRequestCreate, RealisationRequestStatus
@@ -28,7 +33,7 @@ class ProceedsAmount(BaseModel):
 class ChainStep(BaseModel):
     step: str
     label: str
-    status: StepStatus
+    status: ProceedsStepStatus
 
 
 class OpenRequestRef(BaseModel):

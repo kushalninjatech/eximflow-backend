@@ -26,7 +26,7 @@ from app.core.export_proceeds_constants import (
     DueDateBasis,
     NextAction,
     ProceedsBand,
-    StepStatus,
+    ProceedsStepStatus,
 )
 from app.core.payment_constants import OPEN_INVOICE_STATUSES, RealisationStatus
 from app.packs.base import CautionRule, RealisationRequestKind, RealisationScheme
@@ -50,7 +50,7 @@ _LIVE = frozenset(s.value for s in LIVE_REQUEST_STATUSES)
 @dataclass(frozen=True, slots=True)
 class Step:
     step: str
-    status: StepStatus
+    status: ProceedsStepStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,29 +111,31 @@ def steps_for(
     reach: Mapping[uuid.UUID, int],
 ) -> list[Step]:
     """Step statuses (`reach`: record id -> highest stage index reached)."""
-    out = [Step(SHIPPING_BILL_STEP, StepStatus.DONE)]
-    out.append(Step(INVOICE_STEP, StepStatus.DONE if invoices else StepStatus.MISSING))
+    out = [Step(SHIPPING_BILL_STEP, ProceedsStepStatus.DONE)]
+    out.append(
+        Step(INVOICE_STEP, ProceedsStepStatus.DONE if invoices else ProceedsStepStatus.MISSING)
+    )
     outstanding = sum((i.outstanding_amount for i in invoices), _ZERO)
     received = sum((r.amount for r in records), _ZERO)
     if not invoices:
-        payment = StepStatus.NOT_YET
+        payment = ProceedsStepStatus.NOT_YET
     elif outstanding == _ZERO:
-        payment = StepStatus.DONE
+        payment = ProceedsStepStatus.DONE
     elif received > _ZERO:
-        payment = StepStatus.PARTIAL
+        payment = ProceedsStepStatus.PARTIAL
     else:
-        payment = StepStatus.MISSING
+        payment = ProceedsStepStatus.MISSING
     out.append(Step(scheme.stages[0].code, payment))
     for k, stage in enumerate(scheme.stages[1:], start=1):
         reached = [reach.get(r.id, 0) >= k for r in records]
         if not records:
-            status = StepStatus.NOT_YET
-        elif all(reached) and payment is StepStatus.DONE:
-            status = StepStatus.DONE
+            status = ProceedsStepStatus.NOT_YET
+        elif all(reached) and payment is ProceedsStepStatus.DONE:
+            status = ProceedsStepStatus.DONE
         elif any(reached):
-            status = StepStatus.PARTIAL
+            status = ProceedsStepStatus.PARTIAL
         else:
-            status = StepStatus.MISSING
+            status = ProceedsStepStatus.MISSING
         out.append(Step(stage.code, status))
     return out
 
@@ -141,7 +143,7 @@ def steps_for(
 def missing_step(steps: Sequence[Step], *, closed: bool) -> str | None:
     if closed:
         return None
-    return next((s.step for s in steps if s.status is not StepStatus.DONE), None)
+    return next((s.step for s in steps if s.status is not ProceedsStepStatus.DONE), None)
 
 
 # ---------------------------------------------------------------------------- due dates
@@ -247,9 +249,9 @@ def next_action(
     if closed:
         return NextAction.NONE, None
     status = {s.step: s.status for s in steps}
-    if status[INVOICE_STEP] is not StepStatus.DONE:
+    if status[INVOICE_STEP] is not ProceedsStepStatus.DONE:
         return NextAction.ADD_INVOICE, None
-    if status[scheme.stages[0].code] is not StepStatus.DONE:
+    if status[scheme.stages[0].code] is not ProceedsStepStatus.DONE:
         if (
             band in (ProceedsBand.OVERDUE, ProceedsBand.CAUTION)
             and allows(scheme, RealisationRequestKind.EXTENSION)
@@ -258,7 +260,7 @@ def next_action(
             return NextAction.REQUEST_EXTENSION, None
         return NextAction.COLLECT_PAYMENT, None
     for k, stage in enumerate(scheme.stages[1:], start=1):
-        if status[stage.code] is StepStatus.DONE:
+        if status[stage.code] is ProceedsStepStatus.DONE:
             continue
         if k == 1 and has_remittance_scheme:
             return NextAction.GET_BANK_ADVICE, None
