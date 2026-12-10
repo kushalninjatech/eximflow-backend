@@ -9922,6 +9922,18 @@ INSURANCE_DECLARATION_EVENTS: Final[dict[str, str]] = {
 SUBJECT_LABELS.update({"insurance_declaration": "Insurance declaration"})
 # --- end #252
 
+# --- #717 usage limits
+AI_USAGE["allowance_locked"] = "EximFlow set this limit. Contact us to change it."
+USAGE_LIMITS: Final[dict[str, str]] = {
+    "workspace_not_found": "We could not find that workspace.",
+    "seat_limit_reached": (
+        "This workspace has reached its limit of {limit} members. Contact us to add more."
+    ),
+    "audit_set": "EximFlow set the {key} limit",
+    "audit_cleared": "EximFlow removed the {key} limit override",
+}
+# --- end #717
+
 # --- #709 credits pause: the at-zero pause, the runaway cap and the support alert (ADR 0760)
 AI_FEATURE_ERRORS["credits_exhausted"] = (
     "{name} is paused: this month's AI credits are used up. {manual}"
