@@ -1420,6 +1420,36 @@ async def work_through_outstanding(api: Api, j: Journey, codes: Iterable[str]) -
             )
 
 
+async def record_received_references(
+    api: Api, j: Journey, documents: Iterable[dict[str, Any]]
+) -> None:
+    """Records each mandatory reference the checklist still asks for with the value the case
+    received (`received_references`). One the case doesn't cover fails the step, naming it."""
+    sid, case = j.ids["shipment"], j.case
+    received = {r.code: r.value for r in case.received_references}
+    for d in documents:
+        if d["requirement_kind"] != "reference" or d["level"] != "mandatory":
+            continue
+        if d["status"] != "missing":
+            continue
+        code = d["document_type_code"]
+        if code not in received:
+            pytest.fail(
+                f"case {case.code}: the shipment's checklist asks for the reference {code},"
+                " which the case doesn't cover (received_references)",
+                pytrace=False,
+            )
+        await api.post(f"{SHIP}/{sid}/requirements/{code}/reference",
+                       {"value": received[code]}, as_="operations")  # fmt: skip
+
+
+def still_open(d: dict[str, Any]) -> bool:
+    """The product's own rule (`is_open`): a document is done when approved or waived; a
+    reference, registration or statement when received or waived."""
+    done = ("approved", "waived") if d["requirement_kind"] == "document" else ("received", "waived")
+    return d["status"] not in done
+
+
 @packs()
 async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_revised(
     client: httpx.AsyncClient, journey: Journey, renderer: PdfRenderer
@@ -1507,6 +1537,9 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     await work_through_outstanding(api, j, checklist["outstanding_for_customs"])
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
     assert checklist["outstanding_for_customs"] == []
+    # References another party's filing returns (the buyer's ISF transaction number, #132):
+    # not documents, so not in `outstanding_for_customs`; recorded as the case receives them.
+    await record_received_references(api, j, checklist["documents"])
 
     j.ids["ci_number"] = ci["doc_number"]
     j.documents["ci_v1"] = ci["document_id"]
@@ -1672,7 +1705,7 @@ async def test_step_08_bl_draft_approved_and_issued_customs_declaration_cleared_
     outstanding = [
         d["document_type_code"]
         for d in checklist["documents"]
-        if d["level"] == "mandatory" and d["status"] not in ("approved", "waived")
+        if d["level"] == "mandatory" and still_open(d)
     ]
     assert outstanding == []
 
