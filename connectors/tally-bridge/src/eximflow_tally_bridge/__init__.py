@@ -6,4 +6,4 @@ XML/HTTP server (port 9000 by default) and reports what Tally answered. It keeps
 local job log (item ids and outcomes), so a job is never posted to Tally twice.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

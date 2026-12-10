@@ -145,6 +145,10 @@ server on 127.0.0.1) and a mock EximFlow API. All data in tests is synthetic.
   not match!" LINEERROR, STATUS 0) and synthetic ones marked `TODO(verify)`.
 - `tests/fixtures/contract/` — lease and result examples shared with EximFlow's tests.
 
+## Changes
+
+- 0.2.0: ledger and stock item exports also carry Tally's GUID, so EximFlow can follow renames.
+
 ## What still needs a real Tally Prime (`TODO(verify)`)
 
 - Request encoding: UTF-16LE (`charset=utf-16`, what a working integration sends) vs UTF-8.

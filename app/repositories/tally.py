@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import TimerStatus
 from app.core.integration_constants import ImportedSubject
 from app.core.payment_constants import InvoiceKind, InvoiceNoteStatus
-from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, SyncStatus
+from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, TallySyncStatus
 from app.db.after_commit import after_commit
 from app.models.company import CompanyBankAccount
 from app.models.imports import ImportedRecord
@@ -302,7 +302,7 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
         stmt = (
             select(TallySyncItem)
             .where(
-                TallySyncItem.status == SyncStatus.PENDING.value,
+                TallySyncItem.status == TallySyncStatus.PENDING.value,
                 TallySyncItem.next_attempt_at <= now,
                 TallySyncItem.kind.in_(list(kinds)) if kinds is not None else true(),
             )
@@ -344,7 +344,7 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
             .where(
                 TallySyncItem.kind == SyncKind.LEDGER.value,
                 TallySyncItem.source_id == party_id,
-                TallySyncItem.status != SyncStatus.SUPERSEDED.value,
+                TallySyncItem.status != TallySyncStatus.SUPERSEDED.value,
             )
             .order_by(TallySyncItem.revision.desc(), TallySyncItem.created_at.desc())
             .limit(1)
@@ -361,13 +361,13 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
                 TallySyncItem.revision < below,
                 TallySyncItem.status.in_(
                     [
-                        SyncStatus.PENDING.value,
-                        SyncStatus.FAILED.value,
-                        SyncStatus.NEEDS_ATTENTION.value,
+                        TallySyncStatus.PENDING.value,
+                        TallySyncStatus.FAILED.value,
+                        TallySyncStatus.NEEDS_ATTENTION.value,
                     ]
                 ),
             )
-            .values(status=SyncStatus.SUPERSEDED.value, updated_at=func.now())
+            .values(status=TallySyncStatus.SUPERSEDED.value, updated_at=func.now())
             .returning(TallySyncItem.id)
             .execution_options(synchronize_session=False)
         )
@@ -378,7 +378,9 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
             select(TallySyncItem)
             .where(
                 TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value,
-                TallySyncItem.status.in_([SyncStatus.PENDING.value, SyncStatus.LEASED.value]),
+                TallySyncItem.status.in_(
+                    [TallySyncStatus.PENDING.value, TallySyncStatus.LEASED.value]
+                ),
             )
             .order_by(TallySyncItem.created_at)
             .limit(1)
@@ -391,13 +393,15 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
             return []
         stmt = select(TallySyncItem).where(
             TallySyncItem.depends_on_id.in_(list(item_ids)),
-            TallySyncItem.status.in_([SyncStatus.PENDING.value, SyncStatus.NEEDS_ATTENTION.value]),
+            TallySyncItem.status.in_(
+                [TallySyncStatus.PENDING.value, TallySyncStatus.NEEDS_ATTENTION.value]
+            ),
         )
         return list((await self.db.execute(stmt)).scalars())
 
     async def needing_mapping(self) -> builtins.list[TallySyncItem]:
         stmt = select(TallySyncItem).where(
-            TallySyncItem.status == SyncStatus.NEEDS_ATTENTION.value,
+            TallySyncItem.status == TallySyncStatus.NEEDS_ATTENTION.value,
             TallySyncItem.error_code.in_(["mapping_missing", "rate_missing"]),
         )
         return list((await self.db.execute(stmt)).scalars())
@@ -407,7 +411,7 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
         stmt = (
             select(TallySyncItem.error_message)
             .where(
-                TallySyncItem.status == SyncStatus.NEEDS_ATTENTION.value,
+                TallySyncItem.status == TallySyncStatus.NEEDS_ATTENTION.value,
                 TallySyncItem.error_code == "mapping_missing",
             )
             .distinct()
@@ -426,7 +430,7 @@ class TallySyncItemRepository(BaseRepository[TallySyncItem]):
 
     async def has_pending(self, now: datetime) -> bool:
         stmt = select(TallySyncItem.id).where(
-            TallySyncItem.status == SyncStatus.PENDING.value,
+            TallySyncItem.status == TallySyncStatus.PENDING.value,
             TallySyncItem.next_attempt_at <= now,
         )
         return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
@@ -990,7 +994,7 @@ class TallyBackfillRepository:
             select(TallySyncItem.party_id)
             .where(
                 TallySyncItem.party_id.is_not(None),
-                TallySyncItem.status == SyncStatus.PENDING.value,
+                TallySyncItem.status == TallySyncStatus.PENDING.value,
                 TallySyncItem.kind != SyncKind.LEDGER.value,
                 TallySyncItem.kind != SyncKind.EXPORT_MASTERS.value,
             )

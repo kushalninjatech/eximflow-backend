@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.order_constants import PricingStatus, SalesOrderStatus
 from app.core.pagination import encode_cursor
@@ -525,7 +525,7 @@ class ReceivablesService:
             declaration_id=lock.declaration_id,
             number=lock.number,
             type_code=lock.type_code,
-            status=DeclarationStatus(lock.status),
+            status=CustomsDeclarationStatus(lock.status),
             href=f"/shipments/{lock.shipment_id}/customs",
         )
 

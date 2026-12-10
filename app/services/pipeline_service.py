@@ -23,7 +23,7 @@ from app.schemas.sales import (
     Pipeline,
     PipelineFx,
     PipelineGroup,
-    PipelineStage,
+    SalesPipelineStage,
 )
 from app.services.order_states import label
 from app.services.order_support import OrderBase, today
@@ -105,7 +105,7 @@ class PipelineService(OrderBase):
         base: str,
         rates: dict[str, FxRate],
     ) -> PipelineGroup:
-        stages: list[PipelineStage] = []
+        stages: list[SalesPipelineStage] = []
         for status in statuses:
             rows = [s for s in stats if s.status == status]
             totals: dict[str, Decimal] = {}
@@ -122,7 +122,7 @@ class PipelineService(OrderBase):
                 else:
                     unconverted.append(cur)
             stages.append(
-                PipelineStage(
+                SalesPipelineStage(
                     kind=kind,
                     status=status,
                     label=label(status),

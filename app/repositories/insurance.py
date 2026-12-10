@@ -20,8 +20,8 @@ from app.core.insurance_constants import EXPIRING_DAYS, PolicyKind, PolicyStatus
 from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy
 from app.models.insurance_declaration import (  # --- #252
     COUNTED_STATUSES,
-    DeclarationStatus,
     InsuranceDeclaration,
+    InsuranceDeclarationStatus,
 )
 from app.models.party import Party
 from app.repositories.base import BaseRepository
@@ -223,7 +223,7 @@ class InsurancePolicyRepository(BaseRepository[InsurancePolicy]):
             .select_from(d)
             .where(
                 d.policy_id == policy_id,
-                d.status != DeclarationStatus.CANCELLED.value,
+                d.status != InsuranceDeclarationStatus.CANCELLED.value,
                 d.archived_at.is_(None),
             )
             .execution_options(entity_scope=False)

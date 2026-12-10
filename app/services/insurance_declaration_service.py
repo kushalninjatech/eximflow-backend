@@ -36,8 +36,8 @@ from app.models.insurance import InsurancePolicy
 from app.models.insurance_declaration import (
     COUNTED_STATUSES,
     DECLARATION_TRANSITIONS,
-    DeclarationStatus,
     InsuranceDeclaration,
+    InsuranceDeclarationStatus,
 )
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository
@@ -48,9 +48,9 @@ from app.schemas.insurance import MarineTerms, Money
 from app.schemas.insurance_declaration import (
     InsuranceDeclarationCreate,
     InsuranceDeclarationRead,
+    InsuranceDeclarationToCancelled,
     InsuranceDeclarationTransition,
     InsuranceDeclarationUpdate,
-    ToCancelled,
     ToCertified,
 )
 from app.schemas.pagination import Page
@@ -163,7 +163,7 @@ class InsuranceDeclarationService:
             departure_date=data.departure_date,
             goods_description=_filled("goods_description", data.goods_description, facts.goods),
             incoterm=data.incoterm.value,
-            status=DeclarationStatus.DRAFT.value,
+            status=InsuranceDeclarationStatus.DRAFT.value,
             version=1,
             created_by=self._ctx.actor_id,
             updated_by=self._ctx.actor_id,
@@ -191,7 +191,7 @@ class InsuranceDeclarationService:
     ) -> InsuranceDeclarationRead:
         row = await self._writable(declaration_id)
         ensure_version(expected_version, row.version)
-        if row.status != DeclarationStatus.DRAFT.value:
+        if row.status != InsuranceDeclarationStatus.DRAFT.value:
             raise _conflict("declaration_not_draft")
         before = (await self._reads([row]))[0]
         sent = data.model_fields_set
@@ -254,8 +254,8 @@ class InsuranceDeclarationService:
     ) -> InsuranceDeclarationRead:
         row = await self._writable(declaration_id)
         ensure_version(expected_version, row.version)
-        current = DeclarationStatus(row.status)
-        target = DeclarationStatus(body.to)
+        current = InsuranceDeclarationStatus(row.status)
+        target = InsuranceDeclarationStatus(body.to)
         if target not in DECLARATION_TRANSITIONS[current]:
             raise _conflict(
                 "declaration_transition_invalid", from_status=current.value, to_status=target.value
@@ -267,7 +267,7 @@ class InsuranceDeclarationService:
             if not number:
                 raise _unprocessable("certificate_no_required")
             row.certificate_no = number
-        elif isinstance(body, ToCancelled):
+        elif isinstance(body, InsuranceDeclarationToCancelled):
             row.cancel_reason = body.reason
         else:
             # Declaring: the policy must still cover the sailing date (its dates may have been
@@ -298,7 +298,10 @@ class InsuranceDeclarationService:
         """Archive, not delete (ADR 0074): a draft or cancelled declaration only."""
         row = await self._writable(declaration_id)
         ensure_version(expected_version, row.version)
-        if row.status not in (DeclarationStatus.DRAFT.value, DeclarationStatus.CANCELLED.value):
+        if row.status not in (
+            InsuranceDeclarationStatus.DRAFT.value,
+            InsuranceDeclarationStatus.CANCELLED.value,
+        ):
             raise _conflict("declaration_not_archivable")
         at = clock.now()
         row.archived_at = at
@@ -329,7 +332,7 @@ class InsuranceDeclarationService:
         q: str | None,
         policy_id: uuid.UUID | None,
         shipment_id: uuid.UUID | None,
-        status: DeclarationStatus | None,
+        status: InsuranceDeclarationStatus | None,
         cursor: str | None,
         limit: int | None,
     ) -> Page[InsuranceDeclarationRead]:
@@ -491,7 +494,7 @@ def _filled(field: str, given: str | None, derived: str | None) -> str:
 
 
 def _late(row: InsuranceDeclaration, within_days: int, today: date, zone: Any) -> bool:
-    if row.status == DeclarationStatus.CANCELLED.value:
+    if row.status == InsuranceDeclarationStatus.CANCELLED.value:
         return False
     on = row.declared_at.astimezone(zone).date() if row.declared_at else today
     return insurance_maths.is_late(on, row.departure_date, within_days)
@@ -502,7 +505,7 @@ def _over_limit(
 ) -> str | None:
     """Which policy limit this declaration passes, if any (per shipment first). The annual limit
     is compared with what is declared under the policy, plus this one while it is only a draft."""
-    if r.status == DeclarationStatus.CANCELLED.value:
+    if r.status == InsuranceDeclarationStatus.CANCELLED.value:
         return None
     if r.insured_amount > marine.per_shipment_limit.amount:
         return "per_shipment"
@@ -553,7 +556,7 @@ def _read(
         insured_value=Money(amount=r.insured_amount, currency=r.currency),
         rate_pct=r.rate_pct,
         premium=Money(amount=r.premium_amount, currency=r.currency),
-        status=DeclarationStatus(r.status),
+        status=InsuranceDeclarationStatus(r.status),
         certificate_no=r.certificate_no,
         declared_at=r.declared_at,
         declared_by_name=declared_by_name,
