@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse
 from app.api.deps import get_accounting_oauth_callback, get_accounting_service, require
 from app.api.ratelimits import sensitive_action_limit, webhook_limit
 from app.api.screens import screens
-from app.core.accounting_constants import SyncStatus
+from app.core.accounting_constants import AccountingSyncStatus
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.accounting import (
@@ -180,7 +180,7 @@ async def set_accounting_mappings(
 )
 async def list_accounting_sync_log(
     provider: str,
-    status_: Annotated[SyncStatus | None, Query(alias="status")] = None,
+    status_: Annotated[AccountingSyncStatus | None, Query(alias="status")] = None,
     cursor: str | None = None,
     limit: Limit = None,
     service: AccountingService = Depends(get_accounting_service),

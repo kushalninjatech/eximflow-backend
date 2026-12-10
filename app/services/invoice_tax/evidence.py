@@ -25,7 +25,7 @@ from typing import Any, Final
 
 from app.core import clock, copy
 from app.core.constants import ActorType, AuditAction, TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.diff import changes_between
 from app.core.document_constants import DocumentStatus
 from app.core.execution_constants import TransportDocumentStatus
@@ -279,7 +279,7 @@ def shipment_dates(
     live = [
         d
         for d in declarations
-        if d.status != DeclarationStatus.CANCELLED.value
+        if d.status != CustomsDeclarationStatus.CANCELLED.value
         and d.trade_direction == TradeDirection.EXPORT.value
     ]
     bl_dates = [

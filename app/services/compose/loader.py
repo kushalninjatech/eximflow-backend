@@ -1546,7 +1546,7 @@ class SnapshotLoader:
         shipment = loaded.shipment
         if shipment is None:
             return None, None, None
-        from app.core.customs_constants import DeclarationStatus
+        from app.core.customs_constants import CustomsDeclarationStatus
         from app.repositories.customs import CustomsDeclarationRepository
 
         rows = await CustomsDeclarationRepository(self._r.templates.db).for_shipment(shipment.id)
@@ -1555,7 +1555,7 @@ class SnapshotLoader:
             for d in rows
             if d.number
             and d.trade_direction == TradeDirection.EXPORT.value
-            and d.status != DeclarationStatus.CANCELLED.value
+            and d.status != CustomsDeclarationStatus.CANCELLED.value
         ]
         if not filed:
             return None, None, None
