@@ -5141,3 +5141,26 @@ async def get_portal_session(
 
 
 # --- end #182
+
+
+
+# --- #179 AI twins base: AI suggestions
+from app.repositories.ai_suggestion import AISuggestionRepository  # noqa: E402
+from app.services.ai_suggestion_service import AISuggestionService  # noqa: E402
+
+
+def get_ai_suggestion_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> AISuggestionService:
+    """AI suggestions (#179): `trade:read` to list, `trade:write` to accept or dismiss."""
+    return AISuggestionService(
+        ctx,
+        db,
+        suggestions=AISuggestionRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+    )
+
+
+# --- end #179

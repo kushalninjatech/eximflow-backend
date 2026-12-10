@@ -894,3 +894,10 @@ from app.models.report_schedule import ReportSchedule, ReportScheduleRun  # noqa
 
 __all__ += ["ReportSchedule", "ReportScheduleRun"]
 # --- end #264
+
+
+# --- #179 AI twins base: AI suggestions
+from app.models.ai_suggestion import AISuggestion  # noqa: E402
+
+__all__ += ["AISuggestion"]
+# --- end #179

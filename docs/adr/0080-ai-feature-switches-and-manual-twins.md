@@ -114,3 +114,30 @@ allowance this month is off with reason `allowance_exhausted` (label "Paused: th
 allowance is used up."). Every layer above applies it unchanged (`require_ai` 409, worker and
 timer gates, the router backstop, `GET /ai/features`); manual twins carry on, and it clears when
 the month ends or the allowance changes. See ADR 0214 §4.
+
+## Amendment (#179, 2026-12-10): compliance assistance and AI suggestions
+
+A new feature row (migration 0324 widens the `ai_feature_settings.feature` CHECK):
+
+| Feature | What runs | Manual twin |
+|---|---|---|
+| `compliance_assist` (`AI_COMPLIANCE_ASSIST_ENABLED`, default on) | HS/ECCN suggestions, screening hit explanations, FTA origin fill, licence reading, duplicate-party explanations (the AG5 compliance twins) | choose the code and clear the hit by hand |
+
+- **Suggestions, never answers.** The twins of P1/P2 modules write what they propose to
+  `ai_suggestions` (subject, optional field, suggested value, non-empty evidence, confidence,
+  AI run, job), never to the record. Statuses are `open | accepted | dismissed | superseded`:
+  there is no "clear" or "final" status, so no compliance outcome (screening, export control) is
+  ever decided by AI. A person accepts (`POST /ai/suggestions/{ai_suggestion_id}/accept`: the
+  applier the twin registered for the subject type writes the value in the same transaction,
+  taking the record's `If-Match` where it is versioned) or dismisses with an optional reason
+  (`…/dismiss`). Deciding is itself the manual path, so these routes are not AI-gated
+  (`trade:write`); listing needs `trade:read`. A newer suggestion for the same record and field
+  supersedes an open one.
+- **Shadow.** `compliance_assist` can run in shadow; it joins `SHADOW_FEATURES` with its first
+  twin's `ShadowJob`, as the desks do (until then a shadow mode resolves to off,
+  `shadow_unsupported`).
+- **Document types the twins read** are registry rows (migration 0324), received only: SPEC,
+  PRODUCT_CERT, KYC_ID, KYC_REGISTRATION, KYC_ADDRESS, SUPPLIER_BILL, VENDOR_BILL,
+  DEAL_CONFIRMATION, GUARANTEE, INSURER_LIMIT, BANK_DISCREPANCY (COA and SDS existed), and
+  pack-scoped `BOE_<pack>`, `CUSTOMS_DRAFT_<pack>`, `PROCEEDS_CERT_<pack>` with the pack in
+  `pack_code` (IN, AE, EU now; other packs add theirs with their twins).

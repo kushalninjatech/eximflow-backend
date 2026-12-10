@@ -77,6 +77,11 @@ class AIFeature(StrEnum):
     # records. Off for the deployment until the accuracy gate passes (#691). Not in
     # SHADOW_FEATURES: proposals are never acted on without a person, so the gate is the switch.
     ONBOARDING_IMPORT = "onboarding_import"
+    # --- #179 AI twins base (ADR 0080 amendment, ADR 0210 §6): HS/ECCN suggestions, screening hit
+    # explanations and the other compliance twins. Every output is an `ai_suggestions` row a
+    # person accepts or dismisses; nothing is ever "cleared" by AI. Joins SHADOW_FEATURES with its
+    # first twin's `ShadowJob` (app/core/shadow.py), as the desks do.
+    COMPLIANCE_ASSIST = "compliance_assist"
 
 
 class AIMode(StrEnum):
