@@ -58,6 +58,14 @@ from app.workers import (  # noqa: E402
     tracking_tasks,  # noqa: F401
 )
 
+# --- #329 accounting pushes (ADR 0395)
+# isort: off
+from app.workers import accounting_tasks  # noqa: E402, F401
+
+# isort: on
+
+# --- end #329
+
 # --- #708 platform insights (registers its tasks and beat entry on import)
 import_module("app.workers.ops_insights_tasks")
 
