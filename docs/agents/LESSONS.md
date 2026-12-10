@@ -660,3 +660,31 @@ The train-7 stacker ran `uv run pytest -n 4` as "the full hermetic suite". Docke
 - **Symptom:** an hour after train 8 merged, two runs on t/712 and t/277 were still in progress while the runners were saturated (s15a noticed).
 - **Cause:** `train_go.sh` cancels the runs that exist 8 s after its push, but a run that is queued later escapes, and merging the PR doesn't cancel it.
 - **Rule:** after the last merge of a train, cancel every run still going on any of the train's branches (`gh run list -b <branch>`, status not completed).
+
+### Frontend: a barrel import that registers mocks breaks unrelated screens (2026-12-10, s16, FE #340 and #309)
+- **Symptom:** twice in one night a PR failed tests far from its diff. FE #340 (files panel) broke three vitest tests about shipment documents and `generate_document`. FE #309 (AI activity feed) made "Mekong Textile" vanish from the supplier pickers on /purchasing and /products (e2e, desktop and phone).
+- **Cause:** `lib/api/<domain>/index.ts` barrels register their mock ops when imported (`registerDocumentsMockOps()`, the parties mock for `list_parties`). #340 imported `@/lib/api/documents`; #309's feed, mounted in the shell on every page, imported `@/lib/api/shipments`, whose client imports the parties adapter. The reference pickers only fall back to their own demo parties when no `list_parties` mock is registered.
+- **Fix:** import the side-effect-free module (`documents/http`, `shipments/keys`) or load the client lazily inside the query.
+- **Rule:** in shared or shell components, never import a domain barrel just for one helper. When a test far from the diff fails, bisect the merge commits on the int branch first (`git worktree add --detach`, one spec, `--workers=1`): it took two runs to prove #309.
+
+### German coverage tests turn every new English key red (2026-12-10, s16)
+- **Symptom:** after German B/C (#349 #350) were in a batch, every screen PR that added English keys in a German namespace failed `de-ship`/`de-trade` ("every leaf key resolves to its German text"), and a PR that deleted an English key left a stray German key (`check-catalogues`).
+- **Fix:** one German glue commit per batch on the int branch (a translator subagent, ~1 min per 150 keys), then a glue PR into dev after the batch's PRs merge (#357, #358). Script: rebuild each `messages/de/*.json` in the English key order from dev's German values, then the int branch's, and drop strays; check no existing German string changed.
+- **Rule:** once a locale has coverage tests, frontend specs must say "add de (and it) keys too", like ar/es/fr. Until then, plan a glue step in every batch.
+
+### Frontend `workflow_dispatch` and PR creation can 500 while pushes work (2026-12-10, s16)
+- **Symptom:** `POST …/actions/workflows/ci.yml/dispatches` answered 500 for ~12 min (even for a branch that doesn't exist), and `gh pr create` failed with GraphQL errors; reads, `git push` and `pull_request` runs worked; githubstatus.com was green.
+- **Rule:** retry the dispatch in a background loop (`gh api -i -X POST … | head -1` until `204`); don't switch strategy for a short outage. The int branch is CI'd by `workflow_dispatch` (push CI only runs on main/dev).
+
+### Smoke baseline drifts when the backend adds a route the frontend already calls (2026-12-10, s16)
+- **Symptom:** every frontend full run's `smoke` failed: `/portal…: new failing call GET /api/v1/portal/me 403`.
+- **Cause:** backend #834 added `GET /portal/me` (outside people only); the smoke signs in as staff, so the old 404 became 403. The batch was innocent.
+- **Fix:** FE #356 records the 403 in `docs/build/smoke-baseline.json` with a `_portal_me` note; merge it before the batch.
+- **Rule:** when `smoke` fails on a route no PR in the batch touches, check the backend's recent commits for that path first.
+
+### Local frontend e2e runs every device project (2026-12-10, s16)
+- `pnpm exec playwright test` with no `--project` runs desktop, phone and the five matrix projects (7,200 tests); CI runs desktop and phone. A local batch gate needs `--project=desktop --project=phone` (and still takes long at 2 workers): prefer the int-branch CI run and reproduce single failing specs locally.
+- `git fetch origin '+refs/pull/*/head:refs/remotes/pr/*'` right after pushing a fix can still return the old PR head: merge the branch tip (`git fetch origin <branch>` → `FETCH_HEAD`) and check its SHA.
+
+### Squash-merging a stacked PR leaves add/add conflicts on the next one (2026-12-10, s16, #349 → #350)
+- After squash-merging German B (#349), German C (#350, built on #349's branch) conflicted add/add on every file #349 created. The right result was known: the int branch's tested tree. `git checkout <int-commit> -- <files>`, then `git diff <int-commit>` must show only what landed on dev since.
