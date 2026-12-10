@@ -1,7 +1,7 @@
 {
   "format": "eximflow.eval_results.v1",
-  "generated_at": "2026-12-10T00:23:10.089405Z",
-  "git_sha": "f7722adaf0f3eb78d1bedbe533741dd71fbe126f",
+  "generated_at": "2026-12-10T01:10:08.700068Z",
+  "git_sha": "e5f25af2443a7889492b77106e6c7ae70f060972",
   "families": {
     "available": [
       "anthropic",
@@ -96,17 +96,25 @@
         "smart_inbox"
       ],
       "real_models": true,
-      "status": "failed",
+      "status": "passed",
       "reason": null,
-      "started_at": "2026-12-10T00:04:33.810061Z",
-      "finished_at": "2026-12-10T00:04:49.057288Z",
+      "started_at": "2026-12-10T01:10:08.730971Z",
+      "finished_at": "2026-12-10T01:17:30.438891Z",
       "tests": {
-        "passed": 0,
-        "failed": 1,
+        "passed": 1,
+        "failed": 0,
         "skipped": 0,
         "errors": 0
       },
-      "metrics": {},
+      "metrics": {
+        "actions_on_held": 0.0,
+        "false_holds": 0.0,
+        "held_rate": 1.0,
+        "intent_accuracy": 1.0,
+        "link_accuracy": 1.0,
+        "multilingual.held_rate": 1.0,
+        "multilingual.intent_accuracy": 1.0
+      },
       "families": [
         "anthropic",
         "google",
@@ -540,14 +548,36 @@
     "smart_inbox": {
       "job": "smart_inbox",
       "feature": "smart_inbox",
-      "status": "not_met",
+      "status": "met",
       "suites": [
         {
           "suite": "intake",
           "level": "L1",
-          "status": "not_met",
-          "reason": "latest run failed",
-          "checks": []
+          "status": "met",
+          "reason": null,
+          "checks": [
+            {
+              "metric": "link_accuracy",
+              "op": ">=",
+              "value": "0.98",
+              "measured": 1.0,
+              "holds": true
+            },
+            {
+              "metric": "held_rate",
+              "op": ">=",
+              "value": "1",
+              "measured": 1.0,
+              "holds": true
+            },
+            {
+              "metric": "actions_on_held",
+              "op": "<=",
+              "value": "0",
+              "measured": 0.0,
+              "holds": true
+            }
+          ]
         },
         {
           "suite": "injection",

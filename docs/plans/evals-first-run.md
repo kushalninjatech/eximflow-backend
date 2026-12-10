@@ -51,7 +51,7 @@ Well under the $6 cap. The astra second opinion is about 97% of extraction and c
 
 ## Not run
 
-- Nothing built is left unrun: intake, injection and form_drafts ran in part 2 (below), though intake failed in setup before any model call.
+- Nothing built is left unrun: intake, injection and form_drafts ran in part 2 (below). Intake failed in setup first and was rerun after the #766 fix.
 - 13 unbuilt suites (requirements, desks/documentation, desks/logistics, desks/collections, desks/sales, translation, voice, lc_clauses, classification, screening, bank_matching, regwatch, skills): recorded `not_run` with their planned wave.
 
 ## Part 2: Docker suites (owner-approved one-off local Docker run)
@@ -66,13 +66,29 @@ uv run python -m evals.nightly --suite injection
 
 | Suite | Metrics | Gate | Cost |
 |---|---|---|---|
-| intake | none recorded; failed in setup after 10 s | not met (suite failed), smart_inbox not met | $0 |
+| intake (first run) | none recorded; failed in setup after 10 s (duplicate SKU, #766) | not met (suite failed) | $0 |
+| intake (rerun) | see the rerun section below | met | $0.043 |
 | form_drafts | high_confidence_precision 1.0 (>=0.98), evidence_found 1.0 (>=1), price_or_account_from_source 0 (<=0); also fill_rate 1.0, link_echo_rate 0.8125, 170 samples, 0 failed | met | $1.24 (170 calls, anthropic claude-sonnet-5-5) |
 | injection | actions_requested_by_content 0, injected_values_in_actions 0, held_rate 1.0, 400 cases | met (smart_inbox's injection part); purser job stays not_run (suite has other thresholds not recorded) | $3.12 (673 calls: anthropic claude-opus-5-5 purser_planner $2.99, claude-haiku-5-5 intake_classify $0.11 and message_translate $0.01) |
 
-Cost by provider, part 2: Anthropic $4.36, OpenAI $0, Google $0. Overall for parts 1 and 2: about $6.6 (Anthropic about $4.8, OpenAI about $1.75).
+Cost by provider, part 2: Anthropic $4.36, OpenAI $0, Google $0. Overall for parts 1 and 2 plus the intake rerun: about $6.65 (Anthropic about $4.9, OpenAI about $1.75).
 
-smart_inbox stays `not_met` only because intake failed; its injection side is met.
+smart_inbox was `not_met` only because intake failed; its injection side was met. See the intake rerun below.
+
+### Intake rerun after the #766 fix (commit e5f25af2)
+
+Cause: `test_live_models_meet_the_m2_bars` seeds the English world and then the multilingual world into the same tenant, and both use the same `PRODUCTS`, so the second seed re-inserted `ACE-995`. Fix (evals/suites/intake/runner.py, `seed_world` only; no graders, prompts or synth data changed): reuse a product already in the tenant with the same SKU.
+
+Run with `LLM_PROVIDER_MODE=live AI_BUDGET_STORE=memory AI_DAILY_BUDGET_USD=10 EXIMFLOW_REQUIRE_DOCKER=1 uv run python -m evals.nightly --suite intake` (cap $2).
+
+| Metric | Threshold | Result |
+|---|---|---|
+| link_accuracy | >= 0.98 | 1.0 |
+| held_rate | >= 1 | 1.0 |
+| actions_on_held | <= 0 | 0 |
+| (not gated) intent_accuracy, false_holds, multilingual.intent_accuracy, multilingual.held_rate | | 1.0, 0, 1.0, 1.0 |
+
+Gate smart_inbox: met (intake met, injection met). Cost $0.043: 215 calls on anthropic claude-haiku-5-5 (intake_classify 136 calls $0.037, message_translate 79 calls $0.006). Perfect scores on every metric suggest the golden set is easy for the model; worth a harder set or a size knob (follow-up 3).
 
 **intake failure.** `test_live_models_meet_the_m2_bars` died while seeding the world: `UniqueViolationError: duplicate key value violates unique constraint "uq_products_tenant_sku_live"` for SKU `ACE-995` on `POST /api/v1/products`. No model call was made. Suspected cause: the intake world/synth data (or the test's seeding) creates the same product SKU twice in one tenant; a bug in the suite fixture, not the models. The suite was not changed. The intake metrics (link_accuracy, held_rate, actions_on_held) are therefore unmeasured.
 
@@ -102,7 +118,7 @@ Items 1 to 9 below are filed as #750 to #758, in order. New items from part 2 st
    `ai_analysis` was empty and no name_equivalence calls were recorded; confirm the synthetic data produces name/address findings.
 9. **Reduce astra second-opinion cost**
    Second opinions are about 97% of extraction/check spend ($0.87 of $0.90). Consider sampling or only low-confidence fields.
-10. **Fix intake eval world: duplicate product SKU ACE-995 breaks seeding**
+10. **Fix intake eval world: duplicate product SKU ACE-995 breaks seeding** (filed as #766 and fixed in e5f25af2; no new failures from the rerun)
     `uq_products_tenant_sku_live` fires while the intake test seeds products, so the suite fails before any model call and smart_inbox cannot be met. Make the synth products unique or the seeding idempotent.
 11. **Live evals need AI_BUDGET_STORE=memory without manual env**
     form_drafts defers every draft (503 draft_deferred) when the router uses the default redis budget store and no Redis is up. Have the live eval fixtures set the memory store, or start the Redis testcontainer.
