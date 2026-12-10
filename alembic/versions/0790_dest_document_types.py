@@ -1,7 +1,7 @@
 """destination requirements: the CBAM_EMISSIONS and UFLPA_TRACE document types
 
 Revision ID: 0790
-Revises: 0700
+Revises: 0717
 Create Date: 2026-12-10
 
 Written by hand (#132). The EU and US starter rule packs ask for two documents the registry
@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0790"
-down_revision: str | None = "0700"
+down_revision: str | None = "0717"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
