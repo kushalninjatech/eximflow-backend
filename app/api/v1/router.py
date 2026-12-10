@@ -620,6 +620,13 @@ from app.api.v1.endpoints import onboarding_imports  # noqa: E402
 api_router.include_router(onboarding_imports.router)
 # --- end #682
 
+# --- #690 onboarding review
+from app.api.v1.endpoints import onboarding_proposals  # noqa: E402
+
+api_router.include_router(onboarding_proposals.router)
+# --- end #690
+
+
 # --- #223 margin
 from app.api.v1.endpoints import margin  # noqa: E402
 
