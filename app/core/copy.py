@@ -10309,3 +10309,8 @@ CUSTOMS_CHECK_FIELDS: Final[dict[str, str]] = {
     "line": "Item",
 }
 # --- end #647
+
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
