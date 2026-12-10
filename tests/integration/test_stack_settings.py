@@ -4,6 +4,8 @@ into the `eximflow_tmpl` template, and databases that are isolated copies of it.
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,8 @@ from tests.integration.conftest import (
     TEMPLATE_DB,
     PrivateStack,
     StackTiming,
+    _clone_statement,
+    _superuser,
     provision_workspace,
 )
 
@@ -55,8 +59,23 @@ async def test_postgres_runs_non_durable(stack_settings: Settings) -> None:
     assert on_tmpfs, f"{data_dir} is not a tmpfs mount:\n{mounts}"
 
 
+@asynccontextmanager
+async def _fresh_clone(dsn: SecretStr) -> AsyncIterator[str]:
+    """A new copy of the template, to look inside it without connecting to the template itself
+    (a session on it would make the next CREATE DATABASE … TEMPLATE fail)."""
+    name = f"probe_{uuid.uuid4().hex[:10]}"
+    await _superuser(dsn, "postgres", _clone_statement(name))
+    try:
+        yield name
+    finally:
+        await _superuser(dsn, "postgres", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+
+
+_MARKER = "SELECT obj_description('public'::regnamespace, 'pg_namespace')"
+
+
 async def test_private_stack_is_a_template_clone(
-    stack_settings: Settings, private_stack: PrivateStack
+    stack_settings: Settings, stack_timing: StackTiming, private_stack: PrivateStack
 ) -> None:
     dsn = stack_settings.postgres_migrate_dsn
     templates = await _as_superuser(
@@ -66,26 +85,32 @@ async def test_private_stack_is_a_template_clone(
         name=TEMPLATE_DB,
     )
     assert templates == [(TEMPLATE_DB,)]
+    # The template's `public` schema carries a comment unique to this session, written after the
+    # migration. pg_description is per database and copied by CREATE DATABASE … TEMPLATE, so a
+    # database migrated on its own ("standard public schema") can't show it.
+    marker = stack_timing.template_marker
+    assert marker.startswith(f"cloned from {TEMPLATE_DB} ")
     head = _script_head()
-    for settings in (private_stack.settings, stack_settings):
-        db = _database(settings)
-        assert db != TEMPLATE_DB
-        assert await _as_superuser(dsn, db, "SELECT version_num FROM alembic_version") == [
-            (head,)
-        ], db
-    assert await _as_superuser(dsn, TEMPLATE_DB, "SELECT version_num FROM alembic_version") == [
-        (head,)
-    ]
+    async with _fresh_clone(dsn) as probe:
+        for db in (_database(private_stack.settings), _database(stack_settings), probe):
+            assert db != TEMPLATE_DB
+            assert await _as_superuser(dsn, db, _MARKER) == [(marker,)], db
+            assert await _as_superuser(dsn, db, "SELECT version_num FROM alembic_version") == [
+                (head,)
+            ], db
 
 
 async def test_migrations_run_once_per_container(
-    stack_timing: StackTiming, private_stack: PrivateStack
+    stack_settings: Settings, stack_timing: StackTiming, private_stack: PrivateStack
 ) -> None:
-    # This worker's container was migrated once (into the template) and the module's private
-    # database, already set up, did not migrate again.
-    assert stack_timing.migrations == 1
-    assert "migrate" in stack_timing.line()
-    assert "clone" in stack_timing.line()
+    # Every `alembic.command.upgrade` of this worker's session is counted by target database. The
+    # container was migrated exactly once, into the template; no clone (the module's private
+    # database, already set up, or any earlier module's) ran a migration of its own.
+    upgrades = stack_timing.upgrades
+    assert upgrades[TEMPLATE_DB] == 1
+    private = _database(private_stack.settings)
+    assert upgrades[private] == 0
+    assert [db for db in upgrades if db.startswith("private_")] == []
 
 
 async def test_template_clones_are_isolated(
@@ -102,5 +127,7 @@ async def test_template_clones_are_isolated(
     assert await _as_superuser(dsn, private_db, found, id=mine.tenant_id) == []
     assert await _as_superuser(dsn, private_db, found, id=theirs.tenant_id) == [(theirs.tenant_id,)]
     assert await _as_superuser(dsn, worker_db, found, id=theirs.tenant_id) == []
-    for tenant in (mine.tenant_id, theirs.tenant_id, uuid.uuid4()):
-        assert await _as_superuser(dsn, TEMPLATE_DB, found, id=tenant) == []
+    # A new clone made now starts from the template, which holds neither row.
+    async with _fresh_clone(dsn) as probe:
+        for tenant in (mine.tenant_id, theirs.tenant_id):
+            assert await _as_superuser(dsn, probe, found, id=tenant) == []

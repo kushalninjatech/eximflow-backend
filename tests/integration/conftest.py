@@ -7,9 +7,12 @@ import os
 import sys
 import time
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 # The Ryuk reaper container fails to start on Docker Desktop for macOS (it can't mount the per-user
 # socket). Every container here is stopped by its context manager, so the reaper isn't needed.
@@ -118,12 +121,15 @@ def _pg_container() -> PostgresContainer:
 @dataclass
 class StackTiming:
     """How this worker's integration stack started (seconds), printed once per worker.
-    `migrations`: how many times this worker ran `alembic upgrade head` through `_migrate`."""
+    `upgrades`: every `alembic.command.upgrade` call in this worker's session, by target database
+    (counted by `_count_upgrades`, whoever calls it). `template_marker`: the comment written on the
+    template's `public` schema; a clone carries it (pg_description is per database, copied)."""
 
     containers: float = 0.0
     migrate: float = 0.0
     clone: float = 0.0
-    migrations: int = 0
+    upgrades: Counter[str] = field(default_factory=Counter)
+    template_marker: str = ""
 
     def line(self) -> str:
         total = self.containers + self.migrate + self.clone
@@ -148,6 +154,7 @@ def _report(config: pytest.Config, line: str) -> None:
     capture = config.pluginmanager.getplugin("capturemanager")
     if capture is None:
         sys.stderr.write(f"[{worker}] {line}\n")
+        sys.stderr.flush()
         return
     with capture.global_and_fixture_disabled():
         sys.stderr.write(f"[{worker}] {line}\n")
@@ -179,6 +186,27 @@ def _prepare_database(dsn: SecretStr, name: str) -> None:
     )
 
 
+def _upgrade_target(config: Config) -> str:
+    dsn = config.attributes.get("dsn")
+    url = dsn.get_secret_value() if isinstance(dsn, SecretStr) else str(dsn or "")
+    return url.rsplit("/", 1)[-1].split("?", 1)[0]
+
+
+@contextmanager
+def _count_upgrades() -> Iterator[None]:
+    """For the session: every `alembic.command.upgrade` (the conftest's and any test's) is counted
+    in STACK_TIMING.upgrades by target database, so a second migration can't go unnoticed."""
+    real = command.upgrade
+
+    def counting(config: Config, revision: str, *args: Any, **kwargs: Any) -> None:
+        STACK_TIMING.upgrades[_upgrade_target(config)] += 1
+        real(config, revision, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(command, "upgrade", counting)
+        yield
+
+
 def _migrate(dsn: SecretStr, name: str) -> None:
     """`alembic upgrade head` as the schema owner on database `name`. Runs its own event loop
     (alembic/env.py), so call it off any running one."""
@@ -187,14 +215,23 @@ def _migrate(dsn: SecretStr, name: str) -> None:
         _db_dsn(dsn, user="eximflow_owner", password="eximflow_owner", database=name)
     )
     command.upgrade(cfg, "head")
-    STACK_TIMING.migrations += 1
 
 
 def _build_template(dsn: SecretStr) -> None:
-    """Migrate TEMPLATE_DB to head and mark it a template. env.py disposes its engine, so no
-    session is left on it (CREATE DATABASE … TEMPLATE refuses while one is)."""
+    """Migrate TEMPLATE_DB to head, mark its `public` schema with a unique comment (copied into
+    every clone, so a test can tell a clone from a database migrated on its own), and make it a
+    template. env.py disposes its engine, so no session is left on it (CREATE DATABASE …
+    TEMPLATE refuses while one is)."""
     _prepare_database(dsn, TEMPLATE_DB)
     _migrate(dsn, TEMPLATE_DB)
+    STACK_TIMING.template_marker = f"cloned from {TEMPLATE_DB} {uuid.uuid4().hex}"
+    asyncio.run(
+        _superuser(
+            dsn,
+            TEMPLATE_DB,
+            f"COMMENT ON SCHEMA public IS '{STACK_TIMING.template_marker}'",
+        )
+    )
     asyncio.run(_superuser(dsn, "postgres", f"ALTER DATABASE {TEMPLATE_DB} IS_TEMPLATE true"))
 
 
@@ -221,6 +258,7 @@ def _with_database(settings: Settings, name: str) -> Settings:
 def stack_settings(request: pytest.FixtureRequest) -> Iterator[Settings]:
     started = time.monotonic()
     with (
+        _count_upgrades(),
         _pg_container() as pg,
         RedisContainer(REDIS_IMAGE) as redis,
         DockerContainer(QDRANT_IMAGE).with_exposed_ports(6333) as qdrant,
