@@ -32,10 +32,13 @@ from app.models.orders import (
 from app.models.party import Party, PartyAddress
 from app.models.product import Product
 from app.models.quality import Inspection
+from app.models.realisation_request import RealisationRequest  # --- #291
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
-from app.packs.base import DeclarationFacts
+from app.packs.base import DeclarationFacts, RealisationRequestKind, request_rule  # --- #291
 from app.packs.document_wording import declarations_for
+from app.packs.registry import get_pack  # --- #291
 from app.repositories.compose import ComposeRepositories
+from app.repositories.realisation_request import RealisationRequestRepository  # --- #291
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.schemas.compose import LabelOptions
 from app.services.compose import certificates
@@ -65,6 +68,9 @@ from app.services.compose.context import (
     PackFormSnap,
     PackingTotalsSnap,
     PartySnap,
+    RealisationLetterDeclarationSnap,  # --- #291
+    RealisationLetterInvoiceSnap,  # --- #291
+    RealisationLetterSnap,  # --- #291
     RequirementStatementSnap,
     SignatorySnap,
     TaxIdSnap,
@@ -114,7 +120,13 @@ def pick_address(addresses: Sequence[PartyAddress]) -> PartyAddress | None:
 
 def loaded_entity(loaded: Loaded) -> uuid.UUID | None:
     """The legal entity of the record a document is generated from (ADR 0130)."""
-    for record in (loaded.shipment, loaded.sales_order, loaded.quotation, loaded.purchase_order):
+    for record in (
+        loaded.shipment,
+        loaded.sales_order,
+        loaded.quotation,
+        loaded.purchase_order,
+        loaded.realisation_request,  # --- #291
+    ):
         if record is not None:
             return record.entity_id
     return None
@@ -136,6 +148,8 @@ class Loaded:
     purchase_order: PurchaseOrder | None = None
     # The quality check a certificate of analysis is drafted from (ADR 0135).
     inspection: Inspection | None = None
+    # --- #291 the realisation request the letter to the bank is drafted from (ADR 0375)
+    realisation_request: RealisationRequest | None = None
     # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
     # (None: the shipment had no draft yet).
     si_draft_version: int | None = None
@@ -311,6 +325,7 @@ class SnapshotLoader:
         inspection_id: uuid.UUID | None = None,
         language: str = catalog.DEFAULT_LANGUAGE,
         options: LabelOptions | None = None,  # --- #324
+        realisation_request_id: uuid.UUID | None = None,  # --- #291
     ) -> Loaded:
         """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
         statements) is in `language`."""
@@ -321,6 +336,16 @@ class SnapshotLoader:
                 )
             loaded = await self.inspection(inspection_id, letterhead_lines)
             return await self.company_extras(doc_type, loaded)
+        # --- #291 the letter to the bank has the realisation request as its only subject
+        if doc_type is ComposeDocType.REALISATION_REQUEST or realisation_request_id is not None:
+            if doc_type is not ComposeDocType.REALISATION_REQUEST or realisation_request_id is None:
+                raise ConflictError(
+                    copy.REALISATION_REQUESTS["letter_wrong_subject"],
+                    details={"code": "wrong_subject"},
+                )
+            loaded = await self.realisation_request(realisation_request_id, letterhead_lines)
+            return await self.company_extras(doc_type, loaded)
+        # --- end #291
         offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
         if offer or quotation_id is not None or purchase_order_id is not None:
             loaded = await self._offer(doc_type, quotation_id, purchase_order_id, letterhead_lines)
@@ -666,6 +691,71 @@ class SnapshotLoader:
         )
         locale = buyer_party.language if buyer_party is not None else None
         return Loaded(master, None, None, buyer_party, locale, inspection=insp)
+
+    # --- #291 letter to the bank about a realisation request (ADR 0375)
+    async def realisation_request(
+        self, request_id: uuid.UUID, letterhead_lines: Sequence[str]
+    ) -> Loaded:
+        """The letter's data from the request: its declarations and invoices (as the request
+        recorded them), the reason, what is asked and the pack rule's enclosure list. The bank is
+        chosen when the letter is sent, so the letter is addressed to the rule's authority."""
+        repo = RealisationRequestRepository(self._r.generated.db)
+        request = await repo.get_one(request_id)
+        if request is None:
+            raise NotFoundError(copy.REALISATION_REQUESTS["not_found"])
+        kind = RealisationRequestKind(request.kind)
+        rows = (await repo.invoice_rows([request.id]))[request.id]
+        invoices = await repo.invoices([r.invoice_id for r in rows])
+        links = (await repo.link_rows([request.id]))[request.id]
+        records = await repo.records([lk.realisation_id for lk in links])
+        pack = get_pack(request.pack_code)
+        rule = request_rule(pack.realisation, kind)
+        declarations: dict[str, date | None] = {}
+        for lk in links:
+            record = records.get(lk.realisation_id)
+            if record is not None and record.declaration_ref:
+                declarations.setdefault(record.declaration_ref, record.declaration_date)
+        deadlines = [r.deadline for r in records.values() if r.deadline is not None]
+        seller = await self.seller(None, request.entity_id)
+        master = MasterSnapshot(
+            subject="realisation_request",
+            seller=seller,
+            letterhead_lines=list(letterhead_lines),
+            buyer=seller,
+            consignee_lines=[],
+            currency=request.currency,
+            realisation_letter=RealisationLetterSnap(
+                request_ref=request.ref,
+                kind=kind.value,
+                reason=request.reason,
+                currency=request.currency,
+                amount=request.amount,
+                requested_date=request.requested_date,
+                current_deadline=max(deadlines) if deadlines else None,
+                outstanding=request.outstanding,
+                authority=rule.authority if rule is not None else None,
+                letter_template=rule.letter_template if rule is not None else None,
+                declarations=[
+                    RealisationLetterDeclarationSnap(ref=ref, declared_on=on)
+                    for ref, on in declarations.items()
+                ],
+                invoices=[
+                    RealisationLetterInvoiceSnap(
+                        ref=invoices[r.invoice_id].ref or "",
+                        issue_date=invoices[r.invoice_id].issue_date,
+                        currency=invoices[r.invoice_id].currency,
+                        total=invoices[r.invoice_id].total_amount,
+                        outstanding=r.outstanding_at_request,
+                    )
+                    for r in rows
+                    if r.invoice_id in invoices
+                ],
+                enclosures=list(rule.required_documents) if rule is not None else [],
+            ),
+        )
+        return Loaded(master, None, None, None, None, realisation_request=request)
+
+    # --- end #291
 
     # ---------------------------------------------------------------- quotation / supplier PO
 

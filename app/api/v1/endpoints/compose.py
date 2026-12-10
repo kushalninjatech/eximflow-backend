@@ -15,7 +15,9 @@ from fastapi.responses import HTMLResponse
 
 from app.api.deps import get_compose_service, require
 from app.api.screens import screens
+from app.core import copy
 from app.core.compose_constants import ComposeDocType, ExportFormat
+from app.core.exceptions import UnprocessableError
 from app.core.permissions import Permission
 from app.schemas.compose import GeneratedDocumentPage, GeneratedDocumentRead, GenerateRequest
 from app.services.compose_service import ComposeService
@@ -48,6 +50,7 @@ async def generate_document(
     data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
 ) -> GeneratedDocumentRead:
     """Draft a document from master data, check it, and propose it for finalizing."""
+    _not_the_letter(data)  # --- #291
     return await service.generate(data)
 
 
@@ -62,6 +65,7 @@ async def preview_document(
     data: GenerateRequest, service: ComposeService = Depends(get_compose_service)
 ) -> HTMLResponse:
     """The HTML a generation would produce; nothing is numbered, stored or proposed."""
+    _not_the_letter(data)  # --- #291
     return html_response(await service.preview(data))
 
 
@@ -149,3 +153,16 @@ async def export_generated_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# --- #291 rrq letter: drafted only through its own route, which checks the request and keeps
+# `letter_document_id` (`finance:write`, a draft request).
+def _not_the_letter(data: GenerateRequest) -> None:
+    if data.type is ComposeDocType.REALISATION_REQUEST:
+        raise UnprocessableError(
+            copy.REALISATION_REQUESTS["letter_use_letter_route"],
+            details={"code": "use_letter_endpoint"},
+        )
+
+
+# --- end #291 rrq letter

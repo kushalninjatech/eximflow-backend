@@ -543,3 +543,17 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.02"
     allow_bank_details: false
+  # --- #107 AI highlights on a report
+  report_summary:
+    tier: fast
+    feature: report_questions
+    mode: structured
+    prompt_version: v1
+    output_schema: report_summary.v1
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- end #107
