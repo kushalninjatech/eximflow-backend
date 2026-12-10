@@ -100,6 +100,9 @@ def test_never_automatic_set_is_exactly_the_brief() -> None:
         # we exchange data with (ADR 0268, #138).
         "submit_booking_request",
         "verify_agent_endpoint",
+        # Sending a scheduled report to outside recipients is a standing approval a person
+        # gives (#264, owner decision option A).
+        "approve_report_schedule",
     }
 
 
