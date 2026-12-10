@@ -903,7 +903,6 @@ __all__ += ["AISuggestion"]
 # --- end #179
 
 
-
 # --- #647 checklist check
 from app.models.customs import CustomsChecklistFinding  # noqa: E402
 

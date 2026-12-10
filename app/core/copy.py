@@ -10098,7 +10098,6 @@ PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
 # --- end #652
 
 
-
 # --- #668 alert kinds
 ALERT_FEED.update(
     {
@@ -10143,7 +10142,6 @@ PORTAL: Final[dict[str, str]] = {
 }
 EVENT_LINES.update({"external_user.activated": "Outside person signed in to the portal"})
 # --- end #182
-
 
 
 # --- #179 AI twins base: compliance assistance, AI suggestions, the twins' document types
@@ -10206,7 +10204,6 @@ DOCUMENT_TYPES.update(
     }
 )
 # --- end #179
-
 
 
 # --- #291 rrq letter (ADR 0375)
