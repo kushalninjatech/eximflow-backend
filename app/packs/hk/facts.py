@@ -115,16 +115,16 @@ CALENDAR: Final = (
             "Every Sunday is a general holiday; the government works Monday to Friday.",
             "General holidays 2026 and 2027 as published by GovHK; a holiday falling on a Sunday "
             "moves to the next day that is not a general holiday.",
-            "The holidays package's default Hong Kong list is the statutory holidays; it omits "
-            "Good Friday and the day following it, which are general holidays (3-4 April 2026, "
-            "26-27 March 2027).",
+            "The holidays package's default (`public`) category for Hong Kong omits Good Friday "
+            "and the day following it, which are general holidays (3-4 April 2026, 26-27 March "
+            "2027); follow-up #818 adds PackCalendar holiday categories.",
         ),
         provenance=to_verify(
             GENERAL_HOLIDAYS_2026,
             GENERAL_HOLIDAYS_2027,
             what=(
                 "Dates match GovHK's general holiday lists for 2026 and 2027 except Good Friday "
-                "(the holidays package's default HK list is the statutory holidays). Confirm "
+                "(the holidays package's default `public` category; #818). Confirm "
                 "with a customs broker that Saturday is not a working day for C&ED deadlines."
             ),
         ),

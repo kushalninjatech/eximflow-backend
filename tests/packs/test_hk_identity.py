@@ -267,8 +267,9 @@ def test_ac4_records_residency_calendar() -> None:
 @pytest.mark.parametrize(("year", "official"), [(2026, OFFICIAL_2026), (2027, OFFICIAL_2027)])
 def test_ac4_calendar_matches_official_holidays(year: int, official: set[date]) -> None:
     """The holidays package's HK general holidays equal GovHK's list; the calendar the core
-    reads (the default, statutory list) has every one but Good Friday and the day following,
-    a gap the calendar fact states (register HK-CALENDAR)."""
+    reads (the package's default `public` category) has every one but Good Friday and the day
+    following, a gap the calendar fact states (register HK-CALENDAR). Pinned exactly: when
+    follow-up #818 (PackCalendar holiday categories) lands, this fails and is updated."""
     general = holidays.country_holidays("HK", years=year, categories=("optional",))
     assert set(general) == official
     hk = calendar_for("HK", date(year, 6, 1))
@@ -277,7 +278,7 @@ def test_ac4_calendar_matches_official_holidays(year: int, official: set[date]) 
     assert hk.weekend == frozenset({5, 6})
     working_day_holidays = {d for d in official if d.weekday() < 5}
     missed = {d for d in working_day_holidays if hk.is_business_day(d)}
-    assert missed <= GOOD_FRIDAYS
+    assert missed == {d for d in GOOD_FRIDAYS if d.year == year and d.weekday() < 5}
     assert not hk.is_business_day(date(year, 1, 1))
 
 
