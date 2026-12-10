@@ -5068,3 +5068,69 @@ def get_report_summary_service(
 
 
 # --- end #107
+
+
+# --- #182 portal session (ADR 0410 §5)
+from app.core.portal import WORKSPACE_HEADER, PortalErrorCode, PortalSession  # noqa: E402
+from app.services.portal_session_service import (  # noqa: E402
+    PortalSessionService,
+    not_invited,
+)
+
+
+def get_portal_directory() -> OrganizationDirectory | None:
+    """Where the portal resolver reads a Clerk user's verified email. Overridden in tests."""
+    return get_organization_directory()
+
+
+def get_portal_session_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSessionService:
+    return PortalSessionService(sessions, directory)
+
+
+def _portal_workspace(request: Request) -> uuid.UUID | None:
+    raw = request.headers.get(WORKSPACE_HEADER)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        # Not a workspace id: no portal there.
+        raise not_invited() from exc
+
+
+async def get_portal_session(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    sessions: SessionMaker = Depends(get_session_factory),
+    auth: AuthProvider = Depends(get_auth),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSession:
+    """An outside person's portal session (ADR 0410 §5), never a member's. Refused tokens count
+    towards the per-IP limit exactly like member tokens (ADR 0066); API keys never open it."""
+    if credentials is None:
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        )
+    if is_api_key(credentials.credentials):
+        raise not_invited()
+    try:
+        principal = await auth.verify(credentials.credentials)
+    except UnauthorizedError as exc:
+        await record_auth_failure(request, limiter)
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        ) from exc
+    session = await PortalSessionService(sessions, directory).resolve(
+        principal, _portal_workspace(request)
+    )
+    request.state.portal_session = session
+    return session
+
+
+# --- end #182

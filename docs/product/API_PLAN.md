@@ -425,6 +425,7 @@ Rules added by this plan:
 | `/insurance-declarations` CRUD · `POST /insurance-declarations/{id}/transitions` | Per-shipment declarations under a marine policy: insured value and premium computed from the policy, draft → declared → certified, late flag (ADR 0354) | INS-01, SHP-03 | P1 | main |
 | `POST /insurance-policies/{id}/restore` | Restore an archived insurance policy (owners and admins, ADR 0354) | INS-01 | P1 | main |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | main |
+| `GET /portal/me` | The signed-in outside person, their company, the workspace and their capabilities; first sign-in links the invitation (#182, ADR 0410 §5) | POR-02 | P2 | main |
 | `GET /portal/shipments` · `POST /portal/shipments/{id}/documents` · `POST /portal/shipments/{id}/milestones` · `GET /portal/orders` · `POST /portal/purchase-orders/{id}/acknowledge` | Portal APIs scoped to the external user | POR-02–06 | P2 | new |
 
 ## 16. AI layer (T)
