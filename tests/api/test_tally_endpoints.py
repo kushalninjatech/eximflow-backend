@@ -308,7 +308,7 @@ def test_bridge_routes_use_their_own_security_scheme(app: FastAPI) -> None:
 def test_tally_routes_carry_the_screen_tag(app: FastAPI) -> None:
     spec = openapi_spec()
     tally_paths = [p for p in spec["paths"] if "/tally" in p]
-    assert len(tally_paths) == 14  # + reviews and reviews/{id}/resolve (#675)
+    assert len(tally_paths) == 15  # + reviews, reviews/{id}/resolve (#675), sync (#29)
     for path in tally_paths:
         for op in spec["paths"][path].values():
             assert op["x-screens"] == ["TLY-01"], path
