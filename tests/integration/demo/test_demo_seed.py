@@ -16,6 +16,7 @@ from app.seed.demo_data import (
     SHIPMENTS,
     USERS,
 )
+from app.seed.modules.work_ai import CLEARED_PARTY, PENDING_PARTY
 
 
 @pytest.fixture
@@ -47,7 +48,8 @@ async def test_workspace_people_and_settings(api: DemoClient) -> None:
 async def test_parties_contacts_and_products(api: DemoClient) -> None:
     parties = {p["legal_name"]: p for p in (await api.get("parties", limit=200))["items"]}
     core = {p.legal_name for p in PARTIES}
-    assert set(parties) >= core  # seed modules add their own parties (#272)
+    # The core parties plus the two the work_ai module adds for its screenings (#272).
+    assert set(parties) == core | {PENDING_PARTY, CLEARED_PARTY}
     assert parties["Shah & Co. Customs Brokers"]["roles"] == ["customs_broker"]
     assert parties["Coastal Bank Ltd."]["roles"] == ["bank"]
     carriers = {p["display_name"] for p in parties.values() if "shipping_line" in p["roles"]}
