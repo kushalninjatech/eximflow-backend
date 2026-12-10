@@ -1,7 +1,7 @@
 """Platform insights: one global snapshot row per workspace per day (`ops_workspace_stats`)
 
 Revision ID: 0706
-Revises: 0715
+Revises: 0707
 Create Date: 2026-12-10
 
 Written by hand (#708, ADR 0703).
@@ -25,7 +25,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import global_table_sql
 
 revision: str = "0706"
-down_revision: str | None = "0715"
+down_revision: str | None = "0707"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
