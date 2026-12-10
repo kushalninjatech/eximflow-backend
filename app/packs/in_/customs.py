@@ -254,6 +254,7 @@ def _sb_type(d: DeclarationInput) -> Iterable[DeclarationIssue]:
 def _sb_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
     """The facts the incentive rules read (ADR 0045: `rodtep_claimed`, `drawback_claimed`,
     `egm_filed`), and what the register shows per shipping bill."""
+    igst_paid = d.data.get("igst_status") == "igst_paid"
     return {
         "rodtep_claimed": any(ln.data.get("rodtep") is True for ln in d.lines),
         "drawback_claimed": any(
@@ -264,7 +265,31 @@ def _sb_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[st
         "leo_granted": CustomsEffect.CLEARED in effects,
         "egm_filed": CustomsEffect.EXITED in effects,
         "igst_status": str(d.data["igst_status"]) if "igst_status" in d.data else None,
+        # #703: what the shipping bill claims, in INR (2 dp; None when nothing is declared).
+        "rodtep_amount": _sum_amounts(ln.data.get("rodtep_amount") for ln in d.lines),
+        "drawback_amount": _sum_amounts(ln.data.get("drawback_amount") for ln in d.lines),
+        "igst_amount": _sum_amounts([d.data.get("igst_amount")]) if igst_paid else None,
+        "igst_paid": igst_paid,
     }
+
+
+def _sum_amounts(values: Iterable[object]) -> str | None:
+    """The sum of the amounts given, as a 2-dp decimal string; None when there is none."""
+    found = [_decimal(v) for v in values]
+    amounts = [a for a in found if a is not None]
+    if not amounts:
+        return None
+    return f"{sum(amounts, Decimal(0)).quantize(Decimal('0.01')):f}"
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(str(value))
+    except ArithmeticError:
+        return None
+    return amount if amount.is_finite() else None
 
 
 SHIPPING_BILL: Final = DeclarationSchema(
