@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from app.core import clock
+from app.core import clock, copy
 from app.core.platform_ops_constants import PlatformHold
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import default_registry
@@ -31,6 +31,7 @@ from tests.integration.tally.support import (
 
 HOLD = PlatformHold.SUSPENDED
 PARKED = "SELECT count(*) FROM timers WHERE kind = 'tally.parked_result'"
+EVENTS = "SELECT count(*) FROM domain_events WHERE type = 'tally.job_reported'"
 PENDING = PARKED + " AND status = 'pending'"
 
 
@@ -88,6 +89,7 @@ async def test_held_lease_hands_out_nothing(client: httpx.AsyncClient, ws: Works
     )
     await customer(client, ws)
     await reconcile(ws)
+    jobs_before = await scalar(ws, "SELECT count(*) FROM tally_jobs")
     await _hold(ws)
     r = await client.get(f"{BRIDGE}/jobs", headers=bridge(token))
     assert r.status_code == 200
@@ -98,7 +100,7 @@ async def test_held_lease_hands_out_nothing(client: httpx.AsyncClient, ws: Works
         id=job["id"],
     )
     assert row == f"leased|{before}"
-    assert await scalar(ws, "SELECT count(*) FROM tally_jobs") == 1
+    assert await scalar(ws, "SELECT count(*) FROM tally_jobs") == jobs_before
     assert await scalar(ws, "SELECT count(*) FROM tally_sync_items WHERE job_id IS NULL") >= 1
 
 
@@ -134,6 +136,7 @@ async def test_parked_result_applied_after_release(
 ) -> None:
     token, job = await _leased(client, ws)
     [item] = job["items"]
+    reported = await scalar(ws, EVENTS)
     await _hold(ws)
     await _post(client, token, job["id"], [created(item["id"])])
     assert await _fire(ws) == 0  # the hold keeps the timer waiting
@@ -216,7 +219,7 @@ async def test_held_bridge_auth_errors_unchanged(client: httpx.AsyncClient, ws: 
         assert "suspend" not in r.text.lower()
     r = await _post(client, other, job["id"], [created(item["id"])])
     assert r.status_code == 404
-    assert r.json()["details"]["code"] == "job_not_found"
+    assert copy.TALLY["job_not_found"] in r.text
     assert await scalar(ws, PARKED) == 0
     assert (await client.get(f"{BRIDGE}/jobs", headers=bridge(token))).status_code == 200
 
@@ -243,7 +246,9 @@ async def test_hold_on_a_does_not_touch_b_bridge(
     assert await scalar(
         ws, "SELECT status FROM tally_sync_items WHERE id = :id", id=item_a["id"]
     ) == ("succeeded")
-    assert await scalar(other_ws, "SELECT count(*) FROM tally_jobs WHERE status = 'completed'") == 1
+    assert await scalar(
+        other_ws, "SELECT status FROM tally_jobs WHERE id = :id", id=job_b["id"]
+    ) == ("completed")
 
 
 async def test_unheld_bridge_unchanged(client: httpx.AsyncClient, ws: Workspace) -> None:
