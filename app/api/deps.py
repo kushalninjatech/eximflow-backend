@@ -3430,6 +3430,7 @@ async def get_claim_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    documents: DocumentService = Depends(get_document_service),  # #322: evidence files
 ) -> ClaimService:
     """Claims register (ADR 0378): received-claim amounts follow the margin rule (ADR 0145)."""
     return ClaimService(
@@ -3442,6 +3443,8 @@ async def get_claim_service(
             events=EventRepository(db),
         ),
         await get_numbering_service(db, ctx),
+        documents,
+        costs_visible=cost_documents_visible(current.policy),
         permissions=current.permissions,
         amounts_visible=field_visible(
             current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
