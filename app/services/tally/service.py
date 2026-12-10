@@ -21,11 +21,21 @@ from app.core.tally_constants import (
     SyncKind,
     SyncSource,
     SyncStatus,
+    TallyMatchedBy,
+    TallyReviewReason,
+    TallyReviewStatus,
 )
 from app.core.tenancy import TenantContext
-from app.models.tally import TallyBridge, TallyBridgeKey, TallySettings, TallySyncItem
+from app.models.tally import (
+    TallyBridge,
+    TallyBridgeKey,
+    TallyMasterReview,
+    TallySettings,
+    TallySyncItem,
+)
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.tally import SyncFilters, TallyRepositories
+from app.schemas.pagination import Page
 from app.schemas.tally import (
     BridgeKeyCreate,
     BridgeKeyCreated,
@@ -43,6 +53,9 @@ from app.schemas.tally import (
     SyncItemRead,
     SyncLogPage,
     TallyMasterNames,
+    TallyReviewCandidate,
+    TallyReviewRead,
+    TallyReviewResolve,
     TallyStatusRead,
 )
 from app.services.tally.engine import TallySyncEngine
@@ -400,6 +413,205 @@ class TallyService:
             )
         return MastersRefreshRead(item=item_read(item), created=created)
 
+    # --- #675 tally read-back (ADR 0733)
+    # ============================================================ read-back reviews
+
+    async def reviews(
+        self,
+        *,
+        status: TallyReviewStatus,
+        kind: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[TallyReviewRead]:
+        rows, next_cursor = await self._r.reviews.search(
+            status=status.value, kind=kind, cursor=cursor, limit=limit
+        )
+        return Page[TallyReviewRead](items=[review_read(r) for r in rows], next_cursor=next_cursor)
+
+    async def resolve_review(
+        self, review_id: uuid.UUID, data: TallyReviewResolve
+    ) -> TallyReviewRead:
+        review = await self._r.reviews.get_one(review_id, lock=True)
+        if review is None:
+            raise NotFoundError(copy.TALLY["review_not_found"])
+        if review.status != TallyReviewStatus.OPEN.value:
+            raise ConflictError(copy.TALLY["review_closed"], details={"code": "review_closed"})
+        settings = await self._r.settings.current(lock=True)
+        detail: dict[str, Any] = {}
+        if data.action == "link":
+            detail = await self._link_review(review, data, settings)
+            review.status = TallyReviewStatus.LINKED.value
+        else:
+            review.status = TallyReviewStatus.IGNORED.value
+        review.resolved_by = self._ctx.actor_id
+        review.resolved_at = clock.now()
+        review.updated_by = self._ctx.actor_id
+        await self._r.reviews.flush()
+        payload = {"review_id": str(review.id), "action": data.action, **detail}
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id if settings else review.id,
+            summary=copy.TALLY["review_resolved"].format(
+                name=review.tally_name, action=data.action
+            ),
+            changes={"review": {"to": review.status}, **{k: {"to": v} for k, v in detail.items()}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.review_resolved",
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id if settings else review.id,
+            payload=payload,
+        )
+        await self._r.reviews.refresh(review)
+        return review_read(review)
+
+    async def _link_review(
+        self, review: TallyMasterReview, data: TallyReviewResolve, settings: TallySettings | None
+    ) -> dict[str, Any]:
+        ledger = review.kind == MasterKind.LEDGER.value
+        if review.reason == TallyReviewReason.MISSING.value:
+            return await self._repoint(review, data, settings, ledger=ledger)
+        # An ambiguous name: the person says which record it belongs to.
+        name = review.tally_name
+        master = await self._r.master_store.by_name(review.kind, name)
+        if ledger:
+            if data.party_id is None:
+                raise self._target_required()
+            if await self._r.readback.live_party(data.party_id) is None:
+                raise UnprocessableError(
+                    copy.TALLY["party_not_found"],
+                    details={"code": "party_not_found", "field": "party_id"},
+                )
+            overrides = (settings.party_ledgers if settings else None) or {}
+            if (
+                await self._r.links.for_party(data.party_id) is not None
+                or str(data.party_id) in overrides
+            ):
+                raise ConflictError(
+                    copy.TALLY["party_already_linked"], details={"code": "party_already_linked"}
+                )
+            if master is None:
+                raise self._name_unknown()
+            await self._r.links.add_if_absent(
+                tenant_id=self._ctx.tenant_id,
+                party_id=data.party_id,
+                ledger_name=name,
+                tally_guid=master.guid or review.tally_guid,
+            )
+            review.party_id = data.party_id
+            return {"party_id": str(data.party_id)}
+        if data.product_id is None:
+            raise self._target_required()
+        if await self._r.readback.live_product(data.product_id) is None:
+            raise UnprocessableError(
+                copy.TALLY["product_not_found"],
+                details={"code": "product_not_found", "field": "product_id"},
+            )
+        if await self._r.stock_links.for_product(data.product_id) is not None:
+            raise ConflictError(
+                copy.TALLY["product_already_linked"], details={"code": "product_already_linked"}
+            )
+        if master is None:
+            raise self._name_unknown()
+        await self._r.stock_links.add_if_absent(
+            tenant_id=self._ctx.tenant_id,
+            product_id=data.product_id,
+            stock_item_name=name,
+            tally_guid=master.guid or review.tally_guid,
+            matched_by=TallyMatchedBy.PERSON.value,
+        )
+        review.product_id = data.product_id
+        return {"product_id": str(data.product_id)}
+
+    async def _repoint(
+        self,
+        review: TallyMasterReview,
+        data: TallyReviewResolve,
+        settings: TallySettings | None,
+        *,
+        ledger: bool,
+    ) -> dict[str, Any]:
+        """A linked name vanished: the person names where it went (a name of the latest export)."""
+        if data.tally_name is None:
+            raise self._target_required()
+        master = await self._r.master_store.by_name(review.kind, data.tally_name)
+        if master is None:
+            raise self._name_unknown()
+        if ledger and review.party_id is not None:
+            overrides = (settings.party_ledgers if settings else None) or {}
+            other = await self._r.links.other_with_name(master.name, except_party=review.party_id)
+            held = any(v == master.name and k != str(review.party_id) for k, v in overrides.items())
+            if other is not None or held:
+                raise ConflictError(
+                    copy.TALLY["ledger_already_linked"],
+                    details={"code": "ledger_already_linked"},
+                )
+            link = await self._r.links.for_party(review.party_id, lock=True)
+            if link is None:
+                await self._r.links.add_if_absent(
+                    tenant_id=self._ctx.tenant_id,
+                    party_id=review.party_id,
+                    ledger_name=master.name,
+                    tally_guid=master.guid,
+                )
+            else:
+                old = link.ledger_name
+                link.ledger_name = master.name
+                link.tally_guid = master.guid
+                overrides = dict((settings.party_ledgers if settings else None) or {})
+                if settings is not None and overrides.get(str(review.party_id)) == old:
+                    overrides[str(review.party_id)] = master.name
+                    settings.party_ledgers = overrides
+                    settings.version += 1
+            return {"party_id": str(review.party_id), "tally_name": master.name}
+        if review.product_id is not None:
+            if (
+                await self._r.stock_links.other_with_name(
+                    master.name, except_product=review.product_id
+                )
+                is not None
+            ):
+                raise ConflictError(
+                    copy.TALLY["stock_item_already_linked"],
+                    details={"code": "stock_item_already_linked"},
+                )
+            stock = await self._r.stock_links.for_product(review.product_id, lock=True)
+            if stock is None:
+                await self._r.stock_links.add_if_absent(
+                    tenant_id=self._ctx.tenant_id,
+                    product_id=review.product_id,
+                    stock_item_name=master.name,
+                    tally_guid=master.guid,
+                    matched_by=TallyMatchedBy.PERSON.value,
+                )
+            else:
+                stock.stock_item_name = master.name
+                stock.tally_guid = master.guid
+                stock.matched_by = TallyMatchedBy.PERSON.value
+        return {
+            "product_id": str(review.product_id) if review.product_id else None,
+            "tally_name": master.name,
+        }
+
+    @staticmethod
+    def _target_required() -> UnprocessableError:
+        return UnprocessableError(
+            copy.TALLY["resolve_target_required"], details={"code": "resolve_target_required"}
+        )
+
+    @staticmethod
+    def _name_unknown() -> UnprocessableError:
+        return UnprocessableError(
+            copy.TALLY["tally_name_unknown"],
+            details={"code": "tally_name_unknown", "field": "tally_name"},
+        )
+
+    # --- end #675
+
     # ============================================================ bridge keys
 
     async def list_keys(self, *, cursor: str | None, limit: int | None) -> BridgeKeyPage:
@@ -517,6 +729,27 @@ class TallyService:
             payload={"hint": hint},
         )
         return key_read(key, now)
+
+
+# --- #675 tally read-back (ADR 0733)
+def review_read(row: TallyMasterReview) -> TallyReviewRead:
+    return TallyReviewRead(
+        id=row.id,
+        kind="ledger" if row.kind == MasterKind.LEDGER.value else "stock_item",
+        reason=TallyReviewReason(row.reason),
+        tally_name=row.tally_name,
+        tally_parent=row.tally_parent,
+        candidates=[TallyReviewCandidate(id=c["id"], name=c["name"]) for c in row.candidates or []],
+        party_id=row.party_id,
+        product_id=row.product_id,
+        status=TallyReviewStatus(row.status),
+        resolved_by=row.resolved_by,
+        resolved_at=row.resolved_at,
+        created_at=row.created_at,
+    )
+
+
+# --- end #675
 
 
 def _jsonable(value: Any) -> Any:

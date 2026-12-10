@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import case, delete, func, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.payment_constants import InvoiceNoteStatus
@@ -26,14 +27,17 @@ from app.models.payments import (
     PaymentAllocation,
     PaymentReceived,
 )
+from app.models.product import Product
 from app.models.reference import Country
 from app.models.tally import (
     TallyBridge,
     TallyBridgeKey,
     TallyJob,
     TallyMaster,
+    TallyMasterReview,
     TallyPartyLedger,
     TallySettings,
+    TallyStockItemLink,
     TallySyncItem,
 )
 from app.models.tenant import Tenant
@@ -594,6 +598,13 @@ class TallyRepositories:
     jobs: TallyJobRepository
     items: TallySyncItemRepository
     sources: TallySourceRepository
+    # --- #675 tally read-back
+    links: TallyLinkRepository
+    stock_links: TallyStockItemLinkRepository
+    reviews: TallyReviewRepository
+    readback: TallyReadbackSourceRepository
+    master_store: TallyMasterStore
+    # --- end #675
 
     @classmethod
     def on(cls, db: AsyncSession) -> TallyRepositories:
@@ -606,4 +617,265 @@ class TallyRepositories:
             jobs=TallyJobRepository(db),
             items=TallySyncItemRepository(db),
             sources=TallySourceRepository(db),
+            # --- #675 tally read-back
+            links=TallyLinkRepository(db),
+            stock_links=TallyStockItemLinkRepository(db),
+            reviews=TallyReviewRepository(db),
+            readback=TallyReadbackSourceRepository(db),
+            master_store=TallyMasterStore(db),
+            # --- end #675
         )
+
+
+# --- #675 tally read-back (ADR 0733)
+class TallyMasterStore(BaseRepository[TallyMaster]):
+    """The names of the last export, with Tally's GUIDs."""
+
+    model = TallyMaster
+
+    async def replace(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        kind: str,
+        rows: Sequence[tuple[str, str | None, str | None]],
+        now: datetime,
+    ) -> None:
+        """The (name, parent, guid) rows Tally sent replace the previous export of that kind. The
+        caller never passes an empty list: that means "not exported", not "all deleted"."""
+        await self.db.execute(delete(TallyMaster).where(TallyMaster.kind == kind))
+        if rows:
+            await self.db.execute(
+                insert(TallyMaster)
+                .values(
+                    [
+                        {
+                            "id": uuid.uuid4(),
+                            "tenant_id": tenant_id,
+                            "kind": kind,
+                            "name": name,
+                            "parent": parent,
+                            "guid": guid,
+                            "synced_at": now,
+                        }
+                        for name, parent, guid in rows
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
+
+    async def export_requested_since(self, since: datetime) -> bool:
+        """A names export was queued at or after `since`, whatever became of it (a rejected or
+        unanswered export must not make every poll queue another)."""
+        stmt = select(TallySyncItem.id).where(
+            TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value, TallySyncItem.created_at >= since
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
+
+    async def by_name(self, kind: str, name: str) -> TallyMaster | None:
+        stmt = select(TallyMaster).where(TallyMaster.kind == kind, TallyMaster.name == name)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+class TallyLinkRepository(BaseRepository[TallyPartyLedger]):
+    """Party ledger links, as read-back needs them."""
+
+    model = TallyPartyLedger
+
+    async def all(self) -> builtins.list[TallyPartyLedger]:
+        stmt = select(TallyPartyLedger).order_by(TallyPartyLedger.ledger_name, TallyPartyLedger.id)
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_party(
+        self, party_id: uuid.UUID, *, lock: bool = False
+    ) -> TallyPartyLedger | None:
+        stmt = select(TallyPartyLedger).where(TallyPartyLedger.party_id == party_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def other_with_name(
+        self, name: str, *, except_party: uuid.UUID
+    ) -> TallyPartyLedger | None:
+        stmt = select(TallyPartyLedger).where(
+            TallyPartyLedger.ledger_name == name, TallyPartyLedger.party_id != except_party
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+
+    async def add_if_absent(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        party_id: uuid.UUID,
+        ledger_name: str,
+        tally_guid: str | None,
+    ) -> bool:
+        """Link a party matched to an existing ledger; never touches a party that has a link."""
+        stmt = (
+            insert(TallyPartyLedger)
+            .values(
+                id=uuid.uuid4(),
+                tenant_id=tenant_id,
+                party_id=party_id,
+                ledger_name=ledger_name,
+                created_by_sync=False,
+                synced_version=0,
+                tally_guid=tally_guid,
+            )
+            .on_conflict_do_nothing(index_elements=["tenant_id", "party_id"])
+            .returning(TallyPartyLedger.id)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+
+class TallyStockItemLinkRepository(BaseRepository[TallyStockItemLink]):
+    model = TallyStockItemLink
+
+    async def all(self) -> builtins.list[TallyStockItemLink]:
+        stmt = select(TallyStockItemLink).order_by(
+            TallyStockItemLink.stock_item_name, TallyStockItemLink.id
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def for_product(
+        self, product_id: uuid.UUID, *, lock: bool = False
+    ) -> TallyStockItemLink | None:
+        stmt = select(TallyStockItemLink).where(TallyStockItemLink.product_id == product_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def other_with_name(
+        self, name: str, *, except_product: uuid.UUID
+    ) -> TallyStockItemLink | None:
+        stmt = select(TallyStockItemLink).where(
+            TallyStockItemLink.stock_item_name == name,
+            TallyStockItemLink.product_id != except_product,
+        )
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+
+    async def add_if_absent(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        product_id: uuid.UUID,
+        stock_item_name: str,
+        tally_guid: str | None,
+        matched_by: str,
+    ) -> bool:
+        stmt = (
+            insert(TallyStockItemLink)
+            .values(
+                id=uuid.uuid4(),
+                tenant_id=tenant_id,
+                product_id=product_id,
+                stock_item_name=stock_item_name,
+                tally_guid=tally_guid,
+                matched_by=matched_by,
+            )
+            .on_conflict_do_nothing(index_elements=["tenant_id", "product_id"])
+            .returning(TallyStockItemLink.id)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+
+class TallyReviewRepository(BaseRepository[TallyMasterReview]):
+    model = TallyMasterReview
+
+    async def get_one(
+        self, review_id: uuid.UUID, *, lock: bool = False
+    ) -> TallyMasterReview | None:
+        stmt = select(TallyMasterReview).where(TallyMasterReview.id == review_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def open_review(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        kind: str,
+        reason: str,
+        tally_name: str,
+        tally_parent: str | None,
+        tally_guid: str | None,
+        candidates: builtins.list[dict[str, str]],
+        party_id: uuid.UUID | None,
+        product_id: uuid.UUID | None,
+    ) -> TallyMasterReview | None:
+        """A new open row, unless the name already has one for that reason: a closed row never
+        reopens for the same name, an open one is not duplicated."""
+        seen = select(TallyMasterReview.id).where(
+            TallyMasterReview.kind == kind,
+            TallyMasterReview.reason == reason,
+            TallyMasterReview.tally_name == tally_name,
+            TallyMasterReview.party_id.is_not_distinct_from(party_id),
+            TallyMasterReview.product_id.is_not_distinct_from(product_id),
+        )
+        if (await self.db.execute(seen.limit(1))).scalar_one_or_none() is not None:
+            return None
+        try:
+            # A savepoint: two linked records sharing one Tally name hit the open-row unique
+            # index; the first row already says it.
+            async with self.db.begin_nested():
+                return await self.add(
+                    TallyMasterReview(
+                        tenant_id=tenant_id,
+                        kind=kind,
+                        reason=reason,
+                        tally_name=tally_name,
+                        tally_parent=tally_parent,
+                        tally_guid=tally_guid,
+                        candidates=candidates,
+                        party_id=party_id,
+                        product_id=product_id,
+                    )
+                )
+        except IntegrityError:
+            return None
+
+    async def search(
+        self, *, status: str, kind: str | None, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[TallyMasterReview], str | None]:
+        stmt = select(TallyMasterReview).where(TallyMasterReview.status == status)
+        if kind:
+            stmt = stmt.where(TallyMasterReview.kind == kind)
+        return await self.page(
+            stmt,
+            sort=[TallyMasterReview.created_at, TallyMasterReview.id],
+            cursor=cursor,
+            limit=limit,
+            descending=True,
+        )
+
+
+class TallyReadbackSourceRepository:
+    """The records a Tally name is matched to: live parties and products (not entity-scoped)."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def live_parties(
+        self,
+    ) -> builtins.list[tuple[uuid.UUID, str, str | None, builtins.list[str]]]:
+        stmt = select(Party.id, Party.legal_name, Party.display_name, Party.roles).where(
+            Party.archived_at.is_(None), Party.merged_into_id.is_(None)
+        )
+        return [(i, a, b, list(c)) for i, a, b, c in (await self.db.execute(stmt)).all()]
+
+    async def live_products(self) -> builtins.list[tuple[uuid.UUID, str, str]]:
+        stmt = select(Product.id, Product.name, Product.sku).where(Product.archived_at.is_(None))
+        return [(i, n, k) for i, n, k in (await self.db.execute(stmt)).all()]
+
+    async def live_party(self, party_id: uuid.UUID) -> Party | None:
+        stmt = select(Party).where(
+            Party.id == party_id, Party.archived_at.is_(None), Party.merged_into_id.is_(None)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def live_product(self, product_id: uuid.UUID) -> Product | None:
+        stmt = select(Product).where(Product.id == product_id, Product.archived_at.is_(None))
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+# --- end #675
