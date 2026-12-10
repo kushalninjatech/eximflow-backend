@@ -8,9 +8,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Response, status
 
-from app.api.deps import get_tally_service, require, require_any
+from app.api.deps import get_queue, get_tally_service, require, require_any
 from app.api.ratelimits import sensitive_action_limit
 from app.api.screens import screens
+from app.clients.queue.base import TaskQueue
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.core.tally_constants import SyncKind, SyncSource, SyncStatus, TallyReviewStatus
@@ -225,3 +226,31 @@ async def resolve_tally_review(
 
 
 # --- end #675
+
+
+# --- #29 sync now
+@router.post(
+    "/sync",
+    response_model=TallyStatusRead,
+    responses={status.HTTP_202_ACCEPTED: {"model": TallyStatusRead}},
+    dependencies=MAP,
+    # The plan's `POST …/sync` (SET-13) also matches this path, so it carries both screens.
+    openapi_extra=screens("SET-13", "TLY-01"),
+    operation_id="sync_tally_now",
+    summary="Queue everything not yet in Tally",
+)
+async def sync_tally_now(
+    response: Response,
+    service: TallyService = Depends(get_tally_service),
+    queue: TaskQueue = Depends(get_queue),
+) -> TallyStatusRead:
+    """Queue every finalised invoice, credit/debit note and payment from the mapping's start date
+    that is not in the sync log yet. Up to 500 records are queued in the request (200); more are
+    left to a worker (202), and a second click while that run waits queues nothing new."""
+    result, queued = await service.sync_now(queue)
+    if queued:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return result
+
+
+# --- end #29

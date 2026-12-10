@@ -89,9 +89,10 @@ REGISTRY_FILES = frozenset(
 ALWAYS = ("tests/scripts", "tests/integration/test_rls_all_tables.py")
 MIGRATION_SOURCES = ("alembic/", "app/models/")
 FULL_SHARE = 0.4
-# Serial seconds of tests (tests/shard_durations.json) one 4-worker job takes in ~6-8 minutes.
-SHARD_BUDGET_S = 1200.0
-MAX_SHARDS = 6
+# Seconds of tests (tests/shard_durations.json) one 4-worker job runs in ~7-8 minutes. The durations
+# are measured on 4 busy workers (#798), so a job takes about a quarter of its budget.
+SHARD_BUDGET_S = 1800.0
+MAX_SHARDS = 8
 
 # Python source roots and the import name of a file under them.
 SOURCE_ROOTS = {

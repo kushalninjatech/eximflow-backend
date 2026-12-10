@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
+from app.clients.queue.base import TaskQueue
 from app.core import bridge_keys, clock, copy
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, TaskQueueName
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -26,6 +27,7 @@ from app.core.tally_constants import (
     TallyReviewStatus,
 )
 from app.core.tenancy import TenantContext
+from app.db.session import SessionMaker, tenant_session
 from app.models.tally import (
     TallyBridge,
     TallyBridgeKey,
@@ -58,7 +60,7 @@ from app.schemas.tally import (
     TallyReviewResolve,
     TallyStatusRead,
 )
-from app.services.tally.engine import TallySyncEngine
+from app.services.tally.engine import LIVE_INVOICE, TallySyncEngine
 from app.services.tally.outcomes import what
 from app.services.tally.vouchers import validate_template
 
@@ -413,6 +415,50 @@ class TallyService:
             )
         return MastersRefreshRead(item=item_read(item), created=created)
 
+    # --- #29 sync now
+    async def sync_now(self, queue: TaskQueue) -> tuple[TallyStatusRead, bool]:
+        """Queue everything not yet in Tally (TLY-01 "Sync now"). Returns the status and whether the
+        work was left to a worker (202) instead of done in the request (200)."""
+        settings = await self._r.settings.current(lock=True)  # one click at a time per workspace
+        mapping = await self._engine.mapping()
+        if mapping is None or settings is None:
+            raise ConflictError(copy.TALLY["not_mapped"], details={"code": "tally_not_mapped"})
+        now = clock.now()
+        sync_from = settings.sync_from
+        records = await _candidates(self._r, sync_from)
+        queued = len(records) > SYNC_INLINE_LIMIT
+        if queued and await self._r.backfill.queued_marker(now, stale_after=SYNC_QUEUED_STALE):
+            return await self.status(), True  # a run is already waiting: don't queue another
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id,
+            summary=copy.TALLY["sync_requested"].format(count=len(records)),
+            changes={"candidates": {"to": len(records)}, "queued": {"to": queued}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="tally.sync_requested",
+            subject_type=SETTINGS_SUBJECT,
+            subject_id=settings.id,
+            payload={"candidates": len(records), "queued": queued},
+        )
+        if queued:
+            await self._r.backfill.clear_markers()  # only a stale one can be here
+            await self._r.backfill.add_marker(self._ctx.tenant_id, settings.id, now, len(records))
+            ctx = self._ctx
+
+            async def start() -> None:
+                await queue.enqueue(TALLY_SYNC_TASK, ctx, {}, queue=TaskQueueName.INTEGRATIONS)
+
+            self._r.backfill.after_commit(start)
+        else:
+            await _reconcile_all(self._engine, self._r, records, sync_from)
+        return await self.status(), queued
+
+    # --- end #29
+
     # --- #675 tally read-back (ADR 0733)
     # ============================================================ read-back reviews
 
@@ -762,3 +808,75 @@ def _jsonable(value: Any) -> Any:
     if hasattr(value, "value"):
         return value.value
     return value
+
+
+# --- #29 sync now
+TALLY_SYNC_TASK = "eximflow.tally.sync_now"
+# More candidate records than this are queued for a worker; fewer run in the request.
+SYNC_INLINE_LIMIT = 500
+# A queued run that never finished (the worker died, or the enqueue failed after the commit and
+# left the marker behind) stops blocking a new one after this long; runs are idempotent.
+SYNC_QUEUED_STALE = timedelta(minutes=30)
+SYNC_BATCH = 200
+
+
+async def _candidates(
+    repos: TallyRepositories, sync_from: date | None
+) -> list[tuple[str, uuid.UUID]]:
+    """Finalised records with no sync item yet, in the order the bridge needs them: invoices,
+    then notes, then payments (each oldest first)."""
+    found = repos.backfill
+    return [
+        *(
+            ("invoice", i)
+            for i in await found.invoice_ids(statuses=LIVE_INVOICE, sync_from=sync_from)
+        ),
+        *(("invoice_note", i) for i in await found.note_ids(sync_from=sync_from)),
+        *(("payment", i) for i in await found.payment_ids(sync_from=sync_from)),
+    ]
+
+
+async def _reconcile_all(
+    engine: TallySyncEngine,
+    repos: TallyRepositories,
+    records: list[tuple[str, uuid.UUID]],
+    sync_from: date | None,
+) -> None:
+    for source_type, source_id in records:
+        match source_type:
+            case "invoice":
+                await engine.reconcile_invoice(source_id, sync_from)
+            case "invoice_note":
+                await engine.reconcile_note(source_id, sync_from)
+            case _:
+                await engine.reconcile_payment(source_id, sync_from)
+    # The customers' ledgers go first, as a new customer's own event would have queued them.
+    for party_id in await repos.backfill.parties_with_pending_vouchers():
+        await engine.reconcile_party(party_id, needed=True)
+
+
+async def run_sync_backfill(ctx: TenantContext, sessions: SessionMaker) -> int:
+    """The queued run (worker): the same records `sync_now` would run inline, in batches of one
+    transaction each, then the marker is settled. Idempotent: records that got an item are not
+    candidates any more. Returns how many records it ran."""
+    async with tenant_session(ctx, sessions) as session:
+        repos = TallyRepositories.on(session)
+        engine = TallySyncEngine(ctx, repos)
+        mapping = await engine.mapping()
+        records = [] if mapping is None else await _candidates(repos, mapping.settings.sync_from)
+        sync_from = mapping.settings.sync_from if mapping else None
+    for start in range(0, len(records), SYNC_BATCH):
+        async with tenant_session(ctx, sessions) as session:
+            batch_repos = TallyRepositories.on(session)
+            await _reconcile_all(
+                TallySyncEngine(ctx, batch_repos),
+                batch_repos,
+                records[start : start + SYNC_BATCH],
+                sync_from,
+            )
+    async with tenant_session(ctx, sessions) as session:
+        await TallyRepositories.on(session).backfill.clear_markers()
+    return len(records)
+
+
+# --- end #29
