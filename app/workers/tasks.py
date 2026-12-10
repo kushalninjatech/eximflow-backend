@@ -70,3 +70,8 @@ from app.workers import accounting_tasks  # noqa: E402, F401
 import_module("app.workers.ops_insights_tasks")
 
 # --- end #708
+
+# --- #712 operator emails (registers its task and beat entry on import)
+import_module("app.workers.ops_digest_tasks")
+
+# --- end #712
