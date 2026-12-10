@@ -599,6 +599,14 @@ from app.api.v1.endpoints import report_schedules  # noqa: E402
 api_router.include_router(report_schedules.router)
 # --- end #264
 
+
+# --- #182 portal session
+from app.api.v1.endpoints import portal  # noqa: E402
+
+api_router.include_router(portal.router)
+# --- end #182
+
+
 # --- #682 onboarding import API
 from app.api.v1.endpoints import onboarding_imports  # noqa: E402
 
