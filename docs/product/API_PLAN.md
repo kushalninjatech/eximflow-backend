@@ -350,7 +350,8 @@ Rules added by this plan:
 | `/vendor-bills` CRUD + `PUT /vendor-bills/{id}/lines/{id}/allocations` | Costs and vendor bills: goods and service bills, a service line charged to shipments and sales orders (ADR 0370) | CST-01/02 | P1 | main |
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
 | `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
-| `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
+| `GET /shipments/{id}/margin` | Profit: revenue, costs, bank charges, realised FX and incentives, costed vs actual in base currency, provisional flag (ADR 0371) | MRG-01, SHP-03i | P1 | main |
+| `GET /orders/sales-orders/{id}/margin` | Profit of a sales order: its shipments' margins plus order-level items (ADR 0371) | MRG-01, SO-02f | P1 | main |
 
 ## 12. Realisation, incentives and licences (M)
 
