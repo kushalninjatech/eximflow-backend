@@ -855,3 +855,17 @@ from app.models.platform_settings import PlatformSetting  # noqa: E402
 
 __all__ += ["AICreditPolicyOverride", "PlatformSetting"]
 # --- end #741
+
+
+# --- #300 courier dispatches
+from app.models.courier_dispatch import CourierDispatch  # noqa: E402
+
+__all__ += ["CourierDispatch"]
+# --- end #300
+
+
+# --- #644 bill of materials
+from app.models.bom import ProductBom, ProductBomLine  # noqa: E402
+
+__all__ += ["ProductBom", "ProductBomLine"]
+# --- end #644

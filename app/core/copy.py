@@ -9733,6 +9733,49 @@ COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
 DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
 # --- end #679
 
+# --- #300 courier dispatches
+COURIER_DISPATCHES: Final[dict[str, str]] = {
+    "not_found": "Courier dispatch not found.",
+    "archived": "This courier dispatch is archived. Restore it before changing it.",
+    "shipment_not_found": "We couldn't find that shipment, or it's archived.",
+    "set_foreign": "That document set isn't a live document set of this shipment.",
+    "document_foreign": (
+        "Every document on a dispatch must be a live document of the dispatch's shipment. "
+        "{count} of them aren't."
+    ),
+    "courier_name_required": "Enter the courier's name when the courier is Other.",
+    "recipient_not_found": "We couldn't find that recipient among your active parties.",
+    "recipient_name_required": "Enter the recipient's name, or choose a party.",
+    "transition_invalid": "A dispatch can't go from {current} to {target}.",
+    "sent_at_not_allowed": "Mark the dispatch as sent before giving a sent time.",
+    "delivered_at_not_allowed": "Mark the dispatch as delivered or returned first.",
+    "delivered_before_sent": "The delivery can't be before the dispatch was sent.",
+    "created": "Recorded courier dispatch {awb} ({courier})",
+    "updated": "Updated courier dispatch {awb}",
+    "archived_audit": "Archived courier dispatch {awb}",
+}
+COURIER_NAMES: Final[dict[str, str]] = {
+    "dhl": "DHL",
+    "fedex": "FedEx",
+    "ups": "UPS",
+    "aramex": "Aramex",
+    "tnt": "TNT",
+    "bluedart": "Blue Dart",
+    "other": "Other",
+}
+SUBJECT_LABELS.update({"courier_dispatch": "Courier dispatch"})
+EVENT_LINES.update(
+    {
+        "courier_dispatch.created": "Courier dispatch {awb} recorded",
+        "courier_dispatch.updated": "Courier dispatch {awb} changed",
+        "courier_dispatch.sent": "Courier dispatch {awb} sent",
+        "courier_dispatch.delivered": "Courier dispatch {awb} delivered",
+        "courier_dispatch.returned": "Courier dispatch {awb} returned",
+        "courier_dispatch.archived": "Courier dispatch {awb} archived",
+    }
+)
+# --- end #300
+
 # --- #707 early access plan
 EARLY_ACCESS: Final[dict[str, str]] = {
     "plan_name": "Early access",
@@ -9753,3 +9796,34 @@ AI_CREDIT_POLICY: Final[dict[str, str]] = {
     "audit_override_cleared": "AI credit policy override removed: platform defaults apply",
 }
 # --- end #741
+
+# --- #644 bill of materials
+BOM: Final[dict[str, str]] = {
+    "bom_not_found": "This product has no bill of materials.",
+    "product_archived": "This product is archived. Restore it before changing its bill of materials.",
+    "stale_no_active": (
+        "This bill of materials was removed after you loaded it. Reload and try again."
+    ),
+    "concurrent_save": "Someone saved this bill of materials at the same time. Reload and try again.",
+    "bom_self_component": "Line {line_no}: a product can't be a component of itself.",
+    "bom_cycle": (
+        "Line {line_no}: {sku} already uses this product in its own bill of materials,"
+        " so it can't be a component here."
+    ),
+    "bom_duplicate_component": (
+        "Line {line_no}: this component is already on another line. Combine the quantities."
+    ),
+    "bom_component_not_found": "Line {line_no}: the component product wasn't found.",
+    "bom_component_archived": (
+        "Line {line_no}: {sku} is archived. Restore it or choose another component."
+    ),
+    "bom_unit_incompatible": (
+        "Line {line_no}: {unit} doesn't convert to {component_unit}, the unit {sku} is kept in."
+        " Add a unit conversion on that product or use its unit."
+    ),
+    "audit_revised": "Bill of materials revision {revision} saved for {sku}",
+    "audit_retired": "Bill of materials revision {revision} of {sku} retired",
+}
+EVENT_LINES["product.bom_revised"] = "Bill of materials updated"
+EVENT_LINES["product.bom_retired"] = "Bill of materials removed"
+# --- end #644

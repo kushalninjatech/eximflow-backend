@@ -568,3 +568,15 @@ from app.api.v1.endpoints import ai_credits  # noqa: E402
 
 api_router.include_router(ai_credits.router)
 # --- end #710
+
+# --- #300 courier dispatches
+from app.api.v1.endpoints import courier_dispatches  # noqa: E402
+
+api_router.include_router(courier_dispatches.router)
+# --- end #300
+
+# --- #644 bill of materials
+from app.api.v1.endpoints import bom  # noqa: E402
+
+api_router.include_router(bom.router)
+# --- end #644
