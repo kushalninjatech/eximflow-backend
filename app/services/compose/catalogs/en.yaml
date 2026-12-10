@@ -432,6 +432,8 @@ document_types:
   # --- #678
   NON_HAZ: "Non-hazardous cargo declaration"
   NWPD: "Wood packaging declaration"
+  # --- #679
+  EVD: "Export value declaration"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -538,3 +540,13 @@ buyer_variant:
   origin: "Country of origin"
   total_in_words: "TOTAL:"
 # --- end #311
+
+# --- #679 pack documents (ADR 0710): generic words only; the form's own words come from the pack
+pack_form:
+  particulars: "Particulars"
+  value: "Value"
+  declaration: "Declaration"
+  signature: "Signature"
+  exporter: "Exporter"
+  place: "Place"
+# --- end #679

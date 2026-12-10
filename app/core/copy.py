@@ -9697,3 +9697,10 @@ AI_CREDIT_REQUESTS: Final[dict[str, str]] = {
 OPS["insights_range"] = "Choose a date range of at most {days} days, with the start before the end."
 OPS["insights_workspace_not_found"] = "No such workspace."
 # --- end #708
+
+# --- #679 pack documents (ADR 0710)
+COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
+    "doc_type_not_offered": "This document is only drafted for companies in {countries}.",
+}
+DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
+# --- end #679

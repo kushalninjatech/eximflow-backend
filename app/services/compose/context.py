@@ -649,6 +649,26 @@ class ExportControlSnap(_Frozen):
 # --- end #116
 
 
+# --- #679 pack documents (ADR 0710): a pack-only document's form, rows in the form's order.
+class PackFormRowSnap(_Frozen):
+    key: str | None = None
+    label: str
+    # Filled from master data, else None (the person fills it in the data editor).
+    value: str | None = None
+
+
+class PackFormSnap(_Frozen):
+    doc_type: str
+    purpose: str | None = None
+    title: str
+    rows: list[PackFormRowSnap]
+    declaration: str | None = None
+    verified: bool = False
+
+
+# --- end #679
+
+
 class MasterSnapshot(_Frozen):
     """Every value a generated document may print, copied from master data."""
 
@@ -748,6 +768,8 @@ class MasterSnapshot(_Frozen):
     # --- #116 export-control legend: the controlled lines' legend and codes on a CI or PI; None
     # on other documents, without a regime that has a legend, and in data saved before it.
     export_control: ExportControlSnap | None = None
+    # --- #679 the pack document's form (EVD...); None on every other document
+    pack_form: PackFormSnap | None = None
 
 
 class BuyerVariantRef(_Frozen):
@@ -1157,7 +1179,24 @@ def build_view(
         "layout": ctx.layout.model_dump(),
         "buyer_wording": {slot: ctx.buyer_wording.get(slot, "") for slot in WORDING_SLOTS},
         "amount_words": _amount_words(ctx, total, cur, doc_lang),
+        "pack_form": _pack_form_view(m.pack_form),  # --- #679 always present
     }
+
+
+# --- #679 pack documents (ADR 0710)
+def _pack_form_view(form: PackFormSnap | None) -> dict[str, Any] | None:
+    """The form's title, rows (label and value, empty when blank) and declaration lines."""
+    if form is None:
+        return None
+    return {
+        "title": form.title,
+        "rows": [{"label": r.label, "value": r.value or ""} for r in form.rows],
+        "declaration": [line for line in (form.declaration or "").splitlines() if line.strip()],
+        "verified": form.verified,
+    }
+
+
+# --- end #679
 
 
 # --- #646 customs invoice and SLI (ADR 0710)

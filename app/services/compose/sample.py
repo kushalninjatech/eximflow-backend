@@ -26,6 +26,8 @@ from app.services.compose.context import (
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
+    PackFormRowSnap,
+    PackFormSnap,
     PartySnap,
     StatementSnap,
     TaxIdSnap,
@@ -380,6 +382,25 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
     elif doc_type is ComposeDocType.NWPD:  # --- #678
         master = master.model_copy(
             update={"wood_packaging": WoodPackagingSnap(statement="ispm15_treated")}
+        )
+    elif doc_type is ComposeDocType.EVD:  # --- #679 a synthetic form, not India's own wording
+        master = master.model_copy(
+            update={
+                "pack_form": PackFormSnap(
+                    doc_type="EVD",
+                    title="SAMPLE PACK DOCUMENT",
+                    rows=[
+                        PackFormRowSnap(
+                            key="invoice.number_and_date",
+                            label="Invoice number and date",
+                            value="INV/26-27/0001, 2026-12-01",
+                        ),
+                        PackFormRowSnap(key="incoterm", label="Terms of delivery", value="FOB"),
+                        PackFormRowSnap(key=None, label="A particular the person fills in"),
+                    ],
+                    declaration="1. A sample declaration.\n2. A second sample line.",
+                )
+            }
         )
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(

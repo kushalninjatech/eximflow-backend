@@ -83,3 +83,53 @@ shipment documents we did not have. V1 must match it. The work is split in four 
 5. **Out of scope:** destination statutory forms (for example Australia's packing declaration for
    sea containers with its own required statements, New Zealand's), fumigation certificates
    (`FUMIG` stays a received document), storing ISPM 15 mark details on the shipment.
+
+## Pack documents and the EVD (#679)
+
+### Decision
+
+1. **A generic registry in the core, the content in the pack** (hard rule 9, like ADR 0359's
+   origin forms). `app/packs/compose_forms.py` holds `PackDocument` (title, the form's rows in
+   order, the declaration verbatim, an optional `purpose` for #680, sources with URL and read date,
+   `verified`) and `FormRow` (`label` in the form's own words, `key` one of `FORM_VALUE_KEYS` or
+   `None` for a blank). A pack registers with `register_pack_documents(<pack code>, docs)`;
+   registration refuses an unknown key, no source, a source without an `https://` link and read
+   date, or a second document for the same (pack, type, purpose). `CountryPack` gets no field.
+2. **Offered only where a pack registers it.** "Where" is the issuing company's country
+   (`master.seller.country`, ADR 0124): the loader's `pack_form` step runs right after the company
+   extras, in generate, preview and the editor's refresh, and refuses any other country with 422
+   `doc_type_not_offered` `{type, country}` before anything is numbered or stored. A workspace
+   template of the type is not refused. `GET /document-templates/builtin` returns `countries` per
+   built-in (`None`: every country; `["IN"]` for `EVD`).
+3. **Values from master data through fixed keys.** The loader resolves every `FORM_VALUE_KEYS`
+   key (`form_values`): the exporter's block and its printable IEC / GSTIN / PAN registrations,
+   buyer, consignee, the shipment's current CI number and date, currency and goods total
+   (compose formatters), the shipment's latest export customs declaration that has a number and is
+   not cancelled (shipping bill number, date, customs office; blank otherwise), Incoterm and place,
+   payment terms, ports, destination, goods and HS codes, shipment reference. Two keys were added to
+   the contract list for form rows that ask for a number and its date together
+   (`invoice.number_and_date`, `shipping_bill.number_and_date`, printed "<number>, <ISO date>").
+   Every row's value is a string in `master.pack_form.rows.<i>.value`, so the existing data editor
+   fills the blanks; no new table or route.
+4. **The EVD** (`ComposeDocType.EVD`, migration 0717, pack `IN` in `document_types`, series
+   `export_value_declaration` `EVD/{fy}/{seq:4}`): India's pack registers the ten particulars and
+   the two-sentence declaration of Annexure-A "Export Value Declaration" (rule 7 of the Customs
+   Valuation (Determination of Value of Export Goods) Rules, 2007), transcribed from JNCH Facility
+   Notice 41/2007, the official copy that could be read; CBEC Circular 37/2007-Customs itself was
+   not reachable. `verified=False`, register entry `IN-EVD-FORM`. Rows 1, 2, 7 and 8 are filled
+   (shipping bill, invoice, terms of payment, terms of delivery); the tick-box rows (nature of
+   transaction, method of valuation, related parties, influence on price), previous exports and
+   other information are blanks for the person. The official form has no exporter, value or
+   currency rows, so none are invented: the exporter prints as the issuer with its registrations
+   (IEC included) above the rows.
+5. **The built-in `evd.html.j2` has no jurisdiction wording**: it prints `pack_form` (title, rows,
+   declaration) under generic catalog labels (`pack_form:` section) and the signatory block. The
+   sample context uses a synthetic form, so the snapshot hash does not change when India's wording
+   is corrected. `master.pack_form` is `None` on every other document and the view key is always
+   present (`StrictUndefined`).
+
+### Consequences
+
+- #680 registers `CB_AUTH` and `AD_LETTER` through the same registry (with `purpose`) and appends
+  its keys and resolvers in its own blocks.
+- `tests/services/compose/test_rtl_view.py` gets the `EVD` hash in a premise commit.
