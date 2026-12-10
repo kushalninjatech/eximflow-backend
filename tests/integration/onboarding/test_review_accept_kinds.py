@@ -477,13 +477,16 @@ async def test_duplicate_must_be_a_live_record_of_the_same_kind(
     elsewhere_id = uuid.UUID(elsewhere.json()["id"])
     batch_id, _ = await make_batch(ws, files=())
 
-    # Each case has its own name and SKU: the checks (#689) run at accept time, so a record an
-    # earlier case created with `as_new` would otherwise be found as a live duplicate.
+    # Each case has its own, clearly different name and SKU: the checks (#689) run at accept
+    # time with fuzzy name matching, so a record an earlier case created with `as_new` (or a
+    # near-identical name) would be found as a live duplicate.
+    words = ("", "Aurora Polymers", "Kestrel Textiles", "Marigold Spices", "Quartz", "Juniper")
+
     def party(n: int) -> dict[str, str]:
-        return {"legal_name": f"Stale Link Synthetic {n} GmbH", "country": "DE"}
+        return {"legal_name": f"{words[n]} Synthetic GmbH", "country": "DE"}
 
     def product(n: int) -> dict[str, str]:
-        return {"sku": f"SYN-STALE-{n}", "name": f"Synthetic stale link {n}", "unit": "kg"}
+        return {"sku": f"SYN-STALE-{n}", "name": f"{words[n]} synthetic resin", "unit": "kg"}
 
     cases = [
         (ProposalKind.PARTY, party(1), ("party", uuid.uuid4())),  # no such record
