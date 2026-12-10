@@ -47,7 +47,6 @@ from app.services.onboarding.handlers import (
     HandlerDeps,
     PageText,
 )
-from app.services.onboarding.validation import Validation, validate_proposals
 
 ROOT = Path(__file__).resolve().parents[2]
 TENANT = uuid.UUID("01890000-0000-7000-8000-000000000663")
@@ -168,16 +167,9 @@ def _deps() -> HandlerDeps:
 
 async def test_stubs() -> None:
     # No handler is a stub any more: spreadsheet and Tally (#684), documents (#687).
-
     pages = [PageText(number=1, text="Synthetic Exports\nIBAN DE00 0000", has_text_layer=True)]
     assert propose_company_facts(pages, home_country="IN", company_names=["Synthetic"]) == []
-    proposals = [
-        OnboardingProposal(id=uuid.uuid4(), kind="party", source="ai", values={}),
-        OnboardingProposal(id=uuid.uuid4(), kind="product", source="tally", values={}),
-    ]
-    ctx = TenantContext(tenant_id=TENANT, actor_type=ActorType.SYSTEM)
-    result = await validate_proposals(ctx, MagicMock(), home_country="IN", proposals=proposals)
-    assert result == {p.id: Validation() for p in proposals}
+    # `validate_proposals` is no longer a stub (#689): tests/integration/onboarding/test_validation.py.
 
 
 def test_file_facts_as_json_keeps_set_fields_only() -> None:
