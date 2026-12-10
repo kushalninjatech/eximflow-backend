@@ -74,6 +74,7 @@ from app.core.shipment_constants import MilestoneCode
 from app.core.tenancy import TenantContext
 from app.db.field_encryption import is_sensitive_field
 from app.db.session import SessionMaker
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.purser import PurserToolRepositories, purser_tool_repositories
 from app.rules.requirements import RuleConditions, RuleSpec
 from app.schemas.approval import MoneyIn, ProposalCreate, Reasoning
@@ -879,6 +880,12 @@ class PurserToolbox:
             if total <= 0:
                 return ToolOutcome.fail(ToolStatus.ERROR, copy.PURSER["no_prices"])
             name = party.display_name or party.legal_name
+            # A quotation always belongs to an entity (#631): the one the member chose (or a
+            # restricted member's home), else the workspace default, like a root record's
+            # `set_entity_id`. A member of another entity can't see or approve it.
+            entity_id = self.ctx.entity_id
+            if entity_id is None:
+                entity_id = (await LegalEntityRepository(r.approvals.session).default()).id
             proposal = ProposalCreate(
                 automation=AutomationKey.PURSER,
                 action_type=ActionType.CHANGE_BUYER_COMMITMENT,
@@ -898,6 +905,7 @@ class PurserToolbox:
                 ),
                 risk_flags=self._risk_flags(),
                 money=MoneyIn(amount=total, currency=currency),
+                entity_id=entity_id,
             )
             return await self._propose(r, proposal)
 

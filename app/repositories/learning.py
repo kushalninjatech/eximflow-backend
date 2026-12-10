@@ -88,6 +88,8 @@ class LearningRepository:
             )
             .order_by(Feedback.created_at, Feedback.id)
             .limit(MAX_ROWS)
+            # Learning reads every entity's edits; it returns no approval to a person (#631).
+            .execution_options(entity_scope=False)
         )
         return [
             ApprovalEdit(

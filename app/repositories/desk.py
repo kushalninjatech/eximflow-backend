@@ -25,9 +25,7 @@ from app.core.desk_constants import (
     TurnStatus,
 )
 from app.core.shipment_constants import OPEN_TASK_STATUSES
-from app.core.subjects import SubjectType
 from app.db.after_commit import after_commit
-from app.db.entities import EntityScopedMixin
 from app.models.approval import Approval
 from app.models.desk import DeskCase, DeskCaseLink, DeskTurn
 from app.models.outbox import Timer
@@ -35,7 +33,7 @@ from app.models.task import Task
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.base import BaseRepository
-from app.repositories.subjects import KINDS
+from app.repositories.subjects import subject_entity
 
 
 @dataclass(frozen=True)
@@ -88,22 +86,9 @@ class DeskCaseRepository(BaseRepository[DeskCase]):
 
     async def entity_of(self, subject_type: str, subject_id: uuid.UUID) -> uuid.UUID | None:
         """The legal entity of the record a case is opened on, whatever the writer's entity
-        scope; None for a kind without entities or a missing record (the database then fills the
-        caller's chosen entity, else the workspace default)."""
-        try:
-            kind = KINDS[SubjectType(subject_type)]
-        except (ValueError, KeyError):
-            return None
-        model = kind.model
-        if not issubclass(model, EntityScopedMixin):
-            return None
-        stmt = (
-            select(model.entity_id)
-            .where(kind.id == subject_id)
-            .execution_options(entity_scope=False)
-        )
-        found: uuid.UUID | None = (await self.db.execute(stmt)).scalar_one_or_none()
-        return found
+        scope (`subject_entity`, #631); None for a kind without entities or a missing record (the
+        database then fills the caller's chosen entity, else the workspace default)."""
+        return await subject_entity(self.db, subject_type, subject_id)
 
     async def open_once(self, row: DeskCase) -> tuple[DeskCase, bool]:
         """Create the case once per desk and record; concurrent openers find the same row.
