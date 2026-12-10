@@ -1100,10 +1100,10 @@ items:
   - id: EU-NL-RECORD-RETENTION
     country: EU
     topic: Business record retention in the Netherlands
-    assumed: Business records are kept 7 years (AWR art. 52), counted from the end of the calendar year.
+    assumed: "Business records are kept 7 years (AWR art. 52(4)); immovable-property and Union-scheme records 10 years (Wet OB 1968 art. 34a, art. 28sj). The law states no start and the Belastingdienst starts the period when a record loses its current value (actualiteitswaarde); EximFlow counts from the end of the record's calendar year, which a tax adviser confirms is never earlier for trade records."
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: Algemene wet inzake rijksbelastingen art. 52 (wetten.overheid.nl).
+    source: "Algemene wet inzake rijksbelastingen art. 52(4) (https://wetten.overheid.nl/BWBR0002320/2026-01-01), Wet OB 1968 arts. 28sj and 34a (https://wetten.overheid.nl/BWBR0002629/2026-01-01), Belastingdienst 'Hoelang moet u gegevens bewaren' (https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/ondernemen/administratie/hoelang-moet-u-gegevens-bewaren), all read 2026-12-10 (#657)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:retention:BUSINESS_RECORDS:NL"}
@@ -1266,7 +1266,7 @@ items:
     assumed: "Books, correspondence, documentation and receipts of the business: 6 years from end of fiscal year (Código de Comercio art. 30.1: six years from the last entry made in the books)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
-    source: "Código de Comercio art. 30.1 (BOE consolidated text), read 2026-12-04."
+    source: "Código de Comercio art. 30.1 (BOE consolidated text), read 2026-12-04; re-read 2026-12-10 for #657 (https://www.boe.es/buscar/act.php?id=BOE-A-1885-6627#a30), unchanged, with Ley 58/2003 arts. 66 and 70 (https://www.boe.es/buscar/act.php?id=BOE-A-2003-23186): four-year limitation, shorter."
     expert: "tax adviser"
     anchors:
       - {data: "pack:EU:retention:BUSINESS_RECORDS:ES"}
@@ -1317,7 +1317,7 @@ items:
     assumed: "Accounting records, invoices and letters received and sent: 10 years from end of fiscal year (Codice civile art. 2220: ten years from the date of the last entry; invoices, letters and telegrams received and copies of those sent for the same period)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
-    source: "Codice civile art. 2220 (Normattiva), read 2026-12-04."
+    source: "Codice civile art. 2220 (Normattiva), read 2026-12-04; re-read 2026-12-10 for #657 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:regio.decreto:1942-03-16;262:2~art2220), unchanged, with DPR 600/1973 art. 22 c. 2 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1973-09-29;600~art22): kept until the period's assessment is final (D.Lgs. 141/2026 art. 29 c. 2 from 1 Jan 2027)."
     expert: "tax adviser"
     anchors:
       - {data: "pack:EU:retention:BOOKS_AND_INVOICES:IT"}
@@ -1496,10 +1496,10 @@ items:
   - id: EU-IT-SDI
     country: EU
     topic: Italy's SDI e-invoicing and cross-border data
-    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito."
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito. From 1 Jan 2027 the cross-border rule is the Testo unico IVA (D.Lgs. 10/2026) art. 77 c. 4, same scope, with the dichiarazione doganale in place of the bolletta doganale."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
     why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
-    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05."
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05.; re-read for #657 on 2026-12-10: d.lgs. 127/2015 art. 1 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1), the Testo unico IVA, D.Lgs. 10/2026, Allegato art. 77 c. 4 and art. 171 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10), and the Agenzia page listing v1.10 as usable from 11 Jan 2027 (https://www.agenziaentrate.gov.it/portale/fatturazione-elettronica-e-dati-fatture-transfrontaliere-new)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:SDI:IT"}
@@ -1530,10 +1530,10 @@ items:
   - id: EU-DE-E-RECHNUNG
     country: EU
     topic: Germany's E-Rechnung scope and phases
-    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
+    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; for a supply made in 2027 any issuer may still send an EDI invoice outside EN 16931 by 31 Dec 2027 (UStG § 27 (38) Nr. 3); only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
     used_in: E-invoicing scope (SET-04); German export invoices ask for no reference.
     why: If supplies abroad were covered, German exporters' invoices would be non-compliant.
-    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04."
+    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04. Re-read for #657 on 2026-12-10: UStG § 27 (38) (https://www.gesetze-im-internet.de/ustg_1980/__27.html) and § 14 (1), (2) (https://www.gesetze-im-internet.de/ustg_1980/__14.html); the BMF FAQ answered HTTP 503 (security check)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:DE_E_RECHNUNG:DE"}
@@ -1553,20 +1553,20 @@ items:
     assumed: Businesses established in Spain must have adapted their invoicing systems before 6 Oct 2028 (Real Decreto-ley 43/2026); SII filers and the Basque and Navarre foral regimes are excluded; every invoice, exports and intra-EU supplies included, is recorded.
     used_in: E-invoicing scope (SET-04).
     why: A wrong date or scope tells a Spanish exporter it is (or isn't) in scope when it isn't (or is).
-    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04."
+    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04; the nota informativa and the Real Decreto-ley re-read 2026-12-10 for #657, unchanged (the RDL points to RD 238/2026 disposición final 4ª.1.b, the Agencia Tributaria states 6 Oct 2028)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:ES_VERIFACTU:ES"}
   - id: EU-ES-B2B-E-INVOICE
     country: EU
     topic: Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)
-    assumed: "No row yet. The obligation applies 12 months (turnover above EUR 8 m) and 24 months (everyone else) after the ministerial order on the public e-invoicing solution, Orden HAC/1028/2026, in force 6 Oct 2026: from 6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria (Real Decreto-ley 43/2026 ties the VERI*FACTU deadline to the last of these). The dates are only in the VERI*FACTU row's note; next step: read RD 238/2026 for its scope and add the row."
+    assumed: "Businesses and professionals issue, send and receive e-invoices for supplies to businesses and professionals with their seat, permanent establishment or domicile in Spain (RD 238/2026 art. 3.1), so exports and intra-EU supplies to customers abroad are out of scope; from 6 Oct 2027 if their prior-year turnover exceeded EUR 8 m, from 6 Oct 2028 for the rest (12 and 24 months after Orden HAC/1028/2026 came into force on 6 Oct 2026; disposición final 4ª.1); the first group attaches a readable PDF for 12 months; the recipient reports acceptance, rejection and full payment within four days (small natural persons from 6 Oct 2029); no official shape for a platform reference, so none is recorded."
     used_in: E-invoicing scope (SET-04) for Spanish entities.
-    why: Spanish B2B sellers won't see the obligation until a row is added.
-    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238); BOE Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587); Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html). All read 2026-12-04."
+    why: A wrong date or scope tells a Spanish seller it is (or isn't) in scope, or asks an exporter for an e-invoice it doesn't need.
+    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238; PDF https://www.boe.es/boe/dias/2026/03/31/pdfs/BOE-A-2026-7295.pdf), arts. 3, 4, 10, 12, disposición final 4ª, disposiciones transitorias 2ª and 3ª; Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/doc.php?id=BOE-A-2026-20587), arts. 5, 6 and disposición final única; Ley 56/2007 art. 2 bis (https://www.boe.es/buscar/act.php?id=BOE-A-2007-22440); Ley 18/2022 disposición final 8ª (https://www.boe.es/buscar/act.php?id=BOE-A-2022-15818). All read 2026-12-10 (#657). Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html), read 2026-12-04."
     expert: tax adviser
     anchors:
-      - {path: app/packs/eu/einvoice.py, text: "Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)"}
+      - {data: "pack:EU:e_invoice:ES_B2B_E_INVOICE:ES"}
   # --- end #211
   # --- #197 EU import: H1 schema, import VAT, EUR 3 low-value duty, CBAM declarant
   - id: EU-IMPORT-MRN-LETTERS
@@ -4072,6 +4072,219 @@ items:
     anchors:
       - {data: "pack:IN:tax_treatment:EXPORT_IGST_PAID:evidence"}
   # --- end #520
+  # --- #133 Destination requirements: GCC/EG/CN/IN/AU/NG/KE/CA/BR (starter rule packs)
+  - id: AE-DEST-MOFA-ATTESTATION
+    country: AE
+    topic: MoFA attestation of the commercial invoice and certificate of origin on imports
+    assumed: Every import into the UAE needs the commercial invoice and the certificate of origin attested by MoFA on eDAS 2.0 (AED 150 each), applied for by the UAE importer; no value threshold is loaded.
+    used_in: Starter rule pack GCC, rules gcc.dest.mofa_ci and gcc.dest.mofa_coo (required documents on shipments to AE).
+    why: A missing attestation holds the goods at clearance; a wrong threshold or applicant sends the request to the wrong party.
+    source: "UAE MoFA eDAS 2.0 attestation (https://www.mofa.gov.ae/Services/EDAS-Attestation-v2), read 2026-12-10: 'commercial companies registered in eDAS 2.0'; commercial invoice and certificate of origin 'issued in the UAE or abroad'; AED 150 per invoice / certificate of origin. Threshold AED 10,000, 14-day payment and AED 500 penalty only in secondary sources (PwC 2022, Dubai Customs Notice 11/2022 not read)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/gcc.yaml, text: "AE MoFA attestation of the commercial invoice"}
+      - {path: app/rules/starter/packs/gcc.yaml, text: "AE MoFA attestation of the certificate of origin"}
+  - id: SA-DEST-SABER
+    country: SA
+    topic: SABER product and shipment certificates of conformity
+    assumed: Regulated products entering Saudi Arabia need a SABER shipment certificate requested by the Saudi importer, recorded as a reference before customs (conditional, no product list loaded).
+    used_in: Starter rule pack GCC, rule gcc.dest.saber_sc (reference on shipments to SA).
+    why: Without the shipment certificate regulated goods are refused at clearance; the product scope decides who sees the requirement.
+    source: "SASO SABER platform (https://saber.sa/), not read on 2026-12-10 (TLS certificate error); research row only, secondary https://www.trade.gov/knowledge-product/saudi-arabia-import-requirements-and-documentation. SFDA food registration not loaded (who registers not found; https://www.sfda.gov.sa/en read 2026-12-10 gives no import steps)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/gcc.yaml, text: "SA SABER shipment certificate"}
+  - id: EG-DEST-ACI
+    country: EG
+    topic: Advance Cargo Information (ACID) and the foreign exporter's CargoX registration
+    assumed: The Egyptian importer requests the ACID on Nafeza before shipment and the shipment can't move past documents without it; the foreign exporter holds a CargoX account. No ACID format check is loaded.
+    used_in: Starter rule pack EG, rules eg.dest.acid (reference, blocks the docs checkpoint) and eg.dest.cargox (registration).
+    why: Goods shipped to Egypt without an ACID are refused entry; a wrong format check would reject real ACIDs.
+    source: "Nafeza (https://www.nafeza.gov.eg/): the ACI FAQ (https://nafeza.gov.eg/en/faq/list/Advance%20Cargo%20Information%20ACI/150) answered 404 on 2026-12-10. Research only: DHL (19-digit ACID, 48 h) and IHK Rostock (6-month validity; air cargo from 1 Jan 2026)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/eg.yaml, text: "EG ACID before shipment"}
+      - {path: app/rules/starter/packs/eg.yaml, text: "EG foreign exporter registration on CargoX"}
+  - id: CN-DEST-GACC-FOOD
+    country: CN
+    topic: Registration of overseas manufacturers of imported food (GACC Decrees 248 and 280)
+    assumed: Every food shipment to China needs the manufacturer's GACC registration (Decree 248 until 31 May 2026, Decree 280 from 1 Jun 2026), held by the seller or the manufacturer; registration valid 5 years.
+    used_in: Starter rule pack CN, rules cn.dest.gacc_248 and cn.dest.gacc_280 (registration GACC_FOOD on food shipments to CN).
+    why: Food from an unregistered manufacturer is refused at the Chinese border.
+    source: "GACC Decree 248 (https://www.gov.cn/zhengce/2021-03/12/content_5723374.htm), read 2026-12-10: Arts. 4, 15, 16. GACC Decree 280 (https://www.gov.cn/gongbao/2025/issue_12426/202511/content_7049741.html), read 2026-12-10: in force 1 Jun 2026, repeals Decree 248; Arts. 4, 14, 15, 21. CCC (SAMR) not loaded: not researched."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/cn.yaml, text: "CN GACC Decree 248 registration"}
+      - {path: app/rules/starter/packs/cn.yaml, text: "CN GACC Decree 280 registration"}
+  - id: IN-DEST-BIS-FMCS
+    country: IN
+    topic: BIS licence or certificate of conformity under FMCS for goods under a Quality Control Order
+    assumed: Every import into India may need a BIS licence/CoC held by the foreign manufacturer (conditional; the QCO product list is not loaded).
+    used_in: Starter rule pack IN, rule in.dest.bis_fmcs (registration on shipments to IN).
+    why: QCO goods without the Standard Mark can't be imported; without the product list every import shows the requirement as conditional.
+    source: "BIS Guidance Document on QCOs (https://www.bis.gov.in/wp-content/uploads/2021/08/Guidance-Document-on-Quality-Control-Orders-QCOs-1.pdf), read 2026-12-10: paras 5.1 and 6.1. Transition Facilitation (QC) Order 2026 and the 2026 chemical QCO suspensions not read."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN BIS licence or CoC under FMCS"}
+  - id: IN-DEST-FSSAI
+    country: IN
+    topic: FSSAI import licence, ReFoM registration and FICS no objection certificate for food imports
+    assumed: Food imports into India need the importer's FSSAI import licence, the foreign manufacturer's ReFoM registration for milk, meat, fish, egg powder, infant food and nutraceuticals, and an FSSAI NOC through FICS before clearance.
+    used_in: Starter rule pack IN, rules in.dest.fssai_licence, in.dest.fssai_refom and in.dest.fssai_noc (food shipments to IN).
+    why: Food without the NOC is not cleared; an unregistered manufacturer's food is refused.
+    source: "FSSAI Food Imports Manual (https://fssai.gov.in/upload/uploadfiles/files/Food%20Imports%20Manual.pdf), read 2026-12-10: Chapter 2 (import licence, FICS clearance, NOC), definition 15, 'Mandatory Registration on ReFom Portal (w.e.f. 01.09.2024)'."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI food import licence"}
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI ReFoM registration"}
+      - {path: app/rules/starter/packs/in.yaml, text: "IN FSSAI no objection certificate"}
+  - id: IN-DEST-PQ-PERMIT
+    country: IN
+    topic: Plant quarantine import permit (PQ Order 2003)
+    assumed: Listed plant products imported into India need an import permit obtained by the importer before shipment, plus a phytosanitary certificate.
+    used_in: Starter rule pack IN, rule in.dest.pq_permit (reference on plant-origin shipments to IN).
+    why: Without the permit the consignment can be refused or destroyed on arrival.
+    source: "Plant Quarantine (Regulation of Import into India) Order 2003 under the DIP Act 1914; https://plantquarantineindia.nic.in/ did not resolve on 2026-12-10. Research only (secondary)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/in.yaml, text: "IN plant quarantine import permit"}
+  - id: AU-DEST-ISPM15
+    country: AU
+    topic: ISPM 15 timber packaging documentation for imports
+    assumed: Shipments to Australia with timber packaging or dunnage need an ISPM 15 compliance statement or treatment evidence from the seller; it is asked for as a document (FUMIG) because the page read gives no prescribed wording.
+    used_in: Starter rule pack AU, rule au.dest.ispm15 (document FUMIG when packing is wood or mixed).
+    why: Non-compliant timber packaging is treated, exported or destroyed at the importer's expense; a statement printed with the wrong wording isn't accepted.
+    source: "DAFF ISPM 15 page (https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15) did not answer on 2026-12-10; read its Internet Archive copy of 2026-09-11 (https://web.archive.org/web/20260911122455/https://www.agriculture.gov.au/biosecurity-trade/import/goods/timber-packaging/ispm-15) on 2026-12-10: BICON 'non-commodity' case; 'ISPM 15 compliance statements or evidence of alternative treatment'. Wording to check in BICON and the non-commodity information requirements policy."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/au.yaml, text: "AU ISPM 15 timber packaging documentation"}
+  - id: NG-DEST-FORM-M-PAAR
+    country: NG
+    topic: Form M, certificate of origin content and PAAR for imports
+    assumed: Every import into Nigeria needs Form M processed by the importer's bank before shipment (blocks the docs checkpoint), a certificate of origin quoting the Form M number, and a PAAR from the Nigeria Customs Service. SONCAP is not loaded.
+    used_in: Starter rule pack NG, rules ng.dest.form_m, ng.dest.coo and ng.dest.paar.
+    why: Goods shipped without a registered Form M can't be paid through the official FX market or cleared.
+    source: "CBN Foreign Exchange Manual, 4th edition (https://www.cbn.gov.ng/Out/2026/CCD/The%20new%20Forex%20Manual%20-%204th%20Edition.pdf), read 2026-12-10: definitions (PAAR); Memorandum 9 (Imports) A.1, A.8(a), I(i) and I(xi) ('SONCAP Certificate for SON-regulated products', not loaded: no document type and no product scope)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG Form M before import"}
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG certificate of origin content"}
+      - {path: app/rules/starter/packs/ng.yaml, text: "NG PAAR issued by the Nigeria Customs Service"}
+  - id: KE-DEST-IDF
+    country: KE
+    topic: Import Declaration Form (IDF)
+    assumed: Imports into Kenya carry an IDF lodged in iCMS by the importer or a clearing agent, needed by customs; whether it must be approved before shipment is not loaded. IDF and RDL rates are not loaded.
+    used_in: Starter rule pack KE, rule ke.dest.idf (reference on shipments to KE).
+    why: If the IDF must be approved before shipment, the requirement should block earlier.
+    source: "KRA Guidelines on levying of IDF and RDL (https://www.kra.go.ke/images/publications/IDF---RDL-LEVYING-GUIDELINES.pdf), read 2026-12-10: part II attaches the 'Import Declaration Form'; Finance Act 2019 rates 3.5% / 2% (later rates disagree in secondary sources)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ke.yaml, text: "KE Import Declaration Form"}
+  - id: CA-DEST-ACI-BN
+    country: CA
+    topic: ACI/eManifest by the carrier and the importer's BN with an RM account
+    assumed: Carriers and freight forwarders send ACI/eManifest data before arrival (air 4 h, highway 1 h, rail 2 h, marine 24-96 h); the importer holds a business number with an RM import-export account.
+    used_in: Starter rule pack CA, rules ca.dest.aci_emanifest (reference) and ca.dest.bn_rm (registration).
+    why: Late ACI data holds the goods; an importer without an RM account can't clear them.
+    source: "CBSA eManifest requirements (https://www.cbsa-asfc.gc.ca/prog/aci-manif-ipec/req-exig-eng.html), read 2026-12-10; CBSA CARM (https://www.canada.ca/en/border-services-agency/services/carm.html), read 2026-12-10: 'You need a business number and an import-export program (RM) account before you import or export goods.'"
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/ca.yaml, text: "CA ACI/eManifest by the carrier"}
+      - {path: app/rules/starter/packs/ca.yaml, text: "CA importer business number with an RM"}
+  - id: BR-DEST-OPERADOR-LPCO
+    country: BR
+    topic: Operador Estrangeiro registration and LPCO licences
+    assumed: The Brazilian importer registers the foreign manufacturer or exporter as Operador Estrangeiro in the Catálogo de Produtos before customs; controlled goods need an LPCO (no product list loaded).
+    used_in: Starter rule pack BR, rules br.dest.operador_estrangeiro (registration) and br.dest.lpco (reference, conditional).
+    why: A DUIMP can't be registered without the catalogue entries; goods needing an LPCO are held without it.
+    source: "Siscomex Manual do Importador, Operador Estrangeiro, Catálogo de Produtos e Classificação v19 (https://www.gov.br/siscomex/pt-br/informacoes/manual-importador-catalogo-oper-estrang-classif-v19.pdf), read 2026-12-10: sections 1 and 2 (Operador Estrangeiro may be the manufacturer or the exporter; TIN optional; LPCO module). Which goods need an LPCO: not read."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/starter/packs/br.yaml, text: "BR Operador Estrangeiro registration"}
+      - {path: app/rules/starter/packs/br.yaml, text: "BR LPCO licences"}
+  # --- end #133
+  # --- #153 starter FTA rules of origin
+  - id: ORIGIN-RCEP
+    country: global
+    topic: RCEP starter rules of origin
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only. One date (2023-01-01) for all 15 signatories although entry into force differs by Party (later Parties include PH, 2023-06-02; MM disputed; per-Party dates not read from an official source). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; rows extracted by script, not yet checked line by line by a person."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
+  - id: ORIGIN-EU-JP-EPA
+    country: EU
+    topic: EU-Japan EPA starter rules of origin
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Japan EPA, OJ L 330, 27.12.2018, Chapter 3 and Annex 3-B (https://publications.europa.eu/resource/cellar/d40c8f20-09a4-11e9-81b4-01aa75ed71a1.0006.02/DOC_1) and Japan Customs' copy (https://www.customs.go.jp/roo/english/text/eu3.pdf), read 2026-12-10; HS 2017 codes not checked against HS 2022."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_jp_epa.yaml, text: "starter rules of origin for EU-JP-EPA (#153)"}
+  - id: ORIGIN-GB-JP-CEPA
+    country: GB
+    topic: UK-Japan CEPA starter rules of origin
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "UK-Japan CEPA, CS Japan No.1 (2020) CP 311 Volumes 1 and 3 on gov.uk (https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929193/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v3.pdf), read 2026-12-10; the exact entry-into-force day was not found in an English official source (MOFA refused automated reads)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/gb_jp_cepa.yaml, text: "starter rules of origin for GB-JP-CEPA (#153)"}
+  - id: ORIGIN-EU-VN-FTA
+    country: EU
+    topic: EU-Viet Nam FTA starter rules of origin
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_vn_fta.yaml, text: "starter rules of origin for EU-VN-FTA (#153)"}
+  - id: ORIGIN-EU-KR-FTA
+    country: EU
+    topic: EU-Korea FTA starter rules of origin
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/eu_kr_fta.yaml, text: "starter rules of origin for EU-KR-FTA (#153)"}
+  - id: ORIGIN-IN-EFTA-TEPA
+    country: IN
+    topic: India-EFTA TEPA starter rules of origin
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price (on an FOB price note 9 makes the VNM limit 5 points stricter, which the engine doesn't apply)."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/in_efta_tepa.yaml, text: "starter rules of origin for IN-EFTA-TEPA (#153)"}
+  - id: ORIGIN-USMCA
+    country: US
+    topic: USMCA starter rules of origin
+    assumed: "Annex 4-B (HS 2012): 72 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded. National tariff-item rules (.aa/.bb) aren't modelled: a subheading with one inside it (e.g. 8504.40, where 8504.40.aa excludes 8471.49) is left out. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "USMCA Chapter 4 and Annexes 4-A/4-B, USTR (https://ustr.gov/sites/default/files/files/agreements/FTA/USMCA/Text/04%20Rules%20of%20Origin.pdf), and CBP implementing instructions for the entry-into-force date, read 2026-12-10; HS 2012 codes not checked against HS 2022."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/usmca.yaml, text: "starter rules of origin for USMCA (#153)"}
+  - id: ORIGIN-CPTPP
+    country: global
+    topic: CPTPP starter rules of origin
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. One date (2018-12-30) for all Parties although later Parties joined later (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12, UK 2024-12-15). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
+    why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
+    source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/agreements/cptpp.yaml, text: "starter rules of origin for CPTPP (#153)"}
+  # --- end #153
 
   # --- #335 Zoho Books adapter (ADR 0395)
   - id: ENG-ZOHO-BOOKS

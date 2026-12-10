@@ -1,0 +1,40 @@
+# Starter pack: Canada. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: CA
+name: Canada
+jurisdiction: CA
+description: Import-side requirements for Canada (ACI/eManifest, importer's BN and RM account).
+rules:
+  # TODO(verify): CA ACI/eManifest by the carrier and freight forwarder.
+  - rule_key: ca.dest.aci_emanifest
+    name: "CA: advance commercial information (ACI/eManifest) sent by the carrier"
+    requirement_kind: reference
+    reference_label: ACI eManifest
+    side: destination
+    provider: carrier
+    needed_by_stage: at_sea
+    note: >-
+      Carriers send cargo and conveyance data to the CBSA before arrival: air at least 4 hours,
+      highway 1 hour, rail 2 hours, marine 24 to 96 hours before arrival or loading (D3-5-1).
+      Freight forwarders send house bill data on consolidated freight (marine: 24 hours before loading, per the CBSA page).
+    source_citation: >-
+      Canada Border Services Agency, eManifest requirements,
+      https://www.cbsa-asfc.gc.ca/prog/aci-manif-ipec/req-exig-eng.html (read 2026-12-10)
+    status: to_verify
+    verify: Read from the official page; a Canadian customs broker confirms.
+  # TODO(verify): CA importer business number with an RM import-export account.
+  - rule_key: ca.dest.bn_rm
+    name: "CA: importer's business number with an import-export (RM) account"
+    requirement_kind: registration
+    registration_type: CA_BN_RM
+    side: destination
+    provider: buyer
+    needed_by_stage: planning
+    note: >-
+      A business number and an import-export program (RM) account are needed before importing;
+      importers also register in the CARM Client Portal.
+    source_citation: >-
+      Canada Border Services Agency, CARM, https://www.canada.ca/en/border-services-agency/services/carm.html
+      (read 2026-12-10)
+    status: to_verify
+    verify: Read from the official page; a Canadian customs broker confirms.
+dependencies: []

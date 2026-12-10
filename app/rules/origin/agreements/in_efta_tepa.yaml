@@ -1,0 +1,71 @@
+# India-EFTA TEPA, Annex 2.A (rules of origin) and Appendix 2.A.1 product-specific
+# rules (HS 2022, corrected version agreed and published 2026-02). In force
+# 1 October 2025.
+# - de minimis: Annex 2.A Art. 4.2 10 % of the FOB value or ex-works price.
+# - value rules: 'VNM X %' is the maximum non-originating share of the ex-works price
+#   (Appendix 2.A.1 definition (e)); loaded as RVC (build-down) of 100 - X on the
+#   ex-works price. On an FOB price the limit is 5 points lower (note 9).
+# - cumulation: Art. 6 between the Parties (the parties list covers it).
+# Chapters 28-40 are not loaded: their section note makes chemical reaction an
+# alternative rule. Chapters 50-63 are not loaded. Not loaded elsewhere: 'CTSH or
+# VNM', shift-and-VNM rules, melt-and-pour and other process rules, 'ex' lines.
+# TODO(verify): starter rules of origin for IN-EFTA-TEPA (#153); a customs broker checks them.
+code: IN-EFTA-TEPA
+name: "India-EFTA Trade and Economic Partnership Agreement"
+parties: ["IN", "CH", "LI", "IS", "NO"]
+effective_from: 2025-10-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "India-EFTA TEPA Appendix 2.A.1 Product-Specific Rules (corrections agreed), EFTA, https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf (read 2026-12-10); Annex 2.A Rules of Origin, https://www.efta.int/sites/default/files/documents/legal-texts/free-trade-relations/india/2.A%20-%20Rules%20of%20Origin.pdf (read 2026-12-10); entry into force, https://www.efta.int/free-trade/free-trade-agreements/india (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Appendix 2.A.1 and India's CBIC origin rules notification for this agreement (not read: cbic.gov.in and commerce.gov.in refused automated reads). Value rules are on the ex-works price."
+# 47 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "2709", rule: CC}  # CC (p. 15)
+  - {hs_prefix: "2710", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 15)
+  - {hs_prefix: "2711", rule: CTSH}  # CTSH (p. 15)
+  - {hs_prefix: "7307", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 32)
+  - {hs_prefix: "7308", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 32)
+  - {hs_prefix: "7312", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7314", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7315", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7318", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7320", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7321", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 33)
+  - {hs_prefix: "7325", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 34)
+  - {hs_prefix: "7326", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50 % (p. 34)
+  - {hs_prefix: "8411", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 40)
+  - {hs_prefix: "8413", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 40)
+  - {hs_prefix: "8414", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 40)
+  - {hs_prefix: "8415", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 40)
+  - {hs_prefix: "8419", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 41)
+  - {hs_prefix: "8421", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 41)
+  - {hs_prefix: "8439", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 43)
+  - {hs_prefix: "8443", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 43)
+  - {hs_prefix: "8444", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 43)
+  - {hs_prefix: "8445", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 44)
+  - {hs_prefix: "8448", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 44)
+  - {hs_prefix: "8451", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 45)
+  - {hs_prefix: "8456", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 45)
+  - {hs_prefix: "8458", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 45)
+  - {hs_prefix: "8462", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 46)
+  - {hs_prefix: "8467", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 47)
+  - {hs_prefix: "8471", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 47)
+  - {hs_prefix: "8479", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 48)
+  - {hs_prefix: "8481", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 48)
+  - {hs_prefix: "8483", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 48)
+  - {hs_prefix: "8501", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 49)
+  - {hs_prefix: "8504", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 49)
+  - {hs_prefix: "8515", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 50)
+  - {hs_prefix: "8517", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 51)
+  - {hs_prefix: "8525", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 51)
+  - {hs_prefix: "8531", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 52)
+  - {hs_prefix: "8536", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 52)
+  - {hs_prefix: "8537", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 53)
+  - {hs_prefix: "8538", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 53)
+  - {hs_prefix: "8539", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 53)
+  - {hs_prefix: "8541", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 53)
+  - {hs_prefix: "8542", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 53)
+  - {hs_prefix: "8543", rule: CTH_OR_RVC, rvc_pct: 50}  # CTH or VNM 50% (p. 53)
+  - {hs_prefix: "8544", rule: CTH_OR_RVC, rvc_pct: 40}  # CTH or VNM 60% (p. 54)
