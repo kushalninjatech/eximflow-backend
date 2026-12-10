@@ -13,7 +13,7 @@ Read on 2026-12-11 on dgft.gov.in:
   are a category digit, a sub-category letter and three digits ("0A101", "1C001", "8A101"), with
   paragraphs after a dot ("6A001.a", "8C102.a").
 - The DGFT notifications list: Notification 31/2025-26 of 23.09.2025, "Updation in SCOMET List
-  2025 as on 23.09.2025", is the latest SCOMET list update (the list runs to 30.11.2026).
+  2025 as on 23.09.2025", is the latest SCOMET list update; no later amendment found as of 30.11.2026.
 - Licensing: Category 0 "The licensing authority for items in this category is the Department of
   Atomic Energy"; Category 6 Note 3, "an authorization from Department of Defence Production,
   Ministry of Defence would be required for export of items in the Munitions list" (DGFT for

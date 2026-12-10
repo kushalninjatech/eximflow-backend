@@ -117,6 +117,17 @@ def test_ac4_dpdp_transfers_dated_by_phase() -> None:
         assert rule.provenance.verify.strip()
 
 
+def test_ac4_dpdp_transfers_start_on_13_may_2027() -> None:
+    pack = get_pack("IN")
+    assert pack.residency is not None
+    rules = {r.code: r for r in pack.residency.rules}
+    spdi, dpdp = rules["IT_SPDI_TRANSFERS"], rules["DPDP_TRANSFERS"]
+    assert not dpdp.in_force(date(2027, 5, 12))
+    assert spdi.in_force(date(2027, 5, 12))
+    assert dpdp.in_force(date(2027, 5, 13))
+    assert not spdi.in_force(date(2027, 5, 13))
+
+
 def test_ac5_residency_read_shows_phases() -> None:
     pack = get_pack("IN")
     read = residency(pack.residency, TODAY)

@@ -493,15 +493,14 @@ RESIDENCY: Final = Residency(
             provenance=to_verify(
                 DPDP_ACT_2023,
                 DPDP_ACT_COMMENCEMENT,
-                "docs/product/research/global/south-asia.md (India rows 9-11)",
                 what=(
                     "The end date is read: DPDP Act s.44(2)(a) omits IT Act s.43A and comes in "
                     "with s.16 eighteen months from 13.11.2025 (G.S.R. 843(E)), taken as "
                     "13.05.2027, so this rule ends 12.05.2027 (a lawyer confirms 13 or 14 May: "
                     "the Gazette is dated 13.11.2025 but was signed 14.11.2025 and PIB says "
-                    "14 November). The r.7 wording is from the research notes: the SPDI Rules "
-                    "2011 Gazette copy (indiacode.nic.in) did not answer on 2026-12-11 and no "
-                    "meity.gov.in copy was found, so read r.7 and G.S.R. 313(E)."
+                    "14 November). The r.7 wording is unconfirmed until G.S.R. 313(E) r.7 is "
+                    "read: the SPDI Rules 2011 Gazette copy (indiacode.nic.in) did not answer on "
+                    "2026-12-11 and no meity.gov.in copy was found."
                 ),
             ),
         ),
