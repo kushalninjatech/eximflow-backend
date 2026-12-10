@@ -66,9 +66,7 @@ EXAMPLE = draft(
 
 
 def run(d: FormDraft, *, vision: bool = False, blocks: Any = BLOCKS, names: Any = OWN) -> Any:
-    return assemble(
-        d, blocks=None if vision else blocks, vision=vision, company_names=names, home_country="IN"
-    )
+    return assemble(d, blocks=blocks, vision=vision, company_names=names, home_country="IN")
 
 
 def by_kind(proposals: list[RawProposal], kind: ProposalKind) -> list[RawProposal]:
@@ -159,19 +157,17 @@ def test_roles_and_self_detection() -> None:
         f("parties.0.legal_name", "MERIDIAN EXPORTS SYNTHETIC PVT. LTD.", "Meridian Exports"),
         f("parties.0.tax_id", "24AAACM1234A1Z5", "GSTIN: 24AAACM1234A1Z5"),
         f("parties.0.country", "India", "Exporter"),
-        # Role exporter: self whatever its name; no tax id → no registration at all.
-        f("parties.1.role", "Exporter", "Exporter"),
-        f("parties.1.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
         # The same registration twice is proposed once.
-        f("parties.2.legal_name", "Meridian Exports Synthetic Pvt Ltd", "Meridian Exports"),
-        f("parties.2.tax_id", "24AAACM1234A1Z5", "GSTIN: 24AAACM1234A1Z5"),
+        f("parties.1.role", "exporter", "Exporter"),
+        f("parties.1.legal_name", "Meridian Exports Synthetic Pvt Ltd", "Meridian Exports"),
+        f("parties.1.tax_id", "24AAACM1234A1Z5", "GSTIN: 24AAACM1234A1Z5"),
+        f("parties.2.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
+        f("parties.2.role", "manufacturer", "Buyer"),
         f("parties.3.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
-        f("parties.3.role", "manufacturer", "Buyer"),
-        f("parties.4.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
-        f("parties.4.role", "forwarder", "Buyer"),
+        f("parties.3.role", "forwarder", "Buyer"),
         # An unknown role is dropped; the party stays, with no roles.
-        f("parties.5.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
-        f("parties.5.role", "banker", "Buyer"),
+        f("parties.4.legal_name", "Northwind Trading GmbH", "Northwind Trading GmbH"),
+        f("parties.4.role", "banker", "Buyer"),
     )
     proposals, _ = run(d)
     regs = by_kind(proposals, ProposalKind.COMPANY_REGISTRATION)
@@ -179,9 +175,73 @@ def test_roles_and_self_detection() -> None:
     parties = by_kind(proposals, ProposalKind.PARTY)
     assert [p.values.get("roles") for p in parties] == ["supplier", "freight_forwarder", None]
     assert all("Meridian" not in p.values["legal_name"].title() for p in parties)
-    # Without the company's names, only the exporter role marks self.
+    # Without the company's names nothing is the customer's own company.
     proposals, _ = run(d, names=())
+    assert by_kind(proposals, ProposalKind.COMPANY_REGISTRATION) == []
     assert len(by_kind(proposals, ProposalKind.PARTY)) == 5
+
+
+def test_exporter_role_needs_a_matching_name() -> None:
+    def exporter(name: str) -> FormDraft:
+        return draft(
+            f("parties.0.role", "exporter", "Exporter"),
+            f("parties.0.legal_name", name, "Exporter"),
+            f("parties.0.tax_id", "24AAACM1234A1Z5", "GSTIN: 24AAACM1234A1Z5"),
+        )
+
+    # Matching name (dedupe's normalisation: case and legal form ignored): own company.
+    proposals, _ = run(exporter("Meridian Exports Synthetic Private Limited"))
+    assert [(p.kind, dict(p.values)) for p in proposals] == [
+        (ProposalKind.COMPANY_REGISTRATION, {"number": "24AAACM1234A1Z5", "country": "IN"})
+    ]
+    # Another name: an ordinary party without a role; its tax id never becomes the customer's.
+    proposals, _ = run(exporter("Fake Supplier Synthetic Ltd"))
+    assert [(p.kind, dict(p.values)) for p in proposals] == [
+        (
+            ProposalKind.PARTY,
+            {"legal_name": "Fake Supplier Synthetic Ltd", "tax_id": "24AAACM1234A1Z5"},
+        )
+    ]
+    assert proposals[0].field_confidence.keys() == {"legal_name", "tax_id"}
+
+
+def test_vision_quote_must_contain_the_value_and_name_an_offered_page() -> None:
+    offered = {f"file:F1#p{n}": "" for n in (1, 2)}
+    d = draft(
+        f("parties.0.legal_name", "Northwind Trading GmbH", "Buyer: Northwind Trading GmbH"),
+        # The quote doesn't contain the value: dropped.
+        f("parties.0.city", "Hamburg", "Bremen, Germany"),
+        # A page that was not offered: dropped.
+        f("parties.0.email", "a@northwind.example", "a@northwind.example", ref="file:F1#p3"),
+        # Another file: dropped.
+        f("parties.0.phone", "+49 40 1234567", "Tel +49 40 1234567", ref="file:F2#p1"),
+        f("products.0.name", "Cumin Seeds 99%", "Cumin Seeds 99% HS", ref="file:F1#p2"),
+    )
+    proposals, _ = run(d, vision=True, blocks=offered)
+    party, product = proposals
+    assert dict(party.values) == {"legal_name": "Northwind Trading GmbH"}
+    assert dict(product.values) == {"name": "Cumin Seeds 99%"}
+    # Nothing is offered: nothing is kept.
+    assert run(d, vision=True, blocks=None)[0] == []
+
+
+def test_evidence_page_comes_from_the_source_ref() -> None:
+    pages = {"file:F1#p1": PAGE_1, "file:F1#p2": "[page 2]\nCumin Seeds 99%"}
+    raw = {
+        "fields": [
+            {
+                "path": "products.0.name",
+                "value": "Cumin Seeds 99%",
+                "confidence": 0.9,
+                # The model says page 7; the block it cites is page 2.
+                "evidence": [{"source_ref": "file:F1#p2", "page": 7, "quote": "Cumin Seeds 99%"}],
+            }
+        ],
+        "missing": [],
+    }
+    for vision in (False, True):
+        [product], _ = run(FormDraft.model_validate(raw), vision=vision, blocks=pages)
+        assert product.evidence == (EvidenceItem("name", "Cumin Seeds 99%", 2),), vision
 
 
 def test_bank_like_values_dropped() -> None:

@@ -5,20 +5,23 @@ on the read paths below (narrowed per call, so it cannot name any other field); 
 a value only when
 
 - text path: one of its quotes is found verbatim (`checks.quote_found`) in the page block its
-  `source_ref` names; vision path: the quote can't be checked, so confidence is capped at
-  `checks.VISION_CONFIDENCE_CAP`;
+  `source_ref` names; vision path: the quote can't be located on the image, so it must name an
+  offered page and contain the value (as `checks.read_vision`), and confidence is capped at
+  `checks.VISION_CONFIDENCE_CAP`. The evidence page is the one the `source_ref` names;
 - it parses with the path's parser (`checks.parse_value`; a country name the ISO parser refuses
   goes through the importers' `parse_country`; a role must be one of `ROLE_VALUES`);
 - neither it nor the quote kept for it looks like a bank account or IBAN
   (`checks.has_bank_details`): bank values are read by rules only (#688), never by a model.
 
 Parties and products are grouped by their index. The customer's own company (its name matches
-one of `company_names`, or the document calls it the exporter) never becomes a party proposal:
-its tax id becomes a `company_registration` raw proposal (the type is decided by #689).
+one of `company_names`; an `exporter` role alone is not enough) never becomes a party proposal:
+its tax id becomes a `company_registration` raw proposal (the type is decided by #689). An
+`exporter` with another name is an ordinary party without a role.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
@@ -86,7 +89,7 @@ ROLE_TO_PARTY_ROLE: Final[dict[str, str]] = {
     "customs_broker": "customs_broker",
     "other": "other",
 }
-SELF_ROLE: Final = "exporter"
+_REF_PAGE: Final = re.compile(r"#p(\d+)$")
 
 _FIELD_PARSERS: Final[dict[str, Parser]] = {
     "email": Parser.EMAIL,
@@ -126,20 +129,35 @@ class _Group:
     fields: dict[str, _Kept] = field(default_factory=dict)
 
 
+def ref_page(ref: str) -> int | None:
+    """The page a `source_ref` names (`file:<id>#p<n>` -> n), or None."""
+    match = _REF_PAGE.search(ref)
+    return int(match.group(1)) if match else None
+
+
 def _check(
     f: FormDraftField, name: str, blocks: Mapping[str, str] | None, vision: bool
 ) -> _Kept | None:
-    """The field's parsed value with its kept quotes, or None when it is dropped."""
+    """The field's parsed value with its kept quotes, or None when it is dropped. The evidence
+    page is the one its `source_ref` names, never the model's `page`."""
     if f.value is None:
         return None
+    source = blocks or {}
     if vision:
-        quotes = tuple(dict.fromkeys((e.quote, e.page) for e in f.evidence))
-        confidence = min(f.confidence, VISION_CONFIDENCE_CAP)
-    else:
-        source = blocks or {}
+        # The quote can't be located on an image: it must name an offered page and contain the
+        # value (as `checks.read_vision`, #604).
         quotes = tuple(
             dict.fromkeys(
-                (e.quote, e.page)
+                (e.quote, ref_page(e.source_ref))
+                for e in f.evidence
+                if e.source_ref in source and quote_found(f.value, e.quote)
+            )
+        )
+        confidence = min(f.confidence, VISION_CONFIDENCE_CAP)
+    else:
+        quotes = tuple(
+            dict.fromkeys(
+                (e.quote, ref_page(e.source_ref))
                 for e in f.evidence
                 if e.source_ref in source and quote_found(e.quote, source[e.source_ref])
             )
@@ -164,9 +182,9 @@ def _check(
 
 
 def _is_self(group: _Group, company_names: Sequence[str]) -> bool:
-    role = group.fields.get("role")
-    if role is not None and role.value == SELF_ROLE:
-        return True
+    """The customer's own company: its name matches one of the workspace's names (dedupe's
+    normalisation). An `exporter` role alone is not enough: a supplier's or an injected tax id must
+    never land on the customer's own record."""
     name = group.fields["legal_name"].value
     return any(name_similarity(name, own) >= NAME_THRESHOLD for own in company_names if own)
 
@@ -181,7 +199,13 @@ def _party(group: _Group) -> RawProposal:
     confidence: dict[str, float] = {}
     for name, kept in group.fields.items():
         key = _PARTY_KEYS[name]
-        values[key] = ROLE_TO_PARTY_ROLE[kept.value] if name == "role" else kept.value
+        if name == "role":
+            role = ROLE_TO_PARTY_ROLE.get(kept.value)
+            if role is None:  # an `exporter` that is not the customer's company: no role
+                continue
+            values[key] = role
+        else:
+            values[key] = kept.value
         evidence.extend(_evidence(key, kept))
         confidence[key] = kept.confidence
     return RawProposal(
@@ -234,8 +258,9 @@ def assemble(
     company_names: Sequence[str],
     home_country: str,
 ) -> tuple[list[RawProposal], FileFacts]:
-    """Raw proposals and the document's own facts from a reading. `blocks`: the page text the
-    model saw, keyed by its `source_ref` (text path); unused on the vision path."""
+    """Raw proposals and the document's own facts from a reading. `blocks`: the offered page
+    blocks keyed by their `source_ref`; on the text path their text (quotes are found in it), on
+    the vision path only the keys count (a quote must name an offered page)."""
     allowed = set(read_paths())
     parties: dict[int, _Group] = {}
     products: dict[int, _Group] = {}

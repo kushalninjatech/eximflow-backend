@@ -184,15 +184,12 @@ def build_document_handler(deps: HandlerDeps) -> FileHandler:
                 cost_usd=result.cost_usd,
             )
         vision = reader is vision_reader
-        blocks = (
-            None
-            if vision
-            else {
-                item.ref: item.text
-                for item in data.items
-                if isinstance(item, UntrustedText) and item.ref is not None
-            }
-        )
+        # Vision: only the offered refs count (a quote must name one of them).
+        blocks = {
+            item.ref: item.text if isinstance(item, UntrustedText) else ""
+            for item in data.items
+            if item.ref is not None
+        }
         proposals, facts = assemble(
             result.output,
             blocks=blocks,
