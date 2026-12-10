@@ -19,9 +19,11 @@ from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.licence import (
     LicenceCreate,
+    LicenceDeclarationLink,
     LicenceLinkCreate,
     LicenceLinkRead,
     LicenceRead,
+    LicenceTransition,
     LicenceUpdate,
     ReliefStatus,
 )
@@ -33,6 +35,7 @@ READ = [Depends(require_any(Permission.TRADE_READ, Permission.FINANCE_READ))]
 WRITE = [Depends(require(Permission.FINANCE_WRITE))]
 # The plan's row for `/licences` maps the list, the record and the link dialog together.
 SCREENS = screens("LIC-01", "LIC-02", "LIC-03")
+CLOSING_SCREENS = screens("LIC-02", "LIC-03")
 ITEM = "/{licence_id}"
 
 Limit = Annotated[int | None, Query(ge=1, le=200)]
@@ -190,7 +193,7 @@ async def create_licence_link(
     f"{ITEM}/links/{{link_id}}",
     response_model=LicenceRead,
     dependencies=WRITE,
-    summary="Remove a manually linked line from a licence",
+    summary="Remove a manually or declaration-linked line from a licence",
     # Not in the API plan's `/licences` row yet: no x-screens until the plan maps it.
 )
 async def delete_licence_link(
@@ -204,5 +207,52 @@ async def delete_licence_link(
     result = await service.remove_link(
         licence_id, link_id, expected_version=parse_if_match(if_match)
     )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    f"{ITEM}/links/from-declaration",
+    response_model=LicenceRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    summary="Link lines of a filed customs declaration to a licence",
+    openapi_extra=CLOSING_SCREENS,
+)
+async def link_licence_declaration(
+    licence_id: uuid.UUID,
+    body: LicenceDeclarationLink,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> LicenceRead:
+    """Each line becomes a `declaration` link with the line's own value: an export declaration's
+    lines discharge the obligation, an import declaration's debit `item_id`. Another currency is
+    422 `link_currency_mismatch` (never converted); a declaration not yet filed is 422
+    `declaration_not_final`."""
+    result = await service.link_declaration(
+        licence_id, body, expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    f"{ITEM}/transitions",
+    response_model=LicenceRead,
+    dependencies=WRITE,
+    summary="Record the closing application, then the authority's closing",
+    openapi_extra=CLOSING_SCREENS,
+)
+async def transition_licence(
+    licence_id: uuid.UUID,
+    body: LicenceTransition,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> LicenceRead:
+    """`closure_applied` from an open licence, `closed` only after it; the reference is the
+    authority's. Anything else is 409 `invalid_transition`. Nothing is filed with the authority."""
+    result = await service.transition(licence_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
