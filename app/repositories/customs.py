@@ -12,7 +12,7 @@ from datetime import date
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.customs_constants import CheckResult, DeclarationStatus, FindingDecision
+from app.core.customs_constants import CheckResult, CustomsDeclarationStatus, FindingDecision
 from app.models.customs import (
     CustomsChecklist,
     CustomsChecklistFinding,
@@ -168,7 +168,7 @@ class CustomsDeclarationRepository(BaseRepository[CustomsDeclaration]):
             CustomsDeclaration.type_code == type_code,
             CustomsDeclaration.number == number,
             CustomsDeclaration.declaration_date == declaration_date,
-            CustomsDeclaration.status != DeclarationStatus.CANCELLED.value,
+            CustomsDeclaration.status != CustomsDeclarationStatus.CANCELLED.value,
         )
         if exclude is not None:
             stmt = stmt.where(CustomsDeclaration.id != exclude)

@@ -379,7 +379,7 @@ class PipelineFx(BaseModel):
     rate_id: uuid.UUID | None
 
 
-class PipelineStage(BaseModel):
+class SalesPipelineStage(BaseModel):
     kind: PipelineKind
     status: str
     label: str
@@ -396,7 +396,7 @@ class PipelineGroup(BaseModel):
     count: int
     value_base: Decimal4 | None
     unconverted: list[str]
-    stages: list[PipelineStage]
+    stages: list[SalesPipelineStage]
 
 
 class Pipeline(BaseModel):

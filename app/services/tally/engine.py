@@ -30,7 +30,7 @@ from app.core.tally_constants import (
     RateSource,
     SyncKind,
     SyncSource,
-    SyncStatus,
+    TallySyncStatus,
 )
 from app.core.tenancy import TenantContext
 from app.models.party import Party
@@ -73,7 +73,11 @@ LIVE_INVOICE = frozenset(
 )
 # Items not yet with a bridge: a cancelled record just drops them.
 UNSENT = frozenset(
-    {SyncStatus.PENDING.value, SyncStatus.FAILED.value, SyncStatus.NEEDS_ATTENTION.value}
+    {
+        TallySyncStatus.PENDING.value,
+        TallySyncStatus.FAILED.value,
+        TallySyncStatus.NEEDS_ATTENTION.value,
+    }
 )
 
 
@@ -89,7 +93,7 @@ class ResolvedError(Exception):
     """The item is settled without the bridge: matched to an existing ledger, or nothing left to
     do because the record was cancelled before it reached Tally."""
 
-    def __init__(self, status: SyncStatus, code: str, message: str) -> None:
+    def __init__(self, status: TallySyncStatus, code: str, message: str) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
@@ -217,7 +221,7 @@ class TallySyncEngine:
                 "party_id": party_id,
                 "revision": revision,
                 "idempotency_key": key,
-                "status": SyncStatus.PENDING.value,
+                "status": TallySyncStatus.PENDING.value,
                 "attempts": 0,
                 "generation": 0,
                 "next_attempt_at": clock.now(),
@@ -244,13 +248,13 @@ class TallySyncEngine:
         """The record behind `original` was cancelled or undone: if its voucher reached (or may
         be reaching) Tally, cancel it there after it; if not, it is never sent."""
         if original.status in UNSENT:
-            original.status = SyncStatus.CANCELLED.value
+            original.status = TallySyncStatus.CANCELLED.value
             original.error_code = "cancelled_before_sent"
             original.error_message = copy.TALLY_SYNC_ERRORS["cancelled_before_sent"]
             original.updated_by = self._ctx.actor_id
             await self._r.items.flush()
             return
-        if original.status in (SyncStatus.SUCCEEDED.value, SyncStatus.LEASED.value):
+        if original.status in (TallySyncStatus.SUCCEEDED.value, TallySyncStatus.LEASED.value):
             await self._ensure(
                 kind=SyncKind.CANCEL_VOUCHER,
                 source_type=original.source_type,
@@ -453,7 +457,7 @@ class TallySyncEngine:
         link = await self._r.party_ledgers.for_party(party.id)
         if link is not None and not link.created_by_sync:
             raise ResolvedError(
-                SyncStatus.SUCCEEDED,
+                TallySyncStatus.SUCCEEDED,
                 "matched_existing_ledger",
                 copy.TALLY_SYNC_ERRORS["matched_existing_ledger"].format(name=link.ledger_name),
             )
@@ -474,7 +478,7 @@ class TallySyncEngine:
                     synced_version=party.version,
                 )
                 raise ResolvedError(
-                    SyncStatus.SUCCEEDED,
+                    TallySyncStatus.SUCCEEDED,
                     "matched_existing_ledger",
                     copy.TALLY_SYNC_ERRORS["matched_existing_ledger"].format(name=name),
                 )
@@ -487,7 +491,7 @@ class TallySyncEngine:
         )
         if action is LedgerAction.ALTER and await self._ledger_unchanged(party.id, body):
             raise ResolvedError(
-                SyncStatus.SUCCEEDED,
+                TallySyncStatus.SUCCEEDED,
                 "ledger_unchanged",
                 copy.TALLY_SYNC_ERRORS["ledger_unchanged"],
             )
@@ -497,7 +501,7 @@ class TallySyncEngine:
         """A change to the customer that Tally's ledger doesn't show (terms, notes...) sends
         nothing: the last ledger Tally accepted already says the same."""
         for previous in reversed(await self._r.items.for_source(PARTY, party_id)):
-            if previous.status != SyncStatus.SUCCEEDED.value:
+            if previous.status != TallySyncStatus.SUCCEEDED.value:
                 continue
             sent = (_sent_item(previous) or {}).get("ledger")
             if not isinstance(sent, dict):
@@ -522,7 +526,7 @@ class TallySyncEngine:
             ledger = await self.reconcile_party(party_id, needed=True)
             if ledger is None:
                 raise BuildProblemError("source_missing")
-        if ledger.id in batch or ledger.status == SyncStatus.SUCCEEDED.value:
+        if ledger.id in batch or ledger.status == TallySyncStatus.SUCCEEDED.value:
             sent = _sent_item(ledger) or {}
             body = sent.get("ledger")
             if isinstance(body, dict) and isinstance(body.get("name"), str):
@@ -532,10 +536,10 @@ class TallySyncEngine:
 
     def _wait_or_fail(self, dependency: TallySyncItem) -> None:
         if dependency.status in (
-            SyncStatus.FAILED.value,
-            SyncStatus.NEEDS_ATTENTION.value,
-            SyncStatus.CANCELLED.value,
-            SyncStatus.SUPERSEDED.value,
+            TallySyncStatus.FAILED.value,
+            TallySyncStatus.NEEDS_ATTENTION.value,
+            TallySyncStatus.CANCELLED.value,
+            TallySyncStatus.SUPERSEDED.value,
         ):
             raise BuildProblemError(
                 "dependency_failed",
@@ -612,7 +616,7 @@ class TallySyncEngine:
             raise BuildProblemError("source_missing")
         if invoice.status == InvoiceStatus.CANCELLED.value:
             raise ResolvedError(
-                SyncStatus.CANCELLED,
+                TallySyncStatus.CANCELLED,
                 "cancelled_before_sent",
                 copy.TALLY_SYNC_ERRORS["cancelled_before_sent"],
             )
@@ -647,7 +651,7 @@ class TallySyncEngine:
             if sales is None:
                 raise BuildProblemError("source_missing")
             raise WaitForError(sales)
-        if sales.status != SyncStatus.SUCCEEDED.value and sales.id not in batch:
+        if sales.status != TallySyncStatus.SUCCEEDED.value and sales.id not in batch:
             self._wait_or_fail(sales)
             raise WaitForError(sales)
         basis = _basis(sales)
@@ -683,7 +687,7 @@ class TallySyncEngine:
             raise BuildProblemError("source_missing")
         if note.status == InvoiceNoteStatus.CANCELLED.value:
             raise ResolvedError(
-                SyncStatus.CANCELLED,
+                TallySyncStatus.CANCELLED,
                 "cancelled_before_sent",
                 copy.TALLY_SYNC_ERRORS["cancelled_before_sent"],
             )
@@ -728,7 +732,7 @@ class TallySyncEngine:
             raise BuildProblemError("source_missing")
         if allocation.reversed_at is not None:
             raise ResolvedError(
-                SyncStatus.CANCELLED,
+                TallySyncStatus.CANCELLED,
                 "cancelled_before_sent",
                 copy.TALLY_SYNC_ERRORS["cancelled_before_sent"],
             )
@@ -809,22 +813,22 @@ class TallySyncEngine:
     async def _build_cancel(self, item: TallySyncItem) -> CancelItem:
         original = await self._r.items.get_one(item.depends_on_id) if item.depends_on_id else None
         if original is None or original.status in (
-            SyncStatus.PENDING.value,
-            SyncStatus.FAILED.value,
-            SyncStatus.NEEDS_ATTENTION.value,
-            SyncStatus.CANCELLED.value,
-            SyncStatus.SUPERSEDED.value,
+            TallySyncStatus.PENDING.value,
+            TallySyncStatus.FAILED.value,
+            TallySyncStatus.NEEDS_ATTENTION.value,
+            TallySyncStatus.CANCELLED.value,
+            TallySyncStatus.SUPERSEDED.value,
         ):
             if original is not None and original.status in UNSENT:
-                original.status = SyncStatus.CANCELLED.value
+                original.status = TallySyncStatus.CANCELLED.value
                 original.error_code = "cancelled_before_sent"
                 original.error_message = copy.TALLY_SYNC_ERRORS["cancelled_before_sent"]
             raise ResolvedError(
-                SyncStatus.CANCELLED,
+                TallySyncStatus.CANCELLED,
                 "nothing_to_cancel",
                 copy.TALLY_SYNC_ERRORS["nothing_to_cancel"],
             )
-        if original.status == SyncStatus.LEASED.value:
+        if original.status == TallySyncStatus.LEASED.value:
             raise WaitForError(original)
         assert original.voucher_type is not None
         assert original.voucher_number is not None
@@ -875,7 +879,7 @@ class TallySyncEngine:
         item.updated_by = self._ctx.actor_id
         if step.next_attempt_at is not None:
             item.next_attempt_at = step.next_attempt_at
-        if step.status is not SyncStatus.SUCCEEDED:
+        if step.status is not TallySyncStatus.SUCCEEDED:
             await self._r.items.flush()
             return
         item.succeeded_at = now
@@ -940,7 +944,7 @@ class TallySyncEngine:
             _warn_already_sent(existing)
             return existing
         if existing.status in UNSENT:
-            existing.status = SyncStatus.CANCELLED.value
+            existing.status = TallySyncStatus.CANCELLED.value
             existing.error_code = IMPORTED_OPENING_BALANCE
             existing.error_message = copy.TALLY_SYNC_ERRORS[IMPORTED_OPENING_BALANCE]
             existing.updated_by = self._ctx.actor_id
@@ -955,12 +959,12 @@ class TallySyncEngine:
         if _maybe_in_tally(item):
             _warn_already_sent(item)
             return ResolvedError(
-                SyncStatus.NEEDS_ATTENTION,
+                TallySyncStatus.NEEDS_ATTENTION,
                 IN_DOUBT,
                 copy.TALLY_SYNC_ERRORS[IN_DOUBT].format(what=what(kind, item.source_ref)),
             )
         return ResolvedError(
-            SyncStatus.CANCELLED,
+            TallySyncStatus.CANCELLED,
             IMPORTED_OPENING_BALANCE,
             copy.TALLY_SYNC_ERRORS[IMPORTED_OPENING_BALANCE],
         )
@@ -971,11 +975,15 @@ def _maybe_in_tally(item: TallySyncItem) -> bool:
     sent it but never got an answer (`in_doubt`), or a lease ran out without a report (failed
     `lease_expired`, or back in the queue with attempts and no reason). Dropping such an item
     would hide a possible second voucher from the accountant."""
-    if item.status in (SyncStatus.SUCCEEDED.value, SyncStatus.LEASED.value):
+    if item.status in (TallySyncStatus.SUCCEEDED.value, TallySyncStatus.LEASED.value):
         return True
     if item.error_code in MAYBE_SENT_CODES:
         return True
-    return item.status == SyncStatus.PENDING.value and item.attempts > 0 and item.error_code is None
+    return (
+        item.status == TallySyncStatus.PENDING.value
+        and item.attempts > 0
+        and item.error_code is None
+    )
 
 
 def _warn_already_sent(item: TallySyncItem) -> None:

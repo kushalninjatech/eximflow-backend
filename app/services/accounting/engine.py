@@ -45,6 +45,7 @@ from app.core.accounting_constants import (
     MAX_ATTEMPTS,
     RATE_MAX_AGE_DAYS,
     AccountingProviderKey,
+    AccountingSyncStatus,
     AccountKey,
     ConnectionStatus,
     ItemKey,
@@ -52,7 +53,6 @@ from app.core.accounting_constants import (
     SyncAction,
     SyncErrorCode,
     SyncRecordType,
-    SyncStatus,
 )
 from app.core.constants import AuditAction
 from app.core.delivery import backoff_delay
@@ -115,9 +115,9 @@ def maybe_in_books(item: AccountingSyncItem) -> bool:
     """Whether the provider may hold `item`'s document. Done or in flight: yes. Never attempted,
     or refused outright on its only attempt: no. Any other attempt may have created it before its
     answer was lost (a timeout after the write), so it counts as there (ADR 0395 §4)."""
-    if item.status in (SyncStatus.DONE.value, SyncStatus.SENDING.value):
+    if item.status in (AccountingSyncStatus.DONE.value, AccountingSyncStatus.SENDING.value):
         return True
-    if item.status == SyncStatus.CANCELLED.value or item.attempts == 0:
+    if item.status == AccountingSyncStatus.CANCELLED.value or item.attempts == 0:
         return False
     return not (item.attempts == 1 and item.error_code in _REFUSED)
 
@@ -181,7 +181,7 @@ class AccountingSyncEngine:
                 "idempotency_key": b.idempotency_key(
                     conn.provider, record_type, record_id, action, max(version, 1)
                 ),
-                "status": SyncStatus.PENDING.value,
+                "status": AccountingSyncStatus.PENDING.value,
                 "attempts": 0,
                 "next_attempt_at": clock.now(),
                 "created_by": self._ctx.actor_id,
@@ -237,7 +237,7 @@ class AccountingSyncEngine:
             if not needed:
                 return None
             return await self._ensure(conn, CONTACT, party_id, CREATE, row.party.version)
-        open_items = [i for i in items if i.status != SyncStatus.DONE.value]
+        open_items = [i for i in items if i.status != AccountingSyncStatus.DONE.value]
         if open_items:
             return open_items[-1]
         synced = max(i.record_version for i in items)
@@ -276,7 +276,7 @@ class AccountingSyncEngine:
         """Notes and receipts follow their invoice: only an invoice EximFlow pushes (not an
         import, not one from before the connection) has a document to adjust."""
         create = await self._create_of(conn, INVOICE, invoice_id)
-        return create is not None and create.status != SyncStatus.CANCELLED.value
+        return create is not None and create.status != AccountingSyncStatus.CANCELLED.value
 
     async def reconcile_note(self, note_id: uuid.UUID) -> AccountingSyncItem | None:
         conn = await self.connection()
@@ -336,7 +336,7 @@ class AccountingSyncEngine:
         if create is None:
             return None
         if not maybe_in_books(create):
-            if create.status != SyncStatus.CANCELLED.value:
+            if create.status != AccountingSyncStatus.CANCELLED.value:
                 what = b.describe(record_type, await self._record_ref(record_type, record_id))
                 self._cancel(create, "cancelled_before_sent", what)
                 await self._r.items.flush()
@@ -345,7 +345,7 @@ class AccountingSyncEngine:
 
     def _cancel(self, item: AccountingSyncItem, message: str, what: str) -> None:
         """Never sent: kept as the log with why (Tally's `cancelled_before_sent`)."""
-        item.status = SyncStatus.CANCELLED.value
+        item.status = AccountingSyncStatus.CANCELLED.value
         item.error_code = SyncErrorCode.CANCELLED_BEFORE_SENT.value
         item.error_message = copy.ACCOUNTING_SYNC_ERRORS[message].format(
             what=what, provider=b.provider_label(item.provider)
@@ -423,7 +423,9 @@ class AccountingSyncEngine:
         """The provider's id of a record this item builds on (its latest done item); waits for
         it when it isn't in the books yet."""
         items = await self._r.items.for_record(item.provider, record_type, record_id)
-        done = [i for i in items if i.status == SyncStatus.DONE.value and i.action != VOID]
+        done = [
+            i for i in items if i.status == AccountingSyncStatus.DONE.value and i.action != VOID
+        ]
         created = next((i for i in done if i.action == CREATE and i.external_id), None)
         if created is not None and created.external_id is not None:
             return ExternalRef(b.external_kind(record_type), created.external_id)
@@ -632,12 +634,12 @@ class AccountingSyncEngine:
         create = creates[0] if creates else None
         if create is None or not maybe_in_books(create):
             raise NothingToDoError(str(item.id))
-        if create.status == SyncStatus.DONE.value and create.external_id is not None:
+        if create.status == AccountingSyncStatus.DONE.value and create.external_id is not None:
             target = ExternalRef(b.external_kind(item.record_type), create.external_id)
             return b.void(target, await self._void_reason(item), key=item.idempotency_key)
         number = await self._record_ref(item.record_type, item.record_id)
         what = b.describe(item.record_type, number)
-        if create.status in (SyncStatus.FAILED.value, SyncStatus.DONE.value):
+        if create.status in (AccountingSyncStatus.FAILED.value, AccountingSyncStatus.DONE.value):
             # The provider may hold it, but we never got its id: a person checks the books.
             raise BuildProblemError(
                 SyncErrorCode.OUTCOME_UNKNOWN,
@@ -657,11 +659,11 @@ class AccountingSyncEngine:
         try:
             return await self.build(item)
         except BuildProblemError as problem:
-            item.status = SyncStatus.WAITING.value
+            item.status = AccountingSyncStatus.WAITING.value
             item.error_code = problem.code.value
             item.error_message = problem.message
         except WaitingForError as waiting:
-            item.status = SyncStatus.PENDING.value
+            item.status = AccountingSyncStatus.PENDING.value
             item.next_attempt_at = now + DEPENDENCY_RETRY
             item.error_code = SyncErrorCode.WAITING_FOR.value
             item.error_message = copy.ACCOUNTING_SYNC_ERRORS["waiting_for"].format(
@@ -678,7 +680,7 @@ class AccountingSyncEngine:
 
     async def mark_sending(self, item: AccountingSyncItem) -> None:
         """The dispatcher hands the item to the provider (one attempt)."""
-        item.status = SyncStatus.SENDING.value
+        item.status = AccountingSyncStatus.SENDING.value
         item.attempts += 1
         item.updated_by = self._ctx.actor_id
         await self._r.items.flush()
@@ -693,7 +695,7 @@ class AccountingSyncEngine:
         item.updated_by = self._ctx.actor_id
         error = outcome.error
         if error is None:
-            item.status = SyncStatus.DONE.value
+            item.status = AccountingSyncStatus.DONE.value
             item.done_at = now
             item.error_code = None
             item.error_message = None
@@ -702,7 +704,7 @@ class AccountingSyncEngine:
             await self._r.items.flush()
             return
         if isinstance(error, AccountingAuthError):
-            item.status = SyncStatus.WAITING.value
+            item.status = AccountingSyncStatus.WAITING.value
             item.error_code = SyncErrorCode.NEEDS_RECONNECT.value
             item.error_message = copy.ACCOUNTING_SYNC_ERRORS["needs_reconnect"].format(
                 provider=provider
@@ -727,20 +729,20 @@ class AccountingSyncEngine:
                     event="accounting.needs_reconnect",
                 )
         elif isinstance(error, AccountingValidationError):
-            item.status = SyncStatus.FAILED.value
+            item.status = AccountingSyncStatus.FAILED.value
             item.error_code = SyncErrorCode.PROVIDER_REJECTED.value
             detail = " ".join(str(error).split())[:300] or "no reason given"
             item.error_message = copy.ACCOUNTING_SYNC_ERRORS["provider_rejected"].format(
                 provider=provider, detail=detail
             )[:500]
         elif item.attempts >= MAX_ATTEMPTS:
-            item.status = SyncStatus.FAILED.value
+            item.status = AccountingSyncStatus.FAILED.value
             item.error_code = SyncErrorCode.PROVIDER_UNREACHABLE.value
             item.error_message = copy.ACCOUNTING_SYNC_ERRORS["provider_unreachable"].format(
                 provider=provider, attempts=item.attempts
             )
         else:
-            item.status = SyncStatus.PENDING.value
+            item.status = AccountingSyncStatus.PENDING.value
             item.error_code = SyncErrorCode.PROVIDER_UNREACHABLE.value
             item.error_message = None
             item.next_attempt_at = now + backoff_delay(

@@ -90,7 +90,7 @@ async def test_sales_invoice_reaches_tally_and_is_reported(
     assert api.registers == [
         {
             "machine_name": "SYNTHETIC-PC",
-            "bridge_version": "0.1.0",
+            "bridge_version": "0.2.0",
             "tally_version": "TallyPrime 7.2 (synthetic)",
             "companies": [COMPANY],
         }
