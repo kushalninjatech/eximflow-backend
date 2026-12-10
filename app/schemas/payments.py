@@ -461,6 +461,8 @@ class ForwardUtilisationRead(BaseModel):
     amount: Decimal4
     # The spot rate recorded for the utilisation (quote per 1 unit of the receipt's currency).
     rate: Annotated[Decimal, PlainSerializer(_rate6, return_type=str, when_used="json")]
+    # The contract's quote currency (ISO 4217); `gain_loss` is in it.
+    quote: str
     # In the contract's quote currency; positive is a gain.
     gain_loss: Decimal4
 

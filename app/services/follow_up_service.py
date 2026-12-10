@@ -449,6 +449,7 @@ class FollowUpService:
                     "incoterm": shipment.incoterm,
                     "payment_method": shipment.payment_method,
                     "lc_present": True if shipment.lc_id else None,
+                    "on_date": shipment.etd.date() if shipment.etd else None,
                     "hs_codes": sorted({line.hs_code for line in lines if line.hs_code}),
                     "product_categories": sorted(categories),
                     "packing_materials": [shipment.packing_material]

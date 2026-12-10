@@ -372,6 +372,10 @@ class ViewPage(StrEnum):
     # --- #299 sales report page
     REPORT_SALES = "report:sales"
     # --- end #299
+    # --- #313 margin and freight reports
+    REPORT_MARGIN = "report:margin"
+    REPORT_FREIGHT = "report:freight"
+    # --- end #313
 
 
 class ViewLayout(StrEnum):

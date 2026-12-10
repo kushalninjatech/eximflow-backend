@@ -54,6 +54,7 @@ from app.models.buying import (
     VendorBillLine,
 )
 from app.models.entity import Location
+from app.models.master_list import MasterListEntry
 from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderLine
 from app.models.party import Party
 from app.models.product import Product
@@ -63,6 +64,7 @@ from app.models.shipment import Container, Shipment, ShipmentLine
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.master_list import custom_unit_entries
 from app.repositories.orders import PurchaseOrderLineRepository
 from app.repositories.reliability import TimerRepository
 
@@ -839,6 +841,9 @@ class BuyingLookupRepository:
 
     async def reference_units(self) -> list[Unit]:
         return list((await self.db.execute(select(Unit))).scalars())
+
+    async def custom_units(self) -> builtins.list[MasterListEntry]:
+        return await custom_unit_entries(self.db)
 
     async def party_names(self, ids: Sequence[uuid.UUID | None]) -> dict[uuid.UUID, str]:
         wanted = {i for i in ids if i is not None}

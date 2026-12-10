@@ -9,3 +9,6 @@ from app.services.alerts.sources import (  # noqa: F401
     sales_docs,
 )
 from app.services.alerts.sources import money as _money  # noqa: F401
+
+# --- #661 money at risk: incentives not claimed, scrips expiring
+from app.services.alerts.sources import money_at_risk as _money_at_risk  # noqa: F401
