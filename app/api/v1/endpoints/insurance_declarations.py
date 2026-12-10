@@ -15,10 +15,10 @@ from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.insurance_declaration import (
-    DeclarationStatus,
     InsuranceDeclarationCreate,
     InsuranceDeclarationPage,
     InsuranceDeclarationRead,
+    InsuranceDeclarationStatus,
     InsuranceDeclarationTransition,
     InsuranceDeclarationUpdate,
 )
@@ -50,7 +50,7 @@ async def list_insurance_declarations(
     ] = None,
     policy_id: uuid.UUID | None = None,
     shipment_id: uuid.UUID | None = None,
-    declaration_status: Annotated[DeclarationStatus | None, Query(alias="status")] = None,
+    declaration_status: Annotated[InsuranceDeclarationStatus | None, Query(alias="status")] = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> InsuranceDeclarationPage:

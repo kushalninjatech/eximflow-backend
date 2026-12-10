@@ -25,7 +25,7 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, TradeDirection
-from app.core.customs_constants import LIVE_DECLARATION_STATUSES, DeclarationStatus
+from app.core.customs_constants import LIVE_DECLARATION_STATUSES, CustomsDeclarationStatus
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -401,7 +401,7 @@ class LicenceService:
             raise _unprocessable("declaration_not_found")
         document = declaration.number or str(declaration.id)
         if (
-            DeclarationStatus(declaration.status) not in LIVE_DECLARATION_STATUSES
+            CustomsDeclarationStatus(declaration.status) not in LIVE_DECLARATION_STATUSES
             or declaration.number is None
             or declaration.declaration_date is None
         ):

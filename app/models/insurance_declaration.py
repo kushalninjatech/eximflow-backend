@@ -28,7 +28,7 @@ from app.db.base import (
 from app.db.entities import EntityScopedMixin
 
 
-class DeclarationStatus(StrEnum):
+class InsuranceDeclarationStatus(StrEnum):
     DRAFT = "draft"
     DECLARED = "declared"
     CERTIFIED = "certified"
@@ -36,18 +36,25 @@ class DeclarationStatus(StrEnum):
 
 
 # From -> the statuses it may move to. A certified declaration is final; a cancelled one too.
-DECLARATION_TRANSITIONS: Final[dict[DeclarationStatus, frozenset[DeclarationStatus]]] = {
-    DeclarationStatus.DRAFT: frozenset({DeclarationStatus.DECLARED, DeclarationStatus.CANCELLED}),
-    DeclarationStatus.DECLARED: frozenset(
-        {DeclarationStatus.CERTIFIED, DeclarationStatus.CANCELLED}
+DECLARATION_TRANSITIONS: Final[
+    dict[InsuranceDeclarationStatus, frozenset[InsuranceDeclarationStatus]]
+] = {
+    InsuranceDeclarationStatus.DRAFT: frozenset(
+        {InsuranceDeclarationStatus.DECLARED, InsuranceDeclarationStatus.CANCELLED}
     ),
-    DeclarationStatus.CERTIFIED: frozenset(),
-    DeclarationStatus.CANCELLED: frozenset(),
+    InsuranceDeclarationStatus.DECLARED: frozenset(
+        {InsuranceDeclarationStatus.CERTIFIED, InsuranceDeclarationStatus.CANCELLED}
+    ),
+    InsuranceDeclarationStatus.CERTIFIED: frozenset(),
+    InsuranceDeclarationStatus.CANCELLED: frozenset(),
 }
 
 
 # What a policy's usage counts: declared to the insurer, with or without its certificate.
-COUNTED_STATUSES: Final = (DeclarationStatus.DECLARED.value, DeclarationStatus.CERTIFIED.value)
+COUNTED_STATUSES: Final = (
+    InsuranceDeclarationStatus.DECLARED.value,
+    InsuranceDeclarationStatus.CERTIFIED.value,
+)
 
 
 class InsuranceDeclaration(
@@ -62,7 +69,7 @@ class InsuranceDeclaration(
 ):
     __tablename__ = "insurance_declarations"
     __table_args__ = (
-        enum_check("status", DeclarationStatus),
+        enum_check("status", InsuranceDeclarationStatus),
         enum_check("incoterm", IncotermCode),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
         CheckConstraint("invoice_currency ~ '^[A-Z]{3}$'", name="invoice_currency_format"),
@@ -120,7 +127,7 @@ class InsuranceDeclaration(
     currency: Mapped[str] = mapped_column(String(3))
     uplift_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     rate_pct: Mapped[Decimal] = mapped_column(Numeric(9, 6))
-    status: Mapped[str] = mapped_column(String(10), default=DeclarationStatus.DRAFT.value)
+    status: Mapped[str] = mapped_column(String(10), default=InsuranceDeclarationStatus.DRAFT.value)
     certificate_no: Mapped[str | None] = mapped_column(String(60), default=None)
     declared_at: Mapped[datetime | None] = mapped_column(default=None)
     declared_by: Mapped[uuid.UUID | None] = mapped_column(default=None)

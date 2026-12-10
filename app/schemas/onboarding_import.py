@@ -90,7 +90,7 @@ class OnboardingFileRead(BaseModel):
     read_at: datetime | None
 
 
-class EvidenceRead(BaseModel):
+class OnboardingImportEvidenceRead(BaseModel):
     file_id: uuid.UUID | None
     filename: str | None
     page: int | None
@@ -122,7 +122,7 @@ class OnboardingProposalRead(BaseModel):
     confidence: float | None
     field_confidence: dict[str, float]
     # Bank quotes masked without `bank:reveal`.
-    evidence: list[EvidenceRead]
+    evidence: list[OnboardingImportEvidenceRead]
     occurrences: int
     errors: list[FieldIssue]
     warnings: list[FieldIssue]

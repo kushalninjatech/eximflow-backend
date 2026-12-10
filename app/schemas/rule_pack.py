@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -122,6 +122,9 @@ class RequiredDocumentsPreview(BaseModel):
     source: Literal["tenant", "starter"]
     packs: list[PackUsed]
     documents: list[RequiredDocument]
+    # The day the rules were in force on: the request's date, else today in the workspace's
+    # time zone.
+    on_date: date | None = None
 
 
 # ---------------------------------------------------------------- suggestions
