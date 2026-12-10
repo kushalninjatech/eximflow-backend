@@ -9817,7 +9817,6 @@ EVENT_LINES["product.bom_retired"] = "Bill of materials removed"
 # --- end #644
 
 
-
 # --- #252 insurance declarations (ADR 0354 "Declarations")
 INSURANCE_DECLARATIONS: Final[dict[str, str]] = {
     "not_found": "We couldn't find that insurance declaration.",
