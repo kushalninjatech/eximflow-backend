@@ -1,6 +1,6 @@
 [project]
 name = "eximflow-tally-bridge"
-version = "0.1.0"
+version = "0.2.0"
 description = "EximFlow Tally bridge: a small Windows service that pulls sync jobs from EximFlow over HTTPS and talks XML to Tally Prime on the same machine"
 readme = "README.md"
 requires-python = ">=3.12"
