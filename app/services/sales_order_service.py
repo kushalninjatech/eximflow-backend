@@ -1144,6 +1144,7 @@ class SalesOrderService(OrderBase):
                 hs_codes=list(facts.hs_codes),
                 product_categories=[c.value for c in facts.product_categories],
                 product_flags=[f.value for f in facts.product_flags],
+                on_date=preview.on_date,
             ),
             documents=out,
         )
@@ -1196,6 +1197,7 @@ class SalesOrderService(OrderBase):
             hs_codes=hs,
             product_categories=categories,
             product_flags=sorted(flags),
+            on_date=so.latest_ship_date,
         )
 
     # ------------------------------------------------------------ helpers

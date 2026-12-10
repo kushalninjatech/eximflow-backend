@@ -10,6 +10,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -547,6 +548,12 @@ def test_every_entity_scoped_source_table_carries_the_entity_predicate(key: Repo
     assert _entity_predicates(SOURCES[key](_ctx(None))) == set(), key
 
 
+# The report's own statements select FROM the source subquery `... ) AS r`. Other statements of the
+# request (the cost and margin services of the margin and freight reports, #313) have aliases that
+# merely start with "r" (`AS ref`); they are entity-scoped by their own filters and RLS.
+_FROM_REPORT = re.compile(r"\) AS r(?![A-Za-z0-9_])")
+
+
 async def test_the_sql_a_restricted_member_runs_filters_every_scoped_table(
     client: httpx.AsyncClient, ws: Workspace, api_engine: AsyncEngine
 ) -> None:
@@ -555,13 +562,13 @@ async def test_the_sql_a_restricted_member_runs_filters_every_scoped_table(
         names = sorted(set(_scoped_froms(SOURCES[key](_ctx(frozenset({uuid.uuid4()})))).values()))
         with counting(api_engine) as statements:
             await ok(await client.get(f"{REPORTS}/{key.value}", headers=s.member_a))
-        report_sql = [st for st in statements if " AS r" in st or "AS r\n" in st]
+        report_sql = [st for st in statements if _FROM_REPORT.search(st)]
         assert report_sql, key
         for st in report_sql:
             for name in names:
                 assert f"{name}.entity_id IN" in st, (key, name)
         with counting(api_engine) as statements:
             await ok(await client.get(f"{REPORTS}/{key.value}", headers=s.owner))
-        owner_sql = [st for st in statements if " AS r" in st or "AS r\n" in st]
+        owner_sql = [st for st in statements if _FROM_REPORT.search(st)]
         assert owner_sql, key
         assert not any(".entity_id IN" in st for st in owner_sql), key

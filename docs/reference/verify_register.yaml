@@ -4384,6 +4384,31 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  # --- #654 Tally purchase vouchers (ADR 0732)
+  - id: IN-TALLY-GST-SPLIT
+    country: IN
+    topic: Input GST split on Tally purchase vouchers
+    assumed: A supplier bill's tax is CGST + SGST (half each, CGST rounded half up) when the supplier's GSTIN state (first two characters) equals the state of our GSTIN for the delivery location, otherwise IGST; a supplier outside India is IGST (import). Place of supply is not modelled.
+    used_in: Tally purchase vouchers built from approved supplier bills (app/services/tally/vouchers.py, gst_route).
+    why: Input tax posted to the wrong head (IGST against CGST + SGST) misstates the input credit the accountant claims.
+    source: "CGST Act 2017 s.9 and IGST Act 2017 ss.5, 7-8 and 10 (legislative.gov.in or cbic-gst.gov.in); not read during #654 (taxinformation.cbic.gov.in returned only a page shell and the cbic.gov.in act PDF returned HTTP 500 on 2026-12-11), so the rule is the V1 default of ADR 0732, unconfirmed."
+    expert: tax adviser
+    anchors:
+      - {path: app/services/tally/vouchers.py, text: "TODO(verify): IN-TALLY-GST-SPLIT"}
+  # --- end #654
+
+
+  - id: IN-TALLY-BRIDGE-GUID
+    country: global
+    topic: Tally GUID via NATIVEMETHOD in ledger and stock item collections
+    assumed: TallyPrime returns GUID for Ledger and StockItem collections when the TDL collection asks for NATIVEMETHOD GUID (#676). The Tally developer documentation page could not be read during the ticket, so this is unconfirmed.
+    used_in: The Windows Tally bridge master exports (connectors/tally-bridge) that let the server follow ledger renames (#675).
+    why: If Tally sends no GUID the bridge omits it and renames show up as new ledgers for review.
+    source: A Tally Prime test instance and the TDL reference on help.tallysolutions.com.
+    expert: engineer
+    anchors:
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/xml_build.py", text: "TODO(verify): TallyPrime returns GUID for"}
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
   # ------------------------------------------------------------------------- Courier tracking links (#300)
@@ -4552,6 +4577,32 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
+  - id: IN-GSTR1-JSON-KEYS
+    country: IN
+    topic: GSTR-1 JSON keys for Table 6A exports
+    assumed: "The GSTR-1 JSON downloaded from the GST portal holds `gstin`, `fp` (MMYYYY) and `exp[]` with `exp_typ` (or `ex_tp`) WPAY/WOPAY and `inv[]` of `inum`, `idt` (DD-MM-YYYY), `val`, `sbpcode`, `sbnum` (string or number), `sbdt`, `itms[]` of `txval`, `rt`, `iamt`, `csamt`; both `exp_typ` and `ex_tp` are read."
+    used_in: The IGST refund pre-check upload (IN_GSTR1, screen INC-04).
+    why: A wrong key reads every export as missing or refuses a real return, so mismatches that stop the IGST refund go unseen.
+    source: "GST portal user manual, GSTR-1 (https://tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm), read 2026-12-11: Table 6A fields (invoice no./date, port code, shipping bill no./date, invoice value, GST payment, taxable value and tax) and JSON upload through Prepare Offline; the JSON key names aren't published. Check against a real portal download."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_return:IN_GSTR1"}
+      - {path: app/packs/in_/gstr1.py, text: "the GSTR-1 JSON key names and which of"}
+      - {path: app/packs/in_/gstr1.py, text: "which key the portal emits; both are read"}
+  - id: IN-IGST-REFUND-ERRORS
+    country: IN
+    topic: IGST refund error codes for shipping bill date and port code mismatches
+    assumed: "SB001 is a shipping bill number mismatch between GSTR-1 Table 6A and customs, SB005 an invoice number mismatch (both read on the official page); no code is shown for a shipping bill date, port code, invoice date, IGST amount or without-payment mismatch."
+    used_in: The likely refund error shown beside each mismatch in the IGST refund pre-check (IN_GSTR1).
+    why: Naming the wrong error code points the exporter at the wrong fix.
+    source: "Chennai Customs, IGST Refund Response/Error Codes and Rectification procedure (https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: SB000-SB006; SB001 names only the SB number, SB003 the GSTIN, SB005 the invoice number. CBIC Circular 05/2018-Customs not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/gstr1.py, text: "the refund error a shipping bill date or port code mismatch causes"}
+  # --- end #864
+
+
   # --- ADR 0217 (member channel)
   - id: GLOBAL-WA-CLICK-TO-CHAT
     country: global
@@ -4574,6 +4625,18 @@ items:
     anchors:
       - {path: docs/adr/0217-*.md, text: "`TODO(verify)`: a fixture per OS × three locales"}
   # --- end ADR 0217
+  # --- #865 export proceeds countdown
+  - id: IN-CAUTION-LIST
+    country: IN
+    topic: RBI caution list for unrealised export proceeds
+    assumed: No official source states after how many days overdue an exporter is caution-listed, so the IN pack carries no threshold and the export proceeds countdown shows `overdue`, never `caution`.
+    used_in: Export proceeds countdown per shipping bill (RLS-01, risk band `caution`).
+    why: If RBI or the AD banks apply a number of days, bills past it would show only `overdue` instead of the caution-list risk.
+    source: "FEMA 23(R)/2026-RB as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-11: Reg 13 restricts further exports to full advance or an irrevocable LC when proceeds stay unrealised more than one year past the due date; its proviso keeps exporters already on the Caution List on 30-09-2026 under the 2015 orders; no caution-listing period. A.P. (DIR Series) Circular No. 03 of 09-10-2020 (https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978), read 2026-12-11: caution-listing by the Reserve Bank on the AD bank's recommendation; no period stated. A banker confirms how AD banks recommend caution-listing today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
+  # --- end #865
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

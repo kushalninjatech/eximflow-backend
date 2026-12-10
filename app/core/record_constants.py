@@ -183,3 +183,9 @@ EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.AUTONOMY_DIGES
 # --- #653 enquiry owner: a person is waiting on the new owner, like a task assignee.
 EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.ENQUIRY_ASSIGNED})
 # --- end #653
+
+# --- #890 member email attachments
+# What a `notification.email` outbox item is about: one report schedule run sent to one member
+# recipient (`subject_id` = `report_schedule_runs.id`, payload `user_id`), ADR 0076 amendment 2.
+REPORT_SCHEDULE_RUN_EMAIL_SUBJECT = "report_schedule_run"
+# --- end #890

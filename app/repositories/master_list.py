@@ -50,6 +50,19 @@ class MasterListRepository(BaseRepository[MasterListEntry]):
         )
 
 
+# --- #47 custom units convert
+
+
+async def custom_unit_entries(db: AsyncSession) -> builtins.list[MasterListEntry]:
+    """Every custom unit of the session's tenant, live and archived (RLS scopes the tenant)."""
+    stmt = (
+        select(MasterListEntry)
+        .where(MasterListEntry.kind == EntryKind.UNIT.value)
+        .order_by(MasterListEntry.code, MasterListEntry.archived_at.asc().nulls_first())
+    )
+    return builtins.list((await db.execute(stmt)).scalars())
+
+
 class StandardCodeRepository:
     """Read-only lookups in the global reference tables."""
 

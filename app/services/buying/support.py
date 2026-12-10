@@ -20,7 +20,7 @@ from app.repositories.reliability import TimerRepository
 from app.schemas.buying import LotRead, StockMovementRead
 from app.services.buying.quantities import QuantityError, convert_exact, expiry_state
 from app.services.numbering_service import NumberingService
-from app.services.product_units import UnitConverter, UnitFacts
+from app.services.product_units import UnitConverter, UnitFacts, with_custom_units
 
 LOT = SubjectType.LOT.value
 GOODS_RECEIPT = SubjectType.GOODS_RECEIPT.value
@@ -132,10 +132,13 @@ class BuyingBase:
         """A unit converter per product: its typed conversions and the reference SI factors."""
         if not products:
             return {}
-        reference = {
-            u.code: UnitFacts(u.code, u.kind, u.factor_to_base)
-            for u in await self._r.lookups.reference_units()
-        }
+        reference = with_custom_units(
+            {
+                u.code: UnitFacts(u.code, u.kind, u.factor_to_base)
+                for u in await self._r.lookups.reference_units()
+            },
+            await self._r.lookups.custom_units(),
+        )
         rows = await self._r.lookups.product_units(list(products))
         return {
             pid: UnitConverter(p.unit, {r.unit: r.factor for r in rows.get(pid, [])}, reference)

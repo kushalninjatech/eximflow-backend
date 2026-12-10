@@ -40,6 +40,7 @@ from app.packs.facts import (
     TaxTreatment,
 )
 from app.packs.gov_files import GovFileKind  # --- #339 government files
+from app.packs.tax_returns import TaxReturnKind  # --- #864 IGST refund pre-check
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -547,6 +548,31 @@ class CertificateFormat:
     notes: tuple[str, ...] = ()
 
 
+# --- #865 export proceeds countdown
+@dataclass(frozen=True, slots=True)
+class CautionRule:
+    """When unrealised proceeds put an exporter at risk of the regulator's caution list. A
+    `None` threshold means no official source states a number of days: the countdown then shows
+    `overdue`, never `caution`."""
+
+    label: str
+    after_days_overdue: int | None
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    verified: bool = False
+    verify: str | None = None
+    notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.after_days_overdue is not None and not 1 <= self.after_days_overdue <= 3650:
+            raise ValueError("a caution threshold is 1-3650 days overdue")
+        if not self.sources:
+            raise ValueError("a caution rule cites its sources")
+
+
+# --- end #865
+
+
 @dataclass(frozen=True, slots=True)
 class RealisationScheme:
     name: str
@@ -564,6 +590,11 @@ class RealisationScheme:
     # --- #283 realisation requests: what the pack allows (ADR 0375); none -> request_not_in_pack.
     requests: tuple[RealisationRequestRule, ...] = ()
     # --- end #283
+    # --- #865 export proceeds countdown: the regulator's caution list, and which declaration
+    # field names the bank that tracks the shipping bill (IN: "ad_code"); the core reads both.
+    caution: CautionRule | None = None
+    declaration_bank_field: str | None = None
+    # --- end #865
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
@@ -912,6 +943,9 @@ class CountryPack:
         # --- #339 government files: last, so no other fact's key changes (`gov_file:<CODE>`).
         for kind in self.gov_file_kinds:
             yield key(kind, "gov_file", kind.code), kind
+        # --- #864 IGST refund pre-check: after #339's, so no other fact's key changes.
+        for return_kind in self.tax_return_kinds:
+            yield key(return_kind, "tax_return", return_kind.code), return_kind
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -954,6 +988,7 @@ class CountryPack:
             no_rules=keep(self.no_rules),  # --- #21 pack tiers
             export_control_regimes=keep(self.export_control_regimes),  # --- #109
             gov_file_kinds=keep(self.gov_file_kinds),  # --- #339 government files
+            tax_return_kinds=keep(self.tax_return_kinds),  # --- #864 IGST refund pre-check
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -1131,6 +1166,20 @@ class CountryPack:
         )
 
     # --- end #339
+
+    # --- #864 IGST refund pre-check: tax returns read back to check export declarations.
+    # Empty: the pack declares none yet.
+    tax_return_kinds: tuple[TaxReturnKind, ...] = ()
+
+    def tax_return_kind(self, code: str, on: date | None = None) -> TaxReturnKind | None:
+        """The tax return kind with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (k for k in self.tax_return_kinds if k.code == key and (on is None or k.in_force(on))),
+            None,
+        )
+
+    # --- end #864
 
 
 # ---------------------------------------------------------------------------------------------
