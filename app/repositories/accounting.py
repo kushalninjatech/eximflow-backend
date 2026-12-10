@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import copy
-from app.core.accounting_constants import ConnectionStatus, SyncStatus
+from app.core.accounting_constants import AccountingSyncStatus, ConnectionStatus
 from app.core.exceptions import ConflictError
 from app.core.ids import new_id
 from app.models.accounting import AccountingConnection, AccountingMapping, AccountingSyncItem
@@ -157,11 +157,11 @@ class AccountingSyncItemRepository(BaseRepository[AccountingSyncItem]):
             update(AccountingSyncItem)
             .where(
                 AccountingSyncItem.provider == provider,
-                AccountingSyncItem.status == SyncStatus.WAITING.value,
+                AccountingSyncItem.status == AccountingSyncStatus.WAITING.value,
                 AccountingSyncItem.error_code.in_(list(codes)),
             )
             .values(
-                status=SyncStatus.PENDING.value,
+                status=AccountingSyncStatus.PENDING.value,
                 next_attempt_at=now,
                 error_code=None,
                 error_message=None,
@@ -219,7 +219,7 @@ class AccountingSyncLogRepository(AccountingSyncItemRepository):
         out = {str(s): int(n) for s, n in (await self.db.execute(stmt)).all()}
         done = select(func.count()).where(
             AccountingSyncItem.provider == provider,
-            AccountingSyncItem.status == SyncStatus.DONE.value,
+            AccountingSyncItem.status == AccountingSyncStatus.DONE.value,
             AccountingSyncItem.done_at >= done_since,
         )
         out["done_today"] = int((await self.db.execute(done)).scalar_one())
@@ -230,7 +230,7 @@ class AccountingSyncLogRepository(AccountingSyncItemRepository):
 
         stmt = select(func.max(AccountingSyncItem.done_at)).where(
             AccountingSyncItem.provider == provider,
-            AccountingSyncItem.status == SyncStatus.DONE.value,
+            AccountingSyncItem.status == AccountingSyncStatus.DONE.value,
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -257,7 +257,7 @@ class AccountingSyncLogRepository(AccountingSyncItemRepository):
             select(AccountingSyncItem)
             .where(
                 AccountingSyncItem.provider == provider,
-                AccountingSyncItem.status == SyncStatus.PENDING.value,
+                AccountingSyncItem.status == AccountingSyncStatus.PENDING.value,
                 AccountingSyncItem.next_attempt_at <= now,
             )
             .order_by(AccountingSyncItem.next_attempt_at, AccountingSyncItem.id)
@@ -340,7 +340,7 @@ class AccountingSyncLogRepository(AccountingSyncItemRepository):
             select(AccountingSyncItem)
             .where(
                 AccountingSyncItem.provider == provider,
-                AccountingSyncItem.status == SyncStatus.SENDING.value,
+                AccountingSyncItem.status == AccountingSyncStatus.SENDING.value,
                 ~self._live_push(AccountingSyncItem.idempotency_key),
             )
             .order_by(AccountingSyncItem.updated_at, AccountingSyncItem.id)

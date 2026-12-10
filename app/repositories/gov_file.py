@@ -13,7 +13,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import func, select
 
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import InvoiceStatus
 from app.models.company import CompanyRegistration  # --- #340
 from app.models.customs import CustomsDeclaration
@@ -134,7 +134,7 @@ class GovFileRepository(BaseRepository[GovFileRun]):
             select(CustomsDeclaration)
             .where(
                 CustomsDeclaration.shipment_id.in_(list(shipment_ids)),
-                CustomsDeclaration.status != DeclarationStatus.CANCELLED.value,
+                CustomsDeclaration.status != CustomsDeclarationStatus.CANCELLED.value,
             )
             .order_by(CustomsDeclaration.created_at, CustomsDeclaration.id)
         )

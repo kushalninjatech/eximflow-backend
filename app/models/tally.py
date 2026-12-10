@@ -23,10 +23,10 @@ from app.core.tally_constants import (
     RateSource,
     SyncKind,
     SyncSource,
-    SyncStatus,
     TallyMatchedBy,
     TallyReviewReason,
     TallyReviewStatus,
+    TallySyncStatus,
 )
 from app.db.base import (
     AuditMixin,
@@ -197,7 +197,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     __table_args__ = (
         enum_check("kind", SyncKind),
         enum_check("source_type", SyncSource),
-        enum_check("status", SyncStatus),
+        enum_check("status", TallySyncStatus),
         Index("uq_tally_sync_items_key", "tenant_id", "idempotency_key", unique=True),
         Index("ix_tally_sync_items_due", "tenant_id", "status", "next_attempt_at"),
         Index("ix_tally_sync_items_source", "tenant_id", "source_type", "source_id"),
@@ -215,7 +215,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     party_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
     revision: Mapped[int] = mapped_column(default=1)
     idempotency_key: Mapped[str] = mapped_column(String(200))
-    status: Mapped[str] = mapped_column(String(24), default=SyncStatus.PENDING)
+    status: Mapped[str] = mapped_column(String(24), default=TallySyncStatus.PENDING)
     attempts: Mapped[int] = mapped_column(default=0)
     # Raised when a person presses Retry: the bridge re-sends an in-doubt item only for a newer one.
     generation: Mapped[int] = mapped_column(default=0)

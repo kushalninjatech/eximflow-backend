@@ -42,9 +42,9 @@ from app.packs.origin import (
 from app.repositories.origin_certificate import CertificateLineView
 from app.schemas.origin_certificate import (
     OriginCertificateCreate,
+    OriginCertificateToCancelled,
     OriginCertificateUpdate,
     ToApplied,
-    ToCancelled,
     ToIssued,
     ToRejected,
 )
@@ -516,7 +516,7 @@ async def test_ac3_transitions_and_lock(w: World) -> None:
             assert await _code(service.update(sid, cert.id, edit, expected_version=version)) == (
                 "certificate_issued_locked"
             )
-    cancel = ToCancelled(to="cancelled", reason="x")
+    cancel = OriginCertificateToCancelled(to="cancelled", reason="x")
     assert await _code(service.transition(sid, cert.id, cancel, expected_version=3)) == (
         "certificate_transition_invalid"
     )
@@ -545,7 +545,10 @@ async def test_ac3_reject_then_cancel(w: World) -> None:
         "certificate_transition_invalid"
     )
     cancelled = await service.transition(
-        sid, cert.id, ToCancelled(to="cancelled", reason="New application"), expected_version=3
+        sid,
+        cert.id,
+        OriginCertificateToCancelled(to="cancelled", reason="New application"),
+        expected_version=3,
     )
     assert cancelled.status is OriginCertificateStatus.CANCELLED
     edit = OriginCertificateUpdate(worksheet_ref="WS")
@@ -554,7 +557,9 @@ async def test_ac3_reject_then_cancel(w: World) -> None:
     )
     for bad in ({"to": "rejected"}, {"to": "cancelled", "reason": ""}):
         with pytest.raises(ValidationError):
-            (ToRejected if bad["to"] == "rejected" else ToCancelled).model_validate(bad)
+            (
+                ToRejected if bad["to"] == "rejected" else OriginCertificateToCancelled
+            ).model_validate(bad)
 
 
 async def test_ac3_draft_edits_revalidate(w: World) -> None:
