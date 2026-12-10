@@ -54,7 +54,9 @@ async def list_files(
 async def upload_file(
     response: Response,
     service: Service,
-    file: Annotated[UploadFile, File(description="PDF, PNG, JPEG or TIFF")],
+    file: Annotated[
+        UploadFile, File(description="PDF, PNG, JPEG, TIFF, HEIC, DOCX, XLSX, MSG or EML")
+    ],
     subject_type: Annotated[SubjectType, Form()],
     subject_id: Annotated[uuid.UUID, Form()],
     label: Annotated[str | None, Form(max_length=120)] = None,
