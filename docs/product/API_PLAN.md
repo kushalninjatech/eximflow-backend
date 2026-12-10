@@ -347,6 +347,7 @@ Rules added by this plan:
 | `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` | Forward contracts | FX-02 | P1 | change — missing: `/fx-contracts/{id}/utilise`, `/fx-contracts/{id}/rollover` |
 | `/vendor-bills` CRUD + `PUT /vendor-bills/{id}/lines/{id}/allocations` | Costs and vendor bills: goods and service bills, a service line charged to shipments and sales orders (ADR 0370) | CST-01/02 | P1 | main |
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
+| `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
 | `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
 
 ## 12. Realisation, incentives and licences (M)
