@@ -111,7 +111,7 @@ def _pg_container() -> PostgresContainer:
     return (
         PostgresContainer(PG_IMAGE, username="postgres", password="postgres", dbname="eximflow")
         .with_command("postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off")
-        .with_kwargs(tmpfs={"/var/lib/postgresql/data": "rw"})
+        .with_tmpfs_mount("/var/lib/postgresql/data")
     )
 
 
