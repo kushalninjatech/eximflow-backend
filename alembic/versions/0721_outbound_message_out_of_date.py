@@ -1,7 +1,7 @@
 """outbound messages: which attachments were out of date when the message was sent
 
 Revision ID: 0721
-Revises: 0708
+Revises: 0746
 Create Date: 2026-12-10
 
 Written by hand (ticket #681, ADR 0711).
@@ -20,7 +20,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0721"
-down_revision: str | None = "0708"
+down_revision: str | None = "0746"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
