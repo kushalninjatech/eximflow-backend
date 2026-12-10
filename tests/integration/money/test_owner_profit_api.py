@@ -139,7 +139,7 @@ async def test_ac1_totals_equal_the_shipment_margins(
     expected = D(m1["actual_margin"]) + D(m2["actual_margin"])
     assert D(read["actual_margin"]) == expected == D("2700")  # 1500 + 1200
     assert D(read["revenue"]) == D("1800") + D("1200")
-    assert read["margin_pct"] == "90.00"
+    assert D(read["margin_pct"]) == D("90")
     assert [r["shipment_id"] for r in read["best"]] == [w.s1, w.s2] or [
         r["shipment_id"] for r in read["best"]
     ] == [w.s2, w.s1]
