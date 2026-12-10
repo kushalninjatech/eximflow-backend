@@ -228,7 +228,7 @@ def test_import_direction_swaps_seller_and_buyer() -> None:
 
 
 def test_no_jurisdiction_pack_means_global_baseline_only() -> None:
-    docs = required_documents(facts(destination_country="BR"), PACKS)
+    docs = required_documents(facts(destination_country="JP"), PACKS)
     assert codes(docs) == {"CI", "PL", "SI", "VGM", "BL", "EXPORT_DECL"}
 
 
