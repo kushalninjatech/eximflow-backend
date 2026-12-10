@@ -5,7 +5,7 @@ Behind the router-level operator guard; writes need role `operator`."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -38,10 +38,6 @@ def get_ai_credit_ops_service(
 Service = Annotated[AICreditOpsService, Depends(get_ai_credit_ops_service)]
 Op = Annotated[Operator, Depends(get_operator)]
 
-_WORKSPACE_ERRORS: dict[int | str, dict[str, Any]] = {
-    404: {"description": "No such workspace, or no such request in it."}
-}
-
 
 @router.get(
     "/credits/requests",
@@ -61,12 +57,6 @@ async def list_credit_requests(
     "/workspaces/{tenant_id}/credit-requests/{request_id}/grant",
     response_model=OpsCreditRequestRead,
     summary="Grant an AI credit top-up request",
-    responses={
-        **_WORKSPACE_ERRORS,
-        409: {"description": "The request was already answered (`credit_request_closed`)."},
-        412: {"description": "`If-Match` is stale."},
-        428: {"description": "`If-Match` is missing."},
-    },
 )
 async def grant_credit_request(
     tenant_id: uuid.UUID,
@@ -86,12 +76,6 @@ async def grant_credit_request(
     "/workspaces/{tenant_id}/credit-requests/{request_id}/decline",
     response_model=OpsCreditRequestRead,
     summary="Decline an AI credit top-up request",
-    responses={
-        **_WORKSPACE_ERRORS,
-        409: {"description": "The request was already answered (`credit_request_closed`)."},
-        412: {"description": "`If-Match` is stale."},
-        428: {"description": "`If-Match` is missing."},
-    },
 )
 async def decline_credit_request(
     tenant_id: uuid.UUID,
@@ -114,9 +98,6 @@ async def decline_credit_request(
     summary="Add or deduct AI credits for a workspace",
     responses={
         200: {"model": OpsCreditEntryRead, "description": "The same key again: the first entry."},
-        400: {"description": "`credit_amount_invalid` or `idempotency_key_required`."},
-        404: {"description": "No such workspace."},
-        409: {"description": "`credits_would_go_negative`."},
     },
 )
 async def change_credits(
@@ -142,7 +123,6 @@ async def change_credits(
     "/workspaces/{tenant_id}/credits",
     response_model=OpsCreditAccountRead,
     summary="Read a workspace's AI credit account and recent ledger",
-    responses=_WORKSPACE_ERRORS,
 )
 async def get_workspace_credits(
     tenant_id: uuid.UUID,
