@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -211,7 +212,12 @@ async def test_downgrade(private_stack: PrivateStack) -> None:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
     try:
-        await asyncio.to_thread(command.downgrade, cfg, "0745")
+        # The revision 0791 sits on (re-chained at each train), not a literal id.
+        script = ScriptDirectory.from_config(cfg).get_revision("0791")
+        assert script is not None
+        below = script.down_revision
+        assert isinstance(below, str)
+        await asyncio.to_thread(command.downgrade, cfg, below)
         assert await _exists(engine) == (False, False, False)
         assert await _privileges(engine, "ai_credit_rates") == {"SELECT"}
         async with engine.connect() as conn:
