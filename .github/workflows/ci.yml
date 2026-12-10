@@ -6,6 +6,8 @@ name: ci
 #   The label `ci:full` runs the full suite on the pull request.
 # - push to dev / stage / main, the merge queue (`merge_group`), nightly and by hand: the full suite.
 # `check` is the one result to watch: green only when everything that ran passed.
+# A PR commits no generated totals (#797): the API plan totals and docs/reference/VERIFY.md are
+# published on every push to dev (job summary, `verify-report` artifact).
 
 on:
   pull_request:
@@ -59,7 +61,7 @@ jobs:
             python3 scripts/ci/select_tests.py --base "origin/$BASE" --labels "$LABELS" \
               --github-output "$GITHUB_OUTPUT" > plan.json
           else
-            printf 'mode=full\nreason=%s\npaths=\nshards=[0,1,2,3,4,5]\nshard_total=6\n' \
+            printf 'mode=full\nreason=%s\npaths=\nshards=[0,1,2,3,4,5,6,7]\nshard_total=8\n' \
               "$EVENT on ${GITHUB_REF#refs/heads/}" >> "$GITHUB_OUTPUT"
             echo "{\"mode\": \"full\", \"reason\": \"$EVENT\"}" > plan.json
           fi
@@ -84,6 +86,10 @@ jobs:
         run: uv run mypy
       - name: Import boundaries
         run: uv run lint-imports
+      # Two PRs that each add a migration on the same head give dev two heads (#797); the
+      # alembic-heads workflow re-chains open PRs after such a merge.
+      - name: One Alembic head
+        run: uv run python scripts/ci/alembic_heads.py --check
       - name: Export OpenAPI
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: make openapi
@@ -93,7 +99,7 @@ jobs:
           name: openapi
           path: openapi.json
 
-  # The full suite (~25k tests, unit + integration via testcontainers) in 6 parallel shards, each
+  # The full suite (~25k tests, unit + integration via testcontainers) in 8 parallel shards, each
   # running 4 pytest-xdist workers (one per vCPU). Shards pack whole test files by measured duration
   # (tests/sharding.py + tests/shard_durations.json, refreshed by test-durations.yml; PYTEST_SHARD_*);
   # inside a shard `--dist loadfile` hands whole files to workers, heaviest first. Every worker is
@@ -106,10 +112,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
       EXIMFLOW_REQUIRE_DOCKER: "1"
-      PYTEST_SHARD_TOTAL: "6"
+      PYTEST_SHARD_TOTAL: "8"
       PYTEST_SHARD_INDEX: ${{ matrix.shard }}
       # Seconds per test file, so any full run can refresh tests/shard_durations.json (test-durations.yml).
       PYTEST_DURATIONS_OUT: ${{ github.workspace }}/durations-${{ matrix.shard }}.json
@@ -121,7 +127,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - name: Tests (shard ${{ matrix.shard }}/6)
+      - name: Tests (shard ${{ matrix.shard }}/8)
         run: uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=15
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -200,6 +206,19 @@ jobs:
       - run: uv sync --locked
       - name: API plan vs live routes
         run: make api-coverage-check
+      # Generated totals and VERIFY.md are not committed (#797): every push to dev publishes them.
+      - name: API plan totals (job summary)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        run: uv run python scripts/api_coverage.py --totals >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify report
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        run: make verify-report
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        with:
+          name: verify-report
+          path: docs/reference/VERIFY.md
+          retention-days: 30
 
   # Known vulnerabilities in the locked dependency set (ADR 0066). Bandit-equivalent checks run in
   # the Lint step: ruff's `S` (flake8-bandit) rules are selected for app/.

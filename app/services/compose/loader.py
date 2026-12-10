@@ -29,13 +29,18 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
+from app.models.origin_certificate import OriginCertificate  # --- #686
 from app.models.party import Party, PartyAddress
 from app.models.product import Product
 from app.models.quality import Inspection
+from app.models.realisation_request import RealisationRequest  # --- #291
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
-from app.packs.base import DeclarationFacts
+from app.packs.base import DeclarationFacts, RealisationRequestKind, request_rule  # --- #291
 from app.packs.document_wording import declarations_for
+from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms  # --- #686
+from app.packs.registry import get_pack  # --- #291
 from app.repositories.compose import ComposeRepositories
+from app.repositories.realisation_request import RealisationRequestRepository  # --- #291
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.schemas.compose import LabelOptions
 from app.services.compose import certificates
@@ -60,9 +65,15 @@ from app.services.compose.context import (
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
+    OriginCertificateSnap,  # --- #686
     PackageSnap,
+    PackFormRowSnap,
+    PackFormSnap,
     PackingTotalsSnap,
     PartySnap,
+    RealisationLetterDeclarationSnap,  # --- #291
+    RealisationLetterInvoiceSnap,  # --- #291
+    RealisationLetterSnap,  # --- #291
     RequirementStatementSnap,
     SignatorySnap,
     TaxIdSnap,
@@ -112,7 +123,13 @@ def pick_address(addresses: Sequence[PartyAddress]) -> PartyAddress | None:
 
 def loaded_entity(loaded: Loaded) -> uuid.UUID | None:
     """The legal entity of the record a document is generated from (ADR 0130)."""
-    for record in (loaded.shipment, loaded.sales_order, loaded.quotation, loaded.purchase_order):
+    for record in (
+        loaded.shipment,
+        loaded.sales_order,
+        loaded.quotation,
+        loaded.purchase_order,
+        loaded.realisation_request,  # --- #291
+    ):
         if record is not None:
             return record.entity_id
     return None
@@ -134,6 +151,8 @@ class Loaded:
     purchase_order: PurchaseOrder | None = None
     # The quality check a certificate of analysis is drafted from (ADR 0135).
     inspection: Inspection | None = None
+    # --- #291 the realisation request the letter to the bank is drafted from (ADR 0375)
+    realisation_request: RealisationRequest | None = None
     # --- #233 si draft: the version of the shipping instructions draft the SI was loaded with
     # (None: the shipment had no draft yet).
     si_draft_version: int | None = None
@@ -309,6 +328,7 @@ class SnapshotLoader:
         inspection_id: uuid.UUID | None = None,
         language: str = catalog.DEFAULT_LANGUAGE,
         options: LabelOptions | None = None,  # --- #324
+        realisation_request_id: uuid.UUID | None = None,  # --- #291
     ) -> Loaded:
         """The snapshot of `doc_type`. Wording the data carries (bill of exchange, certificate
         statements) is in `language`."""
@@ -319,6 +339,16 @@ class SnapshotLoader:
                 )
             loaded = await self.inspection(inspection_id, letterhead_lines)
             return await self.company_extras(doc_type, loaded)
+        # --- #291 the letter to the bank has the realisation request as its only subject
+        if doc_type is ComposeDocType.REALISATION_REQUEST or realisation_request_id is not None:
+            if doc_type is not ComposeDocType.REALISATION_REQUEST or realisation_request_id is None:
+                raise ConflictError(
+                    copy.REALISATION_REQUESTS["letter_wrong_subject"],
+                    details={"code": "wrong_subject"},
+                )
+            loaded = await self.realisation_request(realisation_request_id, letterhead_lines)
+            return await self.company_extras(doc_type, loaded)
+        # --- end #291
         offer = doc_type in (ComposeDocType.QUOTATION, ComposeDocType.SUPPLIER_PO)
         if offer or quotation_id is not None or purchase_order_id is not None:
             loaded = await self._offer(doc_type, quotation_id, purchase_order_id, letterhead_lines)
@@ -330,12 +360,15 @@ class SnapshotLoader:
                 letterhead_lines=letterhead_lines,
             )
         loaded = await self.company_extras(doc_type, loaded)
+        loaded = await self.pack_form(doc_type, loaded)  # --- #679 (refuses before the rest)
         loaded = await self.bill_extras(doc_type, loaded, language)
         loaded = await self.document_extras(doc_type, loaded, language)
         loaded = await self.si_draft(doc_type, loaded)  # --- #233
         loaded = await self.dg_declaration(doc_type, loaded)  # --- #220
         loaded = await self.label_extras(doc_type, loaded, options)  # --- #324
         loaded = await self.origin_certificate(doc_type, loaded)  # --- #317
+        loaded = await self.origin_statement(doc_type, loaded)  # --- #685
+        loaded = await self.insurance_declaration(doc_type, loaded)  # --- #252
         loaded = await self.invoice_tax(doc_type, loaded)  # --- #66
         loaded = await self.shipment_forms(doc_type, loaded)  # --- #646
         loaded = await self.wood_packaging(doc_type, loaded)  # --- #678
@@ -662,6 +695,71 @@ class SnapshotLoader:
         )
         locale = buyer_party.language if buyer_party is not None else None
         return Loaded(master, None, None, buyer_party, locale, inspection=insp)
+
+    # --- #291 letter to the bank about a realisation request (ADR 0375)
+    async def realisation_request(
+        self, request_id: uuid.UUID, letterhead_lines: Sequence[str]
+    ) -> Loaded:
+        """The letter's data from the request: its declarations and invoices (as the request
+        recorded them), the reason, what is asked and the pack rule's enclosure list. The bank is
+        chosen when the letter is sent, so the letter is addressed to the rule's authority."""
+        repo = RealisationRequestRepository(self._r.generated.db)
+        request = await repo.get_one(request_id)
+        if request is None:
+            raise NotFoundError(copy.REALISATION_REQUESTS["not_found"])
+        kind = RealisationRequestKind(request.kind)
+        rows = (await repo.invoice_rows([request.id]))[request.id]
+        invoices = await repo.invoices([r.invoice_id for r in rows])
+        links = (await repo.link_rows([request.id]))[request.id]
+        records = await repo.records([lk.realisation_id for lk in links])
+        pack = get_pack(request.pack_code)
+        rule = request_rule(pack.realisation, kind)
+        declarations: dict[str, date | None] = {}
+        for lk in links:
+            record = records.get(lk.realisation_id)
+            if record is not None and record.declaration_ref:
+                declarations.setdefault(record.declaration_ref, record.declaration_date)
+        deadlines = [r.deadline for r in records.values() if r.deadline is not None]
+        seller = await self.seller(None, request.entity_id)
+        master = MasterSnapshot(
+            subject="realisation_request",
+            seller=seller,
+            letterhead_lines=list(letterhead_lines),
+            buyer=seller,
+            consignee_lines=[],
+            currency=request.currency,
+            realisation_letter=RealisationLetterSnap(
+                request_ref=request.ref,
+                kind=kind.value,
+                reason=request.reason,
+                currency=request.currency,
+                amount=request.amount,
+                requested_date=request.requested_date,
+                current_deadline=max(deadlines) if deadlines else None,
+                outstanding=request.outstanding,
+                authority=rule.authority if rule is not None else None,
+                letter_template=rule.letter_template if rule is not None else None,
+                declarations=[
+                    RealisationLetterDeclarationSnap(ref=ref, declared_on=on)
+                    for ref, on in declarations.items()
+                ],
+                invoices=[
+                    RealisationLetterInvoiceSnap(
+                        ref=invoices[r.invoice_id].ref or "",
+                        issue_date=invoices[r.invoice_id].issue_date,
+                        currency=invoices[r.invoice_id].currency,
+                        total=invoices[r.invoice_id].total_amount,
+                        outstanding=r.outstanding_at_request,
+                    )
+                    for r in rows
+                    if r.invoice_id in invoices
+                ],
+                enclosures=list(rule.required_documents) if rule is not None else [],
+            ),
+        )
+        return Loaded(master, None, None, None, None, realisation_request=request)
+
+    # --- end #291
 
     # ---------------------------------------------------------------- quotation / supplier PO
 
@@ -1378,6 +1476,80 @@ class SnapshotLoader:
 
     # --- end #678 shipper declarations
 
+    # --- #679 pack documents (ADR 0710)
+    async def pack_form(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """A pack-only type (EVD...): the form the issuing company's country pack registers, each
+        row's value from master data (None: blank, for the person). Refused (422
+        `doc_type_not_offered`) for a company in a country whose pack doesn't register it. Every
+        other type is as loaded."""
+        from app.packs.compose_forms import offered_countries, pack_document, pack_only_types
+
+        if doc_type.value not in pack_only_types():
+            return loaded
+        master = loaded.master
+        country = master.seller.country
+        form = pack_document(country, doc_type.value)
+        if form is None:
+            names = ", ".join(fmt.country_name(c) for c in offered_countries(doc_type.value) or ())
+            raise UnprocessableError(
+                copy.COMPOSE_PACK_FORMS["doc_type_not_offered"].format(countries=names),
+                details={
+                    "code": "doc_type_not_offered",
+                    "type": doc_type.value,
+                    "country": country,
+                },
+            )
+        invoice_number, invoice_date = master.invoice_number, master.invoice_date
+        if invoice_number is None and loaded.shipment is not None:
+            invoice_number, invoice_date = await self._invoice(loaded.shipment.id)
+        bill_number, bill_date, bill_port = await self._shipping_bill(loaded)
+        values = form_values(
+            master,
+            invoice_number=invoice_number,
+            invoice_date=invoice_date,
+            bill_number=bill_number,
+            bill_date=bill_date,
+            bill_port=bill_port,
+        )
+        snap = PackFormSnap(
+            doc_type=form.doc_type,
+            purpose=form.purpose,
+            title=form.title,
+            rows=[
+                PackFormRowSnap(
+                    key=row.key, label=row.label, value=values.get(row.key) if row.key else None
+                )
+                for row in form.rows
+            ],
+            declaration=form.declaration,
+            verified=form.verified,
+        )
+        return replace(loaded, master=master.model_copy(update={"pack_form": snap}))
+
+    async def _shipping_bill(self, loaded: Loaded) -> tuple[str | None, date | None, str | None]:
+        """The number, date and customs office of the shipment's latest export declaration that
+        has a number (not cancelled); all None without one (a draft has no number)."""
+        shipment = loaded.shipment
+        if shipment is None:
+            return None, None, None
+        from app.core.customs_constants import DeclarationStatus
+        from app.repositories.customs import CustomsDeclarationRepository
+
+        rows = await CustomsDeclarationRepository(self._r.templates.db).for_shipment(shipment.id)
+        filed = [
+            d
+            for d in rows
+            if d.number
+            and d.trade_direction == TradeDirection.EXPORT.value
+            and d.status != DeclarationStatus.CANCELLED.value
+        ]
+        if not filed:
+            return None, None, None
+        last = filed[-1]
+        return last.number, last.declaration_date, last.customs_office
+
+    # --- end #679
+
     # --- #233 si draft (ADR 0353)
     async def si_draft(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
         """The shipping instructions print the shipment's draft: master data with the person's
@@ -1492,10 +1664,166 @@ class SnapshotLoader:
                 for x in lines
             ],
         )
+        # --- #686 the form's invoice box: the shipment's current commercial invoice
+        spec = self._origin_form_with_boxes(snap, cert)
+        if spec is not None:
+            number, on = await self._invoice(loaded.shipment.id)
+            with_invoice = loaded.master.model_copy(
+                update={"invoice_number": number, "invoice_date": on}
+            )
+            snap = self._origin_form_layout(snap, cert, with_invoice)
+        # --- end #686
         master = loaded.master.model_copy(update={"origin_certificate": snap})
         return replace(loaded, master=master)
 
     # --- end #317
+
+    # --- #686 preferential CoO draft (ADR 0713 "Draft print and criteria")
+    @staticmethod
+    def _origin_form_with_boxes(
+        snap: OriginCertificateSnap, cert: OriginCertificate
+    ) -> OriginFormSpec | None:
+        """The certificate's listed form when it prints as a layout: preferential, with boxes,
+        not self-certified."""
+        if snap.kind != "preferential":
+            return None
+        spec = find_form(
+            origin_forms(cert.exporting_country, cert.importing_country),
+            cert.form_code,
+            OriginKind.PREFERENTIAL,
+            cert.agreement_code,
+        )
+        if spec is None or spec.self_certified or not spec.boxes:
+            return None
+        return spec
+
+    @staticmethod
+    def _origin_form_layout(
+        snap: OriginCertificateSnap, cert: OriginCertificate, master: MasterSnapshot
+    ) -> OriginCertificateSnap:
+        """The certificate with its form's boxes and one item per certificate line, when it is
+        preferential and the form (from the exporting country's pack) lists boxes. Lines pair
+        with the shipment's by number, never by position. Otherwise the certificate as it is, and
+        the CoO prints as before."""
+        from app.services.compose.context import OriginBoxSnap, OriginItemSnap
+
+        spec = SnapshotLoader._origin_form_with_boxes(snap, cert)
+        if spec is None:
+            return snap
+
+        def joined(*parts: str) -> str:
+            return " ".join(p for p in parts if p)
+
+        shipment_lines = {x.line_no: x for x in master.lines}
+        fob = (master.incoterm or "").strip().upper() == "FOB" and bool(master.currency)
+        items: list[OriginItemSnap] = []
+        for n, x in enumerate(snap.lines, start=1):
+            sl = shipment_lines.get(x.line_no)
+            weight: str | None = None
+            packages = ""
+            if sl is not None:
+                if sl.gross_weight is not None:
+                    weight = joined(fmt.plain(sl.gross_weight), sl.weight_unit or "")
+                else:
+                    weight = joined(fmt.plain(sl.quantity), sl.unit)
+                packages = joined(
+                    str(sl.packages_count) if sl.packages_count is not None else "",
+                    sl.package_type or "",
+                )
+            items.append(
+                OriginItemSnap(
+                    item_no=n,
+                    line_no=x.line_no,
+                    marks=sl.marks if sl is not None else None,
+                    packages_description=joined(packages, x.description),
+                    hs_code=x.hs_code,
+                    origin_criterion=x.origin_criterion,
+                    quantity_gross_weight=weight,
+                    fob_value=(
+                        joined(master.currency, fmt.money(sl.amount, master.currency))
+                        if fob and sl is not None and sl.amount is not None and master.currency
+                        else None
+                    ),
+                )
+            )
+        invoice = joined(
+            master.invoice_number or "",
+            fmt.iso_date(master.invoice_date) if master.invoice_date else "",
+        )
+        booking = master.booking
+        transport = [
+            joined(
+                master.mode or "",
+                (booking.vessel_name or "") if booking else "",
+                (booking.voyage_no or "") if booking else "",
+            ),
+            " \u2192 ".join(p for p in (master.pol or "", master.pod or "") if p),
+        ]
+        declaration = spec.declaration
+        # What each box key resolves to. A key with no source here (the producer, the importer,
+        # third-party invoicing and the like) and a box without a key print empty.
+        values: dict[str, list[str]] = {
+            "exporter": master.seller.block() if master.seller is not None else [],
+            "consignee": list(master.consignee_lines),
+            # The importer of record is the consignee; the buyer when there is none. The exporter
+            # corrects the draft where they differ.
+            "importer": list(master.consignee_lines) or master.buyer.block(),
+            "transport": [line for line in transport if line],
+            "port_of_loading": [master.pol] if master.pol else [],
+            "port_of_discharge": [master.pod] if master.pod else [],
+            "departure_date": (
+                [fmt.iso_date(booking.etd)] if booking is not None and booking.etd else []
+            ),
+            "invoice_number_date": [invoice] if invoice else [],
+            "importing_country": [fmt.country_name(cert.importing_country)],
+            "origin_country": [fmt.country_name(cert.exporting_country)],
+            "exporter_declaration": declaration.splitlines() if declaration else [],
+        }
+        boxes = [
+            OriginBoxSnap(no=b.no, label=b.label, key=b.key, value=values.get(b.key or "", []))
+            for b in spec.boxes
+        ]
+        return snap.model_copy(update={"boxes": boxes, "items": items, "declaration": declaration})
+
+    # --- end #686
+
+    # --- #252 insurance declarations (ADR 0354 "Declarations")
+    async def insurance_declaration(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The INS prints the shipment's live insurance declaration: policy number, insurer,
+        clauses, certificate number (once issued), insured value and premium. Every other
+        document, and a shipment without one, is as loaded (the INS then prints the 110 % default
+        as before)."""
+        if doc_type is not ComposeDocType.INS or loaded.shipment is None:
+            return loaded
+        from app.repositories.insurance_declaration import InsuranceDeclarationRepository
+        from app.schemas.insurance import MarineTerms
+        from app.services.compose.context import InsuranceDeclarationSnap
+
+        repo = InsuranceDeclarationRepository(self._r.templates.db)
+        decl = await repo.live_for_shipment(loaded.shipment.id)
+        if decl is None:
+            return loaded
+        policy = (await repo.policies([decl.policy_id])).get(decl.policy_id)
+        if policy is None or policy.marine is None:
+            return loaded
+        marine = MarineTerms.model_validate(policy.marine)
+        snap = InsuranceDeclarationSnap(
+            ref=decl.ref,
+            policy_no=policy.policy_no,
+            insurer=policy.insurer_name,
+            clauses=[c.value for c in marine.clauses],
+            status=decl.status,
+            certificate_no=decl.certificate_no,
+            currency=decl.currency,
+            cif_value=decl.cif_amount,
+            uplift_pct=decl.uplift_pct,
+            insured_value=decl.insured_amount,
+            premium=decl.premium_amount,
+        )
+        master = loaded.master.model_copy(update={"insurance_declaration": snap})
+        return replace(loaded, master=master)
+
+    # --- end #252
 
     # --- #66 invoice legends (ADR 0230 "Findings", 0281)
     async def invoice_tax(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
@@ -1616,6 +1944,75 @@ class SnapshotLoader:
         return replace(loaded, master=master.model_copy(update={"export_control": snap}))
 
     # --- end #116
+
+    # --- #685 REX statements on origin (ADR 0713 "REX statements on origin")
+    async def origin_statement(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:
+        """The CI prints the exporter's statement on origin when the shipment's latest certificate
+        of origin not cancelled is on a form its pack lists as self-certified: the form's
+        official text with `{REX}` = the record's legal entity's REX number in force today (of
+        the exporting country, ADR 0130) and `{CRITERION}` = the lines' criteria. Every other
+        document, and a shipment without such a statement (or without a live REX number), is as
+        loaded; a recorded statement its pack no longer offers is logged (ids only) and dropped."""
+        if doc_type is not ComposeDocType.CI or loaded.shipment is None:
+            return loaded
+        from app.core.logging import get_logger
+        from app.packs.origin import (
+            OriginKind,
+            criterion_text,
+            fill_statement,
+            find_form,
+            is_statement_form,
+            origin_forms,
+        )
+        from app.repositories.origin_certificate import (
+            OriginCertificateLineRepository,
+            OriginCertificateRepository,
+        )
+        from app.services.compose.context import OriginStatementSnap
+
+        db = self._r.templates.db
+        cert = await OriginCertificateRepository(db).latest_not_cancelled(loaded.shipment.id)
+        if cert is None:
+            return loaded
+        spec = find_form(
+            origin_forms(cert.exporting_country, cert.importing_country),
+            cert.form_code,
+            OriginKind(cert.kind),
+            cert.agreement_code,
+        )
+        if spec is None and is_statement_form(cert.form_code):
+            # A recorded statement the pack no longer offers (its window closed): not printed.
+            get_logger("compose.origin_statement").info(
+                "origin_statement_not_offered",
+                tenant_id=str(self._tenant_id),
+                certificate_id=str(cert.id),
+                form_code=cert.form_code,
+            )
+        if spec is None or not spec.self_certified or spec.declaration is None:
+            return loaded
+        rex = next(
+            (
+                r.number
+                for r in await self._r.registrations.live_on(
+                    cert.exporting_country, clock.now().date(), entity_id=loaded_entity(loaded)
+                )
+                if r.type_code == "REX"
+            ),
+            None,
+        )
+        if rex is None:
+            return loaded
+        lines = await OriginCertificateLineRepository(db).views([cert.id])
+        criteria = [(x.line_no, x.origin_criterion) for x in lines if x.origin_criterion]
+        snap = OriginStatementSnap(
+            form_code=spec.code,
+            agreement_code=spec.agreement_code,
+            rex_number=rex,
+            text=fill_statement(spec.declaration, rex=rex, criterion=criterion_text(criteria)),
+        )
+        return replace(loaded, master=loaded.master.model_copy(update={"origin_statement": snap}))
+
+    # --- end #685
 
 
 def _plain(value: Decimal) -> str:
@@ -1775,3 +2172,64 @@ def printed_invoice(
 
 
 # --- end #66
+
+
+# --- #679 pack documents (ADR 0710): the value of each form key, from master data.
+def form_values(
+    master: MasterSnapshot,
+    *,
+    invoice_number: str | None,
+    invoice_date: date | None,
+    bill_number: str | None,
+    bill_date: date | None,
+    bill_port: str | None,
+) -> dict[str, str | None]:
+    """`{FORM_VALUE_KEYS key: printed value or None}`; amounts and dates through the compose
+    formatters. A key with no value in master data is None (the row prints blank)."""
+    from app.services.compose.context import goods_total
+
+    def ids(kind: str) -> str | None:
+        found = [t.value for t in master.seller.tax_ids if t.type.upper() == kind]
+        return ", ".join(found) or None
+
+    def block(party: PartySnap | None) -> str | None:
+        return "\n".join(party.block()) if party is not None else None
+
+    def number_and_date(number: str | None, on: date | None) -> str | None:
+        if not number:
+            return None
+        return f"{number}, {fmt.iso_date(on)}" if on is not None else number
+
+    total = goods_total(master)
+    cur = master.currency
+    descriptions = list(dict.fromkeys(line.description for line in master.lines))
+    hs_codes = list(dict.fromkeys(line.hs_code for line in master.lines if line.hs_code))
+    incoterm = " ".join(x for x in (master.incoterm, master.incoterm_place) if x) or None
+    return {
+        "exporter.name_address": block(master.seller),
+        "exporter.iec": ids("IEC"),
+        "exporter.gstin": ids("GSTIN"),
+        "exporter.pan": ids("PAN"),
+        "buyer.name_address": block(master.buyer),
+        "consignee.name_address": "\n".join(master.consignee_lines) or None,
+        "invoice.number": invoice_number,
+        "invoice.date": fmt.iso_date(invoice_date) or None,
+        "invoice.currency": cur,
+        "invoice.total": fmt.money(total, cur) if total is not None and cur else None,
+        "invoice.number_and_date": number_and_date(invoice_number, invoice_date),
+        "shipping_bill.number": bill_number,
+        "shipping_bill.date": fmt.iso_date(bill_date) or None,
+        "shipping_bill.port": bill_port,
+        "shipping_bill.number_and_date": number_and_date(bill_number, bill_date),
+        "incoterm": incoterm,
+        "payment_terms": master.payment_terms,
+        "pol": " ".join(x for x in (master.pol, master.pol_name) if x) or None,
+        "pod": " ".join(x for x in (master.pod, master.pod_name) if x) or None,
+        "destination_country": fmt.country_name(master.destination_country) or None,
+        "goods.description": "; ".join(descriptions) or None,
+        "goods.hs_codes": ", ".join(hs_codes) or None,
+        "shipment.ref": master.shipment_ref,
+    }
+
+
+# --- end #679

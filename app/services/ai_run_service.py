@@ -27,6 +27,7 @@ from app.schemas.ai_run import (
     LLMCallCreate,
     LLMCallRead,
 )
+from app.services.ai_feature_service import credit_pause
 
 type RepositoryScope = Callable[[TenantContext], AbstractAsyncContextManager[AIRunRepositories]]
 
@@ -68,7 +69,20 @@ class AIRunService:
             stored, modes = await repos.features.state()
             # A used-up `pause` allowance refuses with `allowance_exhausted` (ADR 0214).
             paused = await repos.features.paused_features(clock.now())
-        return decide(feature, switches, stored, modes=modes, paused=paused)
+            # AI credits at 0 in `pause` mode, or the runaway cap (#709).
+            credits = await credit_pause(repos.features)
+            # EximFlow's override from `/ops/v1` (#716, ADR 0706).
+            platform_off = await repos.features.platform_off()
+        return decide(
+            feature,
+            switches,
+            stored,
+            modes=modes,
+            paused=paused,
+            credits_exhausted=credits.exhausted,
+            credits_cap_reached=credits.cap_reached,
+            platform_off=platform_off,
+        )
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
         async with self._scope(ctx) as repos:

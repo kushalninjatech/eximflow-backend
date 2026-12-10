@@ -5,7 +5,8 @@ Usage: python3 scripts/agents/train_resolve.py <conflicted files...>
 A train branch carries the earlier train tickets' original commits; `dev` carries the same content
 as squash commits. Appends at the end of shared files then conflict although `dev`'s side is a
 prefix of the branch's side. A hunk is resolved to the branch side ("ours") only when `dev`'s side
-is empty or contained in it, or the file is generated (API_PLAN.md / VERIFY.md: regenerate after).
+is empty or contained in it, or the file is API_PLAN.md (statuses are generated: `make api-coverage`
+after; since #797 it has no totals and VERIFY.md isn't committed).
 Any other hunk is left in place and reported (exit 1): resolve it by hand.
 """
 
@@ -16,7 +17,7 @@ import sys
 from pathlib import Path
 
 HUNK = re.compile(r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n", re.S)
-GENERATED = ("API_PLAN.md", "VERIFY.md")
+GENERATED = ("API_PLAN.md",)
 
 
 def resolve(path: Path) -> int:

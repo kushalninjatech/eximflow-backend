@@ -1,0 +1,99 @@
+# USMCA Chapter 4 (rules of origin), Annex 4-A and Annex 4-B product-specific rules
+# (HS 2012). In force 1 July 2020 (CBP implementing instructions).
+# - de minimis: Art. 4.12(1) 10 % of the transaction value (adjusted to exclude
+#   international shipment) or of the total cost; Annex 4-A exceptions don't touch
+#   the loaded chapters.
+# - RVC: no value-content line is loaded (the transaction value 60 % / net cost 50 %
+#   pair can't be stated as one threshold), so rvc_method is unused.
+# - cumulation: Art. 4.11 between the Parties (the parties list covers it).
+# Only chapters 72, 73, 84 and 85 are loaded, and only single tariff-shift lines
+# (including heading ranges 'from any other chapter' or 'including another heading
+# within that group'). Chapters 25-26 are left out (Annex 4-A(k) limits de minimis
+# there), 27-40 (Section VI/VII and chapter 27 alternative rules) and 50-63 (textile
+# de minimis by weight). A subheading with a national tariff-item rule (.aa/.bb)
+# inside it is left out too (e.g. 8504.40: 8504.40.aa excludes 8471.49).
+# TODO(verify): starter rules of origin for USMCA (#153); a customs broker checks them.
+code: USMCA
+name: "United States-Mexico-Canada Agreement (USMCA / CUSMA / T-MEC)"
+parties: ["US", "CA", "MX"]
+effective_from: 2020-07-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "USMCA Chapter 4 Rules of Origin with Annexes 4-A and 4-B, USTR, https://ustr.gov/sites/default/files/files/agreements/FTA/USMCA/Text/04%20Rules%20of%20Origin.pdf (read 2026-12-10); CBP USMCA implementing instructions (entry into force), https://www.cbp.gov/sites/default/files/assets/documents/2020-Jun/USMCA%20Implementing%20Instructions%20-%202020%20Jun%2030%20(Finalv1).pdf (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 4-B; the annex is in HS 2012, so check codes changed in HS 2017/2022 before relying on a line."
+# 72 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "7201", rule: CC}  # 72.01 (Annex 4-B p. 4-B-64 (PDF p. 80))
+  - {hs_prefix: "7203", rule: CC}  # 72.03-72.05 (Annex 4-B p. 4-B-64 (PDF p. 80))
+  - {hs_prefix: "7204", rule: CC}  # 72.03-72.05 (Annex 4-B p. 4-B-64 (PDF p. 80))
+  - {hs_prefix: "7205", rule: CC}  # 72.03-72.05 (Annex 4-B p. 4-B-64 (PDF p. 80))
+  - {hs_prefix: "7301", rule: CC}  # 73.01-73.03 (Annex 4-B p. 4-B-65 (PDF p. 81))
+  - {hs_prefix: "7302", rule: CC}  # 73.01-73.03 (Annex 4-B p. 4-B-65 (PDF p. 81))
+  - {hs_prefix: "7303", rule: CC}  # 73.01-73.03 (Annex 4-B p. 4-B-65 (PDF p. 81))
+  - {hs_prefix: "731290", rule: CTH}  # 7312.90 (Annex 4-B p. 4-B-72 (PDF p. 88))
+  - {hs_prefix: "731420", rule: CTH}  # 7314.20 (Annex 4-B p. 4-B-73 (PDF p. 89))
+  - {hs_prefix: "731450", rule: CTH}  # 7314.50 (Annex 4-B p. 4-B-74 (PDF p. 90))
+  - {hs_prefix: "731519", rule: CTH}  # 7315.19 (Annex 4-B p. 4-B-74 (PDF p. 90))
+  - {hs_prefix: "731590", rule: CTH}  # 7315.90 (Annex 4-B p. 4-B-75 (PDF p. 91))
+  - {hs_prefix: "732490", rule: CTH}  # 7324.90 (Annex 4-B p. 4-B-77 (PDF p. 93))
+  - {hs_prefix: "840140", rule: CTH}  # 8401.40 (Annex 4-B p. 4-B-89 (PDF p. 105))
+  - {hs_prefix: "840390", rule: CTH}  # 8403.90 (Annex 4-B p. 4-B-90 (PDF p. 106))
+  - {hs_prefix: "840490", rule: CTH}  # 8404.90 (Annex 4-B p. 4-B-90 (PDF p. 106))
+  - {hs_prefix: "840590", rule: CTH}  # 8405.90 (Annex 4-B p. 4-B-91 (PDF p. 107))
+  - {hs_prefix: "840610", rule: CTSH}  # 8406.10 (Annex 4-B p. 4-B-91 (PDF p. 107))
+  - {hs_prefix: "840790", rule: CTSH}  # 8407.90 (Annex 4-B p. 4-B-92 (PDF p. 108))
+  - {hs_prefix: "840810", rule: CTSH}  # 8408.10 (Annex 4-B p. 4-B-92 (PDF p. 108))
+  - {hs_prefix: "840890", rule: CTSH}  # 8408.90 (Annex 4-B p. 4-B-93 (PDF p. 109))
+  - {hs_prefix: "840910", rule: CTH}  # 8409.10 (Annex 4-B p. 4-B-93 (PDF p. 109))
+  - {hs_prefix: "841090", rule: CTH}  # 8410.90 (Annex 4-B p. 4-B-95 (PDF p. 111))
+  - {hs_prefix: "841191", rule: CTH}  # 8411.91 (Annex 4-B p. 4-B-95 (PDF p. 111))
+  - {hs_prefix: "841290", rule: CTH}  # 8412.90 (Annex 4-B p. 4-B-95 (PDF p. 111))
+  - {hs_prefix: "841391", rule: CTH}  # 8413.91 (Annex 4-B p. 4-B-95 (PDF p. 111))
+  - {hs_prefix: "841451", rule: CTSH}  # 8414.51 (Annex 4-B p. 4-B-96 (PDF p. 112))
+  - {hs_prefix: "841690", rule: CTH}  # 8416.90 (Annex 4-B p. 4-B-98 (PDF p. 114))
+  - {hs_prefix: "841790", rule: CTH}  # 8417.90 (Annex 4-B p. 4-B-98 (PDF p. 114))
+  - {hs_prefix: "841891", rule: CTSH}  # 8418.91 (Annex 4-B p. 4-B-99 (PDF p. 115))
+  - {hs_prefix: "842390", rule: CTH}  # 8423.90 (Annex 4-B p. 4-B-102 (PDF p. 118))
+  - {hs_prefix: "842490", rule: CTH}  # 8424.90 (Annex 4-B p. 4-B-102 (PDF p. 118))
+  - {hs_prefix: "842720", rule: CTSH}  # 8427.20 (Annex 4-B p. 4-B-103 (PDF p. 119))
+  - {hs_prefix: "843290", rule: CTH}  # 8432.90 (Annex 4-B p. 4-B-104 (PDF p. 120))
+  - {hs_prefix: "843390", rule: CTH}  # 8433.90 (Annex 4-B p. 4-B-104 (PDF p. 120))
+  - {hs_prefix: "843490", rule: CTH}  # 8434.90 (Annex 4-B p. 4-B-104 (PDF p. 120))
+  - {hs_prefix: "843590", rule: CTH}  # 8435.90 (Annex 4-B p. 4-B-104 (PDF p. 120))
+  - {hs_prefix: "843790", rule: CTH}  # 8437.90 (Annex 4-B p. 4-B-105 (PDF p. 121))
+  - {hs_prefix: "843890", rule: CTH}  # 8438.90 (Annex 4-B p. 4-B-105 (PDF p. 121))
+  - {hs_prefix: "844090", rule: CTH}  # 8440.90 (Annex 4-B p. 4-B-106 (PDF p. 122))
+  - {hs_prefix: "8449", rule: CTH}  # 84.49 (Annex 4-B p. 4-B-108 (PDF p. 124))
+  - {hs_prefix: "845290", rule: CTH}  # 8452.90 (Annex 4-B p. 4-B-109 (PDF p. 125))
+  - {hs_prefix: "845390", rule: CTH}  # 8453.90 (Annex 4-B p. 4-B-109 (PDF p. 125))
+  - {hs_prefix: "845490", rule: CTH}  # 8454.90 (Annex 4-B p. 4-B-109 (PDF p. 125))
+  - {hs_prefix: "845590", rule: CTH}  # 8455.90 (Annex 4-B p. 4-B-110 (PDF p. 126))
+  - {hs_prefix: "846291", rule: CTH}  # 8462.91 (Annex 4-B p. 4-B-118 (PDF p. 134))
+  - {hs_prefix: "846890", rule: CTH}  # 8468.90 (Annex 4-B p. 4-B-120 (PDF p. 136))
+  - {hs_prefix: "847190", rule: CTSH}  # 8471.90 (Annex 4-B p. 4-B-122 (PDF p. 138))
+  - {hs_prefix: "847590", rule: CTH}  # 8475.90 (Annex 4-B p. 4-B-125 (PDF p. 141))
+  - {hs_prefix: "847690", rule: CTH}  # 8476.90 (Annex 4-B p. 4-B-125 (PDF p. 141))
+  - {hs_prefix: "847790", rule: CTH}  # 8477.90 (Annex 4-B p. 4-B-126 (PDF p. 142))
+  - {hs_prefix: "847890", rule: CTH}  # 8478.90 (Annex 4-B p. 4-B-126 (PDF p. 142))
+  - {hs_prefix: "8480", rule: CTH}  # 84.80 (Annex 4-B p. 4-B-127 (PDF p. 143))
+  - {hs_prefix: "848190", rule: CTH}  # 8481.90 (Annex 4-B p. 4-B-127 (PDF p. 143))
+  - {hs_prefix: "8484", rule: CTH}  # 84.84 (Annex 4-B p. 4-B-129 (PDF p. 145))
+  - {hs_prefix: "8487", rule: CTH}  # 84.87 (Annex 4-B p. 4-B-129 (PDF p. 145))
+  - {hs_prefix: "8503", rule: CTH}  # 85.03 (Annex 4-B p. 4-B-131 (PDF p. 147))
+  - {hs_prefix: "850410", rule: CTSH}  # 8504.10 (Annex 4-B p. 4-B-131 (PDF p. 147))
+  - {hs_prefix: "850940", rule: CTSH}  # 8509.40 (Annex 4-B p. 4-B-137 (PDF p. 153))
+  - {hs_prefix: "851090", rule: CTH}  # 8510.90 (Annex 4-B p. 4-B-137 (PDF p. 153))
+  - {hs_prefix: "851290", rule: CTH}  # 8512.90 (Annex 4-B p. 4-B-138 (PDF p. 154))
+  - {hs_prefix: "851390", rule: CTH}  # 8513.90 (Annex 4-B p. 4-B-138 (PDF p. 154))
+  - {hs_prefix: "851590", rule: CTH}  # 8515.90 (Annex 4-B p. 4-B-139 (PDF p. 155))
+  - {hs_prefix: "851711", rule: CTSH}  # 8517.11 (Annex 4-B p. 4-B-140 (PDF p. 156))
+  - {hs_prefix: "8522", rule: CTH}  # 85.22 (Annex 4-B p. 4-B-141 (PDF p. 157))
+  - {hs_prefix: "853110", rule: CTSH}  # 8531.10 (Annex 4-B p. 4-B-144 (PDF p. 160))
+  - {hs_prefix: "853180", rule: CTSH}  # 8531.80 (Annex 4-B p. 4-B-144 (PDF p. 160))
+  - {hs_prefix: "8534", rule: CTH}  # 85.34 (Annex 4-B p. 4-B-144 (PDF p. 160))
+  - {hs_prefix: "853990", rule: CTH}  # 8539.90 (Annex 4-B p. 4-B-148 (PDF p. 164))
+  - {hs_prefix: "854071", rule: CTSH}  # 8540.71 (Annex 4-B p. 4-B-150 (PDF p. 166))
+  - {hs_prefix: "8546", rule: CTH}  # 85.46 (Annex 4-B p. 4-B-153 (PDF p. 169))
+  - {hs_prefix: "854810", rule: CC}  # 8548.10 (Annex 4-B p. 4-B-153 (PDF p. 169))

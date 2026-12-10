@@ -24,7 +24,8 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 
 from app.core import clock, copy
-from app.core.constants import AuditAction
+from app.core.constants import AuditAction, TradeDirection
+from app.core.customs_constants import LIVE_DECLARATION_STATUSES, DeclarationStatus
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -40,20 +41,32 @@ from app.models.relief import (
 from app.packs.base import CountryPack, IncentiveProgram, ProgrammeKind
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.customs import (
+    CustomsDeclarationLineRepository,
+    CustomsDeclarationRepository,
+)
 from app.repositories.identity import TenantRepository
+from app.repositories.reliability import TimerRepository
 from app.repositories.relief import ItemUsage, ReliefRepository
+from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.licence import (
     LicenceCreate,
+    LicenceDeclarationLink,
+    LicenceDue,
+    LicenceDueKind,
     LicenceItemIn,
     LicenceItemRead,
     LicenceLinkCreate,
     LicenceLinkRead,
     LicenceRead,
+    LicenceTransition,
+    LicenceTransitionTo,
     LicenceUpdate,
 )
 from app.schemas.pagination import Page
+from app.services.licence_timers import closing_due_on, expire_if_lapsed, sync_timers
 from app.services.payments.money import fits_minor_unit
-from app.services.payments_support import pack_for
+from app.services.payments_support import pack_for, tenant_today, tenant_zone
 from app.services.product_units import UnitConverter, UnitFacts
 from app.services.relief_ledger import LICENCE_SUBJECT, AuthorisationLedger, licence_event
 from app.validators.iso import validate_currency
@@ -61,6 +74,14 @@ from app.validators.iso import validate_currency
 SUBJECT = LICENCE_SUBJECT
 # A closed authorisation is history: no edits, no new links.
 CLOSED = frozenset({ReliefStatus.CLOSED.value})
+# The closing application can be recorded from these statuses.
+OPEN_FOR_CLOSURE = frozenset(
+    {
+        ReliefStatus.ACTIVE.value,
+        ReliefStatus.OBLIGATION_FULFILLED.value,
+        ReliefStatus.EXPIRED.value,
+    }
+)
 QUANTITY_PLACES = Decimal("0.0001")
 # Warning codes on the read.
 OVER_ENTITLEMENT = "over_entitlement"
@@ -138,6 +159,20 @@ def over_entitlement(item: ReliefAuthorisationItem, used: ItemUsage) -> bool:
     if item.allowed_quantity is not None and used.quantity > item.allowed_quantity:
         return True
     return used.value > item.allowed_value
+
+
+def _next_due(a: ReliefAuthorisation, closing: date | None, today: date) -> LicenceDue | None:
+    """The nearest date still open. Import validity counts until it passes; the obligation and
+    the closing application while the licence is open for them (an overdue one still shows)."""
+    open_import = (ReliefStatus.ACTIVE.value, ReliefStatus.OBLIGATION_FULFILLED.value)
+    candidates: list[LicenceDue] = []
+    if a.status in open_import and a.import_valid_until >= today:
+        candidates.append(LicenceDue(kind=LicenceDueKind.IMPORT_VALIDITY, on=a.import_valid_until))
+    if a.status == ReliefStatus.ACTIVE.value:
+        candidates.append(LicenceDue(kind=LicenceDueKind.OBLIGATION_DUE, on=a.obligation_due_on))
+    if a.status in open_import and closing is not None:
+        candidates.append(LicenceDue(kind=LicenceDueKind.CLOSING_DUE, on=closing))
+    return min(candidates, key=lambda c: c.on) if candidates else None
 
 
 @dataclass(frozen=True)
@@ -257,6 +292,8 @@ class LicenceService:
         await licence_event(
             self._ctx, self._r.events, authorisation, "licence.created", claims_linked=linked
         )
+        await self._settle(authorisation)
+        await self._arm_timers(authorisation)
         return await self._fresh(authorisation)
 
     async def update(
@@ -277,6 +314,8 @@ class LicenceService:
             authorisation.currency, [authorisation.duty_saved, authorisation.eo_required_value]
         )
         changes = changes_between(before, _snapshot(authorisation))
+        # A new date or required value can reopen an expired licence or settle the obligation.
+        status_changed = await self._settle(authorisation, reopen_expired=True)
         if "items" in sent:
             if data.items is None:
                 raise _unprocessable("licence_field_required", field="items")
@@ -289,22 +328,24 @@ class LicenceService:
             new = (await self._r.relief.items([authorisation.id])).get(authorisation.id, [])
             if _items_snapshot(old) != _items_snapshot(new):
                 changes["items"] = {"from": _items_snapshot(old), "to": _items_snapshot(new)}
-        if not changes:
+        if not changes and not status_changed:
             return await self._fresh(authorisation)
         authorisation.version += 1
         authorisation.updated_by = self._ctx.actor_id
         await self._r.relief.flush()
-        await self._r.audit.record(
-            self._ctx,
-            action=AuditAction.UPDATE,
-            subject_type=SUBJECT,
-            subject_id=authorisation.id,
-            summary=copy.LICENCES["updated"].format(number=authorisation.number)[:500],
-            changes=changes,
-        )
-        await licence_event(
-            self._ctx, self._r.events, authorisation, "licence.updated", fields=sorted(changes)
-        )
+        if changes:
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=authorisation.id,
+                summary=copy.LICENCES["updated"].format(number=authorisation.number)[:500],
+                changes=changes,
+            )
+            await licence_event(
+                self._ctx, self._r.events, authorisation, "licence.updated", fields=sorted(changes)
+            )
+        await self._arm_timers(authorisation)
         return await self._fresh(authorisation)
 
     async def archive(self, authorisation_id: uuid.UUID, *, expected_version: int) -> None:
@@ -327,12 +368,114 @@ class LicenceService:
             changes={"archived_at": {"from": None, "to": authorisation.archived_at.isoformat()}},
         )
         await licence_event(self._ctx, self._r.events, authorisation, "licence.archived")
+        await TimerRepository(self._r.relief.db).cancel_for_subject(SUBJECT, authorisation.id)
 
     async def add_link(
         self, authorisation_id: uuid.UUID, data: LicenceLinkCreate, *, expected_version: int
     ) -> LicenceRead:
         authorisation = await self._writable(authorisation_id)
         ensure_version(expected_version, authorisation.version)
+        await self._store_link(authorisation, data, ReliefLinkSource.MANUAL)
+        authorisation.version += 1
+        authorisation.updated_by = self._ctx.actor_id
+        await self._r.relief.flush()
+        await self._settle(authorisation)
+        await self._arm_timers(authorisation)
+        return await self._fresh(authorisation)
+
+    async def link_declaration(
+        self,
+        authorisation_id: uuid.UUID,
+        data: LicenceDeclarationLink,
+        *,
+        expected_version: int,
+    ) -> LicenceRead:
+        """Link lines of a final customs declaration of this workspace: an export declaration's
+        lines discharge the obligation, an import declaration's debit `item_id`. Values are the
+        lines' own, in the licence's currency only (never converted)."""
+        authorisation = await self._writable(authorisation_id)
+        ensure_version(expected_version, authorisation.version)
+        declarations = CustomsDeclarationRepository(self._r.relief.db)
+        declaration = await declarations.get(data.customs_declaration_id)
+        if declaration is None:
+            raise _unprocessable("declaration_not_found")
+        document = declaration.number or str(declaration.id)
+        if (
+            DeclarationStatus(declaration.status) not in LIVE_DECLARATION_STATUSES
+            or declaration.number is None
+            or declaration.declaration_date is None
+        ):
+            raise _unprocessable(
+                "declaration_not_final", document=document, status=declaration.status
+            )
+        if declaration.currency != authorisation.currency:
+            raise _unprocessable(
+                "link_currency_mismatch",
+                document=document,
+                currency=declaration.currency or "no currency",
+                licence_currency=authorisation.currency,
+            )
+        lines = (
+            await CustomsDeclarationLineRepository(self._r.relief.db).for_declarations(
+                [declaration.id]
+            )
+        ).get(declaration.id, [])
+        if not lines:
+            raise _unprocessable("declaration_no_lines", document=document)
+        if data.line_nos is not None:
+            known = {ln.line_no for ln in lines}
+            for line_no in data.line_nos:
+                if line_no not in known:
+                    raise _unprocessable(
+                        "declaration_line_unknown", line=str(line_no), document=document
+                    )
+            wanted = set(data.line_nos)
+            lines = [ln for ln in lines if ln.line_no in wanted]
+        kind = (
+            ReliefLinkKind.EXPORT
+            if declaration.trade_direction == TradeDirection.EXPORT.value
+            else ReliefLinkKind.IMPORT
+        )
+        if kind is ReliefLinkKind.IMPORT and data.item_id is None:
+            raise _unprocessable("declaration_direction_import", document=document)
+        units = await self._reference_units()
+        for line in lines:
+            if line.value is None:
+                raise _unprocessable(
+                    "declaration_line_value_missing", line=str(line.line_no), document=document
+                )
+            usable = (
+                line.quantity is not None
+                and line.quantity > 0
+                and line.quantity_unit is not None
+                and line.quantity_unit.upper() in units
+            )
+            await self._store_link(
+                authorisation,
+                LicenceLinkCreate(
+                    kind=kind,
+                    document_ref=document,
+                    document_date=declaration.declaration_date,
+                    line_no=line.line_no,
+                    item_id=data.item_id,
+                    quantity=line.quantity if usable else None,
+                    unit=line.quantity_unit.upper() if usable and line.quantity_unit else None,
+                    value=line.value,
+                    customs_declaration_id=declaration.id,
+                ),
+                ReliefLinkSource.DECLARATION,
+            )
+        authorisation.version += 1
+        authorisation.updated_by = self._ctx.actor_id
+        await self._r.relief.flush()
+        await self._settle(authorisation)
+        await self._arm_timers(authorisation)
+        return await self._fresh(authorisation)
+
+    async def _store_link(
+        self, authorisation: ReliefAuthorisation, data: LicenceLinkCreate, source: ReliefLinkSource
+    ) -> ReliefAuthorisationLink:
+        """Validate, insert, audit and announce one link (the caller bumps the version)."""
         item, quantity, unit = await self._link_quantity(authorisation, data)
         self._check_amounts(authorisation.currency, [data.value])
         if data.customs_declaration_id is not None and not (
@@ -350,7 +493,7 @@ class LicenceService:
                 tenant_id=self._ctx.tenant_id,
                 authorisation_id=authorisation.id,
                 kind=data.kind.value,
-                source=ReliefLinkSource.MANUAL.value,
+                source=source.value,
                 customs_declaration_id=data.customs_declaration_id,
                 document_ref=data.document_ref,
                 document_date=data.document_date,
@@ -362,12 +505,10 @@ class LicenceService:
                 created_by=self._ctx.actor_id,
             )
         )
-        authorisation.version += 1
-        authorisation.updated_by = self._ctx.actor_id
-        await self._r.relief.flush()
         changes: dict[str, Any] = {
             "link_id": {"from": None, "to": str(link.id)},
             "kind": {"from": None, "to": link.kind},
+            "source": {"from": None, "to": link.source},
             "document_ref": {"from": None, "to": link.document_ref},
             "line_no": {"from": None, "to": link.line_no},
             "value": {"from": None, "to": _plain(link.value)},
@@ -397,6 +538,69 @@ class LicenceService:
             source=link.source,
             kind=link.kind,
         )
+        return link
+
+    async def transition(
+        self, authorisation_id: uuid.UUID, data: LicenceTransition, *, expected_version: int
+    ) -> LicenceRead:
+        """Record the closing application (`closure_applied`, from any open status) and then the
+        authority's closing (`closed`, only after the application). Anything else is 409
+        `invalid_transition`, checked before the version."""
+        authorisation = await self._found(authorisation_id)
+        if data.to is LicenceTransitionTo.CLOSED:
+            valid = authorisation.status == ReliefStatus.CLOSURE_APPLIED.value
+        else:
+            valid = authorisation.status in OPEN_FOR_CLOSURE
+        if not valid:
+            raise ConflictError(
+                copy.LICENCES["invalid_transition"].format(
+                    number=authorisation.number,
+                    status=copy.LICENCE_STATUS_LABELS[authorisation.status].lower(),
+                    to=copy.LICENCE_STATUS_LABELS[data.to.value].lower(),
+                ),
+                details={
+                    "code": "invalid_transition",
+                    "status": authorisation.status,
+                    "to": data.to.value,
+                },
+            )
+        ensure_version(expected_version, authorisation.version)
+        if data.on < authorisation.issued_on:
+            raise _unprocessable("licence_on_date")
+        before = authorisation.status
+        before_ref, before_on = authorisation.closing_ref, authorisation.closed_on
+        authorisation.status = data.to.value
+        authorisation.closing_ref = data.reference
+        authorisation.closed_on = data.on
+        authorisation.version += 1
+        authorisation.updated_by = self._ctx.actor_id
+        await self._r.relief.flush()
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=authorisation.id,
+            summary=copy.LICENCES[f"transition_{data.to.value}"].format(
+                number=authorisation.number, reference=data.reference
+            )[:500],
+            changes={
+                "status": {"from": before, "to": authorisation.status},
+                # Closing after the application replaces its reference: the audit keeps both.
+                "closing_ref": {"from": before_ref, "to": data.reference},
+                "closed_on": {
+                    "from": before_on.isoformat() if before_on else None,
+                    "to": data.on.isoformat(),
+                },
+            },
+        )
+        await licence_event(
+            self._ctx,
+            self._r.events,
+            authorisation,
+            f"licence.{data.to.value}",
+            on=data.on.isoformat(),
+        )
+        await self._arm_timers(authorisation)
         return await self._fresh(authorisation)
 
     async def remove_link(
@@ -407,10 +611,10 @@ class LicenceService:
         link = await self._r.relief.link(authorisation.id, link_id)
         if link is None:
             raise NotFoundError(copy.LICENCES["link_not_found"])
-        if link.source != ReliefLinkSource.MANUAL.value:
+        if link.source == ReliefLinkSource.CLAIM.value:
             raise _conflict("link_from_claim")
         ensure_version(expected_version, authorisation.version)
-        document_ref, kind = link.document_ref, link.kind
+        document_ref, kind, source = link.document_ref, link.kind, link.source
         await self._r.relief.remove_link(link)
         authorisation.version += 1
         authorisation.updated_by = self._ctx.actor_id
@@ -434,10 +638,79 @@ class LicenceService:
             self._r.events,
             authorisation,
             "licence.link_removed",
-            source=ReliefLinkSource.MANUAL.value,
+            source=source,
             kind=kind,
         )
+        await self._settle(authorisation)
+        await self._arm_timers(authorisation)
         return await self._fresh(authorisation)
+
+    async def _settle(
+        self, authorisation: ReliefAuthorisation, *, reopen_expired: bool = False
+    ) -> bool:
+        """`active` and `obligation_fulfilled` follow the export links: fulfilled value at or above
+        the required value fulfils the obligation, and below it reopens it. With
+        `reopen_expired`, an `expired` licence whose dates now lie ahead is `active` again.
+        Audits and announces a change; the caller bumps the version. True when the status moved."""
+        start = authorisation.status
+        if reopen_expired and start == ReliefStatus.EXPIRED.value:
+            today = tenant_today(await self._r.tenants.get(self._ctx.tenant_id))
+            if (
+                authorisation.obligation_due_on >= today
+                or authorisation.import_valid_until >= today
+            ):
+                authorisation.status = ReliefStatus.ACTIVE.value
+        if authorisation.status in (
+            ReliefStatus.ACTIVE.value,
+            ReliefStatus.OBLIGATION_FULFILLED.value,
+        ):
+            fulfilled = (await self._r.relief.fulfilled([authorisation.id])).get(
+                authorisation.id, Decimal(0)
+            )
+            met = fulfilled >= authorisation.eo_required_value
+            authorisation.status = (
+                ReliefStatus.OBLIGATION_FULFILLED.value if met else ReliefStatus.ACTIVE.value
+            )
+        end = authorisation.status
+        if end == start:
+            return False
+        await self._r.relief.flush()
+        summary = (
+            "obligation_fulfilled"
+            if end == ReliefStatus.OBLIGATION_FULFILLED.value
+            else "obligation_reopened"
+        )
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=authorisation.id,
+            summary=copy.LICENCES[summary].format(number=authorisation.number)[:500],
+            changes={"status": {"from": start, "to": end}},
+        )
+        if end == ReliefStatus.OBLIGATION_FULFILLED.value:
+            await licence_event(
+                self._ctx, self._r.events, authorisation, "licence.obligation_fulfilled"
+            )
+        else:
+            await licence_event(
+                self._ctx, self._r.events, authorisation, "licence.updated", fields=["status"]
+            )
+        return True
+
+    async def _arm_timers(self, authorisation: ReliefAuthorisation) -> None:
+        """Reminder and expiry timers for the licence's status and dates (`licence_timers`)."""
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        today = tenant_today(tenant)
+        await sync_timers(
+            TimerRepository(self._r.relief.db),
+            authorisation,
+            zone=tenant_zone(tenant),
+            today=today,
+        )
+        # A licence that is `active` with both dates already behind it has no "day after" timer
+        # left to arm: it lapses now.
+        await expire_if_lapsed(self._ctx, UnitOfWork(self._r.relief.db), authorisation, today=today)
 
     async def _link_quantity(
         self, authorisation: ReliefAuthorisation, data: LicenceLinkCreate
@@ -570,8 +843,10 @@ class LicenceService:
         links = await self._r.relief.links(ids)
         usage = await self._r.relief.item_usage(ids)
         fulfilled = await self._r.relief.fulfilled(ids)
+        today = tenant_today(await self._r.tenants.get(self._ctx.tenant_id))
         return [
-            self._read(r, items.get(r.id, []), links.get(r.id, []), usage, fulfilled) for r in rows
+            self._read(r, items.get(r.id, []), links.get(r.id, []), usage, fulfilled, today)
+            for r in rows
         ]
 
     def _read(
@@ -581,6 +856,7 @@ class LicenceService:
         links: Sequence[ReliefAuthorisationLink],
         usage: dict[uuid.UUID, ItemUsage],
         fulfilled: dict[uuid.UUID, Decimal],
+        today: date,
     ) -> LicenceRead:
         program = get_pack(a.pack_code).incentive_program(a.programme_code)
         nothing = ItemUsage(Decimal(0), Decimal(0))
@@ -608,6 +884,7 @@ class LicenceService:
             warnings.append(CLAIM_VALUE_MISSING)
         if any(lk.kind == ReliefLinkKind.IMPORT.value and lk.item_id is None for lk in links):
             warnings.append(LINK_ITEM_MISSING)
+        closing = closing_due_on(a, program)
         return LicenceRead(
             id=a.id,
             number=a.number,
@@ -622,6 +899,8 @@ class LicenceService:
             issued_on=a.issued_on,
             import_valid_until=a.import_valid_until,
             eo_due_on=a.obligation_due_on,
+            closing_due_on=closing,
+            next_due=_next_due(a, closing, today),
             currency=a.currency,
             duty_saved=self._amount(a.duty_saved),
             eo_required_value=self._amount(a.eo_required_value),

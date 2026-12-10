@@ -33,6 +33,8 @@ from app.core.tally_constants import (
     SyncKind,
     SyncOp,
     SyncStatus,
+    TallyReviewReason,
+    TallyReviewStatus,
 )
 
 # Positive, finite, exact: written as plain digits (never exponent notation).
@@ -173,6 +175,9 @@ class MasterName(BaseModel):
 
     name: TallyName
     parent: ShortText | None = None
+    # --- #675 tally read-back: Tally's own id of the master (bridges from #676 on).
+    guid: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
+    # --- end #675
 
 
 class MastersExport(BaseModel):
@@ -234,6 +239,7 @@ class JobResultRead(BaseModel):
     items: list[ItemStatus]
     # Items of the job the bridge did not report: they go back to the queue.
     released: list[uuid.UUID]
+    parked: bool = False
 
 
 # ================================================================ TLY-01: status
@@ -428,3 +434,39 @@ class BridgeKeyCreated(BridgeKeyRead):
 class BridgeKeyPage(BaseModel):
     items: list[BridgeKeyRead]
     next_cursor: str | None = None
+
+
+# --- #675 tally read-back (ADR 0733)
+class TallyReviewCandidate(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class TallyReviewRead(BaseModel):
+    id: uuid.UUID
+    kind: Literal["ledger", "stock_item"]
+    reason: TallyReviewReason
+    tally_name: str
+    tally_parent: str | None
+    candidates: list[TallyReviewCandidate]
+    party_id: uuid.UUID | None
+    product_id: uuid.UUID | None
+    status: TallyReviewStatus
+    resolved_by: uuid.UUID | None
+    resolved_at: datetime | None
+    created_at: datetime
+
+
+class TallyReviewResolve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["link", "ignore"]
+    # `link` on an ambiguous ledger: the party the ledger belongs to (any live party without a link).
+    party_id: uuid.UUID | None = None
+    # `link` on an ambiguous stock item: the product.
+    product_id: uuid.UUID | None = None
+    # `link` on a missing row: a name in the latest export that the link should follow.
+    tally_name: TallyName | None = None
+
+
+# --- end #675

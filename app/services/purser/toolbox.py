@@ -38,6 +38,7 @@ from app.ai.purser.tools import (
     GetReceivablesInput,
     GetShipmentInput,
     GetTrackingInput,
+    ListAlertsInput,
     ListCutoffsInput,
     Metric,
     ProposeMemoryInput,
@@ -71,9 +72,11 @@ from app.core.purser_constants import MemorySource, ToolStatus
 from app.core.reports import Report
 from app.core.rules_constants import RequirementStage, RuleProvider, RuleSuggestionSource
 from app.core.shipment_constants import MilestoneCode
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.db.field_encryption import is_sensitive_field
 from app.db.session import SessionMaker
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.purser import PurserToolRepositories, purser_tool_repositories
 from app.rules.requirements import RuleConditions, RuleSpec
 from app.schemas.approval import MoneyIn, ProposalCreate, Reasoning
@@ -82,6 +85,7 @@ from app.schemas.memory import MemoryProposal, ProvenanceEntry
 from app.schemas.report import ReportData
 from app.schemas.rule_pack import RuleSuggestionCreate, SuggestionEvidence
 from app.schemas.shipment import ShipmentFilters
+from app.services.alerts.feed import AlertFeedService, AlertFilters
 from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
@@ -583,6 +587,53 @@ class PurserToolbox:
         )
         return ToolOutcome.ok(result.data, result.records)
 
+    # --- #669 list_alerts
+    async def _list_alerts(self, a: ToolInput) -> ToolOutcome:
+        assert isinstance(a, ListAlertsInput)
+        async with self._repos() as r:
+            feed = AlertFeedService(self.ctx, r.lookups.db, self.tc.actor)
+            page = await feed.list(
+                AlertFilters(
+                    kinds=tuple(a.kinds),
+                    severities=tuple(a.severities),
+                    assignee="me" if a.mine else None,
+                ),
+                cursor=None,
+                limit=a.limit,
+            )
+        subject_types = {t.value for t in SubjectType}
+        items: list[JsonValue] = [
+            {
+                "key": i.key,
+                "kind": i.kind.value,
+                "severity": i.severity.value,
+                "title": i.title,
+                "message": i.message,
+                "due_on": i.due_on.isoformat() if i.due_on else None,
+                "days_left": i.days_left,
+                "amount": (
+                    {
+                        "currency": i.amount.currency,
+                        "amount": str(i.amount.amount) if i.amount.amount is not None else None,
+                    }
+                    if i.amount is not None
+                    else None
+                ),
+                "assignee_name": i.assignee_name,
+                "href": i.subject.href,
+            }
+            for i in page.items
+        ]
+        records = [
+            RecordRef(i.subject.type, i.subject.id, i.subject.ref or i.title)
+            for i in page.items
+            if i.subject.type in subject_types
+        ]
+        counts: JsonValue = page.counts.model_dump(mode="json")
+        return ToolOutcome.ok({"counts": counts, "items": items}, records)
+
+    # --- end #669
+
     async def _get_tracking(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, GetTrackingInput)
         if self.sources is None:
@@ -879,6 +930,12 @@ class PurserToolbox:
             if total <= 0:
                 return ToolOutcome.fail(ToolStatus.ERROR, copy.PURSER["no_prices"])
             name = party.display_name or party.legal_name
+            # A quotation always belongs to an entity (#631): the one the member chose (or a
+            # restricted member's home), else the workspace default, like a root record's
+            # `set_entity_id`. A member of another entity can't see or approve it.
+            entity_id = self.ctx.entity_id
+            if entity_id is None:
+                entity_id = (await LegalEntityRepository(r.approvals.session).default()).id
             proposal = ProposalCreate(
                 automation=AutomationKey.PURSER,
                 action_type=ActionType.CHANGE_BUYER_COMMITMENT,
@@ -898,6 +955,7 @@ class PurserToolbox:
                 ),
                 risk_flags=self._risk_flags(),
                 money=MoneyIn(amount=total, currency=currency),
+                entity_id=entity_id,
             )
             return await self._propose(r, proposal)
 

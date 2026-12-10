@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -446,6 +446,25 @@ class PaymentRead(BaseModel):
     bank_account_id: uuid.UUID | None = None
 
 
+# --- #240 forward utilisation
+def _rate6(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.000001")), "f")
+
+
+class ForwardUtilisationRead(BaseModel):
+    """Part of a forward contract used by this receipt (ADR 0373)."""
+
+    fx_contract_id: uuid.UUID
+    # The contract's reference (FWD/...).
+    ref: str
+    # In the receipt's currency (the contract's base).
+    amount: Decimal4
+    # The spot rate recorded for the utilisation (quote per 1 unit of the receipt's currency).
+    rate: Annotated[Decimal, PlainSerializer(_rate6, return_type=str, when_used="json")]
+    # In the contract's quote currency; positive is a gain.
+    gain_loss: Decimal4
+
+
 class PaymentDetail(PaymentRead):
     allocations: list[AllocationRead]
     reversed_allocations: list[AllocationRead] = Field(default_factory=list)
@@ -453,6 +472,8 @@ class PaymentDetail(PaymentRead):
     advances: list[AdvanceRead] = Field(default_factory=list)
     # Gain or loss on its allocations, applications of its advances included (ADR 0123).
     realised_fx: RealisedFx | None = None
+    # Forward contracts used for this receipt (#240); the realised-FX figures above are unchanged.
+    forward_utilisations: list[ForwardUtilisationRead] = Field(default_factory=list)
 
 
 class SuggestionLineRead(BaseModel):
@@ -879,6 +900,8 @@ class IncentiveRead(BaseModel):
     amounts_visible: bool
     expected_amount: Decimal4 | None
     claimed_amount: Decimal4 | None
+    # `person` (entered) or `declaration` (from the filed shipping bill, kept in step) (#703).
+    claimed_amount_source: Literal["person", "declaration"] | None = None
     received_amount: Decimal4 | None
     status: IncentiveStatus
     status_label: str

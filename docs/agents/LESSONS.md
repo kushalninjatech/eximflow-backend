@@ -562,3 +562,202 @@ FE #224 (S) and BE #653 (M, migration, Docker tests) were built in Claude Code c
 - **Symptom:** `tests/integration/compose/test_ai_assist.py::test_a_verbatim_quote_and_an_offered_variant_are_used` failed on `'source="lc_45a"' in sent` in one shard of #252's CI; #252 touches no AI code, and the rerun of the failed jobs was green.
 - **Cause:** not found (the prompt builder always emits that block when the shipment has an LC); probably test order or shared state in the shard.
 - **Rule:** if a red test lies outside the PR's diff and dev's last push run is green, rerun the failed jobs once (`gh run rerun <id> --failed`) before investigating; if it fails twice, it is real.
+
+
+## CI throughput (session s15d, 2026-12-10)
+
+### Committed generated text made every green PR go CONFLICTING (2026-12-10, s15d, #797)
+- **Symptom:** 107 of 164 backend CI runs on 2026-12-10 were cancelled. PR #801 itself went CONFLICTING twice while waiting, and one push got **no CI run at all**: GitHub runs no `pull_request` workflow on a conflicting PR, and nothing says so.
+- **Cause:** every ticket regenerated and committed the totals block of `docs/product/API_PLAN.md` and the whole of `docs/reference/VERIFY.md`, so any merge conflicted with every open PR.
+- **Fix:** #797. The totals are printed (`scripts/api_coverage.py --totals`, plus the dev job summary), not committed. VERIFY.md is git-ignored and uploaded as the `verify-report` artifact on dev pushes, and `verify-report-check` checks only the register.
+- **Rule:** never commit text that every PR regenerates. If a push shows no run after 2 min, check `gh pr view <n> --json mergeable` first.
+
+### Removing a generated file: grep all tests for its path constant, not only the obvious ones (2026-12-10, s15d, #797)
+- **Symptom:** #801's full run failed in 9 pack tests (FileNotFoundError on VERIFY.md). The ticket had approved premise changes only in `tests/scripts`.
+- **Cause:** pack tests asserted `(vr.ROOT / vr.REPORT).read_text() == rendered`, reaching the file through a module constant, so `grep VERIFY.md tests` missed them.
+- **Fix:** orchestrator premise commit that removes that one assertion from each test.
+- **Rule:** before deleting generated content, grep `tests/` for the file name **and** for the constants that point at it (`REPORT`, markers such as `api-coverage:totals`). List every hit as an approved premise in the ticket.
+
+### A safe "affected tests" rule for append-only registries gains little (2026-12-10, s15d, #797)
+- **Symptom:** the first version selected only the users of the names a `copy.py` append defines. A blind review showed that indented appends (enum members, role-set entries, lines inside an existing function), top-level mutations (`OPS[k] = v`, `X.update(...)`), the tests that import the registry itself, and `app/core/copy_catalogs/*.yaml` all fell through to "ALWAYS only".
+- **Fix:** fail closed. Any added line inside an existing definition runs the full suite; mutations count as touching the name; the registry's direct test importers are always selected; non-`.py` files under `app/core/` are full triggers.
+- **Result:** a replay of the last 40 dev merges went from 27 full runs to 25. Widely used names (`SUBJECT_LABELS`, `EVENT_LINES`, `DOCUMENT_TYPES`) and the 544 tests that import `constants.py` push most selections past the 40% rule.
+- **Rule:** the gain on PR runs needs the registries split (#799), not a smarter diff reader. Always replay a selector change over real merges before you trust it.
+
+### The full suite's time is the tests, not the setup (2026-12-10, s15d, #798)
+- **Symptom:** the ticket assumed ~8 min ideal and ~12 min of setup overhead.
+- **Cause:** `shard_durations.json` was stale (187 test-minutes; the real suite is ~340). Per-worker setup (4 containers plus migrate) is only 13–41 s.
+- **Result:** 6 shards 20.8 min, 8 shards 16.4, 10 shards 14.4. The template database saves ~3–4 runner-minutes per run (no migration per `private_stack`). `fsync=off` and the other tests-only settings on tmpfs showed no measurable gain.
+- **Rule:** measure first (#798's timing line `stack ready in …`), and refresh `tests/shard_durations.json` before reasoning about shard counts.
+
+### testcontainers 4.15: `with_kwargs(tmpfs=...)` crashes every integration test (2026-12-10, #798)
+- **Symptom:** every integration test errored at setup within ~3 min: `TypeError: DockerClient.create() got multiple values for keyword argument 'tmpfs'`.
+- **Cause:** `DockerContainer.start()` always passes `tmpfs=self.tmpfs`, then `**self._kwargs`.
+- **Fix:** `.with_tmpfs_mount("/var/lib/postgresql/data")`.
+- **Rule:** read the library's `start()`/`create()` before adding a container kwarg. A one-runner cloud gate is cheaper than a full run that fails in setup.
+
+### Shard time depends on the runner's CPU (2026-12-10, #798)
+- With fresh durations, the packing predicts equal shards, yet real shard times still spread by 0.73x–1.36x: that is the hosted runner's speed.
+- **Rule:** compare configurations by run wall time and by the total test time across all shards, never by one shard. Expect about ±30% noise.
+
+### Pushing a `gate/*` branch also starts `agent-gate.yml` (2026-12-10, #798)
+- A `gate/*` push meant for a `workflow_dispatch` measurement of `ci.yml` also starts `agent-gate` (push trigger on `gate/**`). Cancel it, or it takes runners from the measurement.
+
+### `gh run watch --interval 20` drains the shared REST quota (2026-12-10, s15a/s15d)
+- **Symptom:** with ~10 gates watching at once, the 5,000 requests/h quota ran out and stalled every session's scripts.
+- **Fix:** `scripts/agents/cloud-gate.sh` polls one `gh run view` every 90 s (backend in this PR; the frontend already did).
+- **Rule:** one REST call per 90 s per watcher. Never `gh run watch` in agent scripts.
+
+### `yaml.safe_load` reads a workflow's `on:` key as `True` (2026-12-10, #797)
+- Workflow contract tests: `data.get("on", data.get(True))`.
+
+### The frontend's required check is `ci`, not `check` (2026-12-10, s15d)
+- In the frontend, `check` is a job that is *skipped* on docs-only PRs, and `ci` is the aggregate. A ruleset or merge queue must require `ci` there, and `check` in the backend.
+
+### A session refused `gh run cancel` (2026-12-10, s15b)
+- A session's permission classifier refused `gh run cancel`. Another session must not cancel those runs for it: that would bypass the first session's permissions. Give the run ids to the owner.
+
+### Changing the shard packing surfaces latent cross-file test collisions (2026-12-10, s15d, #798)
+- **Symptom:** the first 8-shard run on #811 failed 1 test of ~26,800: `cases/test_cases_api.py::test_ac3_update_fields_owner_and_if_match`, `MultipleResultsFound`.
+- **Cause:** `member_id()` looked up `User.full_name` across all tenants, and users are global. The new packing put the file on the same worker database as `claims/test_claims_api.py` and `platform_holds/test_ops_workspaces_api.py`, which create members with the same names.
+- **Fix:** scope the lookup to the workspace (`join(Membership) … Membership.tenant_id == ws.tenant_id`). Proved by a gate running the three files in one worker (`cloud-gate.sh -n 0 <a> <b> <cases>`).
+- **Rule:** test lookups by a human-readable name must be scoped to the test's own workspace (or use a unique name). After any change to sharding, expect a failure like this and treat it as a test bug, not a flake.
+
+## Credits, ops console, desks and seeds (session s15c, 2026-12-10)
+
+
+### Two orchestrators chaining migrations onto the same head (2026-12-10, s15c)
+s15a (0780–0789) and s15c (0790–0799) both chained new migrations onto dev's live head, so dev ended up with two heads after train 1 (#646's 0715). A PR's green CI had run on an older base. Rules that held for the rest of the session:
+- whoever goes green first merges;
+- the other re-chains `down_revision` onto the new head right before merging (0707 onto 0720, 0706 onto 0731);
+- each session messages the other after every migration merge;
+- either side may ask the other to hold migration PRs while a train is in its final CI.
+
+Check `alembic heads` on `origin/dev` immediately before every migration merge.
+
+### Dev moving under a pushed train makes its tail CI never start (2026-12-10, s15c)
+GitHub runs no `pull_request` CI on a PR that conflicts with its base. While trains 3 and 4 (16 branches) were being merged up to date, dev gained five non-migration merges that touched `deps.py` and `API_PLAN.md`. Each one made the tails CONFLICTING again, and it took five walk rounds (~90 min) to catch up. What worked: ask the other session for a short pause on all dev merges (about 15 min), do one final fetch, merge and push, then release the pause once both tails' CI runs have started. Train 4 had no migrations, but it was still blocked: conflicts block CI, not only migrations do.
+
+### A rule-pack requirement breaks acceptance journeys in unrelated countries (2026-12-10, s15c)
+#132 added the US ISF transaction number, a buyer-provided reference that applies to sea shipments to the US. Every acceptance case exporting to the US failed at step 7/8: DE, IT, MX and PL on train 3's tail, then ES, FR and NL on train 4's tail, because #656 added more cases. Each failure was found only by the tail's full CI. The rule was right, so the journeys gained `PackCase.received_references`. When a pack adds a mandatory requirement for a destination, grep `tests/integration/e2e/acceptance/cases/` for cases shipping there, and give the ticket's gate the core V1 acceptance test.
+
+### Desks on by default change counts in unrelated integration tests (2026-12-10, s15c)
+With ADR 0456 (desks on by default), desk timers and tasks appear in workspaces whose tests count timers, tasks or events (legalisations, M9). Only the tail's full CI found them. Fix with an autouse "desks off" fixture in count-based test modules, not by loosening counts.
+
+### Append-only ledgers vs workspace purge (2026-12-10, s15c)
+`ai_credit_entries` is append-only (REVOKE DELETE), which broke the purge of a declined workspace. Allow DELETE only under `app.tenant_purge` through a trigger, following the 0031 pattern. Any new append-only tenant table needs the same exception.
+
+### Keep-both when both sides end with the same closing lines (2026-12-10, s15c)
+When two appended blocks share their last lines (`)`, blank lines, `# --- end`), a naive marker strip nests one function inside the other. Rebuild the hunk as ours + common + theirs. After every resolution, check that each `# --- #n` marker appears exactly once. A related trap: a merge that keeps one side's new assertion but drops the other side's import (`desks` in test_registry_and_runner.py, #81) only shows up in ruff F821. Run `ruff check` before pushing a resolved merge.
+
+### API_PLAN.md is not purely generated (2026-12-10, s15c)
+The train builder took dev's API_PLAN.md and regenerated it, which dropped #710's hand-written `/billing/credits` rows (`tests/scripts/test_api_coverage` caught it). Merge plan rows from both sides, then run `make api-coverage`. (Since #797 the totals block is no longer committed, but the hand-written rows still are.)
+
+### Per-ticket gates miss repo-wide contract tests (2026-12-10, s15c)
+#711's ops routes declared explicit 4xx `responses` without problem+json content, which fails `tests/api/test_openapi.py::test_every_error_is_problem_json`. The ticket's gate didn't include `tests/api`, so only the stacker's hermetic run found it. Run the full hermetic suite on every train tail before pushing; it takes about 5 min and catches these.
+
+### Live eval runs: measure cost, cap per part, expect setup bugs (2026-12-10, s15c, #63)
+A static estimate (no calls) predicted about $10 for the 6 built suites. The actual cost was $6.65: Anthropic $4.90, of which the Opus planner in injection was $3; OpenAI $1.75, almost all astra second opinions. What went wrong:
+- latest.json records no cost, so a throwaway shim outside the repo logged per-call `cost_usd` (#750);
+- form_drafts deferred every call because the default redis budget store had no Redis behind it, so set `AI_BUDGET_STORE=memory` (#767);
+- intake failed in its own seed (a duplicate SKU, #766);
+- gate passes on thin data are weak evidence: extraction calibrated only 4 field keys (#751).
+
+Run suites one at a time with `--suite`, give each part a hard cap, and run Docker suites locally only with the owner's OK.
+
+### Reviews keep paying (2026-12-10, s15c)
+Blind Opus reviews requested changes on all 4 tickets reviewed after the restart (#242, #272, #730, #707). Real defects found:
+- a resume window that duplicates shipments (#242);
+- seed screenings that never complete because the marker was written anyway (#272);
+- a 14-day duplicate window measured from now instead of the lead's arrival (#730);
+- a time zone change that expires a fresh grant (#707);
+- real company names in seed data (#242).
+
+Earlier in the session, reviews had caught real bugs in about 80% of tickets.
+
+### Two parallel tickets created the same table (2026-12-10, s15c, #741/#713)
+#713's ticket comment said `platform_settings` had moved to #741. #741 wasn't on dev yet, so #713's builder couldn't see it and created the table again in its own migration (0709). The orchestrator caught it only after both had passed their gates. What worked: compare the two definitions (they were column-compatible), restack the later ticket on the earlier one's local branch, and delete its copy. The later ticket then had no migration at all. Rule: when a ticket depends on a table another in-flight ticket owns, dispatch it **stacked on that ticket's branch** (`base` option), not on dev, and name the owning branch in the dispatch prompt.
+
+### Ask "can it be retried?" before accepting a non-atomic flow (2026-12-10, s15c, #713)
+We accepted that #713's approve and decline run as several transactions, because a lost audit row or email was a small cost (follow-up #796). The blind review then found a worse case: if scheduling the deletion fails after the `declined` hold is committed, a retry gets 409 `signup_not_pending` and nothing ever deletes the workspace. Fix: a second call finishes the remaining steps when the first step is already done (and treats "already scheduled" as done). When you accept a multi-step flow, list each partial state and check that a retry gets out of it.
+
+### A PR's `check` can come from a cancelled run (2026-12-10, s15c)
+Opening a PR starts one run, and adding `ci:full` starts another and cancels the first. The cancelled run's `check` reports FAILURE, and `gh pr view --json statusCheckRollup` lists both. A poll that takes the first `check` saw "COMPLETED FAILURE" a minute after the push. Watch the newest run's id (`gh run view <id>`), or take the `check` whose run id is the highest.
+
+### Tests that count rows in the platform workspace break under the full suite (2026-12-10, s15c, #713)
+The platform workspace is shared by every test on a worker. A decline test asserted exactly one `operator.email` in its outbox. It passed in the ticket's gate, and failed in the stacker's full hermetic run, because other tests' decline mails land there too. Filter shared-workspace rows by data unique to the test (here the sign-up's email).
+
+### Migration downgrade tests: downgrade to whatever the migration revises (2026-12-10, s15c, #741)
+`test_migration_0791::test_downgrade` downgraded to a hard-coded id, so every re-chain onto a moving head (0792 → 0745 → 0435) needed a test edit too. Read `down_revision` from the script instead (`ScriptDirectory.get_revision("0791").down_revision`).
+
+### "Hermetic suite" runs integration tests whenever Docker is up (2026-12-10, s15c)
+The train-7 stacker ran `uv run pytest -n 4` as "the full hermetic suite". Docker Desktop was running, so testcontainers started Postgres and the integration tests ran on the Mac (27 min, against the Mac-load rule). It did find 5 real failures in #717 that its fix round had claimed were covered: decimal formats, and a re-arm helper that was defined but never called. The lesson has two halves. For a Mac-only hermetic run, use `--ignore=tests/integration` (the #709 builder's form). And a fix round's claims are worth nothing until a gate has run them: during a CI freeze, say "untested" plainly.
+
+### Keep-both on a migration file duplicates its header (2026-12-10, s15c, train 8)
+- **Symptom:** after `keep_both_merge.py` on t/82, `0794_workspace_usage_limits.py` had two `Revises:` lines and two `down_revision =` assignments (0748 and 0494). `make heads-check` still said "one head", because the last assignment wins.
+- **Cause:** the merge tool treats every conflict as an append-only block. A migration's header is not one.
+- **Fix:** `git checkout origin/dev -- alembic/versions/0794_*.py`, commit, merge down the stack.
+- **Rule:** never keep-both an `alembic/versions` file. For a migration the ticket does not own, take dev's file; for the ticket's own, take ours and run `make heads-fix`. After any keep-both merge, `git diff origin/dev -- alembic/` must show only the train's own migrations.
+
+### Run `ruff format` after every keep-both merge (2026-12-10, s15c, train 9)
+- **Symptom:** `ruff format --check` failed on `app/core/copy.py` and `app/models/__init__.py` after a clean keep-both merge.
+- **Cause:** two appended blocks joined with the wrong number of blank lines.
+- **Fix:** `uv run ruff format <files>` and commit.
+- **Rule:** after resolving, run `ruff check` and `ruff format` on the resolved files before pushing.
+
+### A session-wide test assertion breaks when the shard packing moves (2026-12-10, s15c/s15d, #798 → #839)
+- **Symptom:** train 7's tail failed only `test_stack_settings.py::test_migrations_run_once_per_container`: `assert ['private_79f97f13e8'] == []`.
+- **Cause:** the test asserted that no `private_*` database in the worker's whole session had ever been upgraded. Migration round-trip tests (0704, 0791, access, and our new 0794) upgrade their own clone back after a downgrade. The new packing put one of them on the same shard, earlier in the order.
+- **Fix:** our 0794 test no longer upgrades back (the module's database is dropped after the module), and s15d's #839 limits the assertion to the template and the module's own database.
+- **Rule:** an assertion about "everything this worker did" depends on which files share the shard. Scope it to what the test itself owns. If one shard fails only on this test, it is the packing, not your code.
+
+### The alembic-heads bot pushes to your train branches (2026-12-10, s15c)
+- **Symptom:** after a local `make heads-fix`, `git push` was rejected (non-fast-forward) on the train's migration branch and its tail.
+- **Cause:** `.github/workflows/alembic-heads.yml` re-chains open PRs after every dev push that adds a migration, so it had already pushed "Re-chain migration 0794 onto 0494" (twice, as dev moved twice).
+- **Fix:** `git merge origin/<branch>` (same result, no conflict), then push.
+- **Rule:** before pushing a train after a dev migration merge, `git fetch` and merge `origin/<branch>` into each branch first. Or let the bot do the re-chain and only pull.
+
+### Two peer sessions with the same name (2026-12-10, s15c)
+- **Symptom:** a note meant for s15d reached a different session also called `eximflow-73`, which then wrote a duplicate fix PR (#838, closed).
+- **Rule:** when `ListAgents` shows two rows with one name, address by `name [ref]`, and record the ref of each peer in STATE.md the first time it answers.
+
+### Racing migration trains with another session (2026-12-10, s15c/s15a)
+- Trains 7, 8 and 9 each raced one of s15a's migration trains. The rule "first green merges, the other re-chains" held all day. It costs one extra full CI run for the loser, so cancel your own stale tail run as soon as the other side says it is merging.
+
+### Runs on merged train branches keep holding runners (2026-12-10, s15c, train 8)
+- **Symptom:** an hour after train 8 merged, two runs on t/712 and t/277 were still in progress while the runners were saturated (s15a noticed).
+- **Cause:** `train_go.sh` cancels the runs that exist 8 s after its push, but a run that is queued later escapes, and merging the PR doesn't cancel it.
+- **Rule:** after the last merge of a train, cancel every run still going on any of the train's branches (`gh run list -b <branch>`, status not completed).
+
+## Merge scripts and trains (session s15a, 2026-12-10 evening)
+
+### cloud-gate.sh cancelled its own runs when the API rate-limited it (2026-12-10, s15a, #825)
+- **Symptom:** gates for #703, #223, #668 and #647 printed `FAILED` and their runs showed as cancelled, with no failing test.
+- **Cause:** during a REST 403 (rate limit) the status poll returned nothing; the script treated that as a failure and deleted the `gate/*` branch, and deleting the branch cancels the run.
+- **Rule:** fixed in #825: an unknown status after the last poll exits 4 (`UNKNOWN`) and keeps the branch. A `FAILED` printed during a 403 burst is not a result: check `gh run view <id> --json conclusion`.
+
+### A merge chain must stop on the first failed merge (2026-12-10, s15a, train S2)
+- **Symptom:** #830's merge failed on a conflict; the chain script went on and merged #831, which carried #830's (#107's) commits, so #107 landed under #831's title and #830 had to be closed.
+- **Rule:** after every `gh pr merge`, read the PR state and exit non-zero unless it is `MERGED` (`watch_merge.sh` does this). Never fire the next train step on an exit code alone.
+
+### A run is not listed for up to a minute after the push (2026-12-10, s15a, onboarding train)
+- **Symptom:** `s4.sh` looked up the tail's run 30 s after pushing, found none, and waited on an empty id.
+- **Rule:** look the run up by branch + head sha + workflow name in a retry loop (5 s for the first minute, then 30 s) and fail loudly if still empty; never take `[0]` of a list read once.
+
+### Trains find cross-ticket failures no single gate sees (2026-12-10, s15a, S3 and onboarding)
+- **Symptom:** every ticket's gate was green, yet both tails failed: #685's REX guard refused the demo seed and #686's self-certified form; #686's criterion check refused #685's `W 6109`; #682's dispatch tests assumed stubs that #689 replaced; #690's accept tests met #689's real validator.
+- **Rule:** budget one fix round per train tail. Fix on the introducing branch, merge it forward through the later branches, rerun only the tail. Sibling tickets that touch the same validator or seed should be stacked, not built in parallel from dev.
+
+### Leftover `gate/*` branches fail every PR's secrets scan (2026-12-10, s15a, #680)
+- **Symptom:** #859's `secrets` job failed on a file #859 never touched: gitleaks `generic-api-key` on a snapshot hash next to the word `AUTH` in `test_rtl_view.py` (from #680's CB_AUTH rows).
+- **Cause:** the job scans every remote branch, and #680's gate branch was still on origin.
+- **Rule:** delete the gate branch (`scripts/agents/gate-cleanup.sh`), then rerun the failed job. The ticket that adds such a hash adds it to `.gitleaks.toml`'s allowlist in its own PR.
+
+### reinsert_api_rows.py only re-adds rows it can anchor (2026-12-10, s15a)
+It reapplies table rows (`| \``) only. When dev removed or rewrote the hunk's context row, it appends after the last context row it still finds, which can be the wrong section, and it never touches totals. After it runs: `grep` the ticket's routes in API_PLAN.md, check each sits under its resource heading, then `make openapi api-coverage`.
+
+### Already recorded, confirmed again by s15a
+- zsh doesn't word-split `$var` (§ "zsh doesn't word-split $var", 2026-12-04): a zsh `for spec in …; set -- $spec` loop ran train commands in the wrong worktree (t-35). Put loops in bash scripts.
+- `ruff format` after every keep-both merge (s15c, train 9): keep-both on the onboarding train revived a stale stub assert in `test_onboarding_contract` (#851) and duplicate imports (#852); both stopped the chain on ruff.
+- A bot re-chain commit makes a local push fail (s15c, train 8): `train_finish` printed "pushed" after a rejected push. Before pushing a branch the alembic bot touched, `git merge origin/<branch>`; check `git push`'s exit code.
+- A CONFLICTING PR never starts CI (§ CI throughput): #859 sat with no run for 30 min. When a PR has no run, check `mergeable` first.

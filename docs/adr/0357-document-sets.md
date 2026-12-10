@@ -81,3 +81,29 @@ one by one and merged them by hand. The courier-dispatch ticket (migration 0438)
   document; `cost_bearing()` (ADR 0025) doesn't follow a merge back to its items. Merge and send
   refuse such a set from then on; a later change could mark merged files from their items.
 - Stamping "ORIGINAL"/"COPY" on pages and share links are out of scope (E10, separate tickets).
+
+## Courier dispatches (#300, DOC-11)
+
+Original documents (BL originals, certificates of origin, LC presentations) still travel by
+courier. `courier_dispatches` (migration 0438, forced RLS) records which courier, the AWB, what was
+inside, to whom and when, so "where are the originals?" has an answer on the shipment.
+
+- **Shape.** One shipment, optionally one of its document sets (422 `dispatch_set_foreign`).
+  `contents` is jsonb, validated by the schema as rows `{document_id|null, label, originals,
+  copies}` (1 to 40 rows, counts 0 to 99, at least one original or copy per row); a `document_id`
+  must be a live document of the shipment (422 `dispatch_document_foreign`).
+- **Couriers.** `dhl | fedex | ups | aramex | tnt | bluedart | other`; `courier_name` is required
+  for `other` (422 `courier_name_required`) and dropped for the others. `tracking_url` is built
+  from a static per-courier template in `app/core/courier_constants.py` (the AWB URL-quoted); `other`
+  has none. Nothing calls a courier. Each template is still to be checked against the
+  courier's site: one register entry each (`COURIER-TRACKING-*`).
+- **Status.** `prepared -> sent -> delivered | returned`, one step at a time. `sent` stamps
+  `sent_at`, `delivered` and `returned` stamp `delivered_at` (now unless given). Backwards or
+  skipping `sent` is 409 `dispatch_transition_invalid`; dates the status doesn't have, or a delivery
+  before the send, are 422 `dispatch_dates_invalid`. The status answers before the version (412).
+- **Recipient.** A party (optional; its name is used when `recipient_name` is left out) or a free
+  text name, and always an ISO 3166 alpha-2 country.
+- **Access and scope.** `trade:read` reads, `documents:write` writes; PATCH and DELETE need
+  `If-Match`, create takes an `Idempotency-Key`. Entity scope follows the shipment (ADR 0130): every
+  read joins it. Audit entries and `courier_dispatch.created|updated|sent|delivered|returned|archived`
+  events on every write. No message is sent.

@@ -842,3 +842,80 @@ from app.models.alert import AlertState  # noqa: E402
 
 __all__ += ["AlertState"]
 # --- end #651
+
+# --- #708 platform insights (ADR 0703)
+from app.models.ops_insights import OpsWorkspaceStat  # noqa: E402
+
+__all__ += ["OpsWorkspaceStat"]
+# --- end #708
+
+# --- #741 credit policy
+from app.models.ai_credit_policy import AICreditPolicyOverride  # noqa: E402
+from app.models.platform_settings import PlatformSetting  # noqa: E402
+
+__all__ += ["AICreditPolicyOverride", "PlatformSetting"]
+# --- end #741
+
+
+# --- #300 courier dispatches
+from app.models.courier_dispatch import CourierDispatch  # noqa: E402
+
+__all__ += ["CourierDispatch"]
+# --- end #300
+
+
+# --- #644 bill of materials
+from app.models.bom import ProductBom, ProductBomLine  # noqa: E402
+
+__all__ += ["ProductBom", "ProductBomLine"]
+# --- end #644
+
+# --- #252 insurance declarations
+from app.models.insurance_declaration import InsuranceDeclaration  # noqa: E402
+
+__all__ += ["InsuranceDeclaration"]
+# --- end #252
+
+# --- #717 usage limits
+from app.models.usage_limit import WorkspaceUsageLimit  # noqa: E402
+
+__all__ += ["WorkspaceUsageLimit"]
+# --- end #717
+
+# --- #675 tally read-back
+from app.models.tally import TallyMasterReview, TallyStockItemLink  # noqa: E402
+
+__all__ += ["TallyMasterReview", "TallyStockItemLink"]
+# --- end #675
+
+# --- #35 holiday overrides
+from app.models.calendar import HolidayOverride  # noqa: E402
+
+__all__ += ["HolidayOverride"]
+# --- end #35
+
+# --- #264 report schedules
+from app.models.report_schedule import ReportSchedule, ReportScheduleRun  # noqa: E402
+
+__all__ += ["ReportSchedule", "ReportScheduleRun"]
+# --- end #264
+
+# --- #716 platform AI override
+from app.models.ops_ai_override import OpsWorkspaceAIOverride  # noqa: E402
+
+__all__ += ["OpsWorkspaceAIOverride"]
+# --- end #716
+
+
+# --- #179 AI twins base: AI suggestions
+from app.models.ai_suggestion import AISuggestion  # noqa: E402
+
+__all__ += ["AISuggestion"]
+# --- end #179
+
+
+# --- #647 checklist check
+from app.models.customs import CustomsChecklistFinding  # noqa: E402
+
+__all__ += ["CustomsChecklistFinding"]
+# --- end #647

@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.rules_constants import RequirementKind
 from app.rules.starter import starter_packs
 from tests.integration.conftest import Workspace
 from tests.integration.documents.conftest import uploaded
@@ -18,7 +19,12 @@ from tests.synthetic_documents import pdf
 def required_codes() -> set[str]:
     codes: set[str] = set()
     for pack in starter_packs():
-        codes |= {r.document_type_code for r in pack.rules}
+        # Reference, registration and statement rules (#128) name no document type.
+        codes |= {
+            r.document_type_code
+            for r in pack.rules
+            if r.requirement_kind is RequirementKind.DOCUMENT and r.document_type_code
+        }
         for dep in pack.dependencies:
             codes |= {dep.document_type_code, dep.depends_on_type_code}
     return codes

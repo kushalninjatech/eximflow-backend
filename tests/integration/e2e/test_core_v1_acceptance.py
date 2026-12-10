@@ -1420,6 +1420,36 @@ async def work_through_outstanding(api: Api, j: Journey, codes: Iterable[str]) -
             )
 
 
+async def record_received_references(
+    api: Api, j: Journey, documents: Iterable[dict[str, Any]]
+) -> None:
+    """Records each mandatory reference the checklist still asks for with the value the case
+    received (`received_references`). One the case doesn't cover fails the step, naming it."""
+    sid, case = j.ids["shipment"], j.case
+    received = {r.code: r.value for r in case.received_references}
+    for d in documents:
+        if d["requirement_kind"] != "reference" or d["level"] != "mandatory":
+            continue
+        if d["status"] != "missing":
+            continue
+        code = d["document_type_code"]
+        if code not in received:
+            pytest.fail(
+                f"case {case.code}: the shipment's checklist asks for the reference {code},"
+                " which the case doesn't cover (received_references)",
+                pytrace=False,
+            )
+        await api.post(f"{SHIP}/{sid}/requirements/{code}/reference",
+                       {"value": received[code]}, as_="operations")  # fmt: skip
+
+
+def still_open(d: dict[str, Any]) -> bool:
+    """The product's own rule (`is_open`): a document is done when approved or waived; a
+    reference, registration or statement when received or waived."""
+    done = ("approved", "waived") if d["requirement_kind"] == "document" else ("received", "waived")
+    return d["status"] not in done
+
+
 @packs()
 async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_revised(
     client: httpx.AsyncClient, journey: Journey, renderer: PdfRenderer
@@ -1507,6 +1537,9 @@ async def test_step_07_ci_pl_bill_of_exchange_and_covering_letter_finalised_ci_r
     await work_through_outstanding(api, j, checklist["outstanding_for_customs"])
     checklist = await api.get(f"{SHIP}/{sid}/requirements", as_=ops)
     assert checklist["outstanding_for_customs"] == []
+    # References another party's filing returns (the buyer's ISF transaction number, #132):
+    # not documents, so not in `outstanding_for_customs`; recorded as the case receives them.
+    await record_received_references(api, j, checklist["documents"])
 
     j.ids["ci_number"] = ci["doc_number"]
     j.documents["ci_v1"] = ci["document_id"]
@@ -1672,7 +1705,7 @@ async def test_step_08_bl_draft_approved_and_issued_customs_declaration_cleared_
     outstanding = [
         d["document_type_code"]
         for d in checklist["documents"]
-        if d["level"] == "mandatory" and d["status"] not in ("approved", "waived")
+        if d["level"] == "mandatory" and still_open(d)
     ]
     assert outstanding == []
 
@@ -2047,15 +2080,35 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
 
     # ---- the incentive claims on the declaration (RoDTEP and the IGST refund in India)
     claims = {}
+    opened: dict[str, Any] | None = None  # #703: the claims the filed declaration opened
+    posted: set[str] = set()  # #703: claims made here (201), never in `opened`
     for incentive in case.incentives:
-        claims[incentive.programme] = await api.post(
-            "/incentives",
+        r = await api.raw(
+            "POST", "/incentives",
             {"shipment_id": sid, "programme_code": incentive.programme,
              "declaration_ref": decl_ref, "declaration_date": decl_date,
              "declaration_data": {**DECLARATION_FACTS, **incentive.facts},
              "currency": case.base_currency, "expected_amount": incentive.expected_amount},
-            as_=fin, code=201,
+            as_=fin,
         )  # fmt: skip
+        if r.status_code == 409 and r.json()["details"]["code"] == "duplicate_claim":
+            # #703: the filed declaration already opened this claim (India: RoDTEP): complete it.
+            if opened is None:  # read once; a claim POSTed above (201) is never credited twice
+                opened = {c["programme_code"]: c for c in
+                          (await api.get("/incentives", as_=fin, shipment_id=sid))["items"]
+                          if c["id"] not in posted}  # fmt: skip
+            found = opened.pop(incentive.programme)
+            claims[incentive.programme] = await api.patch(
+                f"/incentives/{found['id']}",
+                {"invoice_id": j.ids["invoice"],
+                 "declaration_data": {**DECLARATION_FACTS, **incentive.facts},
+                 "currency": case.base_currency, "expected_amount": incentive.expected_amount},
+                as_=fin, version=found["version"],
+            )  # fmt: skip
+        else:
+            assert r.status_code == 201, r.text
+            claims[incentive.programme] = r.json()
+            posted.add(claims[incentive.programme]["id"])
         assert claims[incentive.programme]["status"] == "eligible", claims[incentive.programme]
     if not case.incentives:
         await no_incentives(api, j)
@@ -2124,6 +2177,21 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
         )  # fmt: skip
         assert credited["status"] == "received"
         j.records[f"incentive_{incentive.programme}"] = ("incentive_claim", claim["id"])
+    # #703: a claim the declaration opened that the case doesn't credit (India: drawback) is
+    # credited too, so the shipment can close.
+    for programme, found in (opened or {}).items():
+        claimed = await api.patch(
+            f"/incentives/{found['id']}",
+            {"status": "claimed", "currency": case.base_currency, "claimed_amount": "1200.00",
+             "declaration_data": DECLARATION_FACTS, "invoice_id": j.ids["invoice"]},
+            as_=fin, version=found["version"],
+        )  # fmt: skip
+        credited = await api.patch(
+            f"/incentives/{found['id']}",
+            {"status": "received", "received_amount": "1200.00", "scrip_ref": f"SYN-{programme}-1"},
+            as_=fin, version=claimed["version"],
+        )  # fmt: skip
+        assert credited["status"] == "received", credited
 
 
 # Steps with a not-required form, and the case facts under which the step has nothing to do

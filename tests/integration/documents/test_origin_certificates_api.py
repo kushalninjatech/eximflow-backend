@@ -690,6 +690,8 @@ async def test_ac5_forms_from_pack(
         "agreement_code": "SYN-FTA",
         "issuing_body_kind": "customs authority",
         "verified": False,
+        "criteria": [],
+        "self_certified": False,
     }
     # Another destination: the pack lists nothing for it.
     other = await client.get(forms_url, params={"importing_country": "DE"}, headers=ws.headers())

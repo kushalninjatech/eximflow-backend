@@ -55,7 +55,12 @@ from app.services import ai_usage_emitters as emit
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import contact_address, link_domains
 from app.services.notification_delivery import is_member_email, recipient_problem
-from app.services.outbox_handlers import ActionHandlerRegistry, action_registry
+from app.services.outbox_handlers import (
+    ActionHandlerRegistry,
+    SentHookRegistry,
+    action_registry,
+)
+from app.services.outbox_handlers import sent_hooks as registered_sent_hooks
 
 log = get_logger("outbox")
 
@@ -164,6 +169,7 @@ class OutboxDispatcher:
         rand: Callable[[], float] | None = None,
         actions: Mapping[str, ActionSender] | None = None,
         internal_actions: ActionHandlerRegistry | None = None,
+        sent_hooks: SentHookRegistry | None = None,
     ) -> None:
         self._scope = scope
         self._sender = sender
@@ -175,6 +181,8 @@ class OutboxDispatcher:
         # Internal effects of approved decisions (ADR 0053: finalize a document), run in the claim
         # transaction; kinds in `_actions` above are external sends instead.
         self._internal = internal_actions if internal_actions is not None else action_registry
+        # Post-send hooks by approval subject type (ADR 0750), run after a message is delivered.
+        self._sent_hooks = sent_hooks if sent_hooks is not None else registered_sent_hooks
 
     @classmethod
     def on_sessions(
@@ -187,6 +195,7 @@ class OutboxDispatcher:
         rand: Callable[[], float] | None = None,
         actions: Mapping[str, ActionSender] | None = None,
         internal_actions: ActionHandlerRegistry | None = None,
+        sent_hooks: SentHookRegistry | None = None,
     ) -> OutboxDispatcher:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[ApprovalRepositories]:
             return approval_repositories(ctx, sessions)
@@ -199,6 +208,7 @@ class OutboxDispatcher:
             rand=rand,
             actions=actions,
             internal_actions=internal_actions,
+            sent_hooks=sent_hooks,
         )
 
     async def dispatch_tenant(self, tenant_id: uuid.UUID) -> DispatchReport:
@@ -529,6 +539,47 @@ class OutboxDispatcher:
                 subject_type=SUBJECT,
                 subject_id=item.id,
                 payload=self._event_payload(item, ready.envelope.approval_id, line),
+            )
+            if ready.envelope.approval_id is not None:
+                await self._run_sent_hook(ctx, repos, item, ready.envelope.approval_id)
+
+    async def _run_sent_hook(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        item: OutboxItem,
+        approval_id: uuid.UUID,
+    ) -> None:
+        """The post-send hook for the approval's subject type (ADR 0750), in a savepoint of the
+        `mark_sent` transaction. The message has left: a failing hook rolls back only its own
+        writes, is logged and recorded as an event, and never un-sends the delivery."""
+        approval = await repos.approvals.get(approval_id)
+        if approval is None or approval.subject_type is None:
+            return
+        subject_type = approval.subject_type
+        hook = self._sent_hooks.get(subject_type)
+        if hook is None:
+            return
+        # Read before the hook runs: a rolled-back savepoint expires what the hook touched.
+        item_id = item.id
+        try:
+            async with repos.session.begin_nested():
+                await hook(ctx, repos, approval, item)
+        except Exception as exc:  # noqa: BLE001 - a hook bug must not undo a delivered message
+            fields = {
+                "item_id": str(item_id),
+                "approval_id": str(approval_id),
+                "subject_type": subject_type,
+                "error": type(exc).__name__,
+            }
+            # The type only: an exception message can carry SQL parameters (payload, PII).
+            log.error("outbox.sent_hook_failed", **fields)
+            await repos.events.append(
+                ctx,
+                type="outbox.sent_hook_failed",
+                subject_type=SUBJECT,
+                subject_id=item_id,
+                payload=fields,
             )
 
     async def _after_error(

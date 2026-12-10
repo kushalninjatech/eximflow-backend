@@ -426,7 +426,21 @@ async def test_document_types_catalogue(client: httpx.AsyncClient, ws: Workspace
         assert code in types
     assert types["ARRIVAL_NOTICE"]["directions"] == ["import"]
     assert "consignee.text" in types["BL_DRAFT"]["expected_fields"]
-    assert all(t["pack_code"] == "_global" for t in types.values())
+    # Pack documents (ADR 0710, #679) carry their pack's code; every other type is core.
+    from app.packs.compose_forms import pack_only_types
+    from app.packs.registry import has_deep_pack
+
+    pack_types = pack_only_types()
+    # A generated type outside the pack documents is core; received pack-scoped types (#179:
+    # BOE_IN, CUSTOMS_DRAFT_AE...) carry their pack without a PackDocument, which is for drafting.
+    for c, t in types.items():
+        if t["pack_code"] != "_global":
+            assert c in pack_types or not t["we_generate"], c
+            assert has_deep_pack(t["pack_code"]), c
+    for code in pack_types & set(types):
+        assert types[code]["pack_code"] != "_global"
+        assert has_deep_pack(types[code]["pack_code"]), code
+    assert types["EVD"]["pack_code"] == "IN"
 
 
 async def test_canonical_fields_registry(client: httpx.AsyncClient, ws: Workspace) -> None:

@@ -159,3 +159,8 @@ class OriginFormSpec(BaseModel):
     agreement_code: str | None
     issuing_body_kind: str
     verified: bool
+    # --- #645 the criteria the form's origin criterion box accepts, and whether the exporter
+    # issues it (ADR 0713)
+    criteria: list[str] = []
+    self_certified: bool = False
+    # --- end #645

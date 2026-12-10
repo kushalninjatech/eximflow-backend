@@ -81,7 +81,8 @@ from app.models.party import Contact, Party
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
-from app.repositories.subjects import SubjectRepository
+from app.repositories.entity import LegalEntityRepository
+from app.repositories.subjects import SubjectRepository, subject_entity
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalRead,
@@ -331,6 +332,7 @@ class ApprovalService:
             # Shadow mode (ADR 0212): record the route it would really have taken (a paused
             # allowance included) and stop here; nothing is written.
             return await self._propose_in_shadow(data, payload, flags, recipient, decision, now)
+        entity_id = await self._entity_for(data)
         approval = await self._r.approvals.add(
             Approval(
                 tenant_id=self._ctx.tenant_id,
@@ -363,6 +365,7 @@ class ApprovalService:
                 desk_turn_id=data.desk_turn_id,
                 trigger_provenance=_value(data.trigger_provenance),
                 content_provenance=_value(data.content_provenance),
+                entity_id=entity_id,
             )
         )
         # --- #30 autonomy demotion: a scan block on what would have run on its own (ADR 0459)
@@ -482,9 +485,34 @@ class ApprovalService:
             shadow_run_id=ref.id,
         )
 
+    async def _entity_for(self, data: ProposalCreate) -> uuid.UUID | None:
+        """The legal entity an approval belongs to (ADR 0130 §3, #631), first match: the
+        proposer's, the desk case's, the subject's; else None (belongs to no entity). Every
+        lookup ignores the caller's entity scope."""
+        if data.entity_id is not None:
+            # Foreign-key checks bypass RLS: the entity must be one of this workspace's.
+            if await LegalEntityRepository(self._r.session).get_live(data.entity_id) is None:
+                raise BadRequestError(
+                    copy.ENTITIES["not_found"], details={"code": "entity_not_found"}
+                )
+            return data.entity_id
+        if data.desk_case_id is not None:
+            found = await self._r.approvals.desk_case_entity(data.desk_case_id)
+            if found is not None:
+                return found
+        return await subject_entity(self._r.session, data.subject_type, data.subject_id)
+
     async def _automatic_paused(self) -> bool:
         paused = await AIUsageRepository(self._r.session).paused_meters(clock.now())
-        return Meter.AUTONOMOUS_ACTIONS in paused
+        if Meter.AUTONOMOUS_ACTIONS in paused:
+            return True
+        # --- #709: AI credits at 0 in `pause` mode, or the runaway cap, treat the automatic-
+        # actions meter as paused (same route reason; no new one in V1).
+        from app.repositories.ai_feature import AIFeatureSettingRepository
+        from app.services.ai_feature_service import credit_pause
+
+        credits = await credit_pause(AIFeatureSettingRepository(self._r.session))
+        return credits.exhausted or credits.cap_reached
 
     async def _run_automatically(
         self,
@@ -684,6 +712,14 @@ class ApprovalService:
         item = await self._r.outbox.get_for_update(outbox_item_id)
         if item is None:
             raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        if (
+            self._ctx.entity_scope is not None
+            and item.approval_id is not None
+            and await self._r.approvals.by_outbox_item(item.id) is None
+        ):
+            # The action's approval is about another entity's record (#631): not this member's
+            # to undo, and cancelling it would leave its approval approved.
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         now = clock.now()
         if (
             item.status != OutboxStatus.PENDING.value
@@ -846,6 +882,7 @@ class ApprovalService:
                 # A person's own message: they are the trigger and they chose the words.
                 trigger_provenance=Provenance.PERSON.value,
                 content_provenance=ContentProvenance.PERSON.value,
+                entity_id=await subject_entity(self._r.session, data.subject_type, data.subject_id),
             )
         )
         item_id = await self._enqueue(
@@ -1434,6 +1471,9 @@ class ApprovalService:
         if item is None:
             raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         approval = await self._r.approvals.by_outbox_item(item.id)
+        if approval is None and item.approval_id is not None and self._ctx.entity_scope is not None:
+            # Its approval is about another entity's record (#631): not this member's to report.
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         if (
             approval is None
             or approval.autonomy_policy_id is None

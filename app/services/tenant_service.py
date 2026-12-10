@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core import copy
 from app.core.access_policy import HiddenField
+from app.core.billing_constants import EARLY_ACCESS_PLAN
 from app.core.constants import AuditAction, MembershipStatus, Role
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -22,10 +23,13 @@ from app.models.membership import Membership
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.billing import WorkspaceSubscriptionRepository
 from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import TenantRepository, UserRepository
+from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.platform_access import CustomRoleRepository
+from app.repositories.usage_limits import UsageLimitRepository
 from app.schemas.auth import (
     CurrentUser,
     CustomRoleRef,
@@ -41,6 +45,7 @@ from app.schemas.auth import (
 from app.services.custom_role_service import CustomRoleService
 from app.services.entity_service import mirror_tenant_to_entity
 from app.services.screening_service import ScreeningService
+from app.services.usage_limit_gate import check_seat_for_join
 
 
 class TenantService:
@@ -57,7 +62,12 @@ class TenantService:
         entities: LegalEntityRepository | None = None,
         roles: CustomRoleService | None = None,
         role_repo: CustomRoleRepository | None = None,
+        invitations: InvitationRepository | None = None,
+        usage_limits: UsageLimitRepository | None = None,
     ) -> None:
+        # The seat limit when a member is re-enabled (#809); off for tests and tools.
+        self._invitations = invitations
+        self._usage_limits = usage_limits
         self._ctx = ctx
         self._entities = entities
         self._tenants = tenants
@@ -75,6 +85,9 @@ class TenantService:
         if user is None:
             raise NotFoundError("User not found.")
         membership = await self._memberships.get(current.membership_id)
+        # --- #707 early access plan: the workspace's subscription (RLS: its own row only).
+        subscription = await WorkspaceSubscriptionRepository(self._tenants.db).get_mine()
+        plan_code = subscription.plan_code if subscription is not None else None
         return MeRead(
             user_id=user.id,
             email=user.email,
@@ -92,6 +105,9 @@ class TenantService:
             timezone=user.timezone,
             language=user.locale,
             has_signature=membership is not None and membership.signature_key is not None,
+            workspace_hold=current.workspace_hold,  # --- #714 platform holds
+            plan_code=plan_code,  # --- #707
+            early_access=plan_code == EARLY_ACCESS_PLAN,  # --- #707
         )
 
     async def get(self) -> TenantRead:
@@ -247,6 +263,20 @@ class TenantService:
         )
         if losing_owner and await self._memberships.count_owners() <= 1:
             raise ConflictError("A workspace needs at least one owner.")
+        if (
+            self._invitations is not None
+            and self._usage_limits is not None
+            and self._events is not None
+            and changes.get("status") == MembershipStatus.ACTIVE
+            and membership.status != MembershipStatus.ACTIVE.value
+        ):
+            await check_seat_for_join(
+                self._ctx,
+                memberships=self._memberships,
+                invitations=self._invitations,
+                limits=self._usage_limits,
+                events=self._events,
+            )
         before = {k: _plain(getattr(membership, k)) for k in changes}
         for field, value in changes.items():
             setattr(

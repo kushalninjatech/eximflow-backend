@@ -211,7 +211,7 @@ async def test_masters_export_feeds_the_mapping_and_matches_existing_ledgers(
     )
     current, _ = await mappings(client, ws)
     assert [m["name"] for m in current["tally"]["ledgers"]] == ["Export Sales", cust_name]
-    assert current["tally"]["voucher_types"] == [{"name": "Sales", "parent": "Sales"}]
+    assert current["tally"]["voucher_types"] == [{"name": "Sales", "parent": "Sales", "guid": None}]
     assert current["tally"]["stock_items_count"] == 1
     assert current["masters_synced_at"] is not None
     # A customer whose ledger already exists in Tally is linked, not created.

@@ -75,6 +75,7 @@ Rules added by this plan:
 | `POST /interactions` · `GET /interactions?subject_type=&subject_id=&created_by=&kind=&from=&to=&contact_id=` · `GET/PATCH/DELETE /interactions/{id}` | Log a call, meeting or follow-up (optionally with a follow-up task); my calls across records; edit by the author within 7 days; archive | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
+| `GET/POST /calendar/holidays` · `DELETE /calendar/holidays/{id}` · `GET /calendar/business-days?country=&from=&days=` | Workspace holiday overrides (add a moon-sighted or local holiday, make a library holiday a working day) and N business days after a date | CAL-01, SET-01 | P1 | main |
 | `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
 
 ## 2. Access, workspace and settings (A, B, Q)
@@ -109,12 +110,15 @@ Rules added by this plan:
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
 | `GET /workspace/residency` · `GET /country-packs/{code}/residency` | Data-residency notes: each entity's country rules and suggested hosting cells next to the workspace cell; a country's notes before sign-up (read-only, ADR 0230) | ONB-02, SET-01 | C6 | main |
 | `GET /billing` · `GET /billing/invoices` | Plan, seats, invoices | SET-16 | C0 | new (billing provider not chosen) |
+| `GET /billing/credits` · `GET /billing/credits/status` · `GET /billing/credits/ledger` | AI credits (ADR 0702): balance and state, usage this month by feature and meter, the rate card, the ledger; status for every member | SET-16 | V1 | main |
+| `POST /billing/credits/requests` · `GET /billing/credits/requests/{id}` | Ask the EximFlow team for more AI credits (one open request at a time; email to the support inbox) | SET-16 | V1 | main |
 | `POST/GET/DELETE /workspace/deletion-request` | Delete the workspace, keeping statutory records (request, read, cancel during the grace period) | SET-17 | P1 | main |
 | `GET/PUT /workspace/security` | Require two-factor sign-in for every member (owners/admins), enforced on every request from the session's claims (403 `two_factor_required`); 2FA enrolment, sessions and SSO (Clerk enterprise connections) stay in the sign-in provider (ADR 0119) | SET-15 | C0 | main |
 | `GET /onboarding` | Onboarding progress: each step done when its data exists (company, registrations, bank, team, data import, channels, trade lanes), skipped, or pending; where the wizard resumes (ADR 0119) | ONB-01–07 | C0 | main |
 | `POST /onboarding/steps/{step}/complete` · `POST /onboarding/steps/{step}/skip` | Confirm a step (its data must exist) or skip an optional one | ONB-01–06 | C0 | main |
 | `POST /onboarding/checklist/dismiss` · `POST /onboarding/checklist/restore` | Hide or show the getting-started checklist for the signed-in person only (the checklist itself is on `GET /onboarding`, computed from real data) | ONB-08 | C0 | main |
 | `POST /dev/workspaces` | Development and test only (404 elsewhere): a fresh workspace with a member and fake tokens for every role, optional demo seed, so parallel end-to-end suites never collide (ADR 0120) | — | C0 | main |
+| `GET /workspace/access` | Whether EximFlow has put the workspace on hold (sign-up under review, paused, not approved), what happens next and whom to contact; works while every other route answers 403 `workspace_<hold>` (ADR 0704) | ST-04 | V1 | main |
 
 ## 3. Parties (D)
 
@@ -147,6 +151,7 @@ Rules added by this plan:
 | `POST /products/{id}/duplicate` | Duplicate as a variant | PRD-03 | C1 | main |
 | `GET /products/{id}/classifications` · `GET/PUT …/{country}` | National tariff codes (export and import), export policy and incentive rates per pack, effective-dated (`?date=`) | PRD-03b | C1 | main |
 | `GET/PUT /products/{id}/units` | Unit conversions | PRD-03c | C1 | main |
+| `GET/PUT/DELETE /products/{id}/bom` · `GET /products/{id}/bom/revisions` | Bill of materials (revisions, cycle check) | PRD-03 | C1 | main |
 | `GET/POST /products/{id}/packings` · `GET/PATCH/DELETE …/{packing_id}` | Packing configurations (package type, inner packs, net/tare/gross, dimensions and CBM, per pallet, per container type); `DELETE` archives (409 while live price lists use it) | PRD-03c, PRD-04 | C1 | main |
 | `GET /products/{id}/price-history` | Past quotation and order prices by buyer | PRD-03h | C1 | main |
 | `GET /reference/hs` | WCO HS search | PRD-05 | C1 | main |
@@ -263,6 +268,10 @@ Rules added by this plan:
 | `GET/PUT /shipments/{id}/customs-job` | CHA, documents sent, charges | CUS-02 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/correction-note {note?}` | Draft the correction note to the broker from a returned checklist's corrections, into Approvals (nothing is sent until approved; again returns the same approval) | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/comparison` | Compare the latest pending checklist version field by field (and item by item) with our records: match / blocking / worth a check / not read / nothing to compare with, rounds against version N-1; re-runnable, unchanged differences keep their decision; deterministic, no AI (#647, ADR 0720) | CUS-03 | C4 | main |
+| `GET /shipments/{id}/customs-job/checklists/{v}/comparison` | The stored comparison with its summary and suggested corrections (empty while never compared) | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/findings/{finding_id}/decision {decision, note?}` | Decide a difference: ask the broker, the broker is right, or not important (`If-Match`); open blocking differences hold back approval | CUS-03 | C4 | main |
 | `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | main |
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
@@ -312,7 +321,7 @@ Rules added by this plan:
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` · `POST …/{id}/send` | Bundle and merge PDFs; send the merged set as a message (#285) | DOC-10 | P1 | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` | Bundle and merge PDFs | DOC-10 | P1 | main |
-| `/courier-dispatches` CRUD | Courier record | DOC-11 | P1 | new |
+| `/courier-dispatches` CRUD | Courier dispatches of original documents: courier, AWB, contents, recipient; prepared → sent → delivered or returned, stamps the dates; tracking link from a static template (#300, ADR 0357) | DOC-11 | P1 | main |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
@@ -340,10 +349,12 @@ Rules added by this plan:
 | `GET /orders/sales-orders/{id}/money` | An order's money: invoiced, advances received, applied and remaining, what is owed | SO-02f | C5 | main |
 | `GET /parties/{id}/statement` | A buyer's statement of account per currency, advances included | PTY-03h | C5 | main |
 | `GET /payments/realised-fx` | Realised FX gain or loss per allocation, summed by month, buyer, shipment, invoice or receipt (ADR 0123) | FX-01, INV-02, PAY-01, RCP-01 | C5 | main |
-| `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` | Forward contracts | FX-02 | P1 | change — missing: `/fx-contracts/{id}/utilise`, `/fx-contracts/{id}/rollover` |
+| `/fx-contracts` CRUD + `/utilise` `/rollover` `/cancel` · `DELETE /fx-contracts/{id}/utilisations/{uid}` | Forward contracts; utilise against a receipt, roll over, undo a utilisation | FX-02 | P1 | main |
 | `/vendor-bills` CRUD + `PUT /vendor-bills/{id}/lines/{id}/allocations` | Costs and vendor bills: goods and service bills, a service line charged to shipments and sales orders (ADR 0370) | CST-01/02 | P1 | main |
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
-| `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
+| `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
+| `GET /shipments/{id}/margin` | Profit: revenue, costs, bank charges, realised FX and incentives, costed vs actual in base currency, provisional flag (ADR 0371) | MRG-01, SHP-03i | P1 | main |
+| `GET /orders/sales-orders/{sales_order_id}/margin` | Profit of a sales order: its shipments' margins plus order-level items (ADR 0371) | MRG-01, SO-02f | P1 | main |
 
 ## 12. Realisation, incentives and licences (M)
 
@@ -352,10 +363,11 @@ Rules added by this plan:
 | `GET /realisations` · `POST /realisations/{id}/stages` | Register; record stages (FIRA, e-BRC) | RLS-01, RLS-04 | C6 | main |
 | `GET/POST /irms` · `GET /irms/{id}` · `POST /irms/{id}/allocations` · `DELETE /irms/{id}/allocations/{aid}` | Inward remittances and mapping to SB/invoices; undo a mapping | RLS-02/03 | C6 | main |
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
-| `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | main |
-| `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
+| `GET/POST /realisation-requests` · `PATCH …/{id}` · `POST …/{realisation_request_id}/letter` · `POST …/{realisation_request_id}/send` | Extension, write-off and reduction requests; draft the letter to the bank (document engine, type `REALISATION_REQUEST`) and send it by email after approval; the request becomes `sent` on delivery (#291) | RLS-05 | P1 | main |
+| `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims; a filed shipping bill opens them and fills `claimed_amount` (`claimed_amount_source` person/declaration, #703) | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
+| `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
 | `GET/POST /export-licences` | Export licence register (ADR 0284): holder entity, regime, authority, number, kind (individual, global, general such as an OGEL or GAET), validity, value and quantity caps with balances, status (valid, expired, exhausted, not yet valid); filters `regime`, `valid_on`, `q` | ECL-01 | P1 | main |
 | `GET/PATCH/DELETE /export-licences/{id}` · `GET/POST …/end-user-statements` · `DELETE …/{statement_id}` | One export licence: countries, end users, items, document, drawdowns (used changes only through drawdowns); signed end-user statements kept with it; `DELETE` archives (409 while drawdowns stand) | ECL-02 | P1 | main |
 | `POST /export-licences/{id}/drawdowns` · `POST /export-licences/{id}/drawdowns/{drawdown_id}/reverse` | Drawdowns by hand (ADR 0455 §5): record what a shipment used (value in the licence currency, quantity in its unit, a note); give a drawdown back (approvers, with a reason), the customs declaration unchanged | ECL-02 | P1 | main |
@@ -380,30 +392,36 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
-| `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts (ADR 0123) | HOM-04 | C7 | main |
+| `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
 | `POST /reports/ask {question}` | A question answered as a catalogue report with its filters (no data, no SQL; ADR 0456) | RPT-01, RPT-02 | AG2 | main |
+| `POST /reports/{key}/summary {query}` | AI highlights on a report result: 3-5 lines, each with its rows and figure; numbers come from code (#107) | RPT-02–14 | AG2 | main (planned) |
 | `POST /exports {report: key}` | Report to XLSX/CSV/PDF (`{report, filters, group_by, sort, format}`, ADR 0111) | RPT-02 | C7 | main |
 | `/saved-views` CRUD | Saved report views | RPT-02 | C7 | main (reuse with `page=report:<key>`) |
 | `/dashboards` CRUD · `POST /dashboards/{id}/restore` | Saved dashboards: sets of report widgets, personal or team, one team default (ADR 0392) | RPT-01, RPT-15 | C7 | main |
-| `/report-schedules` CRUD | Scheduled email | RPT-15 | P1 | new |
+| `/report-schedules` CRUD · `POST /report-schedules/{id}/pause` · `POST /report-schedules/{id}/resume` · `POST /report-schedules/{id}/restore` | Scheduled email: definitions, cadence, pause/resume, archive/restore; outside recipients approved once (ADR 0393) | RPT-15 | P1 | main |
 | `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
+| `GET/POST /onboarding-imports` · `GET /onboarding-imports/{id}` · `POST /onboarding-imports/{id}/close` | Import from old documents: start a batch (`Idempotency-Key`), list newest first, file and proposal counts with the AI switch, close it (`If-Match`; refused while files are read) (#682, ADR 0724) | IMX-05 | C0 | main |
+| `GET/POST /onboarding-imports/{id}/files` · `GET /onboarding-imports/{id}/files/{file_id}/content` | Upload old files (PDF, images, Excel/CSV, Tally XML; scanned, classified, queued for reading; a bad file fails alone), follow each file, download one as an attachment (#682, ADR 0724) | IMX-05 | C0 | main |
+| `GET /onboarding-imports/{id}/template-candidates` | Documents of the import that look like templates: per kind the customer issues (invoice, proforma, packing list, quotation, certificate of origin) found at least twice among read PDFs of 1-5 pages, the file with most proposals to hand to template from a sample; rules over stored metadata, no model (#692, ADR 0724) | IMX-05 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
+| `GET /onboarding-imports/{id}/proposals` · `GET/PATCH /onboarding-imports/{id}/proposals/{proposal_id}` · `POST /onboarding-imports/{id}/proposals/{proposal_id}/accept` · `POST /onboarding-imports/{id}/proposals/{proposal_id}/reject` · `POST /onboarding-imports/{id}/proposals/decide` | Review what an import from old documents proposes: by kind with evidence and duplicate warnings (bank numbers masked without `bank:reveal`), edit (`If-Match`), accept through the normal services (per-kind permission), link to the existing record, reject, or decide up to 200 at once (#690, ADR 0724) | IMX-05 | C0 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET/POST /integrations/drives` · `PATCH/DELETE /integrations/drives/{id}` | Cloud drives (Google Drive; OneDrive and Dropbox once verified): connect through Composio, choose the root folder, disconnect (#332, ADR 0418) | SET-13 | C3 | main |
 | `GET /integrations/drives/{id}/browse` | Browse a connected drive's folders and files (choose the root folder, pick a file to import; #332, ADR 0418) | SET-13, DOC-01 | C3 | main |
-| `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `GET /integrations/tally/sync-log/{id}` · `POST /integrations/tally/sync-log/{id}/retry` · `POST /integrations/tally/masters/refresh` · `GET/POST /integrations/tally/bridge-keys` · `POST /integrations/tally/bridge-keys/{id}/rotate` · `POST /integrations/tally/bridge-keys/{id}/revoke` | Tally status, voucher mapping, errors and retry, names from Tally, bridge keys (shown once, rotated with overlap, revoked) | TLY-01 | C7 | main |
+| `GET /integrations/tally` · `GET/PUT …/mappings` · `GET …/sync-log` · `GET /integrations/tally/sync-log/{id}` · `POST /integrations/tally/sync-log/{id}/retry` · `POST /integrations/tally/masters/refresh` · `POST /integrations/tally/sync` · `GET/POST /integrations/tally/bridge-keys` · `POST /integrations/tally/bridge-keys/{id}/rotate` · `POST /integrations/tally/bridge-keys/{id}/revoke` · `GET /integrations/tally/reviews` · `POST /integrations/tally/reviews/{id}/resolve` | Tally status, voucher mapping, errors and retry, "Sync now" (queue everything not yet in Tally), names from Tally and the matches to review (renamed ledgers followed, new ledgers matched), bridge keys (shown once, rotated with overlap, revoked) | TLY-01 | C7 | main |
+| `GET/DELETE /integrations/accounting/{provider}` · `POST /integrations/accounting/{provider}/connect` · `GET /integrations/accounting/{provider}/callback` · `GET /integrations/accounting/{provider}/options` · `GET/PUT /integrations/accounting/{provider}/mappings` · `GET /integrations/accounting/{provider}/sync-log` · `POST /integrations/accounting/{provider}/sync-log/{id}/retry` | Accounting books (Zoho Books, Xero, QuickBooks Online): status, connect by OAuth and its callback, disconnect, the provider's accounts/taxes/items, mapping, sync log and retry (#329, ADR 0395) | SET-13 | C7 | main |
 | `POST /bridge/tally/register` · `GET /bridge/tally/jobs` · `POST /bridge/tally/jobs/{id}/result` | Endpoints the Windows Tally bridge calls (scoped API key) | TLY-01 | C7 | main |
 
 ## 15. Risk, claims, portals (R, S)
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
+| `/claims` CRUD + `/transitions` + `POST /claims/{id}/evidence` · `DELETE /claims/{id}/evidence/{evidence_id}` (#322) + `/settlement` | Claims | CLM-01/02 | P1 | change |
 | `GET/POST /cases` · `GET/PATCH /cases/{id}` · `POST /cases/{id}/links` · `DELETE /cases/{id}/links/{link_id}` · `POST /cases/{id}/transitions` · `GET/PUT /settings/cases` | Cases: buyer and supplier complaints and requests with owner, priority and response target; resolving needs a note; response targets per priority (`settings:manage`) | CAS-01, CAS-02 | P1 | main |
 | `POST /inbox/threads/{id}/case` | Open a case from a conversation (one case per conversation; the party comes from the conversation) | INB-01, CAS-01, CAS-02 | P1 | main |
 | `GET /returns` | Returns of rejected goods by status, buyer and shipment (#294, ADR 0413) | RET-01 | P2 | main |
@@ -411,9 +429,11 @@ Rules added by this plan:
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |
 | `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |
-| `/insurance-policies` CRUD · `/insurance-declarations` CRUD | Policies and per-shipment declarations | INS-01 | P1 | change — missing: `GET /insurance-declarations`, `POST /insurance-declarations`, `GET /insurance-declarations/{id}`, `PATCH /insurance-declarations/{id}`, `DELETE /insurance-declarations/{id}` |
+| `/insurance-policies` CRUD | Policies | INS-01 | P1 | main |
+| `/insurance-declarations` CRUD · `POST /insurance-declarations/{id}/transitions` | Per-shipment declarations under a marine policy: insured value and premium computed from the policy, draft → declared → certified, late flag (ADR 0354) | INS-01, SHP-03 | P1 | main |
 | `POST /insurance-policies/{id}/restore` | Restore an archived insurance policy (owners and admins, ADR 0354) | INS-01 | P1 | main |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | main |
+| `GET /portal/me` | The signed-in outside person, their company, the workspace and their capabilities; first sign-in links the invitation (#182, ADR 0410 §5) | POR-02 | P2 | main |
 | `GET /portal/shipments` · `POST /portal/shipments/{id}/documents` · `POST /portal/shipments/{id}/milestones` · `GET /portal/orders` · `POST /portal/purchase-orders/{id}/acknowledge` | Portal APIs scoped to the external user | POR-02–06 | P2 | new |
 
 ## 16. AI layer (T)
@@ -426,6 +446,7 @@ Rules added by this plan:
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
 | `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `POST /ai/drafts` · `GET /ai/drafts/kinds` · `POST /ai/drafts/{draft_id}/outcome` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
+| `GET /ai/suggestions` · `POST /ai/suggestions/{ai_suggestion_id}/accept` · `POST /ai/suggestions/{ai_suggestion_id}/dismiss` | AI twins' suggestions on a record (evidence, confidence); a person accepts or dismisses, nothing is ever "cleared" by AI (#179, ADR 0080 amendment) | AI-09 | AI | main |
 | Intake (webhook-driven, no new routes) | Inbox classification and linking | INB-06 | AI | main |
 | `GET /inbox/threads/{id}/analysis` · `POST /inbox/threads/{id}/draft-reply` | Smart inbox card; reply drafted by AI into Approvals | INB-06 | AI | main |
 | `POST /orders/requirements/{id}/analyse` · `GET …/analysis` | AI analysis of an enquiry (manual twin: edit the enquiry's lines) | ENQ-06 | AI | main |
@@ -442,80 +463,21 @@ Rules added by this plan:
 | `GET /shipments/{id}/next-steps` · `GET /invoices/{id}/next-steps` · `GET /orders/requirements/{id}/next-steps` | Next steps on a record: the desks' deterministic open items (no model call; the manual twin with AI off) | AI-10 | AI | main |
 | `POST /inspections/{id}/read-coa` | A supplier's certificate of analysis read by AI into the quality check, evidence on every value, results wait for a person (manual twin: results typed in `PATCH /inspections/{id}`) | QC-01, QC-02 | AI | main |
 | `GET /ops/v1/me` | Platform operators (EximFlow staff, #168, ADR 0269): the signed-in operator and how recent their second factor is; `/ops/v1` sits at the app root, tenant tokens and API keys get 403 `operator_only` | — | AI | main |
+| `GET /ops/v1/credits/requests` · `POST /ops/v1/workspaces/{id}/credit-requests/{id}/grant` · `…/decline` | Operators: the AI credits top-up queue across workspaces; grant with an amount or decline with a note (ADR 0702) | — | V1 | main |
+| `GET/POST /ops/v1/workspaces/{id}/credits` · `GET /ops/v1/credits/rates` | Operators: a workspace's credit account and ledger, add or deduct credits with a reason, the rate card | — | V1 | main |
+| `GET /ops/v1/insights/workspaces` · `GET /ops/v1/insights/workspaces/{id}` · `POST /ops/v1/insights/refresh` | Operators: daily insights per workspace (activity, adoption funnel, feature and AI usage, credits, internal cost), aggregates only, never customer content (ADR 0703) | — | V1 | main |
+| `GET /ops/v1/workspaces` · `GET /ops/v1/workspaces/{id}` · `POST /ops/v1/workspaces/{id}/suspend` · `…/resume` | Operators: every workspace with plan, hold, members, credits and this month's AI usage (no business records); suspend with a reason and resume (ADR 0704) | — | V1 | main |
+| `GET/PUT /ops/v1/credits/policy` | Operators: platform AI credit policy defaults (monthly grant, roll-over, at-zero mode, runaway cap, low line; ADR 0760) | — | V1 | main |
+| `GET/PUT/DELETE /ops/v1/workspaces/{id}/credits/policy` | Operators: one workspace's credit policy override (null = inherit) and its effective policy | — | V1 | main |
+| `GET/PUT /ops/v1/settings/signup-approval` | Operators: require approval for new sign-ups (default off; affects new sign-ups only, ADR 0705) | — | V1 | main |
+| `GET /ops/v1/signups` · `POST /ops/v1/signups/{id}/approve` · `…/decline` | Operators: self-service sign-ups and their state; approve (first credit grant, welcome email) or decline (email, scheduled deletion) | — | V1 | main |
+| `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
+| `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
+| `GET/PUT /ops/v1/workspaces/{id}/ai-override` | Operators: turn all AI or chosen AI features off for one workspace, above its own settings (reason `platform_override`, ADR 0706) | — | V1 | main |
 
 ---
 
 ## 17. Totals
-
-<!-- api-coverage:totals -->
-
-Generated by `make api-coverage` from the live OpenAPI: **918 routes**. Counts are per method + path; `CRUD` counts as 5.
-
-| Status | Endpoints |
-|---|---|
-| `main` (exists, serves the screen) | 860 |
-| `change` (exists in part, or needs work) | 49 |
-| `new` | 33 |
-| **Total the screens need** | **942** |
-
-New endpoints by phase:
-
-| Phase | New endpoints |
-|---|---|
-| C0 | 2 |
-| C1 | 0 |
-| C2 | 0 |
-| C3 | 0 |
-| C4 | 0 |
-| C5 | 0 |
-| C6 | 0 |
-| C7 | 0 |
-| **Core v1 (C0–C7)** | **2** |
-| P1 | 24 |
-| P2 | 5 |
-| AI | 2 |
-
-Live routes no row maps: **33** (health, reference data, webhooks, AI governance and engine internals that serve no screen directly).
-
-<details><summary>Unmapped routes</summary>
-
-- `GET /automations/suggestions`
-- `GET /entities/{entity_id}/e-invoicing`
-- `PUT /entities/{entity_id}/e-invoicing/{scheme_code}`
-- `GET /follow-ups`
-- `GET /follow-ups/{follow_up_id}`
-- `POST /follow-ups/{follow_up_id}/snooze`
-- `POST /follow-ups/{follow_up_id}/stop`
-- `GET /healthz`
-- `POST /lead-intake/{source_token}`
-- `DELETE /licences/{licence_id}/links/{link_id}`
-- `GET /readyz`
-- `GET /realisation-requests/{request_id}`
-- `GET /reference/container-types`
-- `GET /reference/countries`
-- `GET /reference/currencies`
-- `GET /reference/imdg-classes`
-- `GET /reference/incoterms`
-- `GET /reference/languages`
-- `GET /reference/package-types`
-- `GET /reference/ports`
-- `GET /reference/ports/{unlocode}`
-- `GET /reference/units`
-- `GET /share-links`
-- `GET /share-links/{share_link_id}`
-- `GET /skills`
-- `POST /skills`
-- `GET /skills/{skill_id}`
-- `POST /skills/{skill_id}/rollback`
-- `POST /skills/{skill_id}/versions`
-- `POST /skills/{skill_id}/versions/{version_no}/activate`
-- `POST /skills/{skill_id}/versions/{version_no}/evaluate`
-- `POST /webhooks/composio`
-- `POST /workspace/external-users/{external_user_id}/resend-invite`
-
-</details>
-
-<!-- /api-coverage:totals -->
 
 **Biggest new backend areas** (new tables, not just routes):
 - Company registrations and bank accounts; party bank accounts with verification.

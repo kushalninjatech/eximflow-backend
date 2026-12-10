@@ -6,6 +6,7 @@ import builtins
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -14,7 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.ai_draft import AIDraft
 from app.models.document import Document, DocumentPage
 from app.models.message import Message
-from app.models.orders import Requirement, RequirementLine
+from app.models.orders import (
+    Quotation,
+    QuotationLine,
+    Requirement,
+    RequirementLine,
+    SalesOrder,
+    SalesOrderLine,
+)
 from app.models.party import Party
 from app.repositories.base import BaseRepository
 
@@ -60,6 +68,31 @@ class RequirementFacts:
     source_message_id: uuid.UUID | None
     notes: str | None
     lines: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OrderLineFacts:
+    """A quotation or sales order line as far as a draft needs it (#96)."""
+
+    product_id: uuid.UUID | None
+    unit: str
+    unit_price: Decimal | None
+    unit_cost: Decimal | None
+    supplier_id: uuid.UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class OrderFacts:
+    """A quotation or sales order the draft follows (#96)."""
+
+    id: uuid.UUID
+    ref: str
+    customer_id: uuid.UUID | None
+    currency: str
+    incoterm: str | None
+    incoterm_place: str | None
+    payment_terms: str | None
+    lines: tuple[OrderLineFacts, ...]
 
 
 class DraftSourceRepository:
@@ -131,3 +164,39 @@ class DraftSourceRepository:
     async def party_name(self, party_id: uuid.UUID) -> str | None:
         p = await self.db.get(Party, party_id)
         return None if p is None else (p.display_name or p.legal_name)
+
+    async def quotation(self, quotation_id: uuid.UUID) -> OrderFacts | None:
+        q = await self.db.get(Quotation, quotation_id)
+        if q is None:
+            return None
+        stmt = (
+            select(QuotationLine)
+            .where(QuotationLine.quotation_id == q.id)
+            .order_by(QuotationLine.line_no)
+        )
+        lines = tuple(
+            OrderLineFacts(ln.product_id, ln.unit, ln.unit_price, None, None)
+            for ln in (await self.db.execute(stmt)).scalars()
+        )
+        return OrderFacts(
+            q.id, q.ref, q.customer_id, q.currency, q.incoterm, q.incoterm_place, q.payment_terms,
+            lines,
+        )  # fmt: skip
+
+    async def sales_order(self, order_id: uuid.UUID) -> OrderFacts | None:
+        so = await self.db.get(SalesOrder, order_id)
+        if so is None:
+            return None
+        stmt = (
+            select(SalesOrderLine)
+            .where(SalesOrderLine.sales_order_id == so.id)
+            .order_by(SalesOrderLine.line_no)
+        )
+        lines = tuple(
+            OrderLineFacts(ln.product_id, ln.unit, ln.unit_price, ln.unit_cost, ln.supplier_id)
+            for ln in (await self.db.execute(stmt)).scalars()
+        )
+        return OrderFacts(
+            so.id, so.ref, so.customer_id, so.currency, so.incoterm, so.incoterm_place,
+            so.payment_terms, lines,
+        )  # fmt: skip

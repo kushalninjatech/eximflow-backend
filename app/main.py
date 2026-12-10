@@ -106,6 +106,13 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/ai/read-swift", LC_READ_MAX_BYTES + extra),
         # --- #339 a government portal's response file (ADR 0396): 5 MB
         BodyLimit.of(rf"{p}/gov-files/import", GOV_FILE_MAX_BYTES + extra),
+        # --- #322 a file attached to a claim as evidence
+        BodyLimit.of(rf"{p}/claims/[^/]+/evidence", settings.document_max_bytes + extra),
+        # --- #682 old files of an onboarding import: up to N documents per upload
+        BodyLimit.of(
+            rf"{p}/onboarding-imports/[^/]+/files",
+            settings.onboarding_max_files_per_request * (settings.document_max_bytes + extra),
+        ),
     ]
 
 
@@ -129,6 +136,10 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "ai/read-swift",
         # --- #339 a government portal's response file (ADR 0396)
         "gov-files/import",
+        # --- #322 a file attached to a claim as evidence
+        "claims/[^/]+/evidence",
+        # --- #682 old files of an onboarding import
+        "onboarding-imports/[^/]+/files",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
@@ -184,6 +195,11 @@ def create_app() -> FastAPI:
 
     install_lc_presentations()
     # --- end #350
+    # --- #649 out-of-date documents: issued documents are rechecked after source data changes.
+    from app.services.compose_staleness_hooks import install as install_compose_staleness
+
+    install_compose_staleness()
+    # --- end #649
 
     app = FastAPI(
         title="EximFlow API",

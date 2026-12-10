@@ -250,3 +250,18 @@ DEFAULT_SERIES["shipper_letter_of_instruction"] = ("SLI/{fy}/{seq:4}", Numbering
 DEFAULT_SERIES["non_hazardous_declaration"] = ("NHD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 DEFAULT_SERIES["wood_packaging_declaration"] = ("WPD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #678 shipper declarations
+
+
+# --- #679 pack documents: export value declaration (ADR 0710)
+DEFAULT_SERIES["export_value_declaration"] = ("EVD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #679
+
+# --- #252 insurance declarations: the declaration's own reference (the INS document keeps
+# `insurance_declaration`).
+DEFAULT_SERIES["insurance_declaration_ref"] = ("INSD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #252
+
+
+# --- #291 rrq letter (ADR 0375)
+DEFAULT_SERIES["realisation_request_letter"] = ("RRL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #291 rrq letter

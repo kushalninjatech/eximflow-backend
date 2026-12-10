@@ -26,6 +26,11 @@ class WorkspaceSpec:
 DEMO_WORKSPACES: tuple[WorkspaceSpec, ...] = (
     WorkspaceSpec("meridian", DEMO_ORG, "demo_", "IN"),
     WorkspaceSpec("nordhafen", EU_ORG, "demo_eu_", "DE"),
+    # --- #242 more workspaces
+    WorkspaceSpec("harbourline", "org_demo_harbourline", "demo_hk_", "HK"),
+    WorkspaceSpec("lakeshore", "org_demo_lakeshore", "demo_us_", "US"),
+    WorkspaceSpec("gulfgate", "org_demo_gulfgate", "demo_ae_", "AE"),
+    # --- end #242
 )
 
 __all__ = ["DEMO_WORKSPACES", "WorkspaceSpec", "resolve_workspaces", "tenant_id_for_org"]

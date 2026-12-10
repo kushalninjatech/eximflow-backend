@@ -429,6 +429,7 @@ class DocumentEditorService(ComposeService):
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
+            realisation_request_id=gen.realisation_request_id,  # --- #291
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:
@@ -445,6 +446,7 @@ class DocumentEditorService(ComposeService):
             goods_description=lc.goods_description
             if doc_type in LC_DESCRIPTION_TYPES and lc is not None and lc.goods_description
             else None,
+            **_issued_variant(gen.context),  # --- #311
         )
         base = base_ctx.model_dump(mode="json")
         kept, dropped = ov.carried(base, dict(gen.overrides))
@@ -479,6 +481,7 @@ class DocumentEditorService(ComposeService):
                 quotation_id=gen.quotation_id,
                 purchase_order_id=gen.purchase_order_id,
                 inspection_id=gen.inspection_id,
+                realisation_request_id=gen.realisation_request_id,  # --- #291
                 doc_number=gen.doc_number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -696,3 +699,13 @@ from app.schemas.signing import SignRequest  # noqa: E402
 from app.services.signing_service import SigningService  # noqa: E402
 
 # --- end #331
+
+
+# --- #311 buyer variant: a revision keeps the variant its document was issued under
+def _issued_variant(stored: dict[str, Any]) -> dict[str, Any]:
+    """`layout`, `buyer_wording` and `buyer_variant` of the stored context; a context from before
+    variants existed lacks them and gets the defaults (no spurious change)."""
+    return {k: stored[k] for k in ("layout", "buyer_wording", "buyer_variant") if stored.get(k)}
+
+
+# --- end #311

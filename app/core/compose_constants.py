@@ -52,6 +52,12 @@ class ComposeDocType(StrEnum):
     NON_HAZ = "NON_HAZ"
     NWPD = "NWPD"
     # --- end #678 shipper declarations
+    # --- #679 pack documents: India's export value declaration (migration 0717, ADR 0710)
+    EVD = "EVD"
+    # --- end #679
+    # --- #291 rrq letter (migration 0465, ADR 0375)
+    REALISATION_REQUEST = "REALISATION_REQUEST"
+    # --- end #291 rrq letter
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
@@ -59,6 +65,9 @@ SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})
+# --- #291 rrq letter: drafted from a realisation request (ADR 0375)
+REALISATION_REQUEST_TYPES: Final = frozenset({ComposeDocType.REALISATION_REQUEST})
+# --- end #291 rrq letter
 # Documents drafted from an inspection (ADR 0135).
 INSPECTION_TYPES: Final = frozenset({ComposeDocType.COA})
 # Documents whose shared fields must agree with master data byte for byte (BUILD_PROMPT §16 M5).
@@ -165,3 +174,13 @@ class FollowUpTimer(StrEnum):
     STEP = "follow_up.step"
     COMMITMENT_DUE = "follow_up.commitment_due"
     MISSING_DOCUMENTS = "follow_up.missing_documents"
+
+
+# --- #649 out-of-date documents (ADR 0711)
+# Timer kind: recompute whether issued documents still match master data.
+COMPOSE_STALENESS_TIMER: Final = "compose.staleness_check"
+# Top-level `master` keys that change without the source data changing: never compared.
+STALENESS_IGNORED: Final = ("letterhead_lines", "declarations", "labels")
+# The most paths kept in `generated_documents.changed_fields`.
+MAX_CHANGED_FIELDS: Final = 50
+# --- end #649

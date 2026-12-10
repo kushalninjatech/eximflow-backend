@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from app.core import copy
 from app.schemas.messaging import MessageCreate
-from app.schemas.orders import QuotationCreate
+from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
 
 
@@ -34,6 +34,8 @@ class DraftKind(StrEnum):
     PARTY = "party"
     CONTACT = "contact"
     MESSAGE = "message"
+    SALES_ORDER = "sales_order"
+    PURCHASE_ORDER = "purchase_order"
 
 
 class Parser(StrEnum):
@@ -59,6 +61,10 @@ class Resolver(StrEnum):
     CATALOGUE = "catalogue"  # lines.N.product -> product_id + description
     PRICE_LIST = "price_list"  # lines.N.unit_price / price_source / price_source_ref
     TAX_IDS = "tax_ids"  # tax_ids.N checked by the country pack
+    # --- #96 orders
+    ORDER_PARTIES = "order_parties"  # customer_id / supplier_id / sales_order_id, quotation terms
+    QUOTED_PRICE = "quoted_price"  # sales order lines.N.unit_price: quotation line, else list
+    COST_PRICE = "cost_price"  # purchase order lines.N.unit_price: the sales order's unit_cost
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,7 +247,103 @@ MESSAGE = KindSpec(
     generated=True,
 )
 
-KINDS: dict[DraftKind, KindSpec] = {s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE)}
+# --- #96 sales_order and purchase_order
+MAX_ORDER_LINES = 20
+
+_ORDER_LINES = (
+    ReadField(
+        "lines.*.product",
+        "description",
+        form="lines.*.description",
+        hint="the product as the document names it (name, grade, SKU)",
+    ),
+    ReadField("lines.*.quantity", "quantity", Parser.DECIMAL, hint="the quantity, a number"),
+    ReadField("lines.*.unit", "unit", Parser.UPPER, hint="the unit code of the quantity"),
+    ReadField("lines.*.packing", "packing", hint="the packing stated"),
+)
+_ORDER_LINE_FORM = (
+    ("lines.*.product_id", "product_id"),
+    ("lines.*.description", "description"),
+    ("lines.*.quantity", "quantity"),
+    ("lines.*.unit", "unit"),
+    ("lines.*.packing", "packing"),
+    ("lines.*.unit_price", "unit_price"),
+)
+
+SALES_ORDER = KindSpec(
+    kind=DraftKind.SALES_ORDER,
+    label="kind_sales_order",
+    create_schema=SalesOrderCreate,
+    read_fields=(
+        ReadField(
+            "customer_po_number", "customer_po_number", hint="the buyer's purchase order number"
+        ),
+        ReadField(
+            "customer_po_date", "customer_po_date", Parser.DATE, hint="the date of the buyer's PO"
+        ),
+        ReadField(
+            "latest_ship_date",
+            "latest_ship_date",
+            Parser.DATE,
+            hint="the latest shipment date the buyer asks for",
+        ),
+        ReadField("currency", "currency", Parser.CURRENCY, hint="the currency of the order"),
+        ReadField("incoterm", "incoterm", Parser.UPPER, hint="the Incoterms 2020 code"),
+        ReadField("incoterm_place", "incoterm_place", hint="the named place of the Incoterm"),
+        ReadField("payment_terms", "payment_terms", hint="the payment terms stated"),
+        *_ORDER_LINES,
+    ),
+    form_fields=(
+        ("customer_id", "customer_id"),
+        ("customer_po_number", "customer_po_number"),
+        ("customer_po_date", "customer_po_date"),
+        ("latest_ship_date", "latest_ship_date"),
+        ("currency", "currency"),
+        ("incoterm", "incoterm"),
+        ("incoterm_place", "incoterm_place"),
+        ("payment_terms", "payment_terms"),
+        *_ORDER_LINE_FORM,
+    ),
+    list_limits={"lines": MAX_ORDER_LINES},
+    resolvers=(Resolver.ORDER_PARTIES, Resolver.CATALOGUE, Resolver.QUOTED_PRICE),
+)
+
+PURCHASE_ORDER = KindSpec(
+    kind=DraftKind.PURCHASE_ORDER,
+    label="kind_purchase_order",
+    create_schema=PurchaseOrderCreate,
+    read_fields=(
+        ReadField("order_date", "order_date", Parser.DATE, hint="the date of the order"),
+        ReadField(
+            "cargo_ready_date",
+            "cargo_ready_date",
+            Parser.DATE,
+            hint="when the supplier says the cargo is ready",
+        ),
+        ReadField("currency", "currency", Parser.CURRENCY, hint="the currency of the offer"),
+        ReadField("incoterm", "incoterm", Parser.UPPER, hint="the Incoterms 2020 code"),
+        ReadField("incoterm_place", "incoterm_place", hint="the named place of the Incoterm"),
+        ReadField("payment_terms", "payment_terms", hint="the payment terms stated"),
+        *_ORDER_LINES,
+    ),
+    form_fields=(
+        ("supplier_id", "supplier_id"),
+        ("sales_order_id", "sales_order_id"),
+        ("order_date", "order_date"),
+        ("cargo_ready_date", "cargo_ready_date"),
+        ("currency", "currency"),
+        ("incoterm", "incoterm"),
+        ("incoterm_place", "incoterm_place"),
+        ("payment_terms", "payment_terms"),
+        *_ORDER_LINE_FORM,
+    ),
+    list_limits={"lines": MAX_ORDER_LINES},
+    resolvers=(Resolver.ORDER_PARTIES, Resolver.CATALOGUE, Resolver.COST_PRICE),
+)
+
+KINDS: dict[DraftKind, KindSpec] = {
+    s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE, SALES_ORDER, PURCHASE_ORDER)
+}
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

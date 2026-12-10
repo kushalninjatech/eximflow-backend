@@ -812,6 +812,13 @@ def _credit_scope(payload: dict[str, object]) -> str:
     )
 
 
+async def _pauses_at_zero(rc: RuleContext) -> bool:
+    """#709: the workspace's effective credit policy pauses AI at 0 (ADR 0760)."""
+    from app.services.ai_credit_policy_service import load_effective_policy
+
+    return (await load_effective_policy(rc.members.db)).pauses_at_zero
+
+
 async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """AI credits ran low (20% left), ran out, or were topped up (ADR 0702) → the members who
     manage settings (owners, admins). Low and exhausted once per grant cycle (key), a top-up
@@ -819,6 +826,11 @@ async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     again while a repeated delivery of the same event is not. Reuses the `ai_allowance` kind and its texts."""
     state = _AI_CREDIT_STATES.get(event.type)
     if state is None:
+        return []
+    # #707 (owner, #709): in the default mode (AI carries on at 0) customers see no low or
+    # used-up warning; the events stay on record. #709: in `pause` mode (the workspace's
+    # effective credit policy, read now) they are told, as AI stops at 0.
+    if state in ("low", "exhausted") and not await _pauses_at_zero(rc):
         return []
     payload = event.payload
     balance = _credits(payload.get("balance"))
@@ -853,6 +865,66 @@ RULES["ai_credits.topped_up"] = ai_credits
 # --- end #706
 
 
+# --- #711 ops credits: an operator answered a credit request
+async def ai_credit_request_resolved(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An operator granted or declined a workspace's request for AI credits → the person who
+    asked and the members who manage settings (once each, by request). A grant tells the requester only: the
+    top-up it posts already sends #706's notice to the settings managers."""
+    payload = event.payload
+    status = payload.get("status")
+    if status not in ("granted", "declined") or event.subject_id is None:
+        return []
+    balance = _credits(payload.get("balance"))
+    credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
+    sentence = copy.OPS_CREDITS[f"request_{status}"].format(
+        amount=_credits(payload.get("granted_amount")),
+        balance=balance,
+        reference=str(payload.get("reference") or ""),
+    )
+    params = {
+        "meter": copy.AI_CREDITS["name"],
+        "state": copy.OPS_CREDITS[f"state_{status}"],
+        "used": balance,
+        "included": credited,
+        "unit": copy.AI_CREDITS["unit"],
+        "next": sentence,
+    }
+    key = f"ai_credit_request:{event.subject_id}:{status}"
+    requester = _uuid(payload.get("requested_by"))
+    admins = [m.user_id for m in await rc.roles_with(Permission.SETTINGS_MANAGE)]
+    drafts = []
+    if requester is not None:
+        drafts.append(
+            Draft(
+                NotificationKind.AI_ALLOWANCE,
+                [requester],
+                "ai_credits",
+                event.subject_id,
+                key=f"{key}:requester",
+                params=params,
+            )
+        )
+    if status == "granted":
+        # #706's "credits added" notice already tells the settings managers.
+        return drafts
+    drafts.append(
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [u for u in admins if u != requester],
+            "ai_credits",
+            event.subject_id,
+            key=f"{key}:admins",
+            params=params,
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    )
+    return drafts
+
+
+RULES["ai_credit_request.resolved"] = ai_credit_request_resolved
+# --- end #711
+
+
 # --- #651 alerts feed
 async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """An alert was handed to a member: they are told in the app (the producer drops the actor),
@@ -878,3 +950,31 @@ async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
 
 RULES["alert.assigned"] = alert_assigned
 # --- end #651
+
+
+# --- #329 accounting: the provider refused our sign-in (ADR 0395)
+async def accounting_needs_reconnect(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """The workspace's books stopped accepting EximFlow's sign-in: the people who manage
+    integrations are told (entries wait until someone reconnects)."""
+    if event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.INTEGRATIONS_MANAGE)
+    label = str(event.payload.get("provider_label") or event.payload.get("provider") or "")
+    return [
+        Draft(
+            NotificationKind.INTEGRATION_FAILED,
+            [m.user_id for m in managers],
+            "accounting_connection",
+            event.subject_id,
+            key=f"accounting_needs_reconnect:{event.id}",
+            params={
+                "integration": label,
+                "detail": copy.ACCOUNTING_NEEDS_RECONNECT_DETAIL.format(provider=label),
+            },
+            requires=Permission.INTEGRATIONS_MANAGE,
+        )
+    ]
+
+
+RULES["accounting.needs_reconnect"] = accounting_needs_reconnect
+# --- end #329

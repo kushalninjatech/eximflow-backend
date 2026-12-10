@@ -1,0 +1,118 @@
+# EU-Korea FTA, Protocol concerning the definition of originating products and its
+# Annex II list rules (2011 text, HS 2007-era codes; no later transposition found).
+# Provisionally applied from 1 July 2011, in force 13 December 2015.
+# - de minimis: Protocol Art. 5(2) 10 % of the ex-works price; Art. 5(3) excludes
+#   chapters 50-63, so no textile line is loaded.
+# - value rules: 'value of all the materials used does not exceed X % of the
+#   ex-works price' is loaded as RVC (build-down) of 100 - X on the ex-works price.
+# - cumulation: Art. 3 bilateral (the parties list covers it).
+# Not loaded: 'ex' lines, process rules, exceptions, sub-descriptions, Annex II(a)
+# alternatives, chapters 50-63.
+# TODO(verify): starter rules of origin for EU-KR-FTA (#153); a customs broker checks them.
+code: EU-KR-FTA
+name: "EU-Korea Free Trade Agreement"
+parties: ["EU", "KR"]
+effective_from: 2011-07-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "EU-Korea FTA Protocol on originating products, OJ L 127, 14.5.2011, Art. 3, 5 and Annex II, Publications Office, https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1 (read 2026-12-10); provisional application notice, OJ L 168, 28.6.2011, https://publications.europa.eu/resource/cellar/34aec449-af80-4dd5-8b59-43e09f1f44db.0003.02/DOC_1 (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: the Annex II codes are the 2011 (HS 2007) ones; check codes changed in HS 2012/2017/2022 (and any Customs Committee transposition) before relying on a line. Value rules are measured on the ex-works price."
+# 95 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "26", rule: CTH}  # Chapter 26 (OJ p. 1367)
+  - {hs_prefix: "300691", rule: RVC, rvc_pct: 50}  # 3006 91 (OJ p. 1368)
+  - {hs_prefix: "3813", rule: RVC, rvc_pct: 50}  # 3813 (OJ p. 1372)
+  - {hs_prefix: "3818", rule: RVC, rvc_pct: 50}  # 3818 (OJ p. 1372)
+  - {hs_prefix: "3819", rule: RVC, rvc_pct: 50}  # 3819 (OJ p. 1372)
+  - {hs_prefix: "3820", rule: RVC, rvc_pct: 50}  # 3820 (OJ p. 1372)
+  - {hs_prefix: "3822", rule: RVC, rvc_pct: 50}  # 3822 (OJ p. 1372)
+  - {hs_prefix: "3901", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3902", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3903", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3904", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3905", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3906", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3908", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3909", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3910", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3911", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3912", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3913", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3914", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3915", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3916", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3917", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3918", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3919", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3920", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3921", rule: CTH_OR_RVC, rvc_pct: 75}  # 3901 to 3921 (OJ p. 1373)
+  - {hs_prefix: "3922", rule: RVC, rvc_pct: 50}  # 3922 to 3926 (OJ p. 1373)
+  - {hs_prefix: "3923", rule: RVC, rvc_pct: 50}  # 3922 to 3926 (OJ p. 1373)
+  - {hs_prefix: "3924", rule: RVC, rvc_pct: 50}  # 3922 to 3926 (OJ p. 1373)
+  - {hs_prefix: "3925", rule: RVC, rvc_pct: 50}  # 3922 to 3926 (OJ p. 1373)
+  - {hs_prefix: "3926", rule: RVC, rvc_pct: 50}  # 3922 to 3926 (OJ p. 1373)
+  - {hs_prefix: "8401", rule: CTH_OR_RVC, rvc_pct: 55}  # 8401 (OJ p. 1394)
+  - {hs_prefix: "8404", rule: CTH_OR_RVC, rvc_pct: 55}  # 8404 (OJ p. 1394)
+  - {hs_prefix: "8407", rule: RVC, rvc_pct: 50}  # 8407 (OJ p. 1394)
+  - {hs_prefix: "8408", rule: RVC, rvc_pct: 50}  # 8408 (OJ p. 1394)
+  - {hs_prefix: "8423", rule: CTH_OR_RVC, rvc_pct: 55}  # 8423 (OJ p. 1395)
+  - {hs_prefix: "8425", rule: CTH_OR_RVC, rvc_pct: 55}  # 8425 (OJ p. 1395)
+  - {hs_prefix: "8426", rule: CTH_OR_RVC, rvc_pct: 55}  # 8426 (OJ p. 1395)
+  - {hs_prefix: "8427", rule: RVC, rvc_pct: 50}  # 8427 (OJ p. 1395)
+  - {hs_prefix: "8428", rule: CTH_OR_RVC, rvc_pct: 55}  # 8428 (OJ p. 1395)
+  - {hs_prefix: "8429", rule: CTH_OR_RVC, rvc_pct: 55}  # 8429 (OJ p. 1395)
+  - {hs_prefix: "8430", rule: CTH_OR_RVC, rvc_pct: 55}  # 8430 (OJ p. 1395)
+  - {hs_prefix: "8432", rule: CTH_OR_RVC, rvc_pct: 55}  # 8432 (OJ p. 1395)
+  - {hs_prefix: "8433", rule: CTH_OR_RVC, rvc_pct: 55}  # 8433 (OJ p. 1395)
+  - {hs_prefix: "8434", rule: CTH_OR_RVC, rvc_pct: 55}  # 8434 (OJ p. 1395)
+  - {hs_prefix: "8443", rule: RVC, rvc_pct: 55}  # 8443 (OJ p. 1395)
+  - {hs_prefix: "8444", rule: CTH_OR_RVC, rvc_pct: 55}  # 8444 (OJ p. 1396)
+  - {hs_prefix: "8445", rule: CTH_OR_RVC, rvc_pct: 55}  # 8445 (OJ p. 1396)
+  - {hs_prefix: "8446", rule: CTH_OR_RVC, rvc_pct: 55}  # 8446 (OJ p. 1396)
+  - {hs_prefix: "8447", rule: CTH_OR_RVC, rvc_pct: 55}  # 8447 (OJ p. 1396)
+  - {hs_prefix: "8456", rule: CTH_OR_RVC, rvc_pct: 55}  # 8456 (OJ p. 1396)
+  - {hs_prefix: "8457", rule: CTH_OR_RVC, rvc_pct: 55}  # 8457 (OJ p. 1396)
+  - {hs_prefix: "8458", rule: CTH_OR_RVC, rvc_pct: 55}  # 8458 (OJ p. 1396)
+  - {hs_prefix: "8459", rule: CTH_OR_RVC, rvc_pct: 55}  # 8459 (OJ p. 1396)
+  - {hs_prefix: "8460", rule: CTH_OR_RVC, rvc_pct: 55}  # 8460 (OJ p. 1396)
+  - {hs_prefix: "8461", rule: CTH_OR_RVC, rvc_pct: 55}  # 8461 (OJ p. 1397)
+  - {hs_prefix: "8462", rule: CTH_OR_RVC, rvc_pct: 55}  # 8462 (OJ p. 1397)
+  - {hs_prefix: "8463", rule: CTH_OR_RVC, rvc_pct: 55}  # 8463 (OJ p. 1397)
+  - {hs_prefix: "8464", rule: CTH_OR_RVC, rvc_pct: 55}  # 8464 (OJ p. 1397)
+  - {hs_prefix: "8465", rule: CTH_OR_RVC, rvc_pct: 55}  # 8465 (OJ p. 1397)
+  - {hs_prefix: "8466", rule: CTH_OR_RVC, rvc_pct: 55}  # 8466 (OJ p. 1397)
+  - {hs_prefix: "8467", rule: CTH_OR_RVC, rvc_pct: 55}  # 8467 (OJ p. 1397)
+  - {hs_prefix: "8469", rule: CTH_OR_RVC, rvc_pct: 55}  # 8469 (OJ p. 1397)
+  - {hs_prefix: "8470", rule: CTH_OR_RVC, rvc_pct: 55}  # 8470 (OJ p. 1398)
+  - {hs_prefix: "8471", rule: CTH_OR_RVC, rvc_pct: 55}  # 8471 (OJ p. 1398)
+  - {hs_prefix: "8474", rule: CTH_OR_RVC, rvc_pct: 55}  # 8474 (OJ p. 1398)
+  - {hs_prefix: "8480", rule: CTH_OR_RVC, rvc_pct: 55}  # 8480 (OJ p. 1398)
+  - {hs_prefix: "8504", rule: RVC, rvc_pct: 55}  # 8504 (OJ p. 1398)
+  - {hs_prefix: "8505", rule: CTH_OR_RVC, rvc_pct: 50}  # 8505 (OJ p. 1398)
+  - {hs_prefix: "8508", rule: CTH_OR_RVC, rvc_pct: 50}  # 8508 (OJ p. 1398)
+  - {hs_prefix: "8509", rule: CTH_OR_RVC, rvc_pct: 50}  # 8509 (OJ p. 1398)
+  - {hs_prefix: "8511", rule: CTH_OR_RVC, rvc_pct: 50}  # 8511 (OJ p. 1399)
+  - {hs_prefix: "8512", rule: CTH_OR_RVC, rvc_pct: 50}  # 8512 (OJ p. 1399)
+  - {hs_prefix: "8514", rule: CTH_OR_RVC, rvc_pct: 50}  # 8514 (OJ p. 1399)
+  - {hs_prefix: "8515", rule: CTH_OR_RVC, rvc_pct: 50}  # 8515 (OJ p. 1399)
+  - {hs_prefix: "8516", rule: CTH_OR_RVC, rvc_pct: 50}  # 8516 (OJ p. 1399)
+  - {hs_prefix: "8519", rule: RVC, rvc_pct: 50}  # 8519 (OJ p. 1399)
+  - {hs_prefix: "8521", rule: RVC, rvc_pct: 55}  # 8521 (OJ p. 1399)
+  - {hs_prefix: "8523", rule: RVC, rvc_pct: 50}  # 8523 (OJ p. 1399)
+  - {hs_prefix: "8525", rule: RVC, rvc_pct: 50}  # 8525 (OJ p. 1400)
+  - {hs_prefix: "8526", rule: RVC, rvc_pct: 50}  # 8526 (OJ p. 1400)
+  - {hs_prefix: "8527", rule: RVC, rvc_pct: 55}  # 8527 (OJ p. 1400)
+  - {hs_prefix: "8529", rule: RVC, rvc_pct: 50}  # 8529 (OJ p. 1400)
+  - {hs_prefix: "8530", rule: CTH_OR_RVC, rvc_pct: 50}  # 8530 (OJ p. 1400)
+  - {hs_prefix: "8531", rule: CTH_OR_RVC, rvc_pct: 50}  # 8531 (OJ p. 1400)
+  - {hs_prefix: "8536", rule: CTH_OR_RVC, rvc_pct: 50}  # 8536 (OJ p. 1400)
+  - {hs_prefix: "8538", rule: CTH_OR_RVC, rvc_pct: 50}  # 8538 (OJ p. 1400)
+  - {hs_prefix: "8539", rule: CTH_OR_RVC, rvc_pct: 50}  # 8539 (OJ p. 1401)
+  - {hs_prefix: "8540", rule: RVC, rvc_pct: 55}  # 8540 (OJ p. 1401)
+  - {hs_prefix: "8544", rule: RVC, rvc_pct: 50}  # 8544 (OJ p. 1401)
+  - {hs_prefix: "8545", rule: CTH_OR_RVC, rvc_pct: 50}  # 8545 (OJ p. 1401)
+  - {hs_prefix: "8546", rule: RVC, rvc_pct: 55}  # 8546 (OJ p. 1401)
+  - {hs_prefix: "8547", rule: RVC, rvc_pct: 55}  # 8547 (OJ p. 1401)
+  - {hs_prefix: "8548", rule: RVC, rvc_pct: 55}  # 8548 (OJ p. 1401)

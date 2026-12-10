@@ -53,19 +53,14 @@ async def test_low_once_per_cycle(ws: Workspace) -> None:
     }
     assert lows[0].subject_type == "ai_credit_account"
     assert lows[0].actor_type == "system"
-    notes = await notifications(ws)
-    assert len(notes) == 2  # owner and admin
-    assert {n.kind for n in notes} == {"ai_allowance"}
-    assert {n.title for n in notes} == {"AI credits: running low"}
-    assert all(
-        "AI credits are running low: 20 left of 100 this month." in (n.body or "") for n in notes
-    )
+    # #707: in the default mode members get no low notice (#709 turns it on for `pause`).
+    assert await notifications(ws) == []
     # A new cycle re-arms the low notice.
     await grant(ws, 100, new_cycle=True, at=datetime(2027, 1, 1, tzinfo=UTC))  # 119 credited
     await record(ws, RECORDS, 10, new_key(RECORDS))  # 19 left
     lows = [e for e in await credit_events(ws) if e.type == "ai_credits.low"]
     assert len(lows) == 2
-    assert len(await notifications(ws)) == 4
+    assert await notifications(ws) == []
 
 
 async def test_exhausted_once_and_rearmed_by_top_up(ws: Workspace) -> None:
@@ -82,9 +77,8 @@ async def test_exhausted_once_and_rearmed_by_top_up(ws: Workspace) -> None:
     row = await account(ws)
     assert row is not None
     assert row.exhausted_at is not None
-    notes = await notifications(ws)
-    assert [n.title for n in notes] == ["AI credits: used up"]
-    assert "AI features are paused until more credits are added" in (notes[0].body or "")
+    # #707: in the default mode members get no used-up notice (#709 turns it on for `pause`).
+    assert await notifications(ws) == []
 
     await credit(ws, CreditEntryKind.TOP_UP, 10, reason="Asked for more")
     row = await account(ws)
@@ -99,8 +93,7 @@ async def test_exhausted_once_and_rearmed_by_top_up(ws: Workspace) -> None:
     assert len(exhausted) == 2  # re-armed by the top-up
     assert exhausted[0].payload["armed_at"] != exhausted[1].payload["armed_at"]
     used_up = [n for n in await notifications(ws) if n.title == "AI credits: used up"]
-    assert len(used_up) == 2  # the settings manager is told again after the re-arm
-    assert {n.recipient_id for n in used_up} == {ws.owner_id}
+    assert used_up == []  # #707: not told in the default mode
 
     # A repeated delivery of the same event notifies nobody twice (same key).
     ctx = sys_ctx(ws)
@@ -114,7 +107,7 @@ async def test_exhausted_once_and_rearmed_by_top_up(ws: Workspace) -> None:
         )
     assert len([e for e in await credit_events(ws) if e.type == "ai_credits.exhausted"]) == 3
     used_up = [n for n in await notifications(ws) if n.title == "AI credits: used up"]
-    assert len(used_up) == 2
+    assert used_up == []
 
 
 async def test_rule_targets_settings_managers(ws: Workspace) -> None:
@@ -123,12 +116,14 @@ async def test_rule_targets_settings_managers(ws: Workspace) -> None:
     await ws.add_member(Role.FINANCE)
     await grant(ws, 1)
     await record(ws, PAGES, 1, new_key(PAGES))
+    assert await notifications(ws) == []  # #707: used up tells no one in the default mode
+    await credit(ws, CreditEntryKind.TOP_UP, 5, reason="Asked for more")
     notes = await notifications(ws)
     # Owner and admin manage settings; operations and finance do not.
     assert len(notes) == 2
     assert ws.owner_id in {n.recipient_id for n in notes}
     assert len({n.recipient_id for n in notes}) == 2
     assert all("agent" not in (n.title + (n.body or "")).lower() for n in notes)
-    # The same event again (a second debit at 0 sends none; a repeated key would dedupe).
+    # A later debit sends none.
     await record(ws, PAGES, 1, new_key(PAGES))
     assert len(await notifications(ws)) == 2

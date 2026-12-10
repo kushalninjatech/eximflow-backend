@@ -46,6 +46,10 @@ DENIED_PREFIXES: tuple[str, ...] = (
     "master.currency",
     "master.totals",
     "master.pi_number",
+    # --- #311 buyer variant: wording and layout come from the variant, not from the editor
+    "layout",
+    "buyer_wording",
+    "buyer_variant",
     # Statutory declarations come from the country pack and the company's registrations (fix
     # the registration instead); a certificate or advice quotes the invoice as it is (ADR 0124).
     "master.declarations",

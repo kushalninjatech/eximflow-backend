@@ -102,7 +102,7 @@ from app.repositories.company import (
     CompanyRegistrationRepository,
     PaymentTermRepository,
 )
-from app.repositories.compose import ComposeRepositories
+from app.repositories.compose import ComposeRepositories, GeneratedDocumentRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.credit import (
@@ -257,6 +257,7 @@ from app.repositories.subjects import SubjectRepository
 from app.repositories.tally import TallyRepositories
 from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
+from app.repositories.usage_limits import UsageLimitRepository
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
@@ -497,6 +498,20 @@ async def get_current_user(
         await record_auth_failure(request, limiter)
         raise
     request.state.current_user = current
+    # --- #714 platform holds (ADR 0704): a held workspace's members reach only the routes that
+    # explain the hold; checked before any permission check.
+    if current.workspace_hold is not None:
+        from app.core.platform_ops_constants import HOLD_ALLOWED_ROUTES
+        from app.services.workspace_hold_service import hold_refusal
+
+        template = getattr(request.scope.get("route"), "path_format", None)
+        path = (
+            template.removeprefix(get_settings().api_v1_prefix)
+            if isinstance(template, str)
+            else None
+        )
+        if (request.method, path) not in HOLD_ALLOWED_ROUTES:
+            raise hold_refusal(current.workspace_hold)
     return current
 
 
@@ -616,7 +631,13 @@ def get_ai_feature_service(
 def get_ai_usage_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> AIUsageService:
-    return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
+    return AIUsageService(
+        ctx,
+        AIUsageRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        UsageLimitRepository(db),
+    )
 
 
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
@@ -1023,6 +1044,8 @@ def get_tenant_service(
         entities=LegalEntityRepository(db),
         roles=roles,
         role_repo=CustomRoleRepository(db),
+        invitations=InvitationRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -1095,6 +1118,7 @@ def get_access_service(
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
         redirect_url=settings.invitation_redirect_url,
         api_keys=ApiKeyRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -1605,6 +1629,8 @@ def get_approval_service(
         ActionType.SUBMIT_LC_APPLICATION: _lc_application_applier(db, ctx),
         # --- #350 import lc presentations: an approved waiver accepts the documents.
         ActionType.ACCEPT_LC_DISCREPANCIES: _lc_discrepancy_applier(db, ctx),
+        # --- #264 report schedules: approving outside recipients activates the schedule.
+        ActionType.APPROVE_REPORT_SCHEDULE: _report_schedule_applier(db, ctx),
     }
     return ApprovalService(
         ctx,
@@ -2937,7 +2963,12 @@ def get_owner_dashboard_service(
 ) -> OwnerDashboardService:
     repos, lookups, _ = _payment_parts(db, ctx)
     return OwnerDashboardService(
-        ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
+        ctx,
+        DashboardRepository(db),
+        repos,
+        lookups,
+        amounts_visible=_amounts_visible(current),
+        alerts=AlertFeedService(ctx, db, current),
     )
 
 
@@ -3369,6 +3400,8 @@ async def get_realisation_request_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    compose: ComposeService = Depends(get_compose_service),  # --- #291
+    approvals: ApprovalService = Depends(get_approval_service),  # --- #291
 ) -> RealisationRequestService:
     """Extension, write-off and reduction requests: finance data, recorded only. An approved
     write-off or reduction books credit notes through the invoice-note service (ADR 0102); an
@@ -3390,6 +3423,9 @@ async def get_realisation_request_service(
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            parties=PartyRepository(db),  # --- #291
+            generated=GeneratedDocumentRepository(db),  # --- #291
+            approvals=ApprovalRepository(db),  # --- #291
         ),
         numbering,
         InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals),
@@ -3401,6 +3437,8 @@ async def get_realisation_request_service(
             signals=signals,
             shipping_bills=get_shipping_bills(db, ctx),
         ),
+        drafter=compose,  # --- #291
+        proposer=approvals,  # --- #291
     )
 
 
@@ -3416,6 +3454,7 @@ async def get_claim_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    documents: DocumentService = Depends(get_document_service),  # #322: evidence files
 ) -> ClaimService:
     """Claims register (ADR 0378): received-claim amounts follow the margin rule (ADR 0145)."""
     return ClaimService(
@@ -3428,6 +3467,8 @@ async def get_claim_service(
             events=EventRepository(db),
         ),
         await get_numbering_service(db, ctx),
+        documents,
+        costs_visible=cost_documents_visible(current.policy),
         permissions=current.permissions,
         amounts_visible=field_visible(
             current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
@@ -4753,3 +4794,543 @@ def get_alert_feed_service(
 
 
 # --- end #651
+
+
+# --- #714 platform holds (ADR 0704)
+from app.services.workspace_hold_service import WorkspaceHoldService  # noqa: E402
+
+
+def get_workspace_hold_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> WorkspaceHoldService:
+    return WorkspaceHoldService(sessions)
+
+
+# --- end #714
+
+
+# --- #702 checklist correction note
+from app.services.customs_correction_note_service import (  # noqa: E402
+    CustomsCorrectionNoteService,
+)
+
+
+def get_customs_correction_note_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> CustomsCorrectionNoteService:
+    return CustomsCorrectionNoteService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsLookupRepository(db),
+        ContactRepository(db),
+        TenantRepository(db),
+        LegalEntityRepository(db),
+        ApprovalRepository(db),
+        approvals,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #702
+
+
+# --- #216 shipment costs
+from app.repositories.shipment_costs import ShipmentCostsRepository  # noqa: E402
+from app.services.shipment_costs_service import ShipmentCostsService  # noqa: E402
+
+
+def get_shipment_costs_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ShipmentCostsService:
+    """Costed against actual costs of a shipment; amounts follow the caller's field policy on
+    supplier bills (ADR 0371 §5, 0145)."""
+    return ShipmentCostsService(ctx.tenant_id, ShipmentCostsRepository(db), current.policy)
+
+
+# --- end #216
+
+# --- #329 accounting integrations API (ADR 0395)
+from app.clients.accounting.factory import get_accounting_provider  # noqa: E402
+from app.clients.accounting.oauth import get_accounting_oauth  # noqa: E402
+from app.clients.kms.factory import get_key_encryption_keys  # noqa: E402
+from app.repositories.accounting import (  # noqa: E402
+    AccountingRepositories,
+    AccountingSyncLogRepository,
+)
+from app.services.accounting.service import (  # noqa: E402
+    AccountingOAuthCallback,
+    AccountingService,
+    OAuthFor,
+    ProviderFor,
+)
+
+
+def get_accounting_providers() -> ProviderFor:
+    """The provider port per key (overridden in tests with the fake)."""
+    return get_accounting_provider
+
+
+def get_accounting_oauth_port() -> OAuthFor:
+    """The vendors' sign-in, built when first needed (overridden in tests with the fake)."""
+    return get_accounting_oauth
+
+
+def get_accounting_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    providers: ProviderFor = Depends(get_accounting_providers),
+    oauth: OAuthFor = Depends(get_accounting_oauth_port),
+) -> AccountingService:
+    return AccountingService(
+        ctx,
+        AccountingRepositories.on(db),
+        AccountingSyncLogRepository(db),
+        providers=providers,
+        oauth=oauth,
+        keys=get_key_encryption_keys(),
+        member_id=current.user_id,
+    )
+
+
+def get_accounting_oauth_callback(
+    sessions: SessionMaker = Depends(get_session_factory),
+    oauth: OAuthFor = Depends(get_accounting_oauth_port),
+) -> AccountingOAuthCallback:
+    """The unauthenticated callback: it opens its own tenant sessions from the state."""
+    return AccountingOAuthCallback(
+        sessions,
+        oauth=oauth,
+        keys=get_key_encryption_keys(),
+        web_app_url=get_settings().web_app_url,
+    )
+
+
+# --- end #329
+
+
+# --- #710 AI credits for the workspace
+from app.repositories.ai_credit_reads import AICreditReadRepository  # noqa: E402
+from app.repositories.ai_credits import AICreditRepository  # noqa: E402
+from app.services.ai_credit_account_service import CreditAccountService  # noqa: E402
+
+
+def get_credit_account_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CreditAccountService:
+    return CreditAccountService(
+        ctx,
+        AICreditReadRepository(db),
+        AICreditRepository(db),
+        TenantRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        member_email=current.email,
+    )
+
+
+# --- end #710
+
+# --- #300 courier dispatches
+from app.repositories.courier_dispatch import CourierDispatchRepository  # noqa: E402
+from app.services.courier_dispatch_service import (  # noqa: E402
+    CourierDispatchRepositories,
+    CourierDispatchService,
+)
+
+
+def get_courier_dispatch_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CourierDispatchService:
+    """Courier dispatches of original documents (ADR 0357)."""
+    return CourierDispatchService(
+        ctx,
+        CourierDispatchRepositories(
+            dispatches=CourierDispatchRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+    )
+
+
+# --- end #300
+
+# --- #644 bill of materials
+from app.repositories.bom import BomRepository  # noqa: E402
+from app.services.bom_service import BomService  # noqa: E402
+
+
+def get_bom_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> BomService:
+    """Bills of materials on products (ADR 0730)."""
+    return BomService(
+        ctx, BomRepository(db), ProductRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #644
+
+# --- #252 insurance declarations (ADR 0354)
+from app.repositories.insurance_declaration import (  # noqa: E402
+    InsuranceDeclarationRepository,
+)
+from app.services.insurance_declaration_service import (  # noqa: E402
+    DeclarationRepositories,
+    InsuranceDeclarationService,
+)
+
+
+def get_insurance_declaration_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> InsuranceDeclarationService:
+    """Insurance declarations (ADR 0354): finance data, so `finance:read` / `finance:write`."""
+    return InsuranceDeclarationService(
+        ctx,
+        DeclarationRepositories(
+            declarations=InsuranceDeclarationRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        numbering,
+    )
+
+
+# --- end #252
+
+# --- #35 holiday overrides
+from app.repositories.calendar import HolidayOverrideRepository  # noqa: E402
+from app.services.holiday_override_service import HolidayOverrideService  # noqa: E402
+
+
+def get_holiday_override_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> HolidayOverrideService:
+    return HolidayOverrideService(
+        ctx, HolidayOverrideRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #35
+
+
+# --- #264 report schedules (RPT-15, ADR 0393)
+from app.repositories.report_schedule import ReportScheduleRepository  # noqa: E402
+from app.services.report_schedule_service import (  # noqa: E402
+    ReportScheduleApprovalApplier,
+    ReportScheduleService,
+    ScheduleRepositories,
+)
+
+
+def _report_schedule_applier(db: AsyncSession, ctx: TenantContext) -> ReportScheduleApprovalApplier:
+    """Applied by the approving person, in the approval's transaction."""
+    return ReportScheduleApprovalApplier(
+        ctx, ReportScheduleRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+def get_report_schedule_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> ReportScheduleService:
+    """Report schedules; outside recipients are approved through Approvals."""
+    return ReportScheduleService(
+        ctx,
+        ScheduleRepositories(
+            schedules=ReportScheduleRepository(db),
+            dashboards=DashboardDefinitionRepository(db),
+            saved_views=SavedViewRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        approvals,
+        permissions=current.permissions,
+        policy=current.policy,
+    )
+
+
+# --- end #264
+
+
+# --- #107 AI highlights on a report
+from app.ai.reports.summary import ReportSummariser  # noqa: E402
+from app.services.report_summary_service import ReportSummaryService  # noqa: E402
+
+
+def get_report_summary_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportSummaryService:
+    return ReportSummaryService(ctx, reports, ReportSummariser(router))
+
+
+# --- end #107
+
+
+# --- #182 portal session (ADR 0410 §5)
+from app.core.portal import WORKSPACE_HEADER, PortalErrorCode, PortalSession  # noqa: E402
+from app.services.portal_session_service import (  # noqa: E402
+    PortalSessionService,
+    not_invited,
+)
+
+
+def get_portal_directory() -> OrganizationDirectory | None:
+    """Where the portal resolver reads a Clerk user's verified email. Overridden in tests."""
+    return get_organization_directory()
+
+
+def get_portal_session_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSessionService:
+    return PortalSessionService(sessions, directory)
+
+
+def _portal_workspace(request: Request) -> uuid.UUID | None:
+    raw = request.headers.get(WORKSPACE_HEADER)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        # Not a workspace id: no portal there.
+        raise not_invited() from exc
+
+
+async def get_portal_session(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    sessions: SessionMaker = Depends(get_session_factory),
+    auth: AuthProvider = Depends(get_auth),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSession:
+    """An outside person's portal session (ADR 0410 §5), never a member's. Refused tokens count
+    towards the per-IP limit exactly like member tokens (ADR 0066); API keys never open it."""
+    if credentials is None:
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        )
+    if is_api_key(credentials.credentials):
+        await record_auth_failure(request, limiter)
+        raise not_invited()
+    try:
+        principal = await auth.verify(credentials.credentials)
+    except UnauthorizedError as exc:
+        await record_auth_failure(request, limiter)
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        ) from exc
+    try:
+        session = await PortalSessionService(sessions, directory).resolve(
+            principal, _portal_workspace(request)
+        )
+    except PermissionDeniedError as exc:
+        # A token no portal row accepts counts like a refused member token (ADR 0066).
+        if (exc.details or {}).get("code") == PortalErrorCode.NOT_INVITED.value:
+            await record_auth_failure(request, limiter)
+        raise
+    request.state.portal_session = session
+    return session
+
+
+# --- end #182
+
+
+# --- #179 AI twins base: AI suggestions
+from app.repositories.ai_suggestion import AISuggestionRepository  # noqa: E402
+from app.services.ai_suggestion_service import AISuggestionService  # noqa: E402
+
+
+def get_ai_suggestion_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AISuggestionService:
+    """AI suggestions (#179): the permissions to read and decide follow each subject type."""
+    return AISuggestionService(
+        ctx,
+        db,
+        suggestions=AISuggestionRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+# --- end #179
+
+
+# --- #647 checklist check
+from app.repositories.customs import CustomsChecklistFindingRepository  # noqa: E402
+from app.repositories.extraction import ExtractionRunRepository as _ExtractionRuns  # noqa: E402
+from app.repositories.payments import IncentiveRepository as _Incentives  # noqa: E402
+from app.services.customs_checklist_check_service import (  # noqa: E402
+    CustomsChecklistCheckService,
+)
+
+
+def get_customs_checklist_check_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    consistency: ConsistencyService = Depends(get_consistency_service),
+) -> CustomsChecklistCheckService:
+    """The broker's checklist compared with our records (ADR 0720): deterministic, no AI."""
+    return CustomsChecklistCheckService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsChecklistFindingRepository(db),
+        CustomsDeclarationRepository(db),
+        CustomsLookupRepository(db),
+        repos,
+        consistency,
+        _Incentives(db),
+        _ExtractionRuns(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #647
+
+
+# --- #682 onboarding import API
+from app.repositories.onboarding_import import OnboardingRepositories  # noqa: E402
+from app.services.onboarding_import_service import (  # noqa: E402
+    OnboardingImportService,
+    OnboardingLimits,
+)
+
+
+def get_onboarding_import_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    storage: ObjectStorage = Depends(get_object_storage),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+    queue: TaskQueue = Depends(get_queue),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> OnboardingImportService:
+    """Onboarding import batches (IMX-05): files are scanned, stored and queued for reading."""
+    settings = get_settings()
+    return OnboardingImportService(
+        ctx,
+        OnboardingRepositories.on(db),
+        TenantRepository(db),
+        storage,
+        scanner,
+        queue,
+        features,
+        OnboardingLimits(
+            document_max_bytes=settings.document_max_bytes,
+            import_max_bytes=settings.import_max_bytes,
+            max_files_per_batch=settings.onboarding_max_files_per_batch,
+            max_files_per_request=settings.onboarding_max_files_per_request,
+            batch_budget_usd=settings.onboarding_batch_budget_usd,
+        ),
+    )
+
+
+# --- end #682
+
+# --- #690 onboarding review
+from app.services.onboarding_review_service import (  # noqa: E402
+    OnboardingReviewService,
+    ReviewCreators,
+)
+
+
+def get_onboarding_review_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    parties: PartyService = Depends(get_party_service),
+    products: ProductService = Depends(get_product_service),
+    company: CompanyService = Depends(get_company_service),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> OnboardingReviewService:
+    """Reviewing an onboarding import (ADR 0724): accepted proposals are created by the services
+    manual entry uses, on the request's transaction; bank numbers show to `bank:reveal` only."""
+    return OnboardingReviewService(
+        ctx,
+        db,
+        OnboardingRepositories.on(db),
+        ReviewCreators(
+            lookup=MasterDataLookupRepository(db),
+            parties=parties,
+            products=products,
+            company=company,
+            banks=bank_account_service(db, ctx, reveal=False, permissions=current.permissions),
+            numbering=numbering,
+            series=NumberingRepository(db),
+        ),
+        permissions=current.permissions,
+        reveal_bank=field_visible(current.policy, FieldClass.BANK, SensitiveResource.BANK_ACCOUNT),
+    )
+
+
+# --- end #690
+
+
+# --- #223 margin
+from app.repositories.margin import MarginRepository  # noqa: E402
+from app.services.margin_service import MarginService  # noqa: E402
+from app.services.realised_fx_service import RealisedFxCalculator  # noqa: E402
+
+
+def get_margin_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> MarginService:
+    """Profit of a shipment or a sales order; amounts follow the caller's margin and cost
+    visibility (ADR 0371 "Profit", 0145)."""
+    repos = PaymentRepositories.on(db)
+    costs_repo = ShipmentCostsRepository(db)
+    return MarginService(
+        ctx.tenant_id,
+        MarginRepository(db),
+        ShipmentCostsService(ctx.tenant_id, costs_repo, current.policy),
+        costs_repo,
+        RealisedFxCalculator(repos.realised_fx, repos.fx_rates),
+        repos.realised_fx,
+        current.policy,
+    )
+
+
+# --- end #223
+
+
+# --- #692 onboarding template candidates
+from app.services.onboarding.templates import TemplateCandidateService  # noqa: E402
+
+
+def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateService:
+    """Template candidates of an onboarding import (IMX-05): read-only, rules over stored rows."""
+    return TemplateCandidateService(OnboardingRepositories.on(db))
+
+
+# --- end #692

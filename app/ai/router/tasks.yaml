@@ -543,3 +543,51 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "0.02"
     allow_bank_details: false
+  # --- #107 AI highlights on a report
+  report_summary:
+    tier: fast
+    feature: report_questions
+    mode: structured
+    prompt_version: v1
+    output_schema: report_summary.v1
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- end #107
+
+  onboarding_read:
+    # Old documents into proposed masters (#663, ADR 0724). Low-cost first, frontier on escalation;
+    # Gemini Flash-Lite after #625 with its own recorded gate.
+    tier: fast
+    primary: gpt-6-luna
+    fallbacks: [claude-haiku-5-5]
+    feature: onboarding_import
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.10"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "1.00", min_confidence: "0.7", max_weak: 3, required: []}
+  onboarding_read_vision:
+    # Scans with no text layer and no OCR: the page images (≤ 10).
+    tier: fast
+    primary: gpt-6-luna
+    fallbacks: [claude-haiku-5-5]
+    feature: onboarding_import
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    effort: low
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "0.20"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.7", max_weak: 3, required: []}

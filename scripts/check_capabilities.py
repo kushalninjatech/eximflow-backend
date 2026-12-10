@@ -1,6 +1,7 @@
 """Check the capability register (docs/product/capabilities/build_map.md, #225).
 
     uv run python scripts/check_capabilities.py docs/product/capabilities/build_map.md
+    uv run python scripts/check_capabilities.py docs/product/capabilities/beyond_build_map.md --ids extended  # part 2 (#226)
     uv run python scripts/check_capabilities.py <register> --openapi openapi.json --frontend ../../eximflow-frontend
 
 The register has one row per Build Map capability (ids 1 to 215). The script fails (exit 1) when:
@@ -57,6 +58,14 @@ OPERATION_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 BRACKETED_RE = re.compile(r"^(\S+)(?:\s+\((.*)\))?$")
 EMPTY_EVIDENCE = ("", "—", "-")
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
+# Part 2 ids (--ids extended): N1..N20, G-<name>, G-pack-<ISO2>, S-<screen id>.
+EXTENDED_ID_RE = re.compile(
+    r"^(N[0-9]+|G-[a-z][a-z0-9-]*|G-pack-[A-Z]{2}|S-[A-Z]{2,4}-[0-9]+[a-z]?)$"
+)
+EXTENDED_LAST_N = 20
+EXTENDED_PACKS = tuple(
+    "HK AE EU US CA MX GB CH TR SA CN JP KR TW SG TH VN MY ID PH BD LK AU BR ZA IN".split()  # noqa: SIM905
+)
 
 # Columns by index, for readability.
 BACKEND, BACKEND_EVIDENCE, FRONTEND, FRONTEND_EVIDENCE = 4, 5, 6, 7
@@ -70,7 +79,13 @@ class Row:
 
     @property
     def id(self) -> int:
+        """The Build Map number (part 1 only)."""
         return int(self.cells[0])
+
+    @property
+    def key(self) -> str:
+        """The id as written: `7`, `N1`, `G-calendars`, `S-AI-11`."""
+        return self.cells[0]
 
 
 def split_cells(line: str) -> list[str]:
@@ -82,7 +97,7 @@ def split_cells(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in CELL_SPLIT_RE.split(inner)]
 
 
-def parse_register(text: str) -> tuple[list[Row], list[str]]:
+def parse_register(text: str, extended: bool = False) -> tuple[list[Row], list[str]]:
     """The register's rows (those whose first cell is a number) and any structural errors."""
     errors: list[str] = []
     rows: list[Row] = []
@@ -98,7 +113,8 @@ def parse_register(text: str) -> tuple[list[Row], list[str]]:
                     f"line {number}: header is not the exact column list: {' | '.join(COLUMNS)}"
                 )
             continue
-        if not cells or not cells[0].isdigit():
+        is_id = cells[0].isdigit() if not extended else EXTENDED_ID_RE.match(cells[0]) is not None
+        if not cells or not is_id:
             continue  # the separator row and any other table
         if len(cells) != len(COLUMNS):
             errors.append(
@@ -189,7 +205,10 @@ def check(
     operation_ids_known: set[str],
     repo: Path = REPO,
     frontend: Path | None = None,
+    extended: bool = False,
 ) -> list[str]:
+    if extended:
+        return check_extended(text, operation_ids_known, repo, frontend)
     rows, errors = parse_register(text)
 
     seen: dict[int, int] = {}
@@ -210,10 +229,40 @@ def check(
     return errors
 
 
+def check_extended(
+    text: str, known: set[str], repo: Path = REPO, frontend: Path | None = None
+) -> list[str]:
+    """Part 2 (`--ids extended`): ids `N1`..`N20`, `G-<name>` (one `G-pack-<ISO2>` per owner Deep country,
+    each of EXTENDED_PACKS) and `S-<screen id>`. The cell rules are part 1's; the id rules are:
+    a missing or duplicate N id or pack row, an id outside the three patterns, and a duplicate id."""
+    rows, errors = parse_register(text, extended=True)
+    seen: dict[str, int] = {}
+    for row in rows:
+        key = row.key
+        if key in seen:
+            errors.append(f"line {row.line}: id {key} appears twice (first on line {seen[key]})")
+        seen.setdefault(key, row.line)
+    missing_n = [f"N{i}" for i in range(1, EXTENDED_LAST_N + 1) if f"N{i}" not in seen]
+    if missing_n:
+        errors.append(f"missing rows: {', '.join(missing_n)}")
+    missing_packs = [f"G-pack-{c}" for c in EXTENDED_PACKS if f"G-pack-{c}" not in seen]
+    if missing_packs:
+        errors.append(f"missing rows: {', '.join(missing_packs)}")
+    for key, line in seen.items():
+        if key.startswith("N") and not 1 <= int(key[1:]) <= EXTENDED_LAST_N:
+            errors.append(f"line {line}: id {key} is outside N1-N{EXTENDED_LAST_N}")
+        match = re.fullmatch(r"G-pack-([A-Z]{2})", key)
+        if match and match.group(1) not in EXTENDED_PACKS:
+            errors.append(f"line {line}: id {key} is not an owner Deep country")
+    for row in rows:
+        errors.extend(check_row(row, known, repo, frontend))
+    return errors
+
+
 def check_row(row: Row, known: set[str], repo: Path, frontend: Path | None) -> list[str]:
     errors: list[str] = []
     c = row.cells
-    where = f"row {row.id} (line {row.line})"
+    where = f"row {row.key} (line {row.line})"
 
     for index, cell in enumerate(c):
         if not cell:
@@ -285,6 +334,12 @@ def main(argv: list[str] | None = None) -> int:
         "--frontend",
         help="the frontend checkout; default: ../../eximflow-frontend, then ../eximflow-frontend",
     )
+    parser.add_argument(
+        "--ids",
+        choices=("build_map", "extended"),
+        default="build_map",
+        help="build_map: ids 1-215 (part 1); extended: N1-N20, G-<name>, G-pack-<ISO2>, S-<screen id> (part 2)",
+    )
     args = parser.parse_args(argv)
 
     if not args.register.is_file():
@@ -306,13 +361,17 @@ def main(argv: list[str] | None = None) -> int:
         load_operation_ids(args.openapi),
         REPO,
         frontend,
+        extended=args.ids == "extended",
     )
     if errors:
         print(f"{len(errors)} problem(s) in {args.register}:", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
         return 1
-    print(f"ok: {args.register} ({LAST_ID} rows)")
+    count = len(
+        parse_register(args.register.read_text(encoding="utf-8"), args.ids == "extended")[0]
+    )
+    print(f"ok: {args.register} ({count} rows)")
     return 0
 
 

@@ -357,6 +357,7 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "lot.expiry",
         # Tally sync work from domain events (ADR 0116).
         "tally.reconcile",
+        "tally.parked_result",
         # Forward contracts reaching maturity with a balance (ADR 0373).
         "fx_contract.maturity",
         # Duty-credit scrips: reminders before expiry, and the expiry (ADR 0377).

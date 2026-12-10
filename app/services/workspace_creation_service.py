@@ -40,6 +40,7 @@ from app.core.exceptions import (
     UpstreamUnavailableError,
 )
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import SIGNUP_APPROVAL_REQUIRED, PlatformHold
 from app.core.setup_constants import ScreeningAction, ScreeningSource, ScreeningStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
@@ -51,6 +52,7 @@ from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.platform_settings import PlatformSettingsRepository
 from app.schemas.workspace_create import SignedInUser, WorkspaceCreate, WorkspaceCreated
 from app.services.clerk_sync_service import (
     TENANT_ID_META,
@@ -61,6 +63,7 @@ from app.services.clerk_sync_service import (
 )
 from app.services.idempotency_service import request_hash
 from app.services.numbering_service import NumberingService
+from app.services.operator_mail_service import OperatorMailService
 from app.services.screening_service import (
     ScreeningService,
     restricted_error,
@@ -246,6 +249,11 @@ class WorkspaceCreationService:
                     if existing is not None:
                         return existing, False
                     await self._limit(tenants, user)
+                    # --- #713 sign-up approval: decided when the row is inserted, under this lock.
+                    pending = await PlatformSettingsRepository(s).get_bool(
+                        SIGNUP_APPROVAL_REQUIRED, False
+                    )
+                    # --- end #713
                     slug = slugify(body.name, "workspace")
                     if attempt > 0 or await tenants.get_by_slug(slug) is not None:
                         slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
@@ -265,6 +273,10 @@ class WorkspaceCreationService:
                             creation_key=key,
                             creation_request_hash=digest,
                             created_at=clock.now(),
+                            # --- #713: pending until an operator approves (ADR 0705)
+                            platform_hold=PlatformHold.PENDING_APPROVAL.value if pending else None,
+                            platform_hold_at=clock.now() if pending else None,
+                            # --- end #713
                         )
                     )
                     tenant_id = tenant.id
@@ -317,6 +329,13 @@ class WorkspaceCreationService:
             await NumberingService(
                 ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
             ).ensure_defaults()
+            # --- #707 early access plan: the plan and this month's AI credits, as the system.
+            from app.services.early_access_service import EarlyAccessService
+
+            await EarlyAccessService.on(
+                TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM), s
+            ).ensure_cycle()
+            # --- end #707
 
     async def _finish(self, user: SignedInUser, claim: Tenant) -> WorkspaceCreated:
         """Resume a claim: (re)provision its rows, create the organization if it has none,
@@ -338,7 +357,23 @@ class WorkspaceCreationService:
                 copy.WORKSPACE_CREATION["auth_provider_unavailable"],
                 details=_code("auth_provider_unavailable"),
             )
+        # --- #712 operator emails: the new-sign-up notice, after the claim is active
+        await self._notify_operators(claim.id)
+        # --- end #712
         return self._read(claim, claim.external_org_id)
+
+    # --- #712 operator emails
+    async def _notify_operators(self, tenant_id: uuid.UUID) -> None:
+        """Never fails a sign-up; keyed per operator, so a resumed or replayed request adds
+        nothing."""
+        if not self._settings.ops_signup_notice_enabled:
+            return
+        try:
+            await OperatorMailService(self._sessions, self._settings).notify_signup(tenant_id)
+        except Exception:
+            log.warning("operator_signup_notice_failed", tenant_id=str(tenant_id), exc_info=True)
+
+    # --- end #712
 
     async def _screen_claim(self, claim: Tenant) -> None:
         """Before the provider call, on the first request and on every resume: flag a review

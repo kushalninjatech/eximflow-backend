@@ -16,6 +16,8 @@ from app.seed.demo_data import (
     SHIPMENTS,
     USERS,
 )
+from app.seed.modules.work_ai import CLEARED_PARTY, PENDING_PARTY
+from app.seed.modules.workspaces import DEMO_WORKSPACES
 
 
 @pytest.fixture
@@ -46,13 +48,15 @@ async def test_workspace_people_and_settings(api: DemoClient) -> None:
 
 async def test_parties_contacts_and_products(api: DemoClient) -> None:
     parties = {p["legal_name"]: p for p in (await api.get("parties", limit=200))["items"]}
-    assert set(parties) == {p.legal_name for p in PARTIES}
+    core = {p.legal_name for p in PARTIES}
+    # The core parties plus the two the work_ai module adds for its screenings (#272).
+    assert set(parties) == core | {PENDING_PARTY, CLEARED_PARTY}
     assert parties["Shah & Co. Customs Brokers"]["roles"] == ["customs_broker"]
     assert parties["Coastal Bank Ltd."]["roles"] == ["bank"]
     carriers = {p["display_name"] for p in parties.values() if "shipping_line" in p["roles"]}
     assert carriers == {"Hapag-Lloyd", "Maersk", "MSC", "CMA CGM", "ONE"}
-    for p in parties.values():
-        assert await api.get(f"parties/{p['id']}/contacts"), p["legal_name"]
+    for name in core:
+        assert await api.get(f"parties/{parties[name]['id']}/contacts"), name
     products = {p["sku"]: p for p in (await api.get("products", limit=200))["items"]}
     dg = {sku for sku, p in products.items() if p["is_dg"]}
     assert dg == {"CHM-ACE-995", "CHM-ETAC-IBC"}
@@ -190,7 +194,8 @@ async def test_operations_summary_and_payments(api: DemoClient) -> None:
 
 async def test_seeding_again_changes_nothing(demo: list[DemoReport], demo_world: DemoWorld) -> None:
     again = await seed_demo(demo_world.sessions, world=demo_world)
-    assert [r.already_seeded for r in again] == [True, True]
+    assert len(again) == len(DEMO_WORKSPACES)
+    assert all(r.already_seeded for r in again)
     assert [r.tenant_id for r in again] == [r.tenant_id for r in demo]
     api = demo_world.client(DEMO_ORG)
     assert len(await shipments(api)) == len(SHIPMENTS)

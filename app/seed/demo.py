@@ -941,6 +941,14 @@ async def seed_demo(
     w = world or DemoWorld(sessions, storage=storage)
     reports = [await MeridianSeeder(w, now=now).run()]
     reports.append(await NordhafenSeeder(w, now=now).run())
+    # --- #242 more workspaces: Harbourline (HK), Lakeshore (US), Gulfgate (AE)
+    from app.seed.demo_ae import GulfgateSeeder
+    from app.seed.demo_hk import HarbourlineSeeder
+    from app.seed.demo_us import LakeshoreSeeder
+
+    for seeder in (HarbourlineSeeder, LakeshoreSeeder, GulfgateSeeder):
+        reports.append(await seeder(w, now=now).run())
+    # --- end #242
     # --- #237 seed modules: after the core seeders, in registry order
     from app.seed.modules.runner import run_modules
     from app.seed.modules.workspaces import resolve_workspaces

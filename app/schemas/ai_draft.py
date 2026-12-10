@@ -95,6 +95,8 @@ class DraftMissingRead(BaseModel):
         "no_list_price",
         "tax_id_invalid",
         "unsupported_fact",
+        "supplier_required",
+        "no_cost_price",
     ]
 
 

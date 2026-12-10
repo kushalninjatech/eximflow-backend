@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, Protocol
+from typing import Final, Protocol, cast
 
 GLOBAL_PACK: Final = "_global"
 _CODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-/ ]{0,29}$")
@@ -46,6 +46,15 @@ class OriginFormSpec:
     agreement_code: str | None
     issuing_body_kind: str
     verified: bool
+    # --- #645 form layouts (defaults keep every older spec as it was; checked in _check_layout)
+    boxes: tuple[FormBox, ...] = ()
+    criteria: tuple[str, ...] = ()
+    criterion_for_rule: tuple[tuple[str, str], ...] = ()
+    declaration: str | None = None
+    self_certified: bool = False
+    sources: tuple[str, ...] = ()
+    verify: str | None = None
+    # --- end #645
 
     def __post_init__(self) -> None:
         if not _CODE.match(self.code):
@@ -58,6 +67,8 @@ class OriginFormSpec:
             raise ValueError("a preferential origin form names its trade agreement")
         if self.kind is OriginKind.NON_PREFERENTIAL and self.agreement_code is not None:
             raise ValueError("a non-preferential origin form has no trade agreement")
+        _check_layout(self)  # --- #645
+        _check_statement(self)  # --- #685
 
 
 class OriginForms(Protocol):
@@ -100,7 +111,7 @@ def origin_forms(
     if not _ISO2.match(exporting) or not _ISO2.match(importing):
         return ()
     pack = get_pack(exporting)
-    return tuple(provider_for(pack.code)(importing))
+    return tuple(_provided(provider_for(pack.code), exporting, importing))  # --- #685
 
 
 def find_form(
@@ -121,3 +132,182 @@ def find_form(
         ),
         None,
     )
+
+
+# --- #645 form layouts: what a pack's form prints, box by box, and the criteria it accepts
+# (ADR 0713). Generic only: the keys name what a box carries, never a country's form. The spec's
+# new fields sit at the end of `OriginFormSpec` (marked #645); `_check_layout` validates them.
+ORIGIN_BOX_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "exporter",
+        "consignee",
+        "producer",
+        "importer",
+        "transport",
+        "route",
+        "departure_date",
+        "port_of_loading",
+        "port_of_discharge",
+        "official_use",
+        "remarks",
+        "item_no",
+        "marks",
+        "packages_description",
+        "hs_code",
+        "origin_criterion",
+        "quantity_gross_weight",
+        "fob_value",
+        "invoice_number_date",
+        "origin_country",
+        "importing_country",
+        "exporter_declaration",
+        "certification",
+        "third_party_invoicing",
+        "back_to_back",
+        "cumulation",
+    }
+)
+_CRITERION_MAX: Final = 10
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FormBox:
+    """One numbered box of a form: its number and label as the form prints them, and what it
+    carries (`key`, one of `ORIGIN_BOX_KEYS`). `None` prints the box empty, for the exporter to
+    fill by hand or the issuing body to complete."""
+
+    no: str
+    label: str
+    key: str | None = None
+
+    def __post_init__(self) -> None:
+        if not (1 <= len(self.no) <= 6) or not self.no.strip() or self.no != self.no.strip():
+            raise ValueError(f"box number {self.no!r} must be 1-6 characters")
+        if not self.label.strip() or len(self.label) > 300:
+            raise ValueError("a box has a label of 1-300 characters")
+        if self.key is not None and self.key not in ORIGIN_BOX_KEYS:
+            raise ValueError(f"box key {self.key!r} is not one of ORIGIN_BOX_KEYS")
+
+
+def _check_layout(spec: OriginFormSpec) -> None:
+    """The layout rules: unique box numbers, known keys, criteria of 1-10 characters, every
+    mapped rule pointing at one of the form's criteria, and a source behind any layout."""
+    numbers = [b.no for b in spec.boxes]
+    if len(numbers) != len(set(numbers)):
+        raise ValueError(f"origin form {spec.code}: box numbers must be unique")
+    for box in spec.boxes:
+        if box.key is not None and box.key not in ORIGIN_BOX_KEYS:
+            raise ValueError(f"origin form {spec.code}: box key {box.key!r} is not known")
+    for code in spec.criteria:
+        if not code.strip() or len(code) > _CRITERION_MAX:
+            raise ValueError(f"origin form {spec.code}: criterion {code!r} is 1-10 characters")
+    if len(spec.criteria) != len(set(spec.criteria)):
+        raise ValueError(f"origin form {spec.code}: criteria are unique")
+    rules = [rule for rule, _ in spec.criterion_for_rule]
+    if len(rules) != len(set(rules)):
+        raise ValueError(f"origin form {spec.code}: a rule maps to one criterion")
+    for rule, code in spec.criterion_for_rule:
+        if code not in spec.criteria:
+            raise ValueError(
+                f"origin form {spec.code}: rule {rule!r} maps to {code!r}, not a criterion"
+            )
+    if spec.declaration is not None and not spec.declaration.strip():
+        raise ValueError(f"origin form {spec.code}: a declaration is not blank")
+    if (spec.boxes or spec.criteria) and not spec.sources:
+        raise ValueError(f"origin form {spec.code}: boxes or criteria cite a source")
+
+
+# --- end #645
+
+
+# --- #685 statements: a statement on origin is a self-certified form (ADR 0713 "REX statements
+# on origin"). The exporter makes it on the commercial invoice with its REX number; the pack's
+# `declaration` is the scheme's official text with two placeholders, filled when the invoice is
+# composed: `{REX}` (the issuing entity's REX number) and `{CRITERION}` (the lines' criteria).
+STATEMENT_PLACEHOLDERS: Final = frozenset({"REX", "CRITERION"})
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+# Codes of every statement form (a self-certified form with `{REX}`) any pack has built, whatever
+# its dates: the loader tells a statement no longer offered from a certificate typed by hand.
+_STATEMENT_CODES: set[str] = set()
+
+
+def placeholders(text: str) -> frozenset[str]:
+    """The `{NAME}` placeholders a declaration text carries."""
+    return frozenset(_PLACEHOLDER.findall(text))
+
+
+def _check_statement(spec: OriginFormSpec) -> None:
+    """A self-certified form has a declaration with no placeholder other than
+    `STATEMENT_PLACEHOLDERS`, and lists its criteria when the declaration prints one
+    (`{CRITERION}`). A declaration without placeholders (#645's self-issued forms) needs none."""
+    if not spec.self_certified:
+        return
+    if spec.declaration is None:
+        raise ValueError(f"origin form {spec.code}: a self-certified form has a declaration")
+    found = placeholders(spec.declaration)
+    if "CRITERION" in found and not spec.criteria:
+        raise ValueError(f"origin form {spec.code}: a self-certified form lists its criteria")
+    unknown = found - STATEMENT_PLACEHOLDERS
+    if unknown:
+        raise ValueError(
+            f"origin form {spec.code}: placeholders {sorted(unknown)} are not one of "
+            f"{sorted(STATEMENT_PLACEHOLDERS)}"
+        )
+    if "REX" in found:
+        _STATEMENT_CODES.add(spec.code.casefold())
+
+
+def criterion_text(criteria: Sequence[tuple[int, str]]) -> str:
+    """`{CRITERION}` for the lines (line no, criterion) in line order: the one value when all
+    lines share it, else `item <line_no>: <criterion>` per line, joined by `; `."""
+    ordered = sorted(criteria, key=lambda c: c[0])
+    distinct = list(dict.fromkeys(c for _, c in ordered))
+    if len(distinct) == 1:
+        return distinct[0]
+    return "; ".join(f"item {no}: {c}" for no, c in ordered)
+
+
+def fill_statement(declaration: str, *, rex: str, criterion: str) -> str:
+    """The statement as printed: the placeholders replaced (plain text replacement, so braces in
+    a number can't be read as a format field)."""
+    return declaration.replace("{REX}", rex).replace("{CRITERION}", criterion)
+
+
+def is_statement_form(code: str) -> bool:
+    """True when `code` is a statement form some pack lists (on any date)."""
+    return code.strip().casefold() in _STATEMENT_CODES
+
+
+def open_form_list(
+    listed: Sequence[OriginFormSpec], code: str, kind: OriginKind, agreement_code: str | None
+) -> bool:
+    """A pack that lists only statements on origin doesn't close the pair's list: a form it
+    doesn't list (a chamber certificate, say) is still accepted as named, as before the
+    statements were added. A code the pack does list must match it (kind and agreement)."""
+    if not listed or not all(f.self_certified for f in listed):
+        return False
+    if find_form(listed, code, kind, agreement_code) is not None:
+        return False
+    wanted = code.strip().casefold()
+    return all(f.code.casefold() != wanted for f in listed)
+
+
+class ExportingOriginForms(Protocol):
+    """A provider that also takes the exporting country (a pack covering several exporting
+    territories with different origin, e.g. the EU pack and Northern Ireland)."""
+
+    def __call__(
+        self, destination_iso2: str, *, exporting_iso2: str | None = None
+    ) -> Sequence[OriginFormSpec]: ...
+
+
+def _provided(provider: OriginForms, exporting: str, importing: str) -> Sequence[OriginFormSpec]:
+    """The provider's forms; one with an `exporting_iso2` keyword also gets the exporting country."""
+    import inspect
+
+    if "exporting_iso2" in inspect.signature(provider).parameters:
+        return cast(ExportingOriginForms, provider)(importing, exporting_iso2=exporting)
+    return provider(importing)
+
+
+# --- end #685

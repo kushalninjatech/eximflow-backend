@@ -223,7 +223,12 @@ class BankAccountService:
     async def get_company(self, account_id: uuid.UUID) -> CompanyBankAccountRead:
         return self._company_read(await self._require_company(account_id))
 
-    async def create_company(self, data: CompanyBankAccountCreate) -> CompanyBankAccountRead:
+    async def create_company(
+        self,
+        data: CompanyBankAccountCreate,
+        *,
+        auto_default: bool = True,  # --- #690: False from onboarding import review
+    ) -> CompanyBankAccountRead:
         values = normalise_bank_values(data.model_dump(), country=data.country)
         self._require_number(values)
         # The account belongs to a legal entity; one default per entity and currency (ADR 0130).
@@ -232,7 +237,8 @@ class BankAccountService:
             await resolve_entity(self._entities, requested) if self._entities is not None else None
         )
         make_default = values.pop("is_default") or (
-            await self._company.default_for(data.currency, entity_id=entity_id) is None
+            auto_default  # --- #690: an imported account never becomes the default by itself
+            and await self._company.default_for(data.currency, entity_id=entity_id) is None
         )
         if make_default:
             await self._company.clear_default(data.currency, entity_id=entity_id)

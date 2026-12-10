@@ -11,8 +11,13 @@
 Every balance change locks the account row (after `UsageMeter`'s key lock, never before). Every
 entry has a `source_key`, unique per workspace: the same key twice writes nothing new. Usage
 debits get no audit row or event of their own (the usage event is the trail); grants, top-ups,
-adjustments and expiry each write one audit row and one event. The low (20% left) and exhausted
-(0) notices go out once per cycle / once until the balance goes above 0 again.
+adjustments and expiry each write one audit row and one event. The low (the credit policy's low
+line, 20% by default, #741) and exhausted (0) notices go out once per cycle / once until the
+balance goes above 0 again. When the workspace's credit policy keeps AI working at 0
+(`continue_and_alert`, the default), the exhausted notice also emails the support inbox through
+the outbox, once per exhaustion (`armed_at`, #709); members are told only in `pause` mode. A
+debit that takes the cycle's usage to the runaway cap (ADR 0760 §5) emails the support inbox once
+per cycle, in either mode (#709).
 
 Entries, events and audit rows carry ids, meters, quantities, amounts and operator-typed
 reasons only; never customer content.
@@ -26,10 +31,10 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.core import clock, copy
+from app.core.ai_credit_policy import CreditPolicy, over_cap, runaway_cap
 from app.core.ai_credits import (
     CREDIT_PLACES,
     FREE_FEATURES,
-    LOW_RATIO,
     MAX_CREDIT,
     ZERO,
     CreditEntryKind,
@@ -41,13 +46,17 @@ from app.core.ai_usage import Meter
 from app.core.constants import ActorType, AuditAction
 from app.core.exceptions import BadRequestError, ConflictError
 from app.core.logging import get_logger
+from app.core.record_constants import SUPPORT_EMAIL_KIND
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession
 from app.models.ai_credits import AICreditAccount, AICreditEntry
 from app.models.ai_usage import AIUsageEvent
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_credits import AICreditRepository
+from app.repositories.identity import TenantRepository
+from app.repositories.reliability import OutboxRepository
 from app.schemas.ai_credits import CreditDebit
+from app.services.ai_credit_policy_service import load_effective_policy
 
 log = get_logger("ai_credits")
 
@@ -65,6 +74,16 @@ CREDIT_EVENTS = {
     CreditEntryKind.ADJUSTMENT: ADJUSTED_EVENT,
 }
 SYSTEM_LABEL = "system"
+
+
+def exhausted_alert_key(account_id: uuid.UUID, armed_at: datetime) -> str:
+    """The support alert's outbox key (#709): one email per exhaustion of one account."""
+    return f"ai-credits-exhausted:{account_id}:{armed_at.isoformat()}"
+
+
+def cap_alert_key(account_id: uuid.UUID, cycle_started_at: datetime) -> str:
+    """The runaway-cap alert's outbox key (#709): one email per account per cycle."""
+    return f"ai-credits-cap:{account_id}:{cycle_started_at.isoformat()}"
 
 
 def usage_source_key(idempotency_key: str) -> str:
@@ -124,6 +143,17 @@ class CreditLedger:
         self._repo = repo
         self._events = events
         self._audit = audit
+        # The workspace's credit policy (#741), read at most once per instance and only when a
+        # balance change has to be compared with the low line.
+        self._policy: CreditPolicy | None = None
+
+    async def _effective_policy(self) -> CreditPolicy:
+        if self._policy is None:
+            self._policy = await load_effective_policy(self._repo.db)
+        return self._policy
+
+    async def _low_ratio(self) -> Decimal:
+        return (await self._effective_policy()).low_ratio
 
     @classmethod
     def on(cls, ctx: TenantContext, session: DbSession) -> CreditLedger:
@@ -178,6 +208,7 @@ class CreditLedger:
         account.balance = after
         low, exhausted = await self._notices(account, unfunded)
         await self._repo.flush()
+        await self._cap_alert(account)
         return CreditDebit(
             entry_id=entry.id,
             charged=charged,
@@ -209,8 +240,14 @@ class CreditLedger:
                     "unfunded": _q(unfunded),
                 },
             )
+            if not (await self._effective_policy()).pauses_at_zero:
+                await self._alert_support(account, armed_at=now)
             return False, True
-        if credited > ZERO and balance <= credited * LOW_RATIO and account.low_notified_at is None:
+        if (
+            credited > ZERO
+            and account.low_notified_at is None
+            and balance <= credited * await self._low_ratio()
+        ):
             account.low_notified_at = now
             await self._notice(
                 LOW_EVENT,
@@ -225,6 +262,78 @@ class CreditLedger:
             )
             return True, False
         return False, False
+
+    async def _cap_alert(self, account: AICreditAccount) -> None:
+        """#709: this debit took the cycle's usage (charged + unfunded) to the runaway cap
+        (ADR 0760 §5): email the support inbox once per cycle, in either at-zero mode (the cap is
+        always on). No cap (no grant and nothing credited): nothing to read. Usage stops at the
+        cap (`credit_pause`), so few debits ever see it reached; the outbox key keeps one."""
+        policy = await self._effective_policy()
+        cap = runaway_cap(policy, account.cycle_credited)
+        if cap is None:
+            return
+        used = await self._repo.cycle_usage(account.cycle_started_at)
+        if not over_cap(used, policy, account.cycle_credited):
+            return
+        workspace = await self._workspace_name(account)
+        now = clock.now()
+        await OutboxRepository(self._repo.db).enqueue(
+            tenant_id=self._ctx.tenant_id,
+            kind=SUPPORT_EMAIL_KIND,
+            payload={
+                "subject": copy.AI_CREDIT_ALERTS["cap_subject"].format(workspace=workspace)[:200],
+                "body_text": copy.AI_CREDIT_ALERTS["cap_body"].format(
+                    workspace=workspace,
+                    tenant_id=self._ctx.tenant_id,
+                    used=_shown(used),
+                    cap=_shown(cap),
+                    multiple=_shown(policy.runaway_multiple),
+                    grant=_shown(policy.monthly_grant),
+                    cycle_credited=_shown(account.cycle_credited),
+                    cycle_started_at=account.cycle_started_at.isoformat(),
+                ),
+                "summary": copy.AI_CREDIT_ALERTS["cap_summary"].format(workspace=workspace)[:200],
+            },
+            idempotency_key=cap_alert_key(account.id, account.cycle_started_at),
+            now=now,
+            subject_type=SUBJECT,
+            subject_id=account.id,
+        )
+        log.info("ai_credits_support_alert", type="cap_reached")
+
+    async def _workspace_name(self, account: AICreditAccount) -> str:
+        tenant = await TenantRepository(self._repo.db).get(self._ctx.tenant_id)
+        return " ".join(tenant.name.split()) if tenant is not None else str(account.tenant_id)
+
+    async def _alert_support(self, account: AICreditAccount, *, armed_at: datetime) -> None:
+        """#709: AI keeps working at 0 (`continue_and_alert`), so the platform's support inbox
+        is told instead of the members: once per exhaustion (`armed_at`), in this transaction.
+        Ids, amounts and the workspace's name only."""
+        workspace = await self._workspace_name(account)
+        await OutboxRepository(self._repo.db).enqueue(
+            tenant_id=self._ctx.tenant_id,
+            kind=SUPPORT_EMAIL_KIND,
+            payload={
+                "subject": copy.AI_CREDIT_ALERTS["exhausted_subject"].format(workspace=workspace)[
+                    :200
+                ],
+                "body_text": copy.AI_CREDIT_ALERTS["exhausted_body"].format(
+                    workspace=workspace,
+                    tenant_id=self._ctx.tenant_id,
+                    cycle_credited=_shown(account.cycle_credited),
+                    cycle_started_at=account.cycle_started_at.isoformat(),
+                    armed_at=armed_at.isoformat(),
+                ),
+                "summary": copy.AI_CREDIT_ALERTS["exhausted_summary"].format(workspace=workspace)[
+                    :200
+                ],
+            },
+            idempotency_key=exhausted_alert_key(account.id, armed_at),
+            now=armed_at,
+            subject_type=SUBJECT,
+            subject_id=account.id,
+        )
+        log.info("ai_credits_support_alert", type=EXHAUSTED_EVENT)
 
     async def _notice(self, type_: str, account: AICreditAccount, payload: dict[str, Any]) -> None:
         await self._events.append(
@@ -291,7 +400,10 @@ class CreditLedger:
         account.balance = after
         if after > ZERO:
             account.exhausted_at = None
-            if after > account.cycle_credited * LOW_RATIO:
+            if (
+                account.low_notified_at is not None
+                and after > account.cycle_credited * await self._low_ratio()
+            ):
                 account.low_notified_at = None
         entry = await self._repo.add_entry(
             AICreditEntry(

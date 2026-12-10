@@ -1,0 +1,32 @@
+# Starter pack: United Kingdom (Great Britain). Destination-side rules apply to goods entering GB.
+# Starter content: tenants copy these rules into their own packs and edit them there.
+code: GB
+name: United Kingdom
+jurisdiction: GB
+description: Import-side requirements for Great Britain.
+rules:
+  # --- #132 destination requirements. Read 2026-12-10: HMRC guidance "Making an entry summary
+  # declaration" (https://www.gov.uk/guidance/making-an-entry-summary-declaration, last updated
+  # 5 November 2026): the carrier makes sure the ENS is submitted before the goods arrive; the
+  # page history of 31 January 2025 records the end of the temporary waiver for goods from the EU.
+  # Northern Ireland follows the EU's ICS2 instead; the starter can't tell GB from NI.
+  # TODO(verify): S&S GB entry summary declaration for imports into Great Britain (#132)
+  - rule_key: gb.dest.ens
+    name: Safety and security (S&S GB) entry summary declaration before arrival
+    document_type_code: ENS
+    side: destination
+    provider: carrier
+    needed_by_stage: booking
+    note: >-
+      The carrier moving the goods makes sure the ENS is lodged in S&S GB before the goods arrive,
+      for goods from the EU too since 31 January 2025 (end of the temporary waiver). A customs agent
+      can lodge it for the carrier. Not for Northern Ireland, which uses the EU's ICS2.
+    source_citation: >-
+      HMRC, Making an entry summary declaration (https://www.gov.uk/guidance/making-an-entry-summary-declaration);
+      read 2026-12-10
+    status: to_verify
+    verify: >-
+      A customs broker confirms the lodging time limits per mode (deep sea, short sea, air, roll-on
+      roll-off, rail), which the guidance page doesn't state, before a deadline is added.
+  # --- end #132
+dependencies: []

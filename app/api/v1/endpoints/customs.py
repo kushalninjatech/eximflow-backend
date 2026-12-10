@@ -25,6 +25,7 @@ from fastapi import (
 )
 
 from app.api.deps import (
+    get_customs_correction_note_service,
     get_customs_declaration_service,
     get_customs_job_service,
     get_idempotency_service,
@@ -41,6 +42,8 @@ from app.schemas.common import CountryCode
 from app.schemas.customs import (
     ChecklistDecisionIn,
     ChecklistRead,
+    CorrectionNoteIn,
+    CorrectionNoteRead,
     CustomsJobRead,
     CustomsJobUpdate,
     DeclarationCreate,
@@ -52,6 +55,7 @@ from app.schemas.customs import (
 )
 from app.schemas.document import UploadedFile
 from app.schemas.pagination import Page
+from app.services.customs_correction_note_service import CustomsCorrectionNoteService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.idempotency_service import IdempotencyService
@@ -61,6 +65,9 @@ router = APIRouter(tags=["customs"])
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
 Jobs = Annotated[CustomsJobService, Depends(get_customs_job_service)]
+CorrectionNotes = Annotated[
+    CustomsCorrectionNoteService, Depends(get_customs_correction_note_service)
+]
 Declarations = Annotated[CustomsDeclarationService, Depends(get_customs_declaration_service)]
 Limit = Annotated[int | None, Query(ge=1, le=200)]
 JOB = "/shipments/{shipment_id}/customs-job"
@@ -148,6 +155,107 @@ async def decide_customs_checklist(
 ) -> ChecklistRead:
     """Only the latest version, once. A return lists the corrections for the broker."""
     return await service.decide(shipment_id, version_no, body)
+
+
+# --- #702 checklist correction note
+@router.post(
+    f"{JOB}/checklists/{{version_no}}/correction-note",
+    response_model=CorrectionNoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("CUS-03"),
+    summary="Draft the correction note to the customs broker",
+)
+async def draft_checklist_correction_note(
+    shipment_id: uuid.UUID,
+    version_no: Annotated[int, Path(ge=1, le=9999)],
+    service: CorrectionNotes,
+    body: CorrectionNoteIn | None = None,
+) -> CorrectionNoteRead:
+    """Puts the note to the broker, listing the returned checklist's corrections, in Approvals.
+    Nothing is sent until a person approves it. Calling again returns the same approval."""
+    return await service.draft(shipment_id, version_no, body or CorrectionNoteIn())
+
+
+# --- end #702
+
+
+# --- #647 checklist check (ADR 0720)
+from app.api.deps import get_customs_checklist_check_service  # noqa: E402
+from app.schemas.customs_checklist_check import (  # noqa: E402
+    ChecklistComparisonRead,
+    ChecklistFindingRead,
+    FindingDecisionIn,
+)
+from app.services.customs_checklist_check_service import (  # noqa: E402
+    CustomsChecklistCheckService,
+)
+
+ChecklistChecks = Annotated[
+    CustomsChecklistCheckService, Depends(get_customs_checklist_check_service)
+]
+COMPARISON = f"{JOB}/checklists/{{version_no}}/comparison"
+
+
+@router.post(
+    COMPARISON,
+    response_model=ChecklistComparisonRead,
+    dependencies=WRITE,
+    openapi_extra=screens("CUS-03"),
+    summary="Compare a customs checklist with our records",
+)
+async def compare_customs_checklist(
+    shipment_id: uuid.UUID,
+    version_no: Annotated[int, Path(ge=1, le=9999)],
+    service: ChecklistChecks,
+) -> ChecklistComparisonRead:
+    """Field by field (and item by item) against the shipment, invoice, packing list and company
+    records. Only the latest pending version, once its reading has finished; can be run again (an
+    unchanged difference keeps its decision). Deterministic: no AI is used."""
+    return await service.compare(shipment_id, version_no)
+
+
+@router.get(
+    COMPARISON,
+    response_model=ChecklistComparisonRead,
+    dependencies=READ,
+    openapi_extra=screens("CUS-03"),
+    summary="Get a customs checklist's comparison with our records",
+)
+async def get_customs_checklist_comparison(
+    shipment_id: uuid.UUID,
+    version_no: Annotated[int, Path(ge=1, le=9999)],
+    service: ChecklistChecks,
+) -> ChecklistComparisonRead:
+    """The stored comparison (`compared_at` null and no findings while never compared)."""
+    return await service.get(shipment_id, version_no)
+
+
+@router.post(
+    f"{JOB}/checklists/{{version_no}}/findings/{{finding_id}}/decision",
+    response_model=ChecklistFindingRead,
+    dependencies=WRITE,
+    openapi_extra=screens("CUS-03"),
+    summary="Decide a difference found on a customs checklist",
+)
+async def decide_customs_checklist_finding(
+    shipment_id: uuid.UUID,
+    version_no: Annotated[int, Path(ge=1, le=9999)],
+    finding_id: uuid.UUID,
+    body: FindingDecisionIn,
+    response: Response,
+    service: ChecklistChecks,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ChecklistFindingRead:
+    """Ask the broker to correct it, the broker is right, or not important. Only blocking and
+    worth-a-check differences of a pending version; send `If-Match` from the finding's version."""
+    finding = await service.decide(
+        shipment_id, version_no, finding_id, body, expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(finding.version)
+    return finding
+
+
+# --- end #647
 
 
 # ---------------------------------------------------------------- declarations (CUS-01/04/05)

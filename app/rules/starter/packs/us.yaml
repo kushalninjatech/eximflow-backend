@@ -50,5 +50,85 @@ rules:
     priority: 50
     conditions: {packing_materials: [wood, mixed]}
     source_citation: 7 CFR 319.40-3
+  # --- #132 destination requirements (ISF, FDA prior notice and food facility registration,
+  # UFLPA); starter content tenants copy and edit. Every rule below is `to_verify` until a
+  # qualified person signs it off (ADR 0250 §9); register entries US-DEST-* in
+  # docs/reference/verify_register.yaml. CFR read 2026-12-10 on govinfo (edition of 1 April 2025).
+  # TODO(verify): the reference an accepted ISF returns (#132)
+  - rule_key: us.dest.isf.reference
+    name: "Sea: importer security filing transaction number"
+    requirement_kind: reference
+    reference_label: ISF transaction number
+    side: destination
+    provider: buyer
+    needed_by_stage: booking
+    conditions: {transport_modes: [sea, multimodal]}
+    note: >-
+      The ISF importer files the ISF elements no later than 24 hours before the cargo is laden
+      aboard the vessel at the foreign port (stuffing location and consolidator no later than 24
+      hours before arrival); record the reference the filing returns.
+    source_citation: >-
+      19 CFR 149.2(a) and (b) (https://www.govinfo.gov/content/pkg/CFR-2025-title19-vol2/xml/CFR-2025-title19-vol2-sec149-2.xml);
+      read 2026-12-10
+    status: to_verify
+    verify: >-
+      A customs broker confirms the name of the reference ACE returns for an accepted ISF
+      ("ISF transaction number") and its format; 19 CFR 149 doesn't name it.
+  # TODO(verify): FDA prior notice time limits and food facility registration (#132)
+  - rule_key: us.dest.fda.prior_notice
+    name: "Food: FDA prior notice confirmation number before arrival"
+    requirement_kind: reference
+    reference_label: FDA PN confirmation number
+    side: destination
+    provider: buyer
+    needed_by_stage: at_sea
+    conditions: {product_flags_any: [food]}
+    note: >-
+      Prior notice must be submitted and confirmed by FDA no less than 2 hours before arrival by
+      road, 4 hours by rail, 4 hours by air and 8 hours by water; not more than 30 days ahead through
+      ABI/ACE or 15 days through FDA PNSI. FDA replies with a Prior Notice (PN) Confirmation Number.
+    source_citation: >-
+      21 CFR 1.279(a), (b) and (d) (https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol1/xml/CFR-2025-title21-vol1-sec1-279.xml);
+      read 2026-12-10
+    status: to_verify
+    verify: A customs broker confirms the time limits and who files prior notice for the importer in practice.
+  - rule_key: us.dest.fda.facility_registration
+    name: "Food: the producing facility is registered with FDA"
+    requirement_kind: registration
+    registration_type: FDA_FOOD_FACILITY
+    side: destination
+    provider: supplier
+    needed_by_stage: planning
+    conditions: {product_flags_any: [food]}
+    note: >-
+      The owner, operator or agent in charge of a foreign facility that manufactures, processes,
+      packs or holds food for consumption in the US registers it, unless an exemption in 21 CFR
+      1.226 applies.
+    source_citation: >-
+      21 CFR 1.225(a) (https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol1/xml/CFR-2025-title21-vol1-sec1-225.xml);
+      read 2026-12-10
+    status: to_verify
+    verify: A customs broker confirms the exemptions (21 CFR 1.226) and the renewal cycle, not loaded yet.
+  # TODO(verify): UFLPA tracing evidence CBP expects (#132)
+  - rule_key: us.dest.uflpa
+    name: "Supply-chain tracing evidence for the UFLPA presumption"
+    document_type_code: UFLPA_TRACE
+    side: destination
+    provider: supplier
+    needed_by_stage: docs
+    level: conditional
+    note: >-
+      Goods mined, produced or manufactured wholly or in part in the Xinjiang Uyghur Autonomous
+      Region, or by an entity on the UFLPA lists, are presumed made with forced labour and are
+      denied entry unless the importer rebuts the presumption. Needed when any input may come from
+      there; the starter can't tell from the shipment.
+    source_citation: >-
+      Uyghur Forced Labor Prevention Act, Public Law 117-78 Sec. 3(a) and (b)
+      (https://www.govinfo.gov/content/pkg/PLAW-117publ78/html/PLAW-117publ78.htm); read 2026-12-10
+    status: to_verify
+    verify: >-
+      A lawyer confirms what tracing documentation CBP expects (the Sec. 2(d)(6) importer guidance
+      was not read) and whether to narrow the rule to CBP's high-priority sectors.
+  # --- end #132
 dependencies:
   - {document_type_code: ISF, depends_on_type_code: PL, kind: needs_data}

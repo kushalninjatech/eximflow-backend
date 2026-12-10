@@ -10,8 +10,11 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+import httpx
+
 from app.clients.accounting.base import AccountingProvider
 from app.clients.accounting.fake import FakeAccountingProvider
+from app.clients.accounting.zoho_books import CredentialsCallback, ZohoBooksProvider
 from app.core.accounting_constants import AccountingProviderKey, AccountingProviderMode
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
@@ -22,8 +25,29 @@ def _fake(provider: AccountingProviderKey) -> FakeAccountingProvider:
     return FakeAccountingProvider(name=provider)
 
 
+# --- #335 Zoho Books: one provider (and HTTP client) per build, so nothing is shared between
+# connections or tenants; the caller passes the callback that stores a refreshed token blob.
+def _zoho_provider(
+    settings: Settings, on_credentials_refreshed: CredentialsCallback | None
+) -> ZohoBooksProvider:
+    if not settings.zoho_client_id or settings.zoho_client_secret is None:
+        raise ConfigError("Zoho Books is unavailable: ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET not set.")
+    return ZohoBooksProvider(
+        httpx.AsyncClient(timeout=30.0),
+        client_id=settings.zoho_client_id,
+        client_secret=settings.zoho_client_secret.get_secret_value(),
+        on_credentials_refreshed=on_credentials_refreshed,
+    )
+
+
+# --- end #335
+
+
 def build_accounting_provider(
-    settings: Settings, provider: AccountingProviderKey
+    settings: Settings,
+    provider: AccountingProviderKey,
+    *,
+    on_credentials_refreshed: CredentialsCallback | None = None,
 ) -> AccountingProvider:
     mode = AccountingProviderMode(settings.accounting_provider_mode)
     if mode is AccountingProviderMode.FAKE:
@@ -33,9 +57,17 @@ def build_accounting_provider(
                 f"(APP_ENV={settings.app_env})."
             )
         return _fake(provider)
+    if provider is AccountingProviderKey.ZOHO_BOOKS:
+        return _zoho_provider(settings, on_credentials_refreshed)
     # TODO(verify): the Zoho Books, Xero and QuickBooks Online adapters (E10 adapter tickets).
     raise ConfigError(f"No accounting adapter for {provider.value!r} in this build yet.")
 
 
-def get_accounting_provider(provider: AccountingProviderKey) -> AccountingProvider:
-    return build_accounting_provider(get_settings(), provider)
+def get_accounting_provider(
+    provider: AccountingProviderKey,
+    *,
+    on_credentials_refreshed: CredentialsCallback | None = None,
+) -> AccountingProvider:
+    return build_accounting_provider(
+        get_settings(), provider, on_credentials_refreshed=on_credentials_refreshed
+    )

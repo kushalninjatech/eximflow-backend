@@ -54,6 +54,7 @@ from app.repositories.platform_access import (
 )
 from app.schemas.auth import CurrentUser
 from app.services.auth_service import member_entities, membership_access
+from app.services.workspace_hold_service import current_hold, hold_refusal
 
 log = get_logger("api_keys")
 
@@ -117,6 +118,10 @@ class ApiKeyAuthenticator:
             )
             if not usable or key is None:
                 raise UnauthorizedError(copy.PLATFORM_ACCESS["key_unauthorized"])
+            # --- #714 platform holds (ADR 0704): a genuine key of a held workspace is refused
+            # with the hold's code (an unknown or wrong key learns nothing about the hold).
+            if (held := current_hold(tenant)) is not None:
+                raise hold_refusal(held)
             holder = await keys.holder(key.member_id)
             if (
                 holder is None

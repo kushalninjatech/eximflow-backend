@@ -542,3 +542,100 @@ from app.api.v1.endpoints import alerts  # noqa: E402
 
 api_router.include_router(alerts.router)
 # --- end #651
+
+
+# --- #216 shipment costs
+from app.api.v1.endpoints import shipment_costs  # noqa: E402
+
+api_router.include_router(shipment_costs.router)
+# --- end #216
+
+# --- #714 platform holds
+from app.api.v1.endpoints import workspace_access  # noqa: E402
+
+api_router.include_router(workspace_access.router)
+# --- end #714
+
+# --- #329 accounting integrations
+from app.api.v1.endpoints import accounting_integrations  # noqa: E402
+
+api_router.include_router(accounting_integrations.router)
+# --- end #329
+
+
+# --- #710 AI credits for the workspace
+from app.api.v1.endpoints import ai_credits  # noqa: E402
+
+api_router.include_router(ai_credits.router)
+# --- end #710
+
+# --- #300 courier dispatches
+from app.api.v1.endpoints import courier_dispatches  # noqa: E402
+
+api_router.include_router(courier_dispatches.router)
+# --- end #300
+
+# --- #644 bill of materials
+from app.api.v1.endpoints import bom  # noqa: E402
+
+api_router.include_router(bom.router)
+# --- end #644
+
+# --- #252 insurance declarations
+from app.api.v1.endpoints import insurance_declarations  # noqa: E402
+
+api_router.include_router(insurance_declarations.router)
+# --- end #252
+
+# --- #35 holiday overrides
+from app.api.v1.endpoints import calendar_holidays  # noqa: E402
+
+api_router.include_router(calendar_holidays.router)
+# --- end #35
+
+# --- #264 report schedules
+from app.api.v1.endpoints import report_schedules  # noqa: E402
+
+api_router.include_router(report_schedules.router)
+# --- end #264
+
+
+# --- #182 portal session
+from app.api.v1.endpoints import portal  # noqa: E402
+
+api_router.include_router(portal.router)
+# --- end #182
+
+
+# --- #179 AI twins base: AI suggestions
+from app.api.v1.endpoints import ai_suggestions  # noqa: E402
+
+api_router.include_router(ai_suggestions.router)
+# --- end #179
+
+
+# --- #682 onboarding import API
+from app.api.v1.endpoints import onboarding_imports  # noqa: E402
+
+api_router.include_router(onboarding_imports.router)
+# --- end #682
+
+# --- #690 onboarding review
+from app.api.v1.endpoints import onboarding_proposals  # noqa: E402
+
+api_router.include_router(onboarding_proposals.router)
+# --- end #690
+
+
+# --- #223 margin
+from app.api.v1.endpoints import margin  # noqa: E402
+
+api_router.include_router(margin.router)
+# --- end #223
+
+
+# --- #692 onboarding template candidates
+from app.api.v1.endpoints import onboarding_templates  # noqa: E402
+
+api_router.include_router(onboarding_templates.router)
+# --- end #692

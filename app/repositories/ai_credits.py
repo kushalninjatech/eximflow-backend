@@ -6,12 +6,12 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.ai_credits import CreditState, credit_state
+from app.core.ai_credits import LOW_RATIO, CreditEntryKind, CreditState, credit_state
 from app.core.ai_usage import Meter
 from app.core.ids import new_id
 from app.models.ai_credits import AICreditAccount, AICreditEntry, AICreditRate
@@ -55,11 +55,25 @@ class AICreditRepository:
         balance = await self.db.scalar(select(AICreditAccount.balance).limit(1))
         return balance is not None and balance <= 0
 
-    async def state(self) -> tuple[CreditState, AICreditAccount | None]:
+    async def cycle_usage(self, since: datetime) -> Decimal:
+        """Credits AI usage spent since `since` (the cycle start), charged plus unfunded: what the
+        runaway cap is compared with (#709, ADR 0760 §5). One indexed sum."""
+        total = await self.db.scalar(
+            select(func.coalesce(func.sum(AICreditEntry.unfunded - AICreditEntry.amount), 0)).where(
+                AICreditEntry.kind == CreditEntryKind.USAGE.value,
+                AICreditEntry.created_at >= since,
+            )
+        )
+        return Decimal(total or 0)
+
+    async def state(
+        self, low_ratio: Decimal = LOW_RATIO
+    ) -> tuple[CreditState, AICreditAccount | None]:
+        """`low_ratio`: the workspace's effective low line (`load_effective_policy`, #741)."""
         row = await self.account()
         if row is None:
             return CreditState.NOT_METERED, None
-        return credit_state(row.balance, row.cycle_credited), row
+        return credit_state(row.balance, row.cycle_credited, low_ratio), row
 
     # ------------------------------------------------------------ the rate card
 

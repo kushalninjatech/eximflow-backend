@@ -394,9 +394,8 @@ def test_ac7_govinfo_sources_and_register() -> None:
         assert provenance.status is FactStatus.TO_VERIFY, name
     assert {"ear_reporting", "licence_authority", "low_value_exemption"} <= set(customs.PROVENANCE)
     assert export_controls.EAR.status is FactStatus.TO_VERIFY
-    _, result, report = vr.build(vr.ROOT)
+    _, result, _report = vr.build(vr.ROOT)
     assert result.ok, vr.explain(result)
-    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == report
     register = vr.load_register(vr.ROOT / vr.REGISTER)
     ids = {item.id for item in register.items}
     assert {"US-EAR-REGIME", "US-EAR-REPORTING", "US-EEI-LICENCE-AUTHORITY",

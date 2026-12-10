@@ -21,3 +21,19 @@ PACK = replace(
     ),
 )
 # --- end #241
+
+
+# --- #645 certificates of origin: India's non-preferential and preferential forms (ADR 0713).
+from app.packs.in_.origin_forms import india_origin_forms  # noqa: E402
+from app.packs.origin import register_origin_forms  # noqa: E402
+
+register_origin_forms("IN", india_origin_forms)
+# --- end #645
+
+
+# --- #679 pack documents: India's export value declaration (ADR 0710).
+from app.packs.compose_forms import register_pack_documents  # noqa: E402
+from app.packs.in_.compose_forms import PACK_DOCUMENTS  # noqa: E402
+
+register_pack_documents("IN", PACK_DOCUMENTS)
+# --- end #679
