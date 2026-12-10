@@ -10072,3 +10072,7 @@ EVENT_LINES.update(
 )
 SUBJECT_LABELS.update({"report_schedule": "Report schedule"})
 # --- end #264
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
