@@ -51,6 +51,13 @@
 7. **Redaction keeps record ids.** UUIDs are protected before PII redaction: a UUID whose digit groups
    formed a Luhn-valid run was redacted as a card number in tool results, so Purser could not cite
    the record (an intermittent empty citation set).
+8. **Purser quotation drafts (#632).** `approval.change_buyer_commitment` runs
+   `handle_purser_quotation` when the payload's `document_kind` is `quotation` (other buyer
+   commitments still fail with `no_handler`); it creates a draft quotation through
+   `QuotationService.create` in the approval's entity (else the workspace default), as the
+   approver. It is idempotent through `quotations.source_approval_id` (partial unique index per
+   tenant), and a handler's `ConflictError` code that is a known outbox error
+   (`quotation_entity_out_of_scope`, `quotation_draft_invalid`) becomes the item's failure code.
 
 ## Consequences
 
