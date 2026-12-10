@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.ai.purser.tools import TOOLS_BY_NAME, ToolOutcome
 from app.core.approval_constants import ActionType, AutomationKey, RecipientClass
@@ -353,15 +353,26 @@ async def test_an_approval_takes_its_subjects_entity(world: World) -> None:
     assert await _entity_of(ws, w.ap_rule) is None
 
     # A desk case's approval takes the case's entity, before its subject's.
+    # The logistics desk may already have opened the shipment's case (one per subject): reuse it.
     async with tenant_session(_system(ws), ws.sessions) as s:
-        case = DeskCase(
-            tenant_id=ws.tenant_id,
-            desk="logistics",
-            subject_type="shipment",
-            subject_id=w.s_a,
-            entity_id=b,
-        )
-        s.add(case)
+        case = (
+            await s.execute(
+                select(DeskCase).where(
+                    DeskCase.desk == "logistics",
+                    DeskCase.subject_type == "shipment",
+                    DeskCase.subject_id == w.s_a,
+                )
+            )
+        ).scalar_one_or_none()
+        if case is None:
+            case = DeskCase(
+                tenant_id=ws.tenant_id,
+                desk="logistics",
+                subject_type="shipment",
+                subject_id=w.s_a,
+            )
+            s.add(case)
+        case.entity_id = b
         await s.flush()
         case_id = case.id
     on_case = await propose(
