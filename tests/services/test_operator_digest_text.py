@@ -76,3 +76,24 @@ def test_long_lists_are_capped_and_names_stay_on_one_line() -> None:
     assert "- Workspace 20" not in body
     assert "... and 5 more" in body
     assert "- Two Lines" in body
+
+
+def test_signups_without_snapshots_are_still_shown() -> None:
+    subject, body = digest_text(
+        data(
+            workspaces=0,
+            signups=2,
+            active_7d=0,
+            credits_used=D(0),
+            cost_usd=D(0),
+            top_by_credits=[],
+            stalled=[],
+            near_zero=[],
+            exhausted=[],
+            inactive=[],
+            open_requests=0,
+        )
+    )
+    assert subject.startswith("EximFlow weekly: 2 sign-ups")
+    assert "New sign-ups: 2" in body
+    assert "No activity recorded this week." not in body

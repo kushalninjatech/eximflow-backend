@@ -95,13 +95,19 @@ def digest_text(data: DigestData) -> tuple[str, str]:
             start=f"{data.week_start:%d %b %Y}", end=f"{data.week_end:%d %b %Y}"
         )
     ]
-    if data.workspaces == 0:
-        parts.append(m["digest_empty"])
-        parts.append(
-            m["digest_totals"].format(
-                workspaces=0, signups=data.signups, active=0, credits="0", cost="0.00", requests=0
-            )
+    empty = (
+        data.workspaces == 0
+        and data.signups == 0
+        and data.active_7d == 0
+        and data.credits_used == 0
+        and data.cost_usd == 0
+        and data.open_requests == 0
+        and not (
+            data.top_by_credits or data.stalled or data.near_zero or data.exhausted or data.inactive
         )
+    )
+    if empty:
+        parts.append(m["digest_empty"])
         parts.append(m["digest_footer"])
         return subject, "\n".join(parts)
     parts.append(
