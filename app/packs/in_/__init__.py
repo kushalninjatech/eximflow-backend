@@ -37,3 +37,11 @@ from app.packs.in_.compose_forms import PACK_DOCUMENTS  # noqa: E402
 
 register_pack_documents("IN", PACK_DOCUMENTS)
 # --- end #679
+
+
+# --- #680 CB_AUTH and AD_LETTER: the letter of authority to the customs broker and the AD bank
+# letters (ADR 0710).
+from app.packs.in_.compose_forms import LETTERS  # noqa: E402
+
+register_pack_documents("IN", LETTERS)
+# --- end #680

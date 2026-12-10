@@ -130,6 +130,7 @@ class ComposeStalenessService:
     # ------------------------------------------------------------------ steps
 
     async def _master_now(self, row: GeneratedDocument) -> dict[str, Any]:
+        from app.services.compose.loader import stored_purpose  # --- #680
         from app.services.compose_service import ResolvedTemplate, _tenant_resolved
 
         request = GenerateRequest(
@@ -150,6 +151,7 @@ class ComposeStalenessService:
             ),
             template_id=None,
             language=row.locale,
+            purpose=stored_purpose(row.context),  # --- #680
         )
         template: ResolvedTemplate | None = None
         stored = await self._candidates.template(row.template_id) if row.template_id else None

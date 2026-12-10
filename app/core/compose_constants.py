@@ -58,6 +58,10 @@ class ComposeDocType(StrEnum):
     # --- #291 rrq letter (migration 0465, ADR 0375)
     REALISATION_REQUEST = "REALISATION_REQUEST"
     # --- end #291 rrq letter
+    # --- #680 CB_AUTH and AD_LETTER (migration 0718, ADR 0710): India's pack documents
+    CB_AUTH = "CB_AUTH"
+    AD_LETTER = "AD_LETTER"
+    # --- end #680
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
