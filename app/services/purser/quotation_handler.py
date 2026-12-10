@@ -58,6 +58,7 @@ from app.services.quotation_service import QuotationService
 
 OUT_OF_SCOPE = "quotation_entity_out_of_scope"
 DRAFT_INVALID = "quotation_draft_invalid"
+REFUSALS = frozenset({OUT_OF_SCOPE, DRAFT_INVALID})
 
 
 def _refuse(code: str) -> ConflictError:
@@ -143,40 +144,46 @@ async def handle_purser_quotation(
         return  # already created for this approval (a re-run)
 
     name = await _approver_name(repos, approval)
-    entities = LegalEntityRepository(repos.session)
-    entity_id = approval.entity_id or (await entities.default()).id
-    await _check_scope(repos, approval, entity_id)
-
-    customer_id = _uuid(outer.get("subject_id")) if outer.get("subject_type") == "party" else None
-    party = await repos.parties.get_live(customer_id) if customer_id else None
-    if party is None:
-        raise _refuse(DRAFT_INVALID)
-    incoterm, place = draft.get("incoterm"), None
-    if not incoterm:
-        incoterm, place = party.default_incoterm, party.default_incoterm_place
-    if not incoterm:
-        raise _refuse(DRAFT_INVALID)  # never guessed
-    raw_lines = draft.get("lines")
-    lines: list[dict[str, Any]] = (
-        [ln for ln in raw_lines if isinstance(ln, dict)] if isinstance(raw_lines, list) else []
-    )
-
-    actor = TenantContext(
-        tenant_id=ctx.tenant_id,
-        actor_type=ActorType.HUMAN,
-        actor_id=approval.decided_by,
-        request_id=ctx.request_id,
-        entity_id=entity_id,
-    )
-    tenant = await repos.tenants.get(ctx.tenant_id)
-    numbering = NumberingService(
-        actor,
-        NumberingRepository(repos.session),
-        AuditRepository(repos.session),
-        fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
-    )
-    service = QuotationService(actor, _order_repositories(repos), numbering, costs_visible=False)
+    # Everything from here refuses the item instead of retrying it forever: the default entity,
+    # the scope check, the party, the incoterm and the quotation itself.
     try:
+        entities = LegalEntityRepository(repos.session)
+        entity_id = approval.entity_id or (await entities.default()).id
+        await _check_scope(repos, approval, entity_id)
+
+        customer_id = (
+            _uuid(outer.get("subject_id")) if outer.get("subject_type") == "party" else None
+        )
+        party = await repos.parties.get_live(customer_id) if customer_id else None
+        if party is None:
+            raise _refuse(DRAFT_INVALID)
+        incoterm, place = draft.get("incoterm"), None
+        if not incoterm:
+            incoterm, place = party.default_incoterm, party.default_incoterm_place
+        if not incoterm:
+            raise _refuse(DRAFT_INVALID)  # never guessed
+        raw_lines = draft.get("lines")
+        lines: list[dict[str, Any]] = (
+            [ln for ln in raw_lines if isinstance(ln, dict)] if isinstance(raw_lines, list) else []
+        )
+
+        actor = TenantContext(
+            tenant_id=ctx.tenant_id,
+            actor_type=ActorType.HUMAN,
+            actor_id=approval.decided_by,
+            request_id=ctx.request_id,
+            entity_id=entity_id,
+        )
+        tenant = await repos.tenants.get(ctx.tenant_id)
+        numbering = NumberingService(
+            actor,
+            NumberingRepository(repos.session),
+            AuditRepository(repos.session),
+            fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
+        )
+        service = QuotationService(
+            actor, _order_repositories(repos), numbering, costs_visible=False
+        )
         data = QuotationCreate.model_validate(
             {
                 "customer_id": party.id,
@@ -199,7 +206,9 @@ async def handle_purser_quotation(
             }
         )
         created = await service.create(data)
-    except (ValidationError, AppError) as exc:
+    except (ValidationError, AppError, AssertionError) as exc:
+        if isinstance(exc, ConflictError) and (exc.details or {}).get("code") in REFUSALS:
+            raise
         raise _refuse(DRAFT_INVALID) from exc
     quotation = await quotations.get(created.id)
     assert quotation is not None
