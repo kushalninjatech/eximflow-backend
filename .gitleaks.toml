@@ -11,6 +11,8 @@ paths = [
   '''(^|/)\.scratch/''',
   # #340: synthetic IRP signed responses (JWS over invented invoices, signed with a throwaway test key).
   '''(^|/)tests/fixtures/in_einvoice/''',
+  # #799: frozen registry name lists (names like *_AUTH_* trip generic-api-key).
+  '''(^|/)tests/scripts/registry_frozen\.json$''',
   # #680: rendered-template sha256 snapshots; "CB_AUTH": "<hex>" trips generic-api-key on "AUTH".
   '''(^|/)tests/services/compose/test_rtl_view\.py$''',
 ]
