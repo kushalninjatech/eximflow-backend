@@ -57,8 +57,24 @@ nothing runs for it until then.
 
 ## Consequences
 
-- Each step of a decision is its own short transaction. If one fails after the hold changed, the
-  decision stands; the hourly early-access cycle backfills a missed grant. Approving twice, or a
+- **Approve is one transaction (#796).** `WorkspaceHoldService.release(in_txn=...)` runs the first
+  grant, the welcome email (the workspace's own outbox), the tenant audit and event and the
+  `ops_audit` row in the hold's own tenant transaction. If any of them fails the release rolls
+  back: the sign-up is still pending and the operator decides again (no lost audit or email, no
+  409 on the retry).
+- **Decline keeps a retry path, on purpose.** The hold change (`switch`) is its own transaction;
+  then the decline email is queued; then the deletion, the tenant audit and event and the
+  `ops_audit` row share one transaction. Reasons it is not all in the hold's transaction: (a) the
+  email goes to the platform workspace's outbox, another tenant, so it cannot share the declined
+  workspace's transaction (RLS); (b) the decision that the sign-up is declined must stand even if
+  scheduling the deletion fails (pinned by `test_decline_is_retryable_after_the_deletion_fails`),
+  and the `ops_audit` row records the deletion date, so it is written with the deletion, never
+  before it. A failure after the hold changed leaves it `declined` with no deletion, no audit and
+  event; repeating the decline detects that (hold already `declined`, no delete scheduled) and
+  finishes the steps. The email has one idempotency key, queued before the deletion step so a
+  retry can never lose it and never sends it twice. Once the deletion is scheduled a repeat is
+  409 `signup_not_pending`.
+- The hourly early-access cycle still backfills a missed grant. Approving twice, or a
   second operator racing, gets 409 from the hold's row lock.
 - A pending workspace is never auto-expired in V1.
 - Un-declining is manual (contact support).

@@ -7,16 +7,16 @@ workspace is claimed by `POST /workspaces`, whether it starts on hold `pending_a
 - the switch (read, set with an `ops_audit` row); flipping it never touches existing workspaces;
 - the list of self-service sign-ups (`tenants.creation_key` set, never the platform workspace or a
   staff-provisioned one) with their state from the hold;
-- approve: release the hold, then, in the workspace's own transaction as the system, the first
+- approve: release the hold and, in that same transaction (`in_txn`, #796), the first
   early-access grant (`EarlyAccessService.ensure_cycle`: the month it runs in), the welcome email
-  to the creator through the workspace's outbox, tenant audit + event and `ops_audit`;
-- decline: switch the hold to `declined`, schedule the deletion through the data-rights machinery
-  (the purge timer still fires while held), tenant audit + event and `ops_audit`, then the decline
-  email to the creator through the platform workspace's outbox (the declined workspace's own
-  outbox is held).
-
-Each step is its own short transaction (the hold service owns the hold's). A failure after the
-hold changed leaves the decision made; the hourly early-access cycle backfills a missed grant.
+  to the creator through the workspace's outbox, tenant audit + event and `ops_audit`. A failure
+  in any of them rolls the release back; the sign-up stays pending and the decision is made again;
+- decline: switch the hold to `declined` (its own transaction), queue the decline email to the
+  creator through the platform workspace's outbox (the declined workspace's own outbox is held; a
+  different tenant, so another transaction; idempotent), then in one transaction schedule the
+  deletion through the data-rights machinery (the purge timer still fires while held), tenant audit
+  + event and `ops_audit`. A failure after the hold changed leaves the sign-up `declined`; the same
+  decline is retried and finishes the remaining steps (ADR 0705).
 """
 
 from __future__ import annotations
@@ -203,21 +203,14 @@ class SignupApprovalService:
         self, operator: Operator, tenant_id: uuid.UUID, note: str | None
     ) -> OpsSignupRead:
         tenant, email = await self._target(tenant_id)
-        try:
-            await self._holds.release(
-                tenant_id,
-                expected=PlatformHold.PENDING_APPROVAL,
-                note=note,
-                actor_label=operator.email,
-            )
-        except ConflictError as exc:
-            raise _translate(exc) from exc
-        except NotFoundError as exc:
-            raise workspace_not_found() from exc
         ctx = _system(tenant_id, operator)
-        async with tenant_session(ctx, self._sessions) as s:
-            # The first grant: the hold is gone, so this starts the plan and posts the month it
-            # runs in (a pending workspace never got a subscription row).
+
+        async def decide(s: DbSession) -> None:
+            """Everything the approval writes, in the hold's own transaction: a failure in any
+            step (the `ops_audit` row included) rolls the release back, and the decision can be
+            made again."""
+            # The first grant: the hold is gone (flushed), so this starts the plan and posts the
+            # month it runs in (a pending workspace never got a subscription row).
             await EarlyAccessService.on(ctx, s).ensure_cycle()
             if email is not None and tenant.created_by_user_id is not None:
                 await OutboxRepository(s).enqueue(
@@ -249,6 +242,19 @@ class SignupApprovalService:
                 target_id=str(tenant_id),
                 details={"note": note},
             )
+
+        try:
+            await self._holds.release(
+                tenant_id,
+                expected=PlatformHold.PENDING_APPROVAL,
+                note=note,
+                actor_label=operator.email,
+                in_txn=decide,
+            )
+        except ConflictError as exc:
+            raise _translate(exc) from exc
+        except NotFoundError as exc:
+            raise workspace_not_found() from exc
         return await self._one(tenant_id)
 
     async def decline(self, operator: Operator, tenant_id: uuid.UUID, reason: str) -> OpsSignupRead:
@@ -269,6 +275,32 @@ class SignupApprovalService:
                 raise _translate(exc) from exc
             except NotFoundError as exc:
                 raise workspace_not_found() from exc
+        # The email goes first: it is idempotent (one key), so a retry after a later failure
+        # queues nothing twice, and a failure here leaves the decline retryable.
+        if email is not None:
+            platform = _system(PLATFORM_TENANT_ID, operator)
+            async with tenant_session(platform, self._sessions) as s:
+                await OutboxRepository(s).enqueue(
+                    tenant_id=PLATFORM_TENANT_ID,
+                    kind=OPERATOR_EMAIL_KIND,
+                    payload={
+                        "to": email,
+                        "subject": copy.SIGNUP_APPROVAL["decline_subject"],
+                        "body_text": copy.SIGNUP_APPROVAL["decline_body"].format(
+                            workspace=tenant.name,
+                            reason=reason,
+                            days=self._settings.workspace_delete_grace_days,
+                            support=self._settings.support_inbox_address,
+                        ),
+                        "summary": copy.SIGNUP_APPROVAL["decline_summary"].format(
+                            workspace=tenant.name
+                        ),
+                    },
+                    idempotency_key=f"signup-declined:{tenant_id}",
+                    now=clock.now(),
+                    subject_type=SUBJECT,
+                    subject_id=tenant_id,
+                )
         ctx = _system(tenant_id, operator)
         async with tenant_session(ctx, self._sessions) as s:
             rights = self._data_rights(ctx, s)
@@ -299,30 +331,6 @@ class SignupApprovalService:
                     ),
                 },
             )
-        if email is not None:
-            platform = _system(PLATFORM_TENANT_ID, operator)
-            async with tenant_session(platform, self._sessions) as s:
-                await OutboxRepository(s).enqueue(
-                    tenant_id=PLATFORM_TENANT_ID,
-                    kind=OPERATOR_EMAIL_KIND,
-                    payload={
-                        "to": email,
-                        "subject": copy.SIGNUP_APPROVAL["decline_subject"],
-                        "body_text": copy.SIGNUP_APPROVAL["decline_body"].format(
-                            workspace=tenant.name,
-                            reason=reason,
-                            days=self._settings.workspace_delete_grace_days,
-                            support=self._settings.support_inbox_address,
-                        ),
-                        "summary": copy.SIGNUP_APPROVAL["decline_summary"].format(
-                            workspace=tenant.name
-                        ),
-                    },
-                    idempotency_key=f"signup-declined:{tenant_id}",
-                    now=clock.now(),
-                    subject_type=SUBJECT,
-                    subject_id=tenant_id,
-                )
         return await self._one(tenant_id)
 
     @staticmethod
