@@ -359,7 +359,7 @@ Rules added by this plan:
 | `GET /realisations` · `POST /realisations/{id}/stages` | Register; record stages (FIRA, e-BRC) | RLS-01, RLS-04 | C6 | main |
 | `GET/POST /irms` · `GET /irms/{id}` · `POST /irms/{id}/allocations` · `DELETE /irms/{id}/allocations/{aid}` | Inward remittances and mapping to SB/invoices; undo a mapping | RLS-02/03 | C6 | main |
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
-| `GET/POST /realisation-requests` · `PATCH …/{id}` | Extension, write-off and reduction requests (letter through §10) | RLS-05 | P1 | main |
+| `GET/POST /realisation-requests` · `PATCH …/{id}` · `POST …/{realisation_request_id}/letter` · `POST …/{realisation_request_id}/send` | Extension, write-off and reduction requests; draft the letter to the bank (document engine, type `REALISATION_REQUEST`) and send it by email after approval; the request becomes `sent` on delivery (#291) | RLS-05 | P1 | main |
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims | INC-01/02 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |

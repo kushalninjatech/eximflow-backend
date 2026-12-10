@@ -102,7 +102,7 @@ from app.repositories.company import (
     CompanyRegistrationRepository,
     PaymentTermRepository,
 )
-from app.repositories.compose import ComposeRepositories
+from app.repositories.compose import ComposeRepositories, GeneratedDocumentRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.credit import (
@@ -3398,6 +3398,8 @@ async def get_realisation_request_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    compose: ComposeService = Depends(get_compose_service),  # --- #291
+    approvals: ApprovalService = Depends(get_approval_service),  # --- #291
 ) -> RealisationRequestService:
     """Extension, write-off and reduction requests: finance data, recorded only. An approved
     write-off or reduction books credit notes through the invoice-note service (ADR 0102); an
@@ -3419,6 +3421,9 @@ async def get_realisation_request_service(
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            parties=PartyRepository(db),  # --- #291
+            generated=GeneratedDocumentRepository(db),  # --- #291
+            approvals=ApprovalRepository(db),  # --- #291
         ),
         numbering,
         InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals),
@@ -3430,6 +3435,8 @@ async def get_realisation_request_service(
             signals=signals,
             shipping_bills=get_shipping_bills(db, ctx),
         ),
+        drafter=compose,  # --- #291
+        proposer=approvals,  # --- #291
     )
 
 

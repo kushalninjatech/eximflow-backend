@@ -84,6 +84,7 @@ _NAMES = {
     ComposeDocType.NWPD: "Wood packaging declaration",
     # --- end #678 shipper declarations
     ComposeDocType.EVD: "Export value declaration",  # --- #679
+    ComposeDocType.REALISATION_REQUEST: "Letter to the bank: realisation request",  # --- #291
 }
 
 

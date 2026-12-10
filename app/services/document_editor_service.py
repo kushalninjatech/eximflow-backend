@@ -429,6 +429,7 @@ class DocumentEditorService(ComposeService):
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
+            realisation_request_id=gen.realisation_request_id,  # --- #291
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:
@@ -480,6 +481,7 @@ class DocumentEditorService(ComposeService):
                 quotation_id=gen.quotation_id,
                 purchase_order_id=gen.purchase_order_id,
                 inspection_id=gen.inspection_id,
+                realisation_request_id=gen.realisation_request_id,  # --- #291
                 doc_number=gen.doc_number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
