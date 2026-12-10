@@ -203,6 +203,61 @@ shipment is closed or cancelled, or has departed with no open exception.
    the next turn proposes it again at the new version. Without
    a selector reply, the default order takes each item's first candidate.
 
+### Sales desk (#83)
+
+`app/ai/desks/sales/` (`SalesDesk`, registered in `default_registry()`): key `sales`, switch and
+automation `sales_desk`, subject `requirement` (the enquiry), selector `desk_plan_sales`
+(`desk_selection.v1`), command `tasks.add` only (its `ask_command`; `ask_args` adds the task on
+the requirement, assigned to the enquiry's owner when it has one), no jobs. Opens on
+`requirement.created`; wakes on `requirement.analysed|updated|status_changed`,
+`quotation.created|drafted|updated|revised|costed|response_recorded`, the quotation status
+events `quotation.sent|expired|rejected|accepted` (written as `quotation.<status>`) and the buyer
+PO events on its sales order `sales_order.buyer_po_captured|read|updated|decided`. Links: every
+quotation of the enquiry (all revisions) and its sales order. Done when the enquiry is `lost` or
+`cancelled`, or `won` and its sales order is past `pi_issued` (the PO comparison is over).
+
+| Code | Raised when | Deadline | Candidates |
+|---|---|---|---|
+| `rfq_gaps` | enquiry `new`/`analysing`, no live quotation, the analysis lists gaps, no clarifying question sent | created + 2 days | `send_message` to the buyer's contact (template listing the missing fields); `wait` (`already_requested`) when the analysis' own question awaits approval; a person without a contact |
+| `clarifying_question_unanswered` | a clarifying question was sent from the enquiry, no inbound message on its conversation since | sent + 3 days | `wait` until the deadline, then `send_reminder` (a person without a contact) |
+| `quotation_to_draft` | enquiry `new`/`analysing`/`quoted`, analysed or typed in with lines, no live quotation | created + 2 days | ask a person (Draft with AI, the cost sheet) |
+| `quotation_to_draft:<ref>` | a draft without lines or with prices missing | created + 2 days | ask a person to finish it |
+| `quotation_draft_ready:<ref>` | a priced draft that can't go out yet: no or past validity, Incoterm without its named place, margin below the floor without sign-off | created + 2 days | ask a person (review) |
+| `quotation_unsent:<ref>` | a priced draft that can go out | created + 2 days | `send_document`: the newest generated quotation document to the buyer's contact, money = the quotation's `total_amount` and currency; a person when the document, the total or a contact is missing |
+| `quotation_expiring:<ref>` | sent, no buyer response, validity not passed | `valid_until − 3 days` at 00:00 in the workspace time zone | `wait` until the deadline, then `send_reminder` (a person without a contact) |
+| `counter_offer_open:<ref>` | sent, the newest response is `countered`/`mixed` (a revision supersedes it) | response + 2 days | ask a person (revise) |
+| `po_received_to_compare:r<n>` | the sales order's current buyer PO is not reviewed (order `draft`/`pi_issued`) | captured + 1 day | ask a person |
+| `po_differences_open:r<n>` | open blocking/warning differences pending or rejected | none | ask a person; `send_message` to the buyer listing the rejected difference codes (when any) |
+
+Decisions:
+
+1. **Quotation follow-up raised from sending.** The runtime wakes a case only at item deadlines
+   and `wait` times, so an item raised only inside the 3-day window would never be seen without
+   another event. `quotation_expiring` is raised once the quotation is sent and unanswered; its
+   candidate waits until `valid_until − 3 days` (`QUOTE_FOLLOW_UP_DAYS`, a module constant) and
+   then proposes the reminder, before the validity ends. The clarifying reminder works the same.
+2. **"Ready to send" is the send gates.** A draft is `quotation_unsent` when `Mark as sent` would
+   accept it (lines, every price, a validity not passed, the named place, no margin sign-off
+   outstanding: `margin_gate` with the workspace floor), else `quotation_draft_ready`. A draft with
+   lines or prices missing is still `quotation_to_draft:<ref>`. Approving the `send_document`
+   emails the document; the person still marks the quotation sent (no post-send hook for
+   quotations yet: follow-up).
+3. **No response-by date on dev.** Requirements have no response-by field, so every pre-send
+   deadline is created + 2 days.
+4. **Clarifying question sent** = a message from the enquiry whose outbox item is `sent`, whose
+   approval is the analysis' (`clarifying_approval_id`) or this desk's (`rfq_gaps` in its dedupe
+   key); the newest of the last 10 counts. Replied = an inbound message on that message's
+   conversation (else the enquiry's source conversation) after it was sent. Gaps are read by the
+   analysis from an outside enquiry: `ai_untrusted_input`, so the clarifying question is flagged
+   `untrusted_context` and a person approves it. A buyer PO read by AI makes its differences
+   untrusted too.
+5. **Quotations** are the latest revision per number (superseded ones never count), live ones
+   only (`draft`, `sent`, `accepted`), at most 5, oldest first: at most 9 items and 11 candidates a
+   turn. Item keys use the lowercased number (the id when two numbers collide).
+6. **PI.** No item proposes a PI; a `send_document` of any record by `sales_desk` has no gate and
+   is never automatic (proven over every policy level).
+7. **Versions:** the requirement, each quotation read and the sales order.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
