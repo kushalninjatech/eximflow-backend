@@ -247,12 +247,21 @@ async def test_last_file_triggers_consolidation(
     assert tasks[0].queue is TaskQueueName.AI_FAST
 
     summary = await d.consolidate(tasks[0].ctx, uuid.UUID(batch["id"]))
-    assert summary.proposed == 2
+    # Real consolidation (#689): the same buyer read from both files is one proposal, seen twice.
+    assert summary.proposed == 1
+    assert summary.merged == 2
     ready = await events(ws, batch["id"], "onboarding_import.ready")
-    assert ready == [{"proposed": 2, "merged": 0, "duplicates": 0, "invalid": 0}]
+    assert ready == [{"proposed": 1, "merged": 2, "duplicates": 0, "invalid": 0}]
     got = ok(await client.get(f"{API}/{batch['id']}", headers=ws.headers()))
-    assert got["proposals"]["proposed"] == 2
-    assert got["proposals_by_kind"]["party"]["proposed"] == 2
+    assert got["proposals"]["proposed"] == 1
+    assert got["proposals_by_kind"]["party"]["proposed"] == 1
+    [(occurrences,)] = await rows(
+        ws,
+        "SELECT occurrences FROM onboarding_proposals WHERE onboarding_import_id = :id "
+        "AND status = 'proposed'",
+        id=uuid.UUID(batch["id"]),
+    )
+    assert occurrences == 2
     assert got["last_consolidated_at"] is not None
 
 
@@ -323,14 +332,15 @@ async def test_stub_pipeline_end_to_end(
     assert len(_consolidations(queue)) == 1
 
     files = ok(await client.get(f"{API}/{batch['id']}/files", headers=ws.headers()))["items"]
+    # The real handlers (#684, #687): the synthetic PDF has no pages to render; the CSV is read.
     assert [(f["status"], f["reason"]) for f in files] == [
-        ("needs_manual", "not_supported_yet"),
-        ("needs_manual", "not_supported_yet"),
+        ("failed", "render_failed"),
+        ("read", None),
     ]
     got = ok(await client.get(f"{API}/{batch['id']}", headers=ws.headers()))
     assert got["reading"] is False
     assert got["last_consolidated_at"] is not None
-    assert got["files"]["needs_manual"] == 2
+    assert (got["files"]["failed"], got["files"]["read"], got["files"]["queued"]) == (1, 1, 0)
     assert len(await events(ws, batch["id"], "onboarding_import.ready")) == 1
     assert [i["id"] for i in items] == [f["id"] for f in files]
 

@@ -193,6 +193,16 @@ async def test_accept_bank_account(client: httpx.AsyncClient, ws: Workspace) -> 
     assert problem["details"]["code"] == "proposal_invalid"
     assert [e["field"] for e in problem["details"]["errors"]] == ["currency"]
     assert "Currency" in problem["detail"]
+    # The account's name isn't guessed: the checks (#689) ask for it until a person enters it.
+    no_label = await add_proposal(
+        ws,
+        batch_id,
+        ProposalKind.COMPANY_BANK_ACCOUNT,
+        {k: v for k, v in BANK.items() if k != "label"},
+    )
+    unnamed = await accept(client, ws, batch_id, no_label)
+    assert unnamed.status_code == 422, unnamed.text
+    assert [e["field"] for e in unnamed.json()["details"]["errors"]] == ["label"]
 
     r = await accept(client, ws, batch_id, pid)
     assert r.status_code == 200, r.text
@@ -202,7 +212,7 @@ async def test_accept_bank_account(client: httpx.AsyncClient, ws: Workspace) -> 
         await client.get(f"/api/v1/bank-accounts/{record['id']}", headers=ws.headers())
     ).json()
     assert account["iban"] == "DE89370400440532013000"
-    assert account["label"] == "Synthetic Bank AG EUR"
+    assert account["label"] == "EUR collections"
     assert account["currency"] == "EUR"
     # The first EUR account, yet not the default: a person chooses that.
     assert account["is_default"] is False
@@ -227,8 +237,15 @@ async def test_accept_numbering_series(client: httpx.AsyncClient, ws: Workspace)
             "next_value": "119",
         },
     )
+    # Otherwise valid (consolidation always proposes a next number), but not a series we number.
     unknown = await add_proposal(
-        ws, batch_id, ProposalKind.NUMBERING_SERIES, {"key": "spaceship", "template": "S-{seq:4}"}
+        ws,
+        batch_id,
+        ProposalKind.NUMBERING_SERIES,
+        {"key": "spaceship", "template": "S-{seq:4}", "next_value": "1"},
+    )
+    no_next = await add_proposal(
+        ws, batch_id, ProposalKind.NUMBERING_SERIES, {"key": "proforma", "template": "PI-{seq:4}"}
     )
     r = await accept(client, ws, batch_id, pid)
     assert r.status_code == 200, r.text
@@ -242,7 +259,15 @@ async def test_accept_numbering_series(client: httpx.AsyncClient, ws: Workspace)
     assert series["invoice"]["reset"] == "fiscal_year"
     refused = await accept(client, ws, batch_id, unknown)
     assert refused.status_code == 422
-    assert refused.json()["details"]["errors"][0]["code"] == "series_unknown"
+    assert [(e["field"], e["code"]) for e in refused.json()["details"]["errors"]] == [
+        ("key", "series_unknown")
+    ]
+    # The checks (#689) need the next number (1 or more).
+    missing = await accept(client, ws, batch_id, no_next)
+    assert missing.status_code == 422
+    assert [(e["field"], e["code"]) for e in missing.json()["details"]["errors"]] == [
+        ("next_value", "next_value_invalid")
+    ]
 
 
 # ---------------------------------------------------------------- AC4
@@ -451,16 +476,21 @@ async def test_duplicate_must_be_a_live_record_of_the_same_kind(
     )
     elsewhere_id = uuid.UUID(elsewhere.json()["id"])
     batch_id, _ = await make_batch(ws, files=())
+
+    # Each case has its own name and SKU: the checks (#689) run at accept time, so a record an
+    # earlier case created with `as_new` would otherwise be found as a live duplicate.
+    def party(n: int) -> dict[str, str]:
+        return {"legal_name": f"Stale Link Synthetic {n} GmbH", "country": "DE"}
+
+    def product(n: int) -> dict[str, str]:
+        return {"sku": f"SYN-STALE-{n}", "name": f"Synthetic stale link {n}", "unit": "kg"}
+
     cases = [
-        (ProposalKind.PARTY, PARTY, ("party", uuid.uuid4())),  # no such record
-        (ProposalKind.PARTY, PARTY, ("party", gone_id)),  # archived
-        (ProposalKind.PARTY, PARTY, ("party", elsewhere_id)),  # another workspace's
-        (ProposalKind.PRODUCT, PRODUCT, ("party", live_id)),  # another kind
-        (
-            ProposalKind.PRODUCT,
-            {**PRODUCT, "sku": "SYN-ACID-02"},
-            ("product", live_id),
-        ),  # a party id as a product
+        (ProposalKind.PARTY, party(1), ("party", uuid.uuid4())),  # no such record
+        (ProposalKind.PARTY, party(2), ("party", gone_id)),  # archived
+        (ProposalKind.PARTY, party(3), ("party", elsewhere_id)),  # another workspace's
+        (ProposalKind.PRODUCT, product(4), ("party", live_id)),  # another kind
+        (ProposalKind.PRODUCT, product(5), ("product", live_id)),  # a party id as a product
     ]
     for kind, values, duplicate in cases:
         pid = await add_proposal(ws, batch_id, kind, values, duplicate_of=duplicate)
@@ -470,8 +500,21 @@ async def test_duplicate_must_be_a_live_record_of_the_same_kind(
         row = await load(ws, pid)
         assert (row.status, row.version, row.created_record_id) == ("proposed", 1, None)
         # As a new record it can still be accepted.
-        assert (await accept(client, ws, batch_id, pid, as_new=True)).status_code == 200
+        created = await accept(client, ws, batch_id, pid, as_new=True)
+        assert created.status_code == 200, created.text
+        assert created.json()["status"] == "created"
     names = sorted(
         p["legal_name"] for p in (await client.get("/api/v1/parties", headers=h)).json()["items"]
     )
-    assert names == sorted(["Live Synthetic Ltd", *[PARTY["legal_name"]] * 3])
+    assert names == sorted(["Live Synthetic Ltd", *(party(n)["legal_name"] for n in (1, 2, 3))])
+
+    # A stale stored duplicate, but the checks find a live record now: linked to the live one.
+    found_now = await add_proposal(
+        ws, batch_id, ProposalKind.PARTY, party(1), duplicate_of=("party", gone_id)
+    )
+    r = await accept(client, ws, batch_id, found_now)
+    assert r.status_code == 200, r.text
+    linked_to = r.json()["created_record"]
+    assert r.json()["status"] == "linked"
+    assert linked_to["id"] != str(gone_id)
+    assert linked_to["label"] == party(1)["legal_name"]

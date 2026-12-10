@@ -42,6 +42,7 @@ PARTY = {
 PRODUCT = {"sku": "SYN-ACID-01", "name": "Synthetic acetic acid", "unit": "kg"}
 IBAN = "DE89 3704 0044 0532 0130 00"
 BANK = {
+    "label": "EUR collections",
     "bank_name": "Synthetic Bank AG",
     "account_holder": "Synthetic Exports Pvt Ltd",
     "iban": IBAN,
@@ -631,7 +632,7 @@ async def test_bank_values_masked_without_reveal(client: httpx.AsyncClient, ws: 
     # An edit by a masked reader comes back masked too, and its event names fields only.
     edited = await client.patch(
         f"{API}/{batch_id}/proposals/{pid}",
-        json={"values": {"label": "EUR collections"}},
+        json={"values": {"label": "EUR main"}},
         headers={**sales, "If-Match": 'W/"1"'},
     )
     assert edited.json()["values"]["iban"] == "•••• 3000"

@@ -609,11 +609,6 @@ class OnboardingReviewService:
 
     async def _create_bank_account(self, values: dict[str, str]) -> _Outcome:
         data: dict[str, Any] = dict(values)
-        # Documents rarely name the account; the bank and currency do until the person edits it.
-        if "label" not in data and "bank_name" in data:
-            data["label"] = " ".join(v for v in (data["bank_name"], data.get("currency")) if v)[
-                :200
-            ]
         # Never the default from an import, not even the first account of its currency (an
         # uploaded file must not choose the account printed on documents); a person sets it.
         data["is_default"] = False
