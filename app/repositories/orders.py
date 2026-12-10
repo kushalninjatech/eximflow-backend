@@ -265,6 +265,13 @@ class QuotationRepository(_HeaderRepository[Quotation]):
         stmt = select(Quotation).where(Quotation.supersedes_id == quotation_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def by_source_approval(self, approval_id: uuid.UUID) -> Quotation | None:
+        """The quotation created from an approved Purser draft (#632), in any entity."""
+        stmt = select(Quotation).where(Quotation.source_approval_id == approval_id)
+        return (
+            await self.db.execute(stmt.execution_options(entity_scope=False))
+        ).scalar_one_or_none()
+
     async def customer_prices(
         self,
         customer_id: uuid.UUID,

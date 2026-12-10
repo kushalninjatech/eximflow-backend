@@ -48,7 +48,11 @@ def test_default_registrations() -> None:
     assert default_guards()._guards[ActionType.FINALIZE_DOCUMENT] == [finalize_guard]
     actions = default_action_registry()
     assert actions.kinds() == frozenset(
-        {"approval.finalize_document", "approval.select_freight_quote"}
+        {
+            "approval.finalize_document",
+            "approval.select_freight_quote",
+            "approval.change_buyer_commitment",  # Purser's drafted quotation (#632)
+        }
     )
     assert actions.get("approval.finalize_document") is handle_finalize
     assert actions.get("approval.select_freight_quote") is handle_select_freight_quote

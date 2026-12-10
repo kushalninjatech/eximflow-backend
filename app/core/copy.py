@@ -10906,3 +10906,20 @@ REISSUE: Final[dict[str, str]] = {
 }
 EVENT_LINES["document.reissued"] = "Document {document_type_code} reissued from today's data"
 # --- end #681 reissue
+
+# --- #632 Purser quotation handler
+OUTBOX_ERRORS.update(
+    {
+        "quotation_entity_out_of_scope": (
+            "Not done: the person who approved this can no longer work in this company's records."
+        ),
+        "quotation_draft_invalid": (
+            "Not done: the drafted quotation can't be created as it stands. Create it in Sales → "
+            "Quotations."
+        ),
+    }
+)
+PURSER["quotation_from_approval"] = (
+    "Drafted with Purser and approved by {name}. Prices from: {refs}."
+)
+# --- end #632
