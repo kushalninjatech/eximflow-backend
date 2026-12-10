@@ -16,7 +16,9 @@ from __future__ import annotations
 import decimal
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
+from typing import Protocol
 
 _CONTEXT = decimal.Context(prec=40, rounding=decimal.ROUND_HALF_EVEN)
 FACTOR_PLACES = Decimal("0.000000000001")  # NUMERIC(24, 12)
@@ -142,3 +144,64 @@ def _disagreements(
             if typed[a].quantize(FACTOR_PLACES) != expected:
                 issues.append(ConversionIssue(a, "factor_disagrees", expected=expected, other=b))
     return issues
+
+
+# --- #47 custom units convert
+
+
+class CustomUnitRow(Protocol):
+    """A workspace's own unit (a `master_list_entries` row of kind `unit`)."""
+
+    code: str
+    unit_kind: str | None
+    base_code: str | None
+    factor_to_base: Decimal | None
+    archived_at: datetime | None
+
+
+def with_custom_units(
+    reference: Mapping[str, UnitFacts],
+    custom: Iterable[CustomUnitRow],
+    *,
+    live_only: bool = False,
+) -> dict[str, UnitFacts]:
+    """`reference` plus the tenant's custom units, each as the facts of its standard base.
+
+    A custom unit is `factor_to_base` of its base unit (BAG50 = 50 KGM), so its own factor to the
+    kind's base is the product of the two, exact. A base without a fixed factor gives a custom unit
+    without one. A standard code always wins; rows whose base is unknown are skipped; a live row
+    beats an archived one of the same code, and among archived ones the latest `archived_at` wins.
+    `live_only` drops archived rows (validation of new conversions).
+    """
+    out = dict(reference)
+    chosen: dict[str, CustomUnitRow] = {}
+    for row in custom:
+        if row.code in reference or row.base_code not in reference:
+            continue
+        if row.unit_kind is None or row.factor_to_base is None:
+            continue
+        if live_only and row.archived_at is not None:
+            continue
+        seen = chosen.get(row.code)
+        if seen is None or _prefer(row, seen):
+            chosen[row.code] = row
+    for code, row in chosen.items():
+        if row.base_code is None or row.factor_to_base is None:
+            continue  # unreachable: filtered above, kept for the type checker
+        base = reference[row.base_code]
+        factor = (
+            None
+            if base.factor_to_base is None
+            else _CONTEXT.multiply(row.factor_to_base, base.factor_to_base)
+        )
+        out[code] = UnitFacts(code=code, kind=base.kind, factor_to_base=factor)
+    return out
+
+
+def _prefer(new: CustomUnitRow, old: CustomUnitRow) -> bool:
+    """Whether `new` should replace `old` for the same code."""
+    if old.archived_at is None:
+        return False
+    if new.archived_at is None:
+        return True
+    return new.archived_at > old.archived_at
