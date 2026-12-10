@@ -5322,3 +5322,15 @@ def get_margin_service(
 
 
 # --- end #223
+
+
+# --- #692 onboarding template candidates
+from app.services.onboarding.templates import TemplateCandidateService  # noqa: E402
+
+
+def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateService:
+    """Template candidates of an onboarding import (IMX-05): read-only, rules over stored rows."""
+    return TemplateCandidateService(OnboardingRepositories.on(db))
+
+
+# --- end #692
