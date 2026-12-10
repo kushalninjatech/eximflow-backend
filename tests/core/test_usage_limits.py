@@ -16,9 +16,8 @@ from app.core.usage_limits import (
     resolve_allowance,
 )
 
-
-PAUSE = UsageLimit(D(300), LimitMode.PAUSE)
-ALERT = UsageLimit(D(50))
+PAUSE = UsageLimit(Decimal(300), LimitMode.PAUSE)
+ALERT = UsageLimit(Decimal(50))
 
 
 def test_nothing_set_is_unlimited_and_unlocked() -> None:
@@ -28,23 +27,23 @@ def test_nothing_set_is_unlimited_and_unlocked() -> None:
 
 
 def test_override_beats_plan_beats_default() -> None:
-    d = resolve_allowance(D(10), AllowanceBehaviour.CONTINUE, PAUSE, ALERT)
+    d = resolve_allowance(Decimal(10), AllowanceBehaviour.CONTINUE, PAUSE, ALERT)
     assert (d.included, d.behaviour, d.locked, d.source) == (
-        D(300),
+        Decimal(300),
         AllowanceBehaviour.PAUSE,
         True,
         "workspace",
     )
-    p = resolve_allowance(D(10), AllowanceBehaviour.CONTINUE, None, ALERT)
+    p = resolve_allowance(Decimal(10), AllowanceBehaviour.CONTINUE, None, ALERT)
     assert (p.included, p.behaviour, p.locked, p.source) == (
-        D(10),
+        Decimal(10),
         AllowanceBehaviour.CONTINUE,
         False,
         "plan",
     )
     g = resolve_allowance(None, None, None, ALERT)
     assert (g.included, g.behaviour, g.locked, g.source) == (
-        D(50),
+        Decimal(50),
         AllowanceBehaviour.CONTINUE,
         True,
         "platform",
@@ -58,20 +57,20 @@ def test_override_with_no_limit_means_unlimited_for_this_workspace() -> None:
 
 
 def test_limit_errors() -> None:
-    assert limit_error("voice_minutes", D("60.1")) is None
-    assert limit_error("voice_minutes", D("10.05")) == "bad_step"
-    assert limit_error("seats", D("2.5")) == "bad_step"
-    assert limit_error("ai_drafts", D(-1)) == "out_of_range"
-    assert limit_error("ai_drafts", D(2_000_000)) == "out_of_range"
-    assert limit_error("nope", D(1)) == "unknown_limit"
+    assert limit_error("voice_minutes", Decimal("60.1")) is None
+    assert limit_error("voice_minutes", Decimal("10.05")) == "bad_step"
+    assert limit_error("seats", Decimal("2.5")) == "bad_step"
+    assert limit_error("ai_drafts", Decimal(-1)) == "out_of_range"
+    assert limit_error("ai_drafts", Decimal(2_000_000)) == "out_of_range"
+    assert limit_error("nope", Decimal(1)) == "unknown_limit"
 
 
 def test_stored_default_round_trips_and_ignores_junk() -> None:
     stored = defaults_to_setting(
-        {"seats": UsageLimit(D(10), LimitMode.PAUSE), "ai_drafts": UsageLimit(None)}
+        {"seats": UsageLimit(Decimal(10), LimitMode.PAUSE), "ai_drafts": UsageLimit(None)}
     )
     assert stored == {"limits": {"seats": {"limit": "10", "mode": "pause"}}}
-    assert defaults_from_setting(stored) == {"seats": UsageLimit(D(10), LimitMode.PAUSE)}
+    assert defaults_from_setting(stored) == {"seats": UsageLimit(Decimal(10), LimitMode.PAUSE)}
     junk = {
         "limits": {
             "seats": {"limit": "x"},
@@ -79,6 +78,8 @@ def test_stored_default_round_trips_and_ignores_junk() -> None:
             "ai_drafts": {"limit": "1", "mode": "?"},
         }
     }
-    assert defaults_from_setting(junk) == {"ai_drafts": UsageLimit(D(1), LimitMode.ALERT_ONLY)}
+    assert defaults_from_setting(junk) == {
+        "ai_drafts": UsageLimit(Decimal(1), LimitMode.ALERT_ONLY)
+    }
     assert defaults_from_setting(None) == {}
     assert len(LIMIT_KEYS) == 10
