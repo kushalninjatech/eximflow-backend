@@ -10120,6 +10120,22 @@ SUBJECT_LABELS.update({"report_schedule": "Report schedule"})
 # --- end #264
 
 
+# --- #652 owner dashboard pipeline
+PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
+    "quoted": "Quoted",
+    "ordered": "Ordered",
+    "in_production": "In production",
+    "ready_to_ship": "Ready to ship",
+    "on_the_water": "On the water",
+}
+# --- end #652
+
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
+
+
 # --- #682 onboarding import API: errors, audit lines and activity lines (IMX-05)
 ONBOARDING_IMPORT.update(
     {

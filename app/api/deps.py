@@ -2961,7 +2961,12 @@ def get_owner_dashboard_service(
 ) -> OwnerDashboardService:
     repos, lookups, _ = _payment_parts(db, ctx)
     return OwnerDashboardService(
-        ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
+        ctx,
+        DashboardRepository(db),
+        repos,
+        lookups,
+        amounts_visible=_amounts_visible(current),
+        alerts=AlertFeedService(ctx, db, current),
     )
 
 
@@ -5054,6 +5059,22 @@ def get_report_schedule_service(
 
 
 # --- end #264
+
+
+# --- #107 AI highlights on a report
+from app.ai.reports.summary import ReportSummariser  # noqa: E402
+from app.services.report_summary_service import ReportSummaryService  # noqa: E402
+
+
+def get_report_summary_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportSummaryService:
+    return ReportSummaryService(ctx, reports, ReportSummariser(router))
+
+
+# --- end #107
 
 
 # --- #682 onboarding import API

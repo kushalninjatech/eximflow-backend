@@ -29,6 +29,7 @@ from app.ai.schemas.intake import (
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
 from app.ai.schemas.report_query import ReportQuery
+from app.ai.schemas.report_summary import ReportSummaryOutput  # --- #107
 from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
 from app.ai.schemas.transcript import Transcript
 
@@ -54,6 +55,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "form_draft.v1": FormDraft,
     "hs_suggestions.v1": HsSuggestions,
     "report_query.v1": ReportQuery,
+    "report_summary.v1": ReportSummaryOutput,  # --- #107
 }
 
 
