@@ -27,6 +27,7 @@ from app.core import copy
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
+from app.schemas.product import ProductCreate
 
 
 class DraftKind(StrEnum):
@@ -36,6 +37,7 @@ class DraftKind(StrEnum):
     MESSAGE = "message"
     SALES_ORDER = "sales_order"
     PURCHASE_ORDER = "purchase_order"
+    PRODUCT = "product"
 
 
 class Parser(StrEnum):
@@ -65,6 +67,8 @@ class Resolver(StrEnum):
     ORDER_PARTIES = "order_parties"  # customer_id / supplier_id / sales_order_id, quotation terms
     QUOTED_PRICE = "quoted_price"  # sales order lines.N.unit_price: quotation line, else list
     COST_PRICE = "cost_price"  # purchase order lines.N.unit_price: the sales order's unit_cost
+    # --- #97 product
+    HS_CODES = "hs_codes"  # hs_code / hs_country from `hs_suggest`, each code checked by the pack
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,8 +345,56 @@ PURCHASE_ORDER = KindSpec(
     resolvers=(Resolver.ORDER_PARTIES, Resolver.CATALOGUE, Resolver.COST_PRICE),
 )
 
+# --- #97 product
+PRODUCT = KindSpec(
+    kind=DraftKind.PRODUCT,
+    label="kind_product",
+    create_schema=ProductCreate,
+    read_fields=(
+        ReadField("name", "name", hint="the product's trade name"),
+        ReadField("sku", "sku", Parser.UPPER, hint="the product code or article number"),
+        ReadField("description", "description", hint="a short description of the product"),
+        ReadField("unit", "unit", Parser.UPPER, hint="the unit the product is sold in"),
+        ReadField(
+            "origin_country", "origin_country", Parser.COUNTRY, hint="ISO 3166 two-letter code"
+        ),
+        ReadField("default_packing", "default_packing", hint="the usual packing"),
+        ReadField("technical_name", "technical_name", hint="the chemical or technical name"),
+        ReadField("cas_number", "cas_number", hint="the CAS registry number, as printed"),
+        ReadField("grade", "grade", hint="the grade or quality, e.g. food grade"),
+        ReadField(
+            "customs_description", "customs_description", hint="the wording for customs documents"
+        ),
+        ReadField(
+            "net_weight_per_unit",
+            "net_weight_per_unit",
+            Parser.DECIMAL,
+            hint="net weight, a number",
+        ),
+        ReadField("weight_unit", "weight_unit", Parser.UPPER, hint="the unit of the net weight"),
+    ),
+    # `hs_code` and `hs_country` are not read paths: `hs_suggest` and the country pack fill them.
+    form_fields=(
+        ("name", "name"),
+        ("sku", "sku"),
+        ("description", "description"),
+        ("unit", "unit"),
+        ("origin_country", "origin_country"),
+        ("default_packing", "default_packing"),
+        ("technical_name", "technical_name"),
+        ("cas_number", "cas_number"),
+        ("grade", "grade"),
+        ("customs_description", "customs_description"),
+        ("net_weight_per_unit", "net_weight_per_unit"),
+        ("weight_unit", "weight_unit"),
+        ("hs_code", "hs_code"),
+        ("hs_country", "hs_country"),
+    ),
+    resolvers=(Resolver.HS_CODES,),
+)
+
 KINDS: dict[DraftKind, KindSpec] = {
-    s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE, SALES_ORDER, PURCHASE_ORDER)
+    s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE, SALES_ORDER, PURCHASE_ORDER, PRODUCT)
 }
 
 
