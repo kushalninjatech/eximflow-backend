@@ -49,8 +49,6 @@ from app.services.onboarding.handlers import (
     PageText,
 )
 from app.services.onboarding.readers.documents import build_document_handler
-from app.services.onboarding.readers.spreadsheet import build_spreadsheet_handler
-from app.services.onboarding.readers.tally import build_tally_handler
 from app.services.onboarding.validation import Validation, validate_proposals
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -172,8 +170,8 @@ def _deps() -> HandlerDeps:
 
 async def test_stubs() -> None:
     expected = HandlerResult(status=FileStatus.NEEDS_MANUAL, reason=FileReason.NOT_SUPPORTED_YET)
-    for build in (build_spreadsheet_handler, build_tally_handler, build_document_handler):
-        assert await build(_deps())(_job()) == expected
+    # The spreadsheet and Tally handlers are real since #684; their tests live beside them.
+    assert await build_document_handler(_deps())(_job()) == expected
     pages = [PageText(number=1, text="Synthetic Exports\nIBAN DE00 0000", has_text_layer=True)]
     assert propose_company_facts(pages, home_country="IN", company_names=["Synthetic"]) == []
     proposals = [

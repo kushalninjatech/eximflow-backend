@@ -1942,6 +1942,7 @@ items:
       - {path: "docs/adr/0117-*.md", text: "TODO(verify) (ADR 0118)."}
       - {path: "docs/adr/0118-*.md", text: "## Not verifiable from the documentation — TO"}
       - {path: "docs/plans/C7-tally.md", text: "invoice nets to exactly zero in Tally. Foreig"}
+      - {path: "app/services/onboarding/readers/tally.py", text: "TODO(verify): the tag list follows TallyPrime"}
       - {path: "docs/plans/C7-tally.md", text: "encoding, voucher numbering with automatic nu"}
   # ------------------------------------------------------------------------- engineering
   - id: ENG-REC20-ANALYSIS-UNITS
