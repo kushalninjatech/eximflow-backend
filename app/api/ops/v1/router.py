@@ -24,3 +24,10 @@ from app.api.ops.v1 import insights  # noqa: E402
 
 ops_router.include_router(insights.router)
 # --- end #708
+
+
+# --- #715 ops workspaces
+from app.api.ops.v1 import workspaces  # noqa: E402
+
+ops_router.include_router(workspaces.router)
+# --- end #715
