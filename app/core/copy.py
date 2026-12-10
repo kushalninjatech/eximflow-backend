@@ -5448,6 +5448,12 @@ TALLY: Final[dict[str, str]] = {
     "retried": "Tally sync of {what} queued again",
     "confirmed_in_tally": "{what} marked as already in Tally",
     "masters_refresh": "Reading ledger and voucher type names from Tally",
+    # --- #29 sync now
+    "not_mapped": (
+        "Save the Tally mapping and turn sync on before syncing. Integrations → Tally → Mapping."
+    ),
+    "sync_requested": "Tally sync requested: {count} records not yet in Tally",
+    # --- end #29
     "bridge_not_registered": "The bridge must register before it asks for work.",
     "job_not_found": "Job not found.",
     "job_already_reported": "This job's result was already recorded, and differently.",
