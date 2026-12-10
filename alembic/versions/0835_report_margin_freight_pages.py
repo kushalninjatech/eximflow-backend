@@ -1,7 +1,7 @@
 """the margin and freight reports: report keys on exports, saved views and view preferences
 
 Revision ID: 0835
-Revises: 0718
+Revises: 0836
 Create Date: 2026-12-11
 
 Written by hand (ticket #313, ADR 0394 Margin and Freight sections). The ticket expected no
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0835"
-down_revision: str | None = "0718"
+down_revision: str | None = "0836"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
