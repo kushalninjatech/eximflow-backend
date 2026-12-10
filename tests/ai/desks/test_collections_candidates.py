@@ -5,7 +5,7 @@ complaint pause, and plans within the selector's limits for any snapshot (hypoth
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +16,7 @@ from app.ai.desks.base import CaseRef
 from app.ai.desks.candidates import (
     AskPerson,
     CandidateType,
+    OpenItem,
     ProposeApproval,
     SubmitCommand,
     Wait,
@@ -25,6 +26,7 @@ from app.ai.desks.collections.snapshot import (
     MAX_ADVANCES,
     MAX_ADVICES,
     MAX_COMPLAINTS,
+    MAX_FX_RECEIPTS,
     MAX_INCENTIVES,
 )
 from app.core.approval_constants import (
@@ -47,6 +49,7 @@ from tests.ai.desks.test_collections_items import (
     DESK,
     INVOICE,
     NOW,
+    PAYMENT,
     bank,
     buyer,
     in_pack,
@@ -127,6 +130,14 @@ def snapshots(draw: st.DrawFn) -> dict[str, Any]:
         receipt__cross_currency=draw(st.booleans()),
         charges__band=draw(st.sampled_from([Decimal(0), Decimal("100.00")])),
     )
+    n = draw(st.integers(0, MAX_FX_RECEIPTS)) if facts["receipt__cross_currency"] else 0
+    facts["receipt__fx__count"] = n
+    for i in range(n):
+        # Some converted receipts are also the buyer's unmatched payments (same id).
+        facts[f"receipt__fx__{i}__id"] = str(uuid.UUID(int=100 + i))
+        facts[f"receipt__fx__{i}__amount"] = draw(AMOUNTS)
+        facts[f"receipt__fx__{i}__currency"] = "USD"
+        facts[f"receipt__fx__{i}__value_date"] = date(2026, 12, 1)
     n = draw(st.integers(0, MAX_ADVICES))
     facts["advice__count"] = n
     for i in range(n):
@@ -300,3 +311,75 @@ def test_questions_are_tasks_on_the_invoice() -> None:
     assert parsed.task.title == c.title
     assert parsed.task.due_at == c.due_at
     assert parsed.task.assignee_type == "human"
+
+
+def test_reminder_id_is_stable_within_a_rung() -> None:
+    """The body shows today's days late and balance, but the id (the runtime's dedupe key) is
+    the item's rung, the action and the recipient: one approval per rung, not one per turn."""
+    due = date(2026, 11, 30)
+    facts = {**buyer(), "invoice__due_date": due}
+    ids = []
+    for days, left in ((1, "18400.0000"), (2, "18400.0000"), (8, "9200.0000")):
+        now = datetime.combine(due + timedelta(days=days), time(9), UTC)
+        snapshot = snap(**facts, invoice__outstanding=Decimal(left))
+        items = DESK.open_items(snapshot, now=now)
+        [c] = DESK.candidates(snapshot, items, now=now)
+        assert isinstance(c, ProposeApproval)
+        assert c.item_key == "invoice_overdue:1_30"
+        assert f"{days} days past due" in str(c.proposal.payload["body"])
+        ids.append(c.id)
+    assert len(set(ids)) == 1
+    # Day 31 is the next rung: a new reminder.
+    now = datetime.combine(due + timedelta(days=31), time(9), UTC)
+    snapshot = snap(**facts)
+    [nxt] = DESK.candidates(snapshot, DESK.open_items(snapshot, now=now), now=now)
+    assert nxt.item_key == "invoice_overdue:31_60"
+    assert nxt.id not in ids
+
+
+def test_converted_receipt_is_an_unmatched_payment_not_a_reminder() -> None:
+    """A USD receipt converted onto a EUR invoice leaves 40.00: a person checks the match."""
+    facts = {
+        **buyer(),
+        **short_paid(),
+        "invoice__currency": "EUR",
+        "invoice__due_date": date(2026, 11, 1),
+        "invoice__outstanding": Decimal("40.0000"),
+        "receipt__cross_currency": True,
+        "receipt__fx__count": 1,
+        "receipt__fx__0__id": PAYMENT,
+        "receipt__fx__0__amount": Decimal("19900.0000"),
+        "receipt__fx__0__currency": "USD",
+        "receipt__fx__0__value_date": date(2026, 12, 8),
+    }
+    snapshot = snap(**facts)
+    items = DESK.open_items(snapshot, now=NOW)
+    assert [i.key for i in items] == [f"payment_advice_unmatched:{PAYMENT}"]
+    assert "USD 19,900.00" in items[0].title
+    [c] = DESK.candidates(snapshot, items, now=NOW)
+    assert isinstance(c, AskPerson)
+    assert "USD 19,900.00" in c.title
+    # The same payment also unmatched in part (listed as an advice): one item, not two.
+    both = {
+        **facts,
+        "advice__count": 1,
+        "advice__0__id": PAYMENT,
+        "advice__0__amount": Decimal("100.0000"),
+        "advice__0__currency": "USD",
+        "advice__0__value_date": date(2026, 12, 8),
+    }
+    assert [i.key for i in plan_items(both)] == [f"payment_advice_unmatched:{PAYMENT}"]
+
+
+def test_deadlines_are_midnight_in_the_workspace_zone() -> None:
+    nz = snap(invoice__due_date=date(2026, 12, 14), tenant__timezone="Pacific/Auckland")
+    [item] = DESK.open_items(nz, now=NOW)
+    # Midnight 14 Dec in Auckland (NZDT, UTC+13) is 11:00 UTC on 13 Dec.
+    assert item.deadline == datetime(2026, 12, 13, 11, 0, tzinfo=UTC)
+
+
+def plan_items(facts: dict[str, Any]) -> list[OpenItem]:
+    snapshot = snap(**facts)
+    items = DESK.open_items(snapshot, now=NOW)
+    check_plan(items, DESK.candidates(snapshot, items, now=NOW))
+    return items

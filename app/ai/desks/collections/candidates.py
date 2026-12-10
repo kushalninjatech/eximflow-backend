@@ -7,8 +7,8 @@ about an amount); wording is our own templates (`copy.DESK_COLLECTIONS`). The de
 `send_payment_reminder` and `send_message` (never `move_money` or `change_bank_details`);
 `ApprovalService.propose` and the autonomy gates decide who approves. Questions for a person are
 tasks on the invoice (`tasks.add`). With no contact on file a message becomes a task. While a
-complaint is open the reminder ladder waits. Ids come from the helpers, so the same action has
-the same id turn after turn.
+complaint is open the reminder ladder waits. Ids are stable across turns: a proposal's id is its
+item (rung), action and recipient (`proposal`), never the drafted body.
 """
 
 from __future__ import annotations
@@ -24,8 +24,9 @@ from app.ai.desks.candidates import (
     CandidateType,
     OpenItem,
     ProposalDraft,
+    ProposeApproval,
     ask_person,
-    propose,
+    candidate_id,
     wait,
 )
 from app.ai.desks.collections.items import (
@@ -43,6 +44,7 @@ from app.ai.desks.snapshot import Snapshot
 from app.core import copy
 from app.core.approval_constants import ActionType
 from app.core.constants import Channel
+from app.core.desk_constants import CandidateKind
 from app.schemas.approval import MoneyIn, Reasoning
 
 C = copy.DESK_COLLECTIONS
@@ -96,6 +98,25 @@ def _draft(
         payload=payload,
         reasoning=reasoning,
         money=MoneyIn(amount=value, currency=ccy),
+    )
+
+
+def proposal(item: OpenItem, *, draft: ProposalDraft, label: str, priority: int) -> ProposeApproval:
+    """A proposal whose id (and so the runtime's dedupe key) depends only on the item (whose key
+    names the rung, e.g. `invoice_overdue:31_60`), the action and the recipient: the drafted body
+    shows today's figures (days late, balance) without making a new approval every turn."""
+    params = {
+        "action": draft.action_type.value,
+        "party": str(draft.recipient_party_id),
+        "contacts": [str(c) for c in draft.recipient_contact_ids],
+    }
+    return ProposeApproval(
+        id=candidate_id(item.key, CandidateKind.PROPOSE_APPROVAL, params),
+        item_key=item.key,
+        label=label,
+        priority=priority,
+        trigger_provenance=item.provenance,
+        proposal=draft,
     )
 
 
@@ -190,7 +211,7 @@ def _reminder(snapshot: Snapshot, item: OpenItem, template: str, now: datetime) 
         value=left,
         ccy=ccy,
     )
-    return propose(item, draft=draft, label=label, priority=20)
+    return proposal(item, draft=draft, label=label, priority=20)
 
 
 def _short_payment(snapshot: Snapshot, item: OpenItem) -> list[CandidateType]:
@@ -233,14 +254,22 @@ def _short_payment(snapshot: Snapshot, item: OpenItem) -> list[CandidateType]:
         value=short,
         ccy=ccy,
     )
-    out.append(propose(item, draft=draft, label=label, priority=30))
+    out.append(proposal(item, draft=draft, label=label, priority=30))
     return out
 
 
 def _advice(snapshot: Snapshot, item: OpenItem, payment_id: str) -> CandidateType:
-    n = _index(snapshot, "advice", payment_id)
-    value = _d(snapshot.value(f"advice.{n}.amount")) or Decimal(0)
-    pccy = _s(snapshot.value(f"advice.{n}.currency")) or currency(snapshot)
+    prefix = next(
+        (
+            f"{group}.{n}"
+            for group in ("advice", "receipt.fx")
+            for n in range(count(snapshot.value(f"{group}.count")))
+            if snapshot.value(f"{group}.{n}.id") == payment_id
+        ),
+        "advice.0",
+    )
+    value = _d(snapshot.value(f"{prefix}.amount")) or Decimal(0)
+    pccy = _s(snapshot.value(f"{prefix}.currency")) or currency(snapshot)
     return _ask(
         item,
         title=C["task_match"].format(amount=money(value, pccy), invoice=invoice_ref(snapshot)),
@@ -304,7 +333,7 @@ def _maturity(snapshot: Snapshot, item: OpenItem, now: datetime) -> CandidateTyp
         value=value,
         ccy=ccy,
     )
-    return propose(item, draft=draft, label=label, priority=20)
+    return proposal(item, draft=draft, label=label, priority=20)
 
 
 def _index(snapshot: Snapshot, prefix: str, record_id: str) -> int:

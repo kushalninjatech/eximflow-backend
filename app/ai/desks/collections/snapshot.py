@@ -25,7 +25,7 @@ from app.ai.desks.base import CaseRef, DeskScope
 from app.ai.desks.snapshot import CODE, Fact, RecordVersion, Snapshot, fact
 from app.core.bank_constants import BankSubmissionStatus
 from app.core.claim_constants import ClaimDirection
-from app.core.constants import CASE_ACTIVE_STATUSES, Channel, TradeDirection
+from app.core.constants import CASE_ACTIVE_STATUSES, TradeDirection
 from app.core.desk_constants import DeskKey, Provenance
 from app.core.money_constants import AdvanceStatus
 from app.core.payment_constants import (
@@ -36,7 +36,7 @@ from app.core.payment_constants import (
 from app.core.subjects import SubjectType
 from app.models.claim import Claim
 from app.models.money import OrderAdvance
-from app.models.payments import IncentiveClaim, Invoice
+from app.models.payments import IncentiveClaim, Invoice, PaymentReceived
 from app.packs.registry import get_pack
 from app.repositories.bank_submission import BankSubmissionRepository, SubmissionFilters
 from app.repositories.case import CaseRepository
@@ -47,6 +47,7 @@ from app.repositories.party import ContactRepository
 from app.repositories.payments import (
     AllocationRepository,
     IncentiveRepository,
+    InvoiceFilters,
     InvoiceRepository,
     PaymentRepository,
     PaymentSettingsRepository,
@@ -55,17 +56,20 @@ from app.repositories.payments import (
 from app.repositories.shipment import ShipmentRepository
 from app.schemas.claim import ClaimFilter
 from app.services.payments.matching import DEFAULT_CHARGES_CAPS, MatchSettings, charges_band
+from app.services.payments_support import message_contact
 
 # Caps per record list (oldest first): 5 unmatched payments, 5 advances, 5 blocked incentive
-# claims, 3 complaints. With the invoice's own items a turn has at most 21 items and 22
-# candidates (ADR 0456 "Collections desk (#82)").
+# claims, 3 complaints, 3 converted receipts. With the invoice's own items a turn has at most
+# 23 items and 23 candidates (ADR 0456 "Collections desk (#82)").
 MAX_ADVICES = 5
 MAX_ADVANCES = 5
 MAX_INCENTIVES = 5
 MAX_COMPLAINTS = 3
+MAX_FX_RECEIPTS = 3
 # Rows read per source before capping (the newest page; older rows are older than the cap).
 PAGE = 100
 OPEN_PAYMENTS = (PaymentStatus.UNALLOCATED.value, PaymentStatus.PARTIALLY_ALLOCATED.value)
+OPEN_STATUSES = (InvoiceStatus.OPEN.value, InvoiceStatus.PARTIALLY_PAID.value)
 HELD_ADVANCES = (AdvanceStatus.HELD.value, AdvanceStatus.PARTIALLY_APPLIED.value)
 
 P = Provenance
@@ -83,22 +87,14 @@ async def _party(
     scope: DeskScope, facts: dict[str, Fact], role: str, party_id: uuid.UUID | None, name: str
 ) -> None:
     """`party.<role>.id/name/contact/channel`: the party and the contact a message goes to
-    (primary first; WhatsApp only for a contact who prefers it or has no email), from master
+    (`payments_support.message_contact`, as the collection reminders pick it), from master
     data."""
     if party_id is None:
         return
     source = f"party:{party_id}"
-    contact: str | None = None
-    channel: str | None = None
-    for c in await scope.repo(ContactRepository).for_party(party_id):
-        if c.preferred_channel == Channel.WHATSAPP.value and c.whatsapp:
-            contact, channel = str(c.id), Channel.WHATSAPP.value
-        elif c.email:
-            contact, channel = str(c.id), Channel.EMAIL.value
-        elif c.whatsapp:
-            contact, channel = str(c.id), Channel.WHATSAPP.value
-        if contact is not None:
-            break
+    target = message_contact(await scope.repo(ContactRepository).for_party(party_id))
+    contact = str(target[0].id) if target else None
+    channel = target[1].value if target else None
     facts[f"party.{role}.id"] = fact(str(party_id), P.MASTER_DATA, source)
     facts[f"party.{role}.name"] = fact(name[:300] or None, P.MASTER_DATA, source)
     facts[f"party.{role}.contact"] = fact(contact, P.MASTER_DATA, source)
@@ -142,8 +138,10 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
     facts["tenant.timezone"] = fact(tenant.timezone if tenant else "UTC", P.PERSON, tsrc)
 
     await _receipts(scope, invoice, facts)
-    await _advices(scope, invoice, facts)
-    await _advances(scope, invoice, facts)
+    first = await _oldest_open(scope, invoice)
+    facts["buyer.oldest_open"] = fact(first, P.DETERMINISTIC, src)
+    await _advices(scope, invoice, facts, read=first)
+    await _advances(scope, invoice, facts, read=first)
     await _realisation(scope, invoice, tenant.country if tenant else None, facts)
     shipment = (
         await scope.repo(ShipmentRepository).get(invoice.shipment_id)
@@ -180,9 +178,22 @@ async def _receipts(scope: DeskScope, invoice: Invoice, facts: dict[str, Fact]) 
     facts["receipt.received"] = fact(received, P.DETERMINISTIC, src)
     facts["receipt.charges"] = fact(charges, P.DETERMINISTIC, src)
     # A receipt in another currency was converted: no short-payment guess across currencies.
-    facts["receipt.cross_currency"] = fact(
-        any(a.fx_rate is not None for a in rows), P.DETERMINISTIC, src
-    )
+    converted = [a for a in rows if a.fx_rate is not None]
+    facts["receipt.cross_currency"] = fact(bool(converted), P.DETERMINISTIC, src)
+    # The converted receipts themselves (a person checks such a match; oldest first).
+    payments = [
+        p
+        for p in [await scope.repo(PaymentRepository).get_one(a.payment_id) for a in converted]
+        if p is not None
+    ]
+    unique = list({p.id: p for p in payments}.values())[:MAX_FX_RECEIPTS]
+    facts["receipt.fx.count"] = fact(len(unique), P.DETERMINISTIC, src)
+    for n, p in enumerate(unique):
+        psrc = f"payment:{p.id}"
+        facts[f"receipt.fx.{n}.id"] = fact(str(p.id), P.PERSON, psrc)
+        facts[f"receipt.fx.{n}.amount"] = fact(p.amount, P.PERSON, psrc)
+        facts[f"receipt.fx.{n}.currency"] = fact(p.currency, P.PERSON, psrc)
+        facts[f"receipt.fx.{n}.value_date"] = fact(p.value_date, P.PERSON, psrc)
     row = await scope.repo(PaymentSettingsRepository).current()
     settings = (
         MatchSettings(
@@ -200,11 +211,38 @@ async def _receipts(scope: DeskScope, invoice: Invoice, facts: dict[str, Fact]) 
     facts["charges.band"] = fact(band, P.DETERMINISTIC, src)
 
 
-async def _advices(scope: DeskScope, invoice: Invoice, facts: dict[str, Fact]) -> None:
-    """Payments from the buyer not (fully) matched to invoices yet, oldest first."""
-    rows, _ = await scope.repo(PaymentRepository).search(
-        statuses=OPEN_PAYMENTS, payer_party_id=invoice.customer_id, cursor=None, limit=PAGE
-    )
+async def _oldest_open(scope: DeskScope, invoice: Invoice) -> bool:
+    """Is this the buyer's oldest open invoice (issue date, then creation)? Payments and
+    advances from the buyer belong to no invoice yet, so they show on that one only: one task per
+    payment, not one per open invoice."""
+    if invoice.status not in OPEN_STATUSES:
+        return False
+    repo = scope.repo(InvoiceRepository)
+    rows: list[Invoice] = []
+    cursor: str | None = None
+    while True:
+        page, cursor = await repo.search(
+            InvoiceFilters(customer_id=invoice.customer_id, statuses=OPEN_STATUSES),
+            cursor=cursor,
+            limit=PAGE,
+        )
+        rows += page
+        if cursor is None or not page:
+            break
+    oldest = min(rows, key=lambda i: (i.issue_date, i.created_at, i.id), default=None)
+    return oldest is None or oldest.id == invoice.id
+
+
+async def _advices(
+    scope: DeskScope, invoice: Invoice, facts: dict[str, Fact], *, read: bool
+) -> None:
+    """Payments from the buyer not (fully) matched to invoices yet, oldest first (on the buyer's
+    oldest open invoice only)."""
+    rows: list[PaymentReceived] = []
+    if read:
+        rows, _ = await scope.repo(PaymentRepository).search(
+            statuses=OPEN_PAYMENTS, payer_party_id=invoice.customer_id, cursor=None, limit=PAGE
+        )
     rows = sorted(rows, key=lambda p: (p.created_at, p.id))[:MAX_ADVICES]
     facts["advice.count"] = fact(len(rows), P.DETERMINISTIC, f"invoice:{invoice.id}")
     for n, p in enumerate(rows):
@@ -215,11 +253,14 @@ async def _advices(scope: DeskScope, invoice: Invoice, facts: dict[str, Fact]) -
         facts[f"advice.{n}.value_date"] = fact(p.value_date, P.PERSON, src)
 
 
-async def _advances(scope: DeskScope, invoice: Invoice, facts: dict[str, Fact]) -> None:
-    """Advances from the buyer held and not (fully) applied, oldest first. Only a commercial
-    invoice takes an advance (a proforma is what an advance answers)."""
+async def _advances(
+    scope: DeskScope, invoice: Invoice, facts: dict[str, Fact], *, read: bool
+) -> None:
+    """Advances from the buyer held and not (fully) applied, oldest first (on the buyer's oldest
+    open invoice only). Only a commercial invoice takes an advance (a proforma is what an advance
+    answers)."""
     rows: list[OrderAdvance] = []
-    if invoice.kind == "commercial":
+    if read and invoice.kind == "commercial":
         rows, _ = await scope.repo(AdvanceRepository).search(
             sales_order_id=None,
             customer_id=invoice.customer_id,

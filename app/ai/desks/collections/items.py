@@ -67,9 +67,18 @@ def count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def day_start(day: date) -> datetime:
-    """A date deadline as a time: the start of that day, UTC (the earlier reading is the safer)."""
-    return datetime.combine(day, time(0, 0), UTC)
+def zone(snapshot: Snapshot) -> ZoneInfo:
+    """The workspace's time zone (UTC when unknown)."""
+    try:
+        return ZoneInfo(_s(snapshot.value("tenant.timezone")) or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def day_start(day: date, tz: ZoneInfo) -> datetime:
+    """A date deadline as a time: midnight starting that day in the workspace's zone (the same
+    calendar as its "today"), in UTC."""
+    return datetime.combine(day, time(0, 0), tz).astimezone(UTC)
 
 
 def amount(value: Decimal, currency: str) -> str:
@@ -83,11 +92,7 @@ def money(value: Decimal, currency: str) -> str:
 
 def today(snapshot: Snapshot, now: datetime) -> date:
     """The workspace's local date (the ageing report's `today`)."""
-    try:
-        zone = ZoneInfo(_s(snapshot.value("tenant.timezone")) or "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
-        zone = ZoneInfo("UTC")
-    return now.astimezone(zone).date()
+    return now.astimezone(zone(snapshot)).date()
 
 
 def invoice_ref(snapshot: Snapshot) -> str:
@@ -114,6 +119,20 @@ def is_short_payment(snapshot: Snapshot) -> bool:
         is_open(snapshot)
         and count(snapshot.value("receipt.count")) > 0
         and snapshot.value("receipt.cross_currency") is not True
+        and band is not None
+        and Decimal(0) < left <= band
+    )
+
+
+def is_converted_short(snapshot: Snapshot) -> bool:
+    """A receipt converted from another currency left a balance within the band: no guess at
+    bank charges across currencies; a person checks the match (`payment_advice_unmatched`)."""
+    band = _d(snapshot.value("charges.band"))
+    left = outstanding(snapshot)
+    return (
+        is_open(snapshot)
+        and snapshot.value("receipt.cross_currency") is True
+        and count(snapshot.value("receipt.fx.count")) > 0
         and band is not None
         and Decimal(0) < left <= band
     )
@@ -170,6 +189,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
     ccy = currency(snapshot)
     ref = invoice_ref(snapshot)
     local = today(snapshot, now)
+    tz = zone(snapshot)
 
     def item(
         code: str,
@@ -193,6 +213,32 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                     **kw,
                 }
             )
+        )
+
+    seen: set[str] = set()
+
+    def unmatched(prefix: str, left_over: list[str] | None = None) -> None:
+        """`payment_advice_unmatched:<payment id>` for a payment recorded as `<prefix>.*`."""
+        pid = _s(snapshot.value(f"{prefix}.id"))
+        value = _d(snapshot.value(f"{prefix}.amount"))
+        pccy = _s(snapshot.value(f"{prefix}.currency"))
+        if pid is None or value is None or pccy is None or value <= 0 or pid in seen:
+            return
+        seen.add(pid)
+        on = as_day(snapshot.value(f"{prefix}.value_date"))
+        item(
+            "payment_advice_unmatched",
+            pid,
+            names["payment_advice_unmatched"].format(
+                amount=money(value, pccy), date=on.isoformat() if on else "-"
+            ),
+            [
+                f"{prefix}.amount",
+                f"{prefix}.currency",
+                f"{prefix}.value_date",
+                *(left_over or []),
+            ],
+            waiting_on="person",
         )
 
     # Open complaints pause the reminder ladder.
@@ -225,9 +271,14 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                 short=amount(left, ccy),
             ),
             [*balance, "invoice.total", "receipt.received", "charges.band"],
-            deadline=day_start(due) + SHORT_PAYMENT_GRACE if due else None,
+            deadline=day_start(due + SHORT_PAYMENT_GRACE, tz) if due else None,
             waiting_on="person",
         )
+    elif is_converted_short(snapshot):
+        for n in range(count(snapshot.value("receipt.fx.count"))):
+            unmatched(
+                f"receipt.fx.{n}", left_over=[*balance, "receipt.cross_currency", "charges.band"]
+            )
     elif is_open(snapshot) and due is not None:
         bucket = bucket_for(due, local)
         if bucket is AgeingBucket.CURRENT:
@@ -239,7 +290,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                         invoice=ref, amount=money(left, ccy), date=due.isoformat()
                     ),
                     balance,
-                    deadline=day_start(due),
+                    deadline=day_start(due, tz),
                     waiting_on="buyer",
                 )
         else:
@@ -253,27 +304,13 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                     bucket=copy.BUCKET_LABELS[bucket.value].lower(),
                 ),
                 balance,
-                deadline=day_start(boundary) if boundary else None,
+                deadline=day_start(boundary, tz) if boundary else None,
                 waiting_on="buyer",
             )
 
     if is_open(snapshot):
         for n in range(count(snapshot.value("advice.count"))):
-            pid = _s(snapshot.value(f"advice.{n}.id"))
-            value = _d(snapshot.value(f"advice.{n}.amount"))
-            pccy = _s(snapshot.value(f"advice.{n}.currency"))
-            if pid is None or value is None or pccy is None or value <= 0:
-                continue
-            on = as_day(snapshot.value(f"advice.{n}.value_date"))
-            item(
-                "payment_advice_unmatched",
-                pid,
-                names["payment_advice_unmatched"].format(
-                    amount=money(value, pccy), date=on.isoformat() if on else "-"
-                ),
-                [f"advice.{n}.amount", f"advice.{n}.currency", f"advice.{n}.value_date"],
-                waiting_on="person",
-            )
+            unmatched(f"advice.{n}")
         for n in range(count(snapshot.value("advance.count"))):
             aid = _s(snapshot.value(f"advance.{n}.id"))
             value = _d(snapshot.value(f"advance.{n}.amount"))
@@ -301,7 +338,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                     else money(left, ccy),
                 ),
                 ["lc.maturity", "lc.amount", "lc.currency"],
-                deadline=day_start(maturity),
+                deadline=day_start(maturity, tz),
                 waiting_on="bank",
             )
 
@@ -322,7 +359,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                 or copy.DESK_COLLECTIONS["no_blocker"],
             ),
             [f"incentive.{n}.blockers", f"incentive.{n}.deadline"],
-            deadline=day_start(until) if until else None,
+            deadline=day_start(until, tz) if until else None,
             waiting_on="person",
         )
 
@@ -343,7 +380,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                 "invoice.issue_date",
             ],
             priority="proceeds_deadline_urgent" if urgent else "proceeds_deadline",
-            deadline=day_start(by) if by else None,
+            deadline=day_start(by, tz) if by else None,
             waiting_on="person",
         )
     return items

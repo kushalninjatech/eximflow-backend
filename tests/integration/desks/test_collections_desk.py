@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractAsyncContextManager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -35,16 +35,21 @@ from app.core import clock
 from app.core.ai_features import AIFeature
 from app.core.constants import ModelTier, Role
 from app.core.desk_constants import DeskKey, TurnTrigger
+from app.core.payment_constants import TimerKind as PaymentTimerKind
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, tenant_session
 from app.models.approval import Approval
+from app.models.audit import DomainEvent
 from app.models.desk import DeskCase
 from app.models.task import Task
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.repositories.desk import DeskRepositories
 from app.services.ai_run_service import AIRunService
 from app.services.desk_events import install
+from app.services.timer_dispatch_service import TimerDispatchService
+from app.services.timer_handlers import TimerHandlerRegistry, handle_invoice_collection
 from tests.ai.conftest import config, task
+from tests.ai_switches import turn_off
 from tests.desk_support import offered
 from tests.integration.claims.support import create as create_claim
 from tests.integration.claims.support import move as move_claim
@@ -63,6 +68,7 @@ from tests.integration.payments.support import (
     receivable,
     sales_order,
 )
+from tests.integration.payments.support import NOW as PAYMENTS_NOW
 
 TASK = "desk_plan_collections"
 
@@ -402,3 +408,90 @@ async def test_ac7_no_finance_read_403(
     r = await client.get(f"{INVOICES}/{iid}/next-steps", headers=sales)
     assert r.status_code == 403, r.text
     assert (await steps(client, ws, iid))["items"]
+
+
+async def test_a_buyers_unmatched_payment_shows_on_its_oldest_open_invoice_only(
+    client: httpx.AsyncClient, ws: Workspace, collections: CollectionsDesk
+) -> None:
+    today = clock.now().date()
+    cust = await customer(client, ws)
+    older = await invoice(
+        client,
+        ws,
+        (await sales_order(client, ws, cust))["id"],
+        issue_date=str(today - timedelta(days=10)),
+    )
+    newer = await invoice(client, ws, (await sales_order(client, ws, cust))["id"])
+    p = await payment(client, ws, "500.00", payer_party_id=cust, bank_reference="FT-SYN-82B")
+    key = f"payment_advice_unmatched:{p['id']}"
+    assert key in {i["key"] for i in (await steps(client, ws, str(older["id"])))["items"]}
+    assert key not in {i["key"] for i in (await steps(client, ws, str(newer["id"])))["items"]}
+
+
+LEGACY_AT = (datetime(2026, 12, 28, 12, 0, tzinfo=UTC), datetime(2027, 1, 1, 12, 0, tzinfo=UTC))
+
+
+async def fire_legacy(ws: Workspace, at: datetime) -> None:
+    """Fire only the legacy collection timers (as `tests/integration/payments/test_collections`)."""
+    registry = TimerHandlerRegistry()
+    registry.register(PaymentTimerKind.INVOICE_COLLECTION.value, handle_invoice_collection)
+    with clock.frozen_at(at):
+        await TimerDispatchService(ws.sessions, registry).fire_due(system(ws), now=at)
+
+
+async def legacy_reminders(ws: Workspace, inv: str) -> list[Approval]:
+    async with tenant_session(system(ws), ws.sessions) as s:
+        stmt = select(Approval).where(
+            Approval.automation == "collections",
+            Approval.action_type == "send_payment_reminder",
+            Approval.subject_id == uuid.UUID(inv),
+        )
+        return list((await s.execute(stmt)).scalars())
+
+
+async def overdue_events(ws: Workspace, inv: str) -> int:
+    async with tenant_session(system(ws), ws.sessions) as s:
+        stmt = select(func.count()).where(
+            DomainEvent.type == "invoice.overdue", DomainEvent.subject_id == uuid.UUID(inv)
+        )
+        return int((await s.execute(stmt)).scalar_one())
+
+
+async def test_legacy_collection_timer_defers_to_an_active_desk_case(
+    client: httpx.AsyncClient, ws: Workspace, col_runtime: DeskRuntime
+) -> None:
+    with clock.frozen_at(PAYMENTS_NOW):
+        rec = await receivable(client, ws)
+    iid = str(rec.invoice["id"])
+    case_id = await opened(ws, iid)
+    for at in LEGACY_AT:
+        await fire_legacy(ws, at)
+    # The timer still flags the invoice overdue, but drafts no reminder: the desk does.
+    assert await legacy_reminders(ws, iid) == []
+    assert await overdue_events(ws, iid) >= 1
+    with clock.frozen_at(LEGACY_AT[1]):
+        outcome = await col_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.TIMER)
+    results = {str(r["item_key"]): r["outcome"] for r in outcome.results}
+    assert results["invoice_overdue:1_30"] == "proposed"
+    [reminder] = [
+        a for a in await case_approvals(ws, case_id) if a.action_type == "send_payment_reminder"
+    ]
+    assert reminder.automation == "collections_desk"
+    # The manual twin is unchanged: a person can still ask for a reminder by hand.
+    with clock.frozen_at(LEGACY_AT[1]):
+        r = await client.post(f"{INVOICES}/{iid}/reminders", headers=ws.headers())
+    assert r.status_code in (200, 201), r.text
+
+
+async def test_legacy_collection_timer_unchanged_with_the_desk_off(
+    client: httpx.AsyncClient, ws: Workspace, collections: CollectionsDesk
+) -> None:
+    with clock.frozen_at(PAYMENTS_NOW):
+        rec = await receivable(client, ws)
+    iid = str(rec.invoice["id"])
+    assert await case_on(ws, iid) is not None
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.COLLECTIONS_DESK)
+    for at in LEGACY_AT:
+        await fire_legacy(ws, at)
+    assert len(await legacy_reminders(ws, iid)) == 2
+    assert await overdue_events(ws, iid) >= 1
