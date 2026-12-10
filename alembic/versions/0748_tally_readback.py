@@ -1,7 +1,7 @@
 """tally read-back: GUIDs on masters and links, stock item links, master reviews
 
 Revision ID: 0748
-Revises: 0700
+Revises: 0611
 Create Date: 2026-12-10
 
 Ticket #675, ADR 0733.
@@ -26,7 +26,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0748"
-down_revision: str | None = "0700"
+down_revision: str | None = "0611"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
