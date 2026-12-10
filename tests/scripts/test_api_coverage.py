@@ -166,7 +166,7 @@ def test_statuses_follow_the_live_routes_and_keep_notes() -> None:
     assert "| C0 | new (one day) |" in out
     assert "| SHP-01 | C2 | main |" in out
     assert "| SET-15 | C0 | no API: Clerk |" in out
-    assert "old" not in out.split("<!-- api-coverage:totals -->")[1]
+    assert "old" not in out.split("## 17. Totals")[1]
     assert out.endswith("Tail text.\n")
 
 
@@ -209,6 +209,29 @@ def test_totals_count_endpoints_by_status_and_phase() -> None:
     assert "| `new` | 3 |" in block  # search + two address endpoints
     assert "| C0 | 3 |" in block
     assert "- `GET /healthz`" in block  # unmapped routes are listed
+
+
+def test_rewrite_removes_the_totals_block() -> None:
+    out = cov.rewrite(PLAN, ROUTES)
+    assert cov.TOTALS_START not in out
+    assert cov.TOTALS_END not in out
+    assert "## 17. Totals\n\nTail text.\n" in out
+    assert cov.rewrite(out, ROUTES) == out  # a plan without the block gets none back
+
+
+def test_totals_flag_prints_and_writes_nothing(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = tmp_path / "plan.md"
+    plan.write_text(PLAN, "utf-8")
+    spec = {"paths": {f"/api/v1{r.path}": {r.method.lower(): {}} for r in ROUTES}}
+    monkeypatch.setattr(cov, "build_spec", lambda: spec)
+    assert cov.main(["--plan", str(plan), "--totals"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(cov.TOTALS_START)
+    assert out == cov.totals(cov.parse_plan(PLAN), cov.live_routes(spec)) + "\n"
+    assert "| `new` |" in out
+    assert plan.read_text("utf-8") == PLAN
 
 
 def test_check_flags_a_main_row_whose_route_is_missing() -> None:

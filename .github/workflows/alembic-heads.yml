@@ -1,0 +1,95 @@
+name: alembic-heads
+
+# After a merge to dev that adds a migration, re-chain every open pull request whose own new
+# migration now hangs off dev's old head (#797; scripts/ci/alembic_heads.py --fix). Two heads are
+# fixed by re-chaining the PR's first new migration onto dev's single head, never by an
+# `alembic merge` revision. The bot pushes only to the PR's own branch, never to dev/stage/main.
+# With the secret CI_BOT_TOKEN the push starts CI; with the workflow token it doesn't (GitHub
+# starts no workflow for a GITHUB_TOKEN push), so the bot comments that `check` must be rerun.
+
+on:
+  push:
+    branches: [dev]
+    paths: ["alembic/versions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: alembic-heads
+  cancel-in-progress: false
+
+jobs:
+  rechain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          # Pushes with this token; a CI_BOT_TOKEN push starts CI on the PR, a GITHUB_TOKEN one doesn't.
+          token: ${{ secrets.CI_BOT_TOKEN || github.token }}
+      - name: Re-chain open pull requests onto dev's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN != '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          git config user.name "alembic-heads bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # dev's copy of the tool: a PR branched before it existed has none.
+          tool="$RUNNER_TEMP/alembic_heads.py"
+          cp scripts/ci/alembic_heads.py "$tool"
+          git fetch -q origin
+          failed=0
+          prs=$(gh pr list -R "$REPO" --base dev --state open --limit 200 \
+            --json number,headRefName,isDraft,isCrossRepository \
+            --jq '.[] | select((.isDraft | not) and (.isCrossRepository | not)) | "\(.number) \(.headRefName)"')
+          while read -r number branch; do
+            [ -n "${number:-}" ] || continue
+            case "$branch" in
+              dev|stage|main) echo "refusing to push to $branch (PR #$number)"; exit 1 ;;
+            esac
+            added=$(git diff --name-only --diff-filter=A "origin/dev...origin/$branch" -- 'alembic/versions/*.py')
+            [ -n "$added" ] || continue
+            echo "::group::PR #$number ($branch)"
+            git checkout -q -B "$branch" "origin/$branch"
+            out=$(python3 "$tool" --fix --base origin/dev 2>&1); rc=$?
+            echo "$out"
+            if [ "$rc" = 2 ]; then
+              {
+                echo "The alembic-heads bot could not re-chain this PR's migration onto \`dev\`'s head:"
+                echo
+                echo '```'
+                echo "$out"
+                echo '```'
+                echo
+                echo "Fix it by hand: \`make heads-fix\` (or \`scripts/ci/alembic_heads.py --fix --base origin/dev\`)."
+              } | gh pr comment "$number" -R "$REPO" --body-file - || failed=1
+            elif [ "$rc" != 0 ]; then
+              failed=1
+            elif [ -n "$(git status --porcelain alembic/versions)" ]; then
+              line=$(echo "$out" | grep '^re-chained ' | head -1)
+              rev=$(echo "$line" | sed -E 's/^re-chained ([^:]+): .*/\1/')
+              head=$(echo "$line" | sed -E 's/.* -> //')
+              git add alembic/versions
+              git commit -q -m "Re-chain migration $rev onto $head (alembic-heads bot)"
+              if git push -q origin "HEAD:refs/heads/$branch"; then
+                sha=$(git rev-parse --short HEAD)
+                if [ "$HAS_BOT_TOKEN" != true ]; then
+                  echo "The alembic-heads bot re-chained migration \`$rev\` onto \`dev\`'s head \`$head\` (commit $sha). Pushes by the workflow token start no CI: add the \`ci:full\` label or push a commit to run \`check\` again." \
+                    | gh pr comment "$number" -R "$REPO" --body-file - || failed=1
+                fi
+              else
+                echo "push to $branch failed (the branch moved?); the next dev push retries"
+                failed=1
+              fi
+            fi
+            git checkout -q --detach origin/dev
+            echo "::endgroup::"
+          done <<< "$prs"
+          exit "$failed"
