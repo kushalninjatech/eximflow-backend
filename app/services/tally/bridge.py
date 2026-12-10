@@ -265,6 +265,7 @@ class TallyBridgeService:
         if self._id.hold is not None:
             return LeaseResponse(jobs=[], poll_after_s=HELD_POLL_S)
         # A result parked while held may not be applied yet: leasing now could post it twice.
+        # Only a pending timer blocks: a dead-lettered (status `parked`) one re-enables leasing.
         if await ParkedResultRepository(self._r.jobs.db).any_pending():
             return LeaseResponse(jobs=[], poll_after_s=PARKED_WAIT_POLL_S)
         mapping = await self._engine.mapping()
@@ -347,28 +348,34 @@ class TallyBridgeService:
         scheduler's claim skips while the hold lasts. Nothing else is written."""
         dedupe_key = f"{TallyTimer.PARKED_RESULT.value}:{job.id}"
         db = self._r.jobs.db
-        existing = await ParkedResultRepository(db).pending_for_job(job.id)
+        parking = ParkedResultRepository(db)
+        existing = await parking.pending_for_job(job.id)
         if existing is not None:
             if existing.payload.get("digest") != digest:
                 raise ConflictError(
                     copy.TALLY["job_already_reported"], details={"code": "job_already_reported"}
                 )
         else:
-            await TimerRepository(db).schedule(
-                tenant_id=self._ctx.tenant_id,
-                kind=TallyTimer.PARKED_RESULT.value,
-                subject_type=JOB_SUBJECT,
-                subject_id=job.id,
-                due_at=clock.now(),
-                payload={
-                    "key_row_id": str(self._id.key_row_id),
-                    "key_id": self._id.key_id,
-                    "bridge_id": str(self._id.bridge_id),
-                    "digest": digest,
-                    "result": result.model_dump(mode="json"),
-                },
-                dedupe_key=dedupe_key,
-            )
+            payload = {
+                "key_row_id": str(self._id.key_row_id),
+                "key_id": self._id.key_id,
+                "bridge_id": str(self._id.bridge_id),
+                "digest": digest,
+                "result": result.model_dump(mode="json"),
+            }
+            due_at = clock.now()
+            # An earlier parked result may have been dropped as stale (timer fired): a new hold
+            # brings that timer back instead of silently keeping the old, finished one.
+            if not await parking.rearm_finished(job.id, due_at=due_at, payload=payload):
+                await TimerRepository(db).schedule(
+                    tenant_id=self._ctx.tenant_id,
+                    kind=TallyTimer.PARKED_RESULT.value,
+                    subject_type=JOB_SUBJECT,
+                    subject_id=job.id,
+                    due_at=due_at,
+                    payload=payload,
+                    dedupe_key=dedupe_key,
+                )
         return JobResultRead(
             job_id=job.id,
             items=[ItemStatus(id=r.id, status=SyncStatus.LEASED) for r in result.items],

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from structlog.testing import capture_logs
 
 from app.core import clock, copy
 from app.core.platform_ops_constants import PlatformHold
@@ -174,7 +175,9 @@ async def test_parked_result_dropped_when_stale(client: httpx.AsyncClient, ws: W
     assert (await _post(client, token, job["id"], [created(stranger)])).json()["parked"] is True
     await _release(ws)
     before = await _writes(ws)
-    await _fire(ws)
+    with capture_logs() as logs:
+        await _fire(ws)
+    assert [e["job_id"] for e in logs if e["event"] == "tally_parked_result_dropped"] == [job["id"]]
     assert await scalar(ws, PARKED + " AND status = 'fired'") == 1
     assert await _writes(ws) == before
     assert await scalar(ws, "SELECT status FROM tally_jobs WHERE id = :id", id=job["id"]) == (
@@ -196,7 +199,9 @@ async def test_parked_result_dropped_when_job_completed_otherwise(
         id=job["id"],
     )
     await _release(ws)
-    await _fire(ws)
+    with capture_logs() as logs:
+        await _fire(ws)
+    assert [e["job_id"] for e in logs if e["event"] == "tally_parked_result_dropped"] == [job["id"]]
     assert await scalar(ws, PARKED + " AND status = 'fired'") == 1
     assert await scalar(
         ws, "SELECT status FROM tally_sync_items WHERE id = :id", id=item["id"]
@@ -231,6 +236,12 @@ async def test_hold_on_a_does_not_touch_b_bridge(
     await _hold(ws)
     parked = await _post(client, token_a, job_a["id"], [created(item_a["id"])])
     assert parked.json()["parked"] is True
+    assert await scalar(ws, PENDING) == 1  # A has a pending parked timer; B must not notice
+    await customer(client, other_ws)
+    await reconcile(other_ws)
+    leased_b = await lease(client, token_b)
+    assert leased_b["poll_after_s"] != 10
+    assert len(leased_b["jobs"]) == 1
     live = await _post(client, token_b, job_b["id"], [created(item_b["id"])])
     assert live.status_code == 200
     assert live.json()["parked"] is False
@@ -257,3 +268,58 @@ async def test_unheld_bridge_unchanged(client: httpx.AsyncClient, ws: Workspace)
     assert [i["status"] for i in r.json()["items"]] == ["succeeded"]
     assert await scalar(ws, PARKED) == 0
     assert (await lease(client, token))["poll_after_s"] != 300
+
+
+async def test_second_hold_after_dropped_result_parks_again(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token, job = await _leased(client, ws)
+    [item] = job["items"]
+    stranger = "0193a9f0-1c00-7000-8000-0000000000ff"
+    await _hold(ws)
+    await _post(client, token, job["id"], [created(stranger)])
+    await _release(ws)
+    await _fire(ws)  # dropped as stale; the timer is fired
+    assert await scalar(ws, PARKED + " AND status = 'fired'") == 1
+    await _hold(ws)
+    before = await _writes(ws)
+    r = await _post(client, token, job["id"], [created(item["id"])])
+    assert r.status_code == 200
+    assert r.json()["parked"] is True
+    assert await scalar(ws, PARKED) == 1  # same dedupe key, brought back
+    assert await scalar(ws, PENDING) == 1
+    assert await _writes(ws) == before
+    other = await _post(client, token, job["id"], [created(item["id"], tally_id="999")])
+    assert other.status_code == 409
+    assert other.json()["details"]["code"] == "job_already_reported"
+    await _release(ws)
+    await _fire(ws)
+    assert await scalar(
+        ws, "SELECT status FROM tally_sync_items WHERE id = :id", id=item["id"]
+    ) == ("succeeded")
+    assert await scalar(ws, "SELECT status FROM tally_jobs WHERE id = :id", id=job["id"]) == (
+        "completed"
+    )
+
+
+async def test_parked_result_redelivery_changes_nothing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token, job = await _leased(client, ws)
+    [item] = job["items"]
+    await _hold(ws)
+    await _post(client, token, job["id"], [created(item["id"])])
+    await _release(ws)
+    await _fire(ws)
+    applied = await _writes(ws)
+    # The timer is delivered a second time.
+    await execute(ws, "UPDATE timers SET status = 'pending' WHERE kind = 'tally.parked_result'")
+    with capture_logs() as logs:
+        await _fire(ws)
+    assert not [e for e in logs if e["event"] == "tally_parked_result_dropped"]
+    assert await _writes(ws) == applied
+    # The bridge re-posts after it was applied: the stored answer comes back, nothing is written.
+    again = await _post(client, token, job["id"], [created(item["id"])])
+    assert again.status_code == 200
+    assert again.json()["parked"] is False
+    assert await _writes(ws) == applied

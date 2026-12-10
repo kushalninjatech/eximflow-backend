@@ -9741,7 +9741,5 @@ EARLY_ACCESS: Final[dict[str, str]] = {
 }
 # --- end #707
 # --- #747 tally bridge holds
-TIMER_KIND_LABELS.update(
-    {"tally.parked_result": "applying a Tally result held while the workspace was on hold"}
-)
+TIMER_KIND_LABELS.update({"tally.parked_result": "a Tally result saved during a hold"})
 # --- end #747
