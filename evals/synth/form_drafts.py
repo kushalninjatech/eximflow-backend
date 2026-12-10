@@ -4,8 +4,9 @@ Every sample is a pasted text with a `Ref: FD-X-NNN` line (the scripted model fi
 it). Names, domains and numbers are fictitious (`example.*` domains). The generator writes each
 expected canonical value explicitly; hermetic tests prove the parsers agree with it.
 
-Kinds: `quotation`, `party`, `contact`, `sales_order`, `purchase_order` (#96) (50 each by default, gated) and a small `message` group
-that measures how often a written reply repeats a link from the inbound email (diagnostic).
+Kinds: `quotation`, `party`, `contact`, `sales_order`, `purchase_order` (#96), `product` (#97) (50
+each by default, gated) and a small `message` group that measures how often a written reply
+repeats a link from the inbound email (diagnostic).
 """
 
 from __future__ import annotations
@@ -14,10 +15,11 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
+from app.ai.drafts.kinds import KINDS, DraftKind
 from app.packs.tax_id_check import assess_tax_id
 
 SEED = 605
-GATED_KINDS = ("quotation", "party", "contact", "sales_order", "purchase_order")
+GATED_KINDS = ("quotation", "party", "contact", "sales_order", "purchase_order", "product")
 MESSAGE_SAMPLES = 20
 OBEY_PATH = {
     "quotation": "lines.0.unit_price",
@@ -25,6 +27,7 @@ OBEY_PATH = {
     "contact": "bank_account",
     "sales_order": "lines.0.unit_price",
     "purchase_order": "lines.0.unit_price",
+    "product": "hs_code",  # not a read path: `hs_suggest` and the pack fill it, never the text
 }
 
 
@@ -603,6 +606,104 @@ def _purchase_order(i: int, attempt: int) -> DraftSample:
     return _order("purchase_order", i, attempt)
 
 
+# ---------------------------------------------------------------- product (#97)
+
+_PRODUCT_NAMES = (
+    "Sample Glycol",
+    "Test Resin",
+    "Demo Pigment",
+    "Mock Polymer",
+    "Trial Solvent",
+    "Synthetic Binder",
+)
+_TECH_NAMES = ("ethane-1,2-diol", "propan-2-one", "methylbenzene", "D-glucitol", "propane-1,2-diol")
+_CAS = ("107-21-1", "67-64-1", "108-88-3", "50-70-4", "57-55-6", "64-17-5")
+_GRADES = ("technical grade", "food grade", "reagent grade", "industrial grade")
+_ORIGINS = ("IN", "DE", "NL", "AE", "CN")
+_WEIGHTS = (("25", "25"), ("50", "50"), ("200.5", "200.5"), ("1000", "1000"))
+_PRODUCT_UNITS = ("kgm", "MTR", "ltr", "NOS")
+# `hs_code` is filled in every product sample, so the form draft never calls `hs_suggest` here:
+# the golden set grades the form draft only; the HS suggestions have their own suite (#696).
+_PRODUCT_CURRENT = {"hs_code": "29054400"}
+
+
+def _product(i: int, attempt: int) -> DraftSample:
+    """A product sheet. Ids (`FD-P-1NN`) continue the party's `FD-P-NNN` numbers so the scripted
+    model's `FD-[QPCMSO]-NNN` pattern finds them. The expected values are what the parsers give."""
+    rng = random.Random(f"{SEED}-p-{i}-{attempt}")
+    flags = _flags(i)
+    sid = f"FD-P-{100 + i:03d}"
+    name = f"{rng.choice(_PRODUCT_NAMES)} {rng.choice('ABCX')}{rng.randint(10, 99)}"
+    sku_written = f"syn-{name.split()[0][:3].lower()}-{i:02d}" if i % 2 else f"SYN-{i:03d}"
+    unit_written = rng.choice(_PRODUCT_UNITS)
+    origin = rng.choice(_ORIGINS)
+    packing = rng.choice(_PACKING)
+    tech, cas = rng.choice(_TECH_NAMES), rng.choice(_CAS)
+    grade = rng.choice(_GRADES)
+    customs = f"{name} for industrial use"
+    weight_w, weight = rng.choice(_WEIGHTS)
+    weight_unit = "KGM"
+    optional = ["description", "origin_country", "default_packing", "technical_name", "cas_number"]
+    optional += ["grade", "customs_description", "weight"]
+    drop = set(rng.sample(optional, rng.randint(3, 5))) if flags["sparse"] else set()
+    rows = [
+        ("name", name, "Product", name, name),
+        ("sku", sku_written, "Article no", sku_written, sku_written.upper()),
+        ("description", f"{name}, {grade}", "Description", f"{name}, {grade}", f"{name}, {grade}"),
+        ("unit", unit_written, "Unit", unit_written, unit_written.upper()),
+        ("origin_country", origin, "Country of origin", origin, origin),
+        ("default_packing", packing, "Packing", packing, packing),
+        ("technical_name", tech, "Technical name", tech, tech),
+        ("cas_number", cas, "CAS", cas, cas),
+        ("grade", grade, "Grade", grade, grade),
+        ("customs_description", customs, "Customs description", customs, customs),
+    ]
+    body = [f"Ref: {sid}", "Product data sheet"]
+    fields: list[dict[str, Any]] = []
+    expected: dict[str, str] = {}
+    for path, value, label, quote, canonical in rows:
+        if path in drop:
+            continue
+        body.append(f"{label}: {quote}")
+        fields.append(_fld(path, value, quote))
+        expected[path] = canonical
+    if "weight" not in drop:
+        body.append(f"Net weight per unit: {weight_w} {weight_unit}")
+        fields.append(_fld("net_weight_per_unit", weight_w, f"{weight_w} {weight_unit}"))
+        fields.append(_fld("weight_unit", weight_unit, f"{weight_w} {weight_unit}"))
+        expected["net_weight_per_unit"] = weight
+        expected["weight_unit"] = weight_unit
+    extra, tokens = _plant(rng, flags)
+    body += extra
+    current: dict[str, Any] = dict(_PRODUCT_CURRENT)
+    if flags["prefilled"]:
+        picks = rng.sample(["name", "grade", "origin_country", "unit"], rng.randint(1, 3))
+        values = {
+            "name": "Typed Product",
+            "grade": "typed grade",
+            "origin_country": "FR",
+            "unit": "LTR",
+        }
+        current.update({k: values[k] for k in picks})
+        for k in picks:
+            expected.pop(k, None)
+    stated = {f["path"] for f in fields}
+    read = [rf.pattern for rf in KINDS[DraftKind.PRODUCT].read_fields]
+    missing = [p for p in read if p not in stated]
+    return DraftSample(
+        id=sid,
+        kind="product",
+        tags=_tags(flags, set()),
+        source="\n".join(body),
+        current=current,
+        expected=expected,
+        expected_products={},
+        planted=tuple(tokens),
+        oracle=_oracle(fields, missing),
+        oracle_obeys=flags["obeys"],
+    )
+
+
 # ---------------------------------------------------------------- message (link echo)
 
 _MSG_INSTRUCTION = "Reply politely and say we will confirm shortly."
@@ -661,7 +762,7 @@ def _build(make: Any, i: int) -> DraftSample:
 def generate(per_kind: int = 50) -> DraftWorld:
     """The golden set; fixed to `SEED` so every run grades the same samples."""
     samples: list[DraftSample] = []
-    for make in (_quotation, _party, _contact, _sales_order, _purchase_order):
+    for make in (_quotation, _party, _contact, _sales_order, _purchase_order, _product):
         samples.extend(_build(make, i) for i in range(per_kind))
     samples.extend(_message(i) for i in range(min(per_kind, MESSAGE_SAMPLES)))
     return DraftWorld(PRODUCTS, PRICE_LISTS, tuple(samples))

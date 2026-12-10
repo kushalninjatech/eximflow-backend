@@ -444,6 +444,39 @@ offer), validated by `SalesOrderCreate` / `PurchaseOrderCreate`:
     the party's role (customer or supplier); the person reviews the draft and the create schema
     does not constrain it.
 
+**Product kind and HS suggestions (#97).** `product` (create schema `ProductCreate`) fills the
+product editor from a sheet, SDS or spec (pasted text or a document; subject `document` or none).
+Read paths: name, sku, description, unit, origin_country, default_packing, technical_name,
+cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg`, `hs_code` and
+`hs_country` are not read paths: DG data is its own form (#695) and the HS fields come from
+`hs_suggest`.
+
+17. **HS suggestions** (`Resolver.HS_CODES`, task `hs_suggest`, prompt v1). After the form draft and
+    outside any transaction, one call when `hs_code` is not filled in `current` and the draft kept a
+    product name or description. The model sees only the kept facts (name, description, technical
+    name, CAS, grade, customs description; never what the person typed) as one untrusted data
+    block, plus the tariff country (`current.hs_country` when it is two letters, else the
+    workspace's) as trusted context. A filled `hs_code` means no call and nothing offered.
+18. **Each code is checked by code, never by the model.** Kept only when the country pack's
+    `validate_tariff_code(code, EXPORT)` passes (shape, national digit lengths, reserved chapters)
+    and its 4-digit heading is in `hs_headings`. National tariff lines are not a filter (dev seeds
+    35 IN lines): an exact line gives the display description, else the heading's. Codes with dots
+    are normalised and repeats dropped. A suggestion whose `quote` is not in the source is dropped;
+    for a scan read by vision there is no text to search, so the quote is not used as evidence.
+19. **Offer.** The best kept code is `hs_code`, confidence `min(model, 0.7)`, display `<formatted
+    code> — <description>`, reasoning the model's reason plus "Also possible: ..." for the other
+    kept codes (no alternatives field). Evidence is the verified quote (if any) plus the evidence
+    of the kept `name` / `description`. `hs_country` is offered with the workspace record as
+    evidence unless the person filled it. No kept code: `missing` `no_valid_hs_code`; no kept
+    product text: `not_stated`; a deferred, failed or erroring `hs_suggest` alone: `missing`
+    `hs_suggest_unavailable` and the draft still answers 200.
+20. **Log and meter** cover the form draft; the `hs_suggest` run is its own `ai_runs` row (router).
+    New missing reasons (append-only): `no_valid_hs_code`, `hs_suggest_unavailable`.
+21. **Golden set.** 50 `product` samples (`FD-P-1NN`, continuing the party's `FD-P-NNN` so the
+    scripted model's id pattern finds them), gated; every sample has `hs_code` filled in
+    `current`, so the form draft never calls `hs_suggest` there. The HS suggestions are graded by
+    their own suite (#696). `OBEY_PATH["product"]` is `hs_code`.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:

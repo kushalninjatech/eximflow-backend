@@ -10,6 +10,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.readers.form_draft import FormDraftReader, FormDraftVisionReader
+from app.ai.readers.hs_suggest import HsSuggestReader
 from app.ai.router.router import ModelRouter
 from app.api.deps.base import (
     get_ai_router,
@@ -82,6 +83,7 @@ def get_ai_draft_service(
         ocr=ocr,
         vision_reader=FormDraftVisionReader(router),
         ocr_languages=get_settings().ocr_languages,
+        hs_reader=HsSuggestReader(router),
     )
 
 
