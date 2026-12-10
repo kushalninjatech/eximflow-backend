@@ -10085,7 +10085,6 @@ PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
 # --- end #652
 
 
-
 # --- #668 alert kinds
 ALERT_FEED.update(
     {
