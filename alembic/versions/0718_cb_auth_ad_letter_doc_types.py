@@ -1,7 +1,7 @@
 """pack letters: the CB_AUTH and AD_LETTER document types (India pack documents)
 
 Revision ID: 0718
-Revises: 0708
+Revises: 0772
 Create Date: 2026-12-10
 
 ADR 0710 ("CB_AUTH and AD_LETTER"). The letter of authority to the customs broker (`CB_AUTH`) and
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0718"
-down_revision: str | None = "0708"
+down_revision: str | None = "0772"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
