@@ -130,9 +130,21 @@ A new feature row (migration 0324 widens the `ai_feature_settings.feature` CHECK
   ever decided by AI. A person accepts (`POST /ai/suggestions/{ai_suggestion_id}/accept`: the
   applier the twin registered for the subject type writes the value in the same transaction,
   taking the record's `If-Match` where it is versioned) or dismisses with an optional reason
-  (`…/dismiss`). Deciding is itself the manual path, so these routes are not AI-gated
-  (`trade:write`); listing needs `trade:read`. A newer suggestion for the same record and field
-  supersedes an open one.
+  (`…/dismiss`). Deciding is itself the manual path, so these routes are not AI-gated. A newer
+  suggestion for the same record and field supersedes an open one.
+- **Evidence.** Every item names its source (`source_id`, optional `source_type`) and a verbatim
+  `quote`, a `locator` (page, bounding box, field, list entry) or both; the service refuses a
+  suggestion without one (422 `ai_suggestion_evidence_required` / `ai_suggestion_evidence_invalid`).
+- **Permissions per subject type.** The twin registers, with its applier, the permission that
+  decides and the one that reads (`register_applier(subject_type, applier, decide=, read=)`):
+  finance subjects `finance:write` / `finance:read`, screening `screening:decide`, and so on. A
+  subject type without a registration uses the subject registry's write/read permissions
+  (`app/core/subjects.py`), else `trade:write` / `trade:read`. Lists hold only the subject types
+  the caller may read; a suggestion the caller can't read is 404, one they can't decide is 403.
+- **Appliers go through the owning service.** An applier calls the owning module's normal service
+  method for the change (the one the record's own endpoint uses), so approvals, the outbox,
+  entity scope, audit and `If-Match` apply exactly as for a person's edit. It never writes models
+  or tables directly.
 - **Shadow.** `compliance_assist` can run in shadow; it joins `SHADOW_FEATURES` with its first
   twin's `ShadowJob`, as the desks do (until then a shadow mode resolves to off,
   `shadow_unsupported`).

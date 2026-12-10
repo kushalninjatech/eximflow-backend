@@ -17,9 +17,15 @@ from app.core.ai_features import SETTING_KEYS, SHADOW_FEATURES, AIFeature
 from app.core.config import Settings
 from app.core.constants import ActorType
 from app.core.exceptions import UnprocessableError
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.ai_suggestion import AISuggestionStatus
-from app.schemas.ai_suggestion import AISuggestionCreate, AISuggestionDismiss, AISuggestionRead
+from app.schemas.ai_suggestion import (
+    AISuggestionCreate,
+    AISuggestionDismiss,
+    AISuggestionRead,
+    EvidenceItem,
+)
 from app.services import ai_suggestion_service as svc
 
 
@@ -65,7 +71,7 @@ def _create(**kw: Any) -> AISuggestionCreate:
         "subject_type": "party",
         "subject_id": uuid.uuid4(),
         "suggested_value": "0904.11",
-        "evidence": [{"quote": "pepper"}],
+        "evidence": [{"source_id": "doc-1", "quote": "pepper"}],
         "confidence": Decimal("0.8"),
         "job": "export_control_suggest",
     }
@@ -77,7 +83,13 @@ def _create(**kw: Any) -> AISuggestionCreate:
     ("kw", "code"),
     [
         ({"evidence": []}, "ai_suggestion_evidence_required"),
-        ({"evidence": [{}]}, "ai_suggestion_evidence_required"),
+        ({"evidence": [{}]}, "ai_suggestion_evidence_invalid"),
+        ({"evidence": [{"quote": "pepper"}]}, "ai_suggestion_evidence_invalid"),
+        ({"evidence": [{"source_id": "doc-1"}]}, "ai_suggestion_evidence_invalid"),
+        (
+            {"evidence": [{"source_id": "d", "quote": "q", "extra": 1}]},
+            "ai_suggestion_evidence_invalid",
+        ),
         ({"confidence": Decimal("1.0001")}, "ai_suggestion_confidence_invalid"),
         ({"confidence": Decimal("-0.01")}, "ai_suggestion_confidence_invalid"),
         ({"subject_type": "spaceship"}, "ai_suggestion_subject_unknown"),
@@ -103,12 +115,20 @@ def test_applier_registry() -> None:
     async def second(*_: Any, **__: Any) -> None:
         return None
 
-    svc.register_applier("spaceship", first)
+    perms = {"decide": Permission.FINANCE_WRITE, "read": Permission.FINANCE_READ}
+    svc.register_applier("spaceship", first, **perms)
     try:
-        svc.register_applier("spaceship", first)  # the same applier again is fine
+        svc.register_applier("spaceship", first, **perms)  # the same registration again is fine
         with pytest.raises(ValueError, match="already registered"):
-            svc.register_applier("spaceship", second)
+            svc.register_applier("spaceship", second, **perms)
+        with pytest.raises(ValueError, match="already registered"):
+            svc.register_applier(
+                "spaceship", first, decide=Permission.TRADE_WRITE, read=Permission.TRADE_READ
+            )
         assert svc.appliers()["spaceship"] is first
+        assert svc.rule_for("spaceship").decide is Permission.FINANCE_WRITE
+        assert "spaceship" in svc.readable_subject_types(frozenset({Permission.FINANCE_READ}))
+        assert "spaceship" not in svc.readable_subject_types(frozenset({Permission.TRADE_READ}))
     finally:
         svc.unregister_applier("spaceship")
     assert "spaceship" not in svc.appliers()
@@ -132,3 +152,20 @@ def test_title_phrases_of_the_twins_types(title: str, expected: str) -> None:
 def test_new_types_have_display_names() -> None:
     for code in ("SPEC", "PRODUCT_CERT", "KYC_ID", "SUPPLIER_BILL", "VENDOR_BILL", "BOE_IN"):
         assert copy.DOCUMENT_TYPES[code]
+
+
+def test_unregistered_subject_types_use_the_subject_registry_else_trade() -> None:
+    invoice = svc.rule_for("invoice")
+    assert (invoice.decide, invoice.read) == (Permission.FINANCE_WRITE, Permission.FINANCE_READ)
+    party = svc.rule_for("party")
+    assert (party.decide, party.read) == (Permission.MASTER_WRITE, Permission.MASTER_READ)
+    other = svc.rule_for("not_a_subject")
+    assert (other.decide, other.read) == (Permission.TRADE_WRITE, Permission.TRADE_READ)
+    assert "invoice" not in svc.readable_subject_types(frozenset({Permission.TRADE_READ}))
+
+
+def test_evidence_item_needs_a_source_and_a_quote_or_locator() -> None:
+    item = EvidenceItem(source_id="doc-1", locator={"page": 2})
+    assert item.quote is None
+    with pytest.raises(ValueError, match="quote or a locator"):
+        EvidenceItem(source_id="doc-1", locator={})

@@ -17,16 +17,14 @@ class AISuggestionRepository(BaseRepository[AISuggestion]):
     async def search(
         self,
         *,
-        subject_type: str | None,
+        subject_types: builtins.list[str],
         subject_id: uuid.UUID | None,
         status: str | None,
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[AISuggestion], str | None]:
-        """Newest first."""
-        stmt = select(AISuggestion)
-        if subject_type is not None:
-            stmt = stmt.where(AISuggestion.subject_type == subject_type)
+        """Newest first, of the given subject types only."""
+        stmt = select(AISuggestion).where(AISuggestion.subject_type.in_(subject_types))
         if subject_id is not None:
             stmt = stmt.where(AISuggestion.subject_id == subject_id)
         if status is not None:

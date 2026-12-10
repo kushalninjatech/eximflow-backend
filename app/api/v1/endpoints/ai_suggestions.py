@@ -2,7 +2,9 @@
 
 What the AI twins propose for a record waits here for a person: accept (the twin's applier writes
 it to the record) or dismiss. Deciding is the manual path itself, so these routes are not
-AI-gated; they need `trade:write`. Listing needs `trade:read`. No status means "clear" or "final".
+AI-gated. Permissions follow each subject type (the twin registers them; otherwise the subject
+registry's, else `trade:write` / `trade:read`): a list holds only the subject types the caller may
+read. No status means "clear" or "final".
 """
 
 from __future__ import annotations
@@ -12,9 +14,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query
 
-from app.api.deps import get_ai_suggestion_service, require
+from app.api.deps import get_ai_suggestion_service
 from app.api.screens import screens
-from app.core.permissions import Permission
 from app.schemas.ai_suggestion import (
     AISuggestionDismiss,
     AISuggestionPage,
@@ -26,8 +27,6 @@ from app.services.ai_suggestion_service import AISuggestionService
 router = APIRouter(prefix="/ai/suggestions", tags=["ai"])
 
 Service = Annotated[AISuggestionService, Depends(get_ai_suggestion_service)]
-READ = [Depends(require(Permission.TRADE_READ))]
-WRITE = [Depends(require(Permission.TRADE_WRITE))]
 SCREENS = screens("AI-09")
 
 
@@ -35,7 +34,6 @@ SCREENS = screens("AI-09")
     "",
     operation_id="list_ai_suggestions",
     response_model=AISuggestionPage,
-    dependencies=READ,
     summary="List AI suggestions, for one record or by status",
     openapi_extra=SCREENS,
 )
@@ -63,7 +61,6 @@ async def list_ai_suggestions(
     "/{ai_suggestion_id}/accept",
     operation_id="accept_ai_suggestion",
     response_model=AISuggestionRead,
-    dependencies=WRITE,
     summary="Accept an AI suggestion: write it to its record",
     openapi_extra=SCREENS,
 )
@@ -73,7 +70,7 @@ async def accept_ai_suggestion(
     if_match: Annotated[str | None, Header()] = None,
 ) -> AISuggestionRead:
     """`If-Match` is the record's ETag where the record is versioned (412 when stale, 428 when
-    missing). 404 `ai_suggestion_not_found`; 409 `ai_suggestion_already_decided` /
+    missing). 403 without the subject type's decide permission; 404 `ai_suggestion_not_found`; 409 `ai_suggestion_already_decided` /
     `ai_suggestion_no_applier`."""
     return await service.accept(ai_suggestion_id, if_match=if_match)
 
@@ -82,13 +79,13 @@ async def accept_ai_suggestion(
     "/{ai_suggestion_id}/dismiss",
     operation_id="dismiss_ai_suggestion",
     response_model=AISuggestionRead,
-    dependencies=WRITE,
     summary="Dismiss an AI suggestion, optionally saying why",
     openapi_extra=SCREENS,
 )
 async def dismiss_ai_suggestion(
     ai_suggestion_id: uuid.UUID, service: Service, body: AISuggestionDismiss | None = None
 ) -> AISuggestionRead:
-    """The record is not changed. 404 `ai_suggestion_not_found`; 409
+    """The record is not changed. 403 without the subject type's decide permission; 404
+    `ai_suggestion_not_found`; 409
     `ai_suggestion_already_decided`."""
     return await service.dismiss(ai_suggestion_id, body or AISuggestionDismiss())

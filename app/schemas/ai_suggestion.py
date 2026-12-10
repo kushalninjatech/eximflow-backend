@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, JsonValue, StringConstraints
+from pydantic import BaseModel, ConfigDict, JsonValue, StringConstraints, model_validator
 
 from app.models.ai_suggestion import AISuggestionStatus
 from app.schemas.common import StrictModel
@@ -21,13 +21,34 @@ __all__ = [
     "AISuggestionPage",
     "AISuggestionRead",
     "AISuggestionStatus",
+    "EvidenceItem",
 ]
+
+
+class EvidenceItem(StrictModel):
+    """One piece of evidence (CLAUDE.md hard rule 5): what it was read from (`source_id`: a
+    document, message, list entry or record id) and where in it: a verbatim `quote`, a `locator`
+    (page, bounding box, field, list entry...), or both. At least one of the two is required."""
+
+    source_type: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")] | None = None
+    source_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    quote: Annotated[str, StringConstraints(min_length=1, max_length=4000)] | None = None
+    locator: dict[str, JsonValue] | None = None
+
+    @model_validator(mode="after")
+    def _quote_or_locator(self) -> EvidenceItem:
+        if self.quote is None and not self.locator:
+            raise ValueError("evidence needs a quote or a locator")
+        return self
 
 
 class AISuggestionCreate(StrictModel):
     """What a twin hands `AISuggestionService.create` (no route creates suggestions). The service,
     not this schema, refuses a suggestion without evidence (422 `ai_suggestion_evidence_required`)
-    so every caller gets the same named code."""
+    or with an item that isn't an `EvidenceItem` (422 `ai_suggestion_evidence_invalid`), so every
+    caller gets the same named code."""
 
     subject_type: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
     subject_id: uuid.UUID

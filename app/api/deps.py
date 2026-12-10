@@ -5152,14 +5152,16 @@ from app.services.ai_suggestion_service import AISuggestionService  # noqa: E402
 def get_ai_suggestion_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
 ) -> AISuggestionService:
-    """AI suggestions (#179): `trade:read` to list, `trade:write` to accept or dismiss."""
+    """AI suggestions (#179): the permissions to read and decide follow each subject type."""
     return AISuggestionService(
         ctx,
         db,
         suggestions=AISuggestionRepository(db),
         audit=AuditRepository(db),
         events=EventRepository(db),
+        permissions=current.permissions,
     )
 
 

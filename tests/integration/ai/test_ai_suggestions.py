@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.constants import ActorType, Role
 from app.core.exceptions import PreconditionFailedError, UnprocessableError
 from app.core.http import parse_if_match
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, tenant_session
 from app.models.ai_suggestion import AISuggestionStatus
@@ -37,8 +38,14 @@ API = "/api/v1"
 URL = f"{API}/ai/suggestions"
 SUBJECT = "party"  # a known subject kind; the test applier stands in for a twin's
 EVIDENCE: list[dict[str, Any]] = [
-    {"document_id": str(uuid.UUID(int=1)), "page": 1, "quote": "HS 0904.11"}
+    {
+        "source_type": "document",
+        "source_id": str(uuid.UUID(int=1)),
+        "quote": "HS 0904.11",
+        "locator": {"page": 1},
+    }
 ]
+FINANCE_SUBJECT = "invoice"
 
 
 def system(ws: Workspace) -> TenantContext:
@@ -102,7 +109,7 @@ class Applier:
 @pytest.fixture
 def applier() -> Iterator[Applier]:
     a = Applier()
-    register_applier(SUBJECT, a)
+    register_applier(SUBJECT, a, decide=Permission.MASTER_WRITE, read=Permission.MASTER_READ)
     try:
         yield a
     finally:
@@ -160,6 +167,9 @@ async def test_the_database_refuses_empty_evidence_too(ws: Workspace) -> None:
         ({"confidence": Decimal("1.01")}, "ai_suggestion_confidence_invalid"),
         ({"confidence": Decimal("-0.1")}, "ai_suggestion_confidence_invalid"),
         ({"subject_type": "spaceship"}, "ai_suggestion_subject_unknown"),
+        ({"evidence": [{"quote": "no source"}]}, "ai_suggestion_evidence_invalid"),
+        ({"evidence": [{"source_id": "doc-1"}]}, "ai_suggestion_evidence_invalid"),
+        ({"evidence": [{"source_id": "doc-1", "locator": {}}]}, "ai_suggestion_evidence_invalid"),
     ],
 )
 async def test_other_bad_suggestions_are_refused(
@@ -306,7 +316,8 @@ async def test_the_database_refuses_a_clear_status(ws: Workspace) -> None:
         async with tenant_session(system(ws), ws.sessions) as session:
             await session.execute(
                 text(
-                    "UPDATE ai_suggestions SET status = 'cleared', decided_at = now() WHERE id = :i"
+                    # decided_at stays NULL, so only the status CHECK can refuse this.
+                    "UPDATE ai_suggestions SET status = 'cleared' WHERE id = :i"
                 ),
                 {"i": s.id},
             )
@@ -365,7 +376,7 @@ async def test_tenant_isolation_on_routes(
 
 
 @pytest.mark.parametrize("role", [Role.VIEWER, Role.FINANCE])
-async def test_403_without_trade_write(
+async def test_403_without_the_subject_types_decide_permission(
     client: httpx.AsyncClient, ws: Workspace, applier: Applier, role: Role
 ) -> None:
     s = await create(ws)
@@ -373,7 +384,7 @@ async def test_403_without_trade_write(
     for verb in ("accept", "dismiss"):
         r = await client.post(f"{URL}/{s.id}/{verb}", headers=headers)
         assert r.status_code == 403, (role, verb)
-    # Reading needs only `trade:read`.
+    # Reading needs only the subject type's read permission (`master:read` for parties here).
     assert ok(await client.get(URL, headers=headers))["items"]
     assert applier.calls == []
 
@@ -384,6 +395,67 @@ async def test_operations_can_decide(
     s = await create(ws)
     headers = await ws.add_member(Role.OPERATIONS)
     assert ok(await client.post(f"{URL}/{s.id}/accept", headers=headers))["status"] == "accepted"
+
+
+@pytest.fixture
+def finance_applier() -> Iterator[Applier]:
+    a = Applier()
+    register_applier(
+        FINANCE_SUBJECT, a, decide=Permission.FINANCE_WRITE, read=Permission.FINANCE_READ
+    )
+    try:
+        yield a
+    finally:
+        unregister_applier(FINANCE_SUBJECT)
+
+
+async def test_finance_decides_a_finance_subject_and_operations_cannot(
+    client: httpx.AsyncClient, ws: Workspace, finance_applier: Applier
+) -> None:
+    s = await create(ws, subject_type=FINANCE_SUBJECT, field="amount", suggested_value="100.00")
+    operations = await ws.add_member(Role.OPERATIONS)
+    for verb in ("accept", "dismiss"):
+        r = await client.post(f"{URL}/{s.id}/{verb}", headers=operations)
+        # Operations can't read invoices either, so the suggestion doesn't exist for them.
+        assert r.status_code == 404, (verb, r.text)
+    assert ok(await client.get(URL, headers=operations))["items"] == []
+    finance = await ws.add_member(Role.FINANCE)
+    body = ok(await client.post(f"{URL}/{s.id}/accept", headers=finance))
+    assert body["status"] == "accepted"
+    assert finance_applier.calls == [(s.id, None)]
+
+
+async def test_read_but_not_decide_is_403(
+    client: httpx.AsyncClient, ws: Workspace, finance_applier: Applier
+) -> None:
+    # A rule whose read permission operations holds but whose decide permission it doesn't.
+    unregister_applier(FINANCE_SUBJECT)
+    register_applier(
+        FINANCE_SUBJECT,
+        finance_applier,
+        decide=Permission.FINANCE_WRITE,
+        read=Permission.TRADE_READ,
+    )
+    s = await create(ws, subject_type=FINANCE_SUBJECT)
+    operations = await ws.add_member(Role.OPERATIONS)
+    r = await client.post(f"{URL}/{s.id}/accept", headers=operations)
+    assert r.status_code == 403
+    assert code_of(r) == "ai_suggestion_forbidden"
+    assert finance_applier.calls == []
+
+
+async def test_a_viewer_doesnt_see_subject_types_they_cant_read(
+    client: httpx.AsyncClient, ws: Workspace, applier: Applier, finance_applier: Applier
+) -> None:
+    party = await create(ws)
+    await create(ws, subject_type=FINANCE_SUBJECT)
+    viewer = await ws.add_member(Role.VIEWER)
+    listed = ok(await client.get(URL, headers=viewer))
+    assert [i["id"] for i in listed["items"]] == [str(party.id)]
+    filtered = ok(await client.get(URL, headers=viewer, params={"subject_type": FINANCE_SUBJECT}))
+    assert filtered["items"] == []
+    # The owner sees both.
+    assert len(ok(await client.get(URL, headers=ws.headers()))["items"]) == 2
 
 
 # ---------------------------------------------------------------- AC5: the switch

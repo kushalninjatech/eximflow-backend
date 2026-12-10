@@ -251,6 +251,17 @@ def test_downgrade_restores_previous_state(empty_db: Config) -> None:
         TENANT_B,
         t=TENANT_B,
     )
+    # A stored document of a new type survives the downgrade as `OTHER`.
+    document = uuid.uuid4()
+    run(
+        dsn,
+        "INSERT INTO documents (id, tenant_id, lineage_id, version, is_current, document_type_code,"
+        " source, status, storage_key, sha256, mime_type, size_bytes, original_filename,"
+        " render_status) VALUES (:d, :t, :d, 1, true, 'BOE_IN', 'received', 'issued',"
+        " 'syn/0324.pdf', repeat('a', 64), 'application/pdf', 1, 'boe.pdf', 'ready')",
+        d=document,
+        t=TENANT_A,
+    )
     [(others,)] = run(
         dsn, "SELECT count(*) FROM document_types WHERE code <> ALL(:c)", c=sorted(NEW_TYPES)
     )
@@ -264,6 +275,9 @@ def test_downgrade_restores_previous_state(empty_db: Config) -> None:
     assert run(dsn, "SELECT feature FROM ai_feature_settings", TENANT_B) == [("purser",)]
     assert _types(dsn) == {}
     assert run(dsn, "SELECT count(*) FROM document_types") == [(others,)]
+    assert run(
+        dsn, "SELECT document_type_code FROM documents WHERE id = :d", TENANT_A, d=document
+    ) == [("OTHER",)]
 
     command.upgrade(empty_db, "head")
     assert _has_table(dsn)

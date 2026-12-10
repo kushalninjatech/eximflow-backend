@@ -10165,6 +10165,9 @@ AI_FEATURE_MANUAL.update(
 AI_SUGGESTIONS: Final[dict[str, str]] = {
     "not_found": "We couldn't find that suggestion.",
     "evidence_required": "A suggestion needs evidence: what it was read from.",
+    "evidence_invalid": (
+        "Each piece of evidence needs its source and a quote or a place in it (page, field...)."
+    ),
     "subject_unknown": "We can't attach suggestions to a {subject_type}.",
     "confidence_invalid": "Confidence must be between 0 and 1.",
     "already_decided": "This suggestion was already {status}.",
