@@ -58,5 +58,6 @@ class ReportSummaryService:
             key=data.key.value,
             highlights=accepted.highlights,
             confidence=accepted.confidence,
+            dropped=accepted.dropped,
             generated_at=clock.now(),
         )

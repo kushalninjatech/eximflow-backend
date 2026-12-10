@@ -51,4 +51,6 @@ class ReportSummaryRead(BaseModel):
     highlights: list[ReportHighlight]
     # A ratio from 0 to 1 set by code from what was kept, never by the model.
     confidence: float
+    # Lines the model returned that code refused (unknown fact, or a number not in its fact).
+    dropped: int = 0
     generated_at: datetime.datetime

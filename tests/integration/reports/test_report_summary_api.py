@@ -4,7 +4,9 @@ words a selection; a line with a number outside its fact is dropped. Only `ai_ru
 
 from __future__ import annotations
 
-from datetime import timedelta
+import uuid
+from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -27,6 +29,7 @@ from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.ai_run import AIRun
+from app.models.company import CompanyRegistration
 from app.models.report_question_run import ReportQuestionRun
 from app.repositories.ai_run import ai_run_repositories
 from app.services.ai_run_service import AIRunService
@@ -35,6 +38,7 @@ from tests.integration.conftest import Workspace
 from tests.integration.platform_access.support import create_role, member_with_role
 from tests.integration.reports.support import (
     invoice,
+    ok,
     order,
     party,
     product,
@@ -43,6 +47,17 @@ from tests.integration.reports.support import (
 from tests.integration.reports.support import report as run_report
 
 pytestmark = pytest.mark.asyncio
+
+
+@dataclass(frozen=True)
+class InEntity(Workspace):
+    """The workspace's owner working in one legal entity (`X-Entity-Id`)."""
+
+    entity_id: str = ""
+
+    def headers(self, subject: str | None = None) -> dict[str, str]:
+        return {**super().headers(subject), "X-Entity-Id": self.entity_id}
+
 
 AGEING = "receivables-ageing"
 SUMMARY = f"/api/v1/reports/{AGEING}/summary"
@@ -206,6 +221,8 @@ async def test_ac2_numbers_are_checked(
         "One invoice is over 90 days late: USD 12,450.00"
     ]
     assert mixed["confidence"] == 0.5
+    assert mixed["dropped"] == 1
+    assert body["dropped"] == 2
 
 
 async def test_ac2_model_failure_is_a_200_without_highlights(
@@ -225,7 +242,7 @@ async def test_ac3_hidden_columns_never_reach_facts_or_text(
     owner = ws.headers()
     fake_llm.push("report_summary", words((LATE, "Over 90 days late: USD 12,450.00")))
     await summary(client, owner)
-    assert "outstanding" in facts_sent(fake_llm) or "USD" in facts_sent(fake_llm)
+    assert "Total outstanding: USD 14,950.00 across 3 rows" in facts_sent(fake_llm)
     # A viewer sees invoices but no amounts: counts only, no currency, no figure.
     viewer = await ws.add_member(Role.VIEWER)
     fake_llm.push("report_summary", words(("count", "3 rows in this report")))
@@ -291,3 +308,72 @@ async def test_ac5_permission_isolation_and_errors(
     await summary(client, ws.headers(), {"group_by": "nope"}, status=422)
     r = await client.post(SUMMARY, json={"query": {}, "extra": 1}, headers=ws.headers())
     assert r.status_code == 422
+
+
+async def test_entity_scope_member_gets_only_their_entity_in_the_facts(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider
+) -> None:
+    api = "/api/v1"
+    entities = (await ok(await client.get(f"{api}/entities", headers=ws.headers())))["items"]
+    a = next(e for e in entities if e["is_default"])["id"]
+    b = (
+        await ok(
+            await client.post(
+                f"{api}/entities",
+                json={
+                    "code": "GUJ",
+                    "legal_name": f"Synthetic Gujarat Exports {uuid.uuid4().hex[:6]}",
+                    "country": "IN",
+                    "base_currency": "INR",
+                    "timezone": "Asia/Kolkata",
+                },
+                headers=ws.headers(),
+            ),
+            201,
+        )
+    )["id"]
+    ctx = ctx_of(ws)
+    async with tenant_session(ctx, ws.sessions) as s:
+        s.add(
+            CompanyRegistration(
+                tenant_id=ws.tenant_id,
+                entity_id=uuid.UUID(b),
+                country="IN",
+                type_code="LUT",
+                number="AD2703260000002",
+                valid_to=date(2099, 3, 31),
+                print_on_documents=False,
+            )
+        )
+    for entity, qty, price, issued in ((a, "1000", "12.4500", 150), (b, "100", "20.0000", 80)):
+        inside = InEntity(
+            ws.tenant_id, ws.owner_id, ws.org, ws.owner_subject, ws.sessions, entity_id=entity
+        )
+        buyer = await party(client, inside, "Synthetic Buyer", ["customer"])
+        acetone = await product(client, inside)
+        so = await order(client, inside, buyer, [so_line(acetone, qty, price)])
+        await invoice(client, inside, so["id"], issue_date=day(issued), payment_terms_days=30)
+    member = await ws.add_member(Role.ADMIN)
+    me = await ok(await client.get(f"{api}/me", headers=member))
+    members: Any = await ok(await client.get(f"{api}/workspace/members", headers=ws.headers()))
+    row = next(m for m in members if m["user_id"] == me["user_id"])
+    limited = await ok(
+        await client.put(
+            f"{api}/workspace/members/{row['membership_id']}/entities",
+            json={"entity_ids": [a]},
+            headers=ws.headers(),
+        )
+    )
+    assert limited["restricted"] is True
+    # Both entities for the owner; only their own entity's rows and totals for the member.
+    fake_llm.push("report_summary", words(("total:USD", "Total outstanding: USD 14,450.00")))
+    both = await summary(client, ws.headers())
+    assert len(both["highlights"][0]["row_ids"]) == 2
+    own = {r["id"] for r in (await run_report(client, member, AGEING))["rows"]}
+    assert len(own) == 1
+    fake_llm.push("report_summary", words(("total:USD", "Total outstanding: USD 12,450.00")))
+    mine = await summary(client, member)
+    assert "Total outstanding: USD 12,450.00 across 1 row" in facts_sent(fake_llm)
+    assert "14,450" not in facts_sent(fake_llm)
+    assert set(mine["highlights"][0]["row_ids"]) == own
+    assert mine["highlights"][0]["figure"]["value"] == "12450.00"

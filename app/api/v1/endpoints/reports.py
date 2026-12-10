@@ -136,7 +136,9 @@ async def summarise_report(
     """Runs the report with the posted query as the caller sees it, works out the facts in code
     (totals, top rows, group shares) and has the model word a selection of them. Each line names
     the rows and the figure it is built from; a line with a number that is not in its fact is
-    dropped. A model failure is a 200 with no highlights. Nothing is stored except the AI run."""
+    dropped (`dropped` counts them). Known limits: a fact over 50 rows carries no `row_ids`, and
+    numbers spelled out in words are not checked. A model failure is a 200 with no highlights.
+    Nothing is stored except the AI run."""
     return await service.summarise(key, body)
 
 

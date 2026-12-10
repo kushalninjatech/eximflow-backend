@@ -142,7 +142,7 @@ def test_ac1_facts() -> None:
     assert late.text == "Over 90 days late: USD 42,300.00, 62% of the USD total, 3 rows"
     assert late.tone is HighlightTone.BLOCK
     assert f["enum:bucket:61_90:USD"].tone is HighlightTone.WARN
-    assert f["enum:bucket:1_30:USD"].tone is HighlightTone.NEUTRAL
+    assert f["enum:bucket:1_30:USD"].tone is HighlightTone.WARN
     # Every highlight points at rows of this result, in the fact's own currency.
     rows = {str(r.id): r for r in data.rows}
     for fact in facts:
@@ -348,3 +348,25 @@ def test_message_and_prompt() -> None:
     assert not prompt.placeholders
     for rule in ("UNTRUSTED_DATA", "fact_id", "exactly"):
         assert rule in prompt.body, rule
+
+
+def test_tone_follows_the_bucket_when_grouped_by_bucket_too() -> None:
+    data = report_data()
+    rows = [r.model_copy(update={"group": str(r.values["bucket"])}) for r in data.rows]
+    sums = {"90_plus": "42300.00", "61_90": "10000.00", "1_30": "9000.00", "current": "6800.00"}
+    labels = {"90_plus": "Over 90 days late", "61_90": "61-90 days late"}
+    groups = [
+        ReportGroupBlock(
+            key=k,
+            label=labels.get(k, k),
+            count=1,
+            values={"outstanding": [ReportAmountRead(currency="USD", amount=Decimal(v))]},
+        )
+        for k, v in sums.items()
+    ]
+    grouped = data.model_copy(update={"rows": rows, "groups": groups, "group_by": "bucket"})
+    facts = by_id(build_facts(grouped, complete=True))
+    assert facts["group:90_plus:USD"].tone is HighlightTone.BLOCK
+    assert facts["group:61_90:USD"].tone is HighlightTone.WARN
+    assert facts["group:1_30:USD"].tone is HighlightTone.WARN
+    assert "group:current:USD" not in facts  # only the three largest groups

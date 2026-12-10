@@ -48,6 +48,7 @@ CONCENTRATION_PERCENT = 50
 # Tone of an enum code: how late an invoice is, how far a deadline has gone.
 TONE_BY_CODE = {
     "current": HighlightTone.OK,
+    "1_30": HighlightTone.WARN,
     "31_60": HighlightTone.WARN,
     "61_90": HighlightTone.WARN,
     "90_plus": HighlightTone.BLOCK,
@@ -101,7 +102,7 @@ def percent(part: Decimal, whole: Decimal) -> int:
 
 
 def _ids(rows: Sequence[ReportRow]) -> tuple[str, ...]:
-    return tuple(str(r.id) for r in rows[:MAX_ROW_IDS]) if len(rows) <= MAX_ROW_IDS else ()
+    return tuple(str(r.id) for r in rows) if len(rows) <= MAX_ROW_IDS else ()
 
 
 def _amount(row: ReportRow, column: ReportColumnRead) -> Decimal | None:
@@ -235,6 +236,7 @@ def _group_facts(
                 if a.currency == currency and a.amount is not None:
                     sums[key] = a.amount
             members[key] = [r for r in rows if (r.group or "") == key]
+            tones[key] = TONE_BY_CODE.get(key, HighlightTone.NEUTRAL)
     else:
         column = _enum_column(data)
         if column is None or column.options is None:
