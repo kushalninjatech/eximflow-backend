@@ -22,6 +22,7 @@ from typing import Final
 from app.core import copy
 from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.constants import ProductCategory
+from app.core.copy.margin_freight_reports import FREIGHT_MODE_LABELS, VARIANCE_DRIVER_LABELS  # #313
 from app.core.exceptions import ValidationFailedError
 from app.core.permissions import Permission
 from app.core.report_constants import (
@@ -937,6 +938,149 @@ def sales_month_shift(w: SalesWindows) -> int | None:
 
 # --- end #299
 
+# --- #313 margin and freight reports (ADR 0394)
+
+# The cost columns follow the caller's cost field policy, margins the margin policy (ADR 0145);
+# revenue is an amount (`finance:read`). The figures come from the shipment-costs and margin
+# services, so the reports agree with `GET /shipments/{id}/costs` and `/margin`.
+
+
+def _cost_base(key: str, label: str, *, summable: bool = True) -> Column:
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.COSTS,
+        field_class=FieldClass.COST,
+        base_currency=True,
+        summable=summable,
+        label=label,
+    )
+
+
+def _percent(key: str, label: str, field_class: FieldClass) -> Column:
+    return Column(
+        key, ColumnType.PERCENT, sensitivity=Sensitivity.COSTS, field_class=field_class, label=label
+    )
+
+
+_COSTS: Final = Sensitivity.COSTS
+
+MARGIN = Report(
+    key=ReportKey.MARGIN,
+    screen="RPT-12",
+    permissions=_MONEY_READ,
+    columns=(
+        Column(
+            "shipment",
+            ColumnType.REF,
+            link_column="shipment_id",
+            link_type="shipment",
+            label="Shipment",
+        ),
+        Column("buyer", ColumnType.TEXT, label="Buyer"),
+        Column(
+            "revenue_base",
+            ColumnType.MONEY,
+            sensitivity=Sensitivity.AMOUNTS,
+            base_currency=True,
+            summable=True,
+            label="Revenue (base)",
+        ),
+        _cost_base("costed_cost_base", "Costed cost (base)"),
+        _percent("costed_margin", "Costed margin %", FieldClass.MARGIN),
+        _cost_base("actual_cost_base", "Actual cost (base)"),
+        Column(
+            "actual_margin",
+            ColumnType.PERCENT,
+            sensitivity=_COSTS,
+            field_class=FieldClass.MARGIN,
+            label="Actual margin %",
+        ),
+        _cost_base("variance_base", "Variance (base)"),
+        Column(
+            "variance_driver",
+            ColumnType.ENUM,
+            options=VARIANCE_DRIVER_LABELS,
+            sensitivity=_COSTS,
+            field_class=FieldClass.COST,
+            label="Main driver",
+        ),
+        Column("etd", ColumnType.DATE, label="ETD"),
+    ),
+    filters=(
+        Filter("etd", FilterType.DATE_RANGE, label="ETD"),
+        # One buyer: a party filter takes one id (the engine's party filters do).
+        Filter("buyer", FilterType.PARTY, column="buyer_id", label="Buyer"),
+        Filter(
+            "below_costed",
+            FilterType.FLAG,
+            column="below_costed",
+            sensitivity=_COSTS,
+            field_class=FieldClass.MARGIN,
+            label="Below costed margin",
+        ),
+    ),
+    groups=(
+        Group("buyer", "buyer_id", "buyer", label="Buyer"),
+        Group("etd_month", "etd_month", "etd_month", label="ETD month"),
+        Group(
+            "variance_driver",
+            "variance_driver",
+            "variance_driver",
+            sensitivity=_COSTS,
+            field_class=FieldClass.COST,
+            label="Main driver",
+        ),
+    ),
+    default_sort=Sort("etd", descending=True),
+)
+
+FREIGHT = Report(
+    key=ReportKey.FREIGHT,
+    screen="RPT-13",
+    permissions=_MONEY_READ,
+    columns=(
+        Column(
+            "shipment",
+            ColumnType.REF,
+            link_column="shipment_id",
+            link_type="shipment",
+            label="Shipment",
+        ),
+        Column("lane", ColumnType.TEXT, label="Lane"),
+        Column("carrier", ColumnType.TEXT, label="Carrier"),
+        Column("forwarder", ColumnType.TEXT, label="Forwarder"),
+        Column("teu", ColumnType.INTEGER, summable=True, label="TEU"),
+        _cost_base("freight_base", "Freight (base)"),
+        _cost_base("local_base", "Local charges (base)"),
+        _cost_base("per_teu_base", "Cost per TEU (base)", summable=False),
+        Column("transit_days", ColumnType.INTEGER, label="Transit days"),
+        Column("on_time", ColumnType.BOOLEAN, label="On time"),
+        Column("etd", ColumnType.DATE, label="ETD"),
+    ),
+    filters=(
+        Filter("etd", FilterType.DATE_RANGE, label="ETD"),
+        Filter("carrier", FilterType.TEXT, columns=("carrier",), label="Carrier"),
+        Filter("forwarder", FilterType.TEXT, columns=("forwarder",), label="Forwarder"),
+        Filter(
+            "mode",
+            FilterType.ENUM,
+            column="freight_mode",
+            options=FREIGHT_MODE_LABELS,
+            label="Mode",
+        ),
+    ),
+    groups=(
+        Group("lane", "lane", "lane", label="Lane"),
+        Group("carrier", "carrier_id", "carrier", label="Carrier"),
+        Group("forwarder", "forwarder_id", "forwarder", label="Forwarder"),
+        Group("etd_month", "etd_month", "etd_month", label="ETD month"),
+    ),
+    default_sort=Sort("etd", descending=True),
+)
+
+# --- end #313
+
 
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
@@ -954,6 +1098,10 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         # --- #299 sales report
         SALES,
         # --- end #299
+        # --- #313 margin and freight reports
+        MARGIN,
+        FREIGHT,
+        # --- end #313
     )
 }
 

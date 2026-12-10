@@ -369,6 +369,7 @@ Rules added by this plan:
 | `POST /ebrcs/import` · `GET /ebrcs` | Upload the DGFT e-BRC file; imported certificates and their match | RLS-04 | C6 | main |
 | `GET/POST /realisation-requests` · `PATCH …/{id}` · `POST …/{realisation_request_id}/letter` · `POST …/{realisation_request_id}/send` | Extension, write-off and reduction requests; draft the letter to the bank (document engine, type `REALISATION_REQUEST`) and send it by email after approval; the request becomes `sent` on delivery (#291) | RLS-05 | P1 | main |
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims; a filed shipping bill opens them and fills `claimed_amount` (`claimed_amount_source` person/declaration, #703) | INC-01/02 | C6 | main |
+| `POST /tax-returns/uploads` · `GET /tax-returns/uploads` · `GET /tax-returns/uploads/{upload_id}/lines` · `GET /tax-returns/checks` | IGST refund pre-check: GSTR-1 Table 6A uploaded per GSTIN and period (versioned), matched field by field to the open IGST refund claims' shipping bills (#864; never filed) | INC-04 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
@@ -398,6 +399,7 @@ Rules added by this plan:
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
 | `GET /dashboards/owner/profit` | Profit of the shipments invoiced in the period, best and worst (from the per-shipment margin) | HOM-04 | C7 | main |
+| `GET /money-at-risk` · `POST /money-at-risk/refresh` | Money about to be lost or left unclaimed, per record, with totals and the recovered figure (ADR 0701) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |

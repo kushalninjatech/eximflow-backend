@@ -315,6 +315,17 @@ class MappingFields(BaseModel):
     currency_mode: CurrencyMode = CurrencyMode.BASE
     rate_source: RateSource = RateSource.ANY
     rate_max_age_days: int = Field(default=31, ge=0, le=366)
+    # --- #654 purchase vouchers (ADR 0732)
+    purchase_ledger: TallyName | None = None
+    expense_ledger: TallyName | None = None
+    input_tax_ledger: TallyName | None = None
+    input_igst_ledger: TallyName | None = None
+    input_cgst_ledger: TallyName | None = None
+    input_sgst_ledger: TallyName | None = None
+    supplier_group: TallyName = "Sundry Creditors"
+    purchase_voucher_type: TallyName = "Purchase"
+    payment_voucher_type: TallyName = "Payment"
+    # --- end #654
 
 
 class MappingsUpdate(MappingFields):

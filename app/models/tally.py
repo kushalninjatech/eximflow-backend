@@ -128,6 +128,17 @@ class TallySettings(
     rate_source: Mapped[str] = mapped_column(String(16), default=RateSource.ANY)
     rate_max_age_days: Mapped[int] = mapped_column(default=31)
     masters_synced_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #654 purchase vouchers (ADR 0732)
+    purchase_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    expense_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_tax_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_igst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_cgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_sgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    supplier_group: Mapped[str] = mapped_column(String(200), default="Sundry Creditors")
+    purchase_voucher_type: Mapped[str] = mapped_column(String(200), default="Purchase")
+    payment_voucher_type: Mapped[str] = mapped_column(String(200), default="Payment")
+    # --- end #654
 
 
 class TallyMaster(UUIDPrimaryKeyMixin, TenantMixin, Base):

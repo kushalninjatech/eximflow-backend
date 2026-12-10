@@ -31,7 +31,7 @@ How to refresh: `uv run python scripts/screen_inventory_status.py --fe <frontend
 
 <!-- screen-counts:start -->
 
-**359 screens.** By state: Built-real 106, Built-mock 117, Partial 109, New 27.
+**360 screens.** By state: Built-real 106, Built-mock 117, Partial 109, New 28.
 
 | Phase | Built-real | Built-mock | Partial | New | All |
 |---|---|---|---|---|---|
@@ -41,12 +41,12 @@ How to refresh: `uv run python scripts/screen_inventory_status.py --fe <frontend
 | C3 | 15 | 1 | 7 | 0 | 23 |
 | C4 | 5 | 16 | 1 | 0 | 22 |
 | C5 | 8 | 3 | 2 | 0 | 13 |
-| C6 | 1 | 6 | 1 | 0 | 8 |
+| C6 | 1 | 6 | 1 | 1 | 9 |
 | C7 | 2 | 10 | 0 | 0 | 12 |
 | P1 | 17 | 33 | 22 | 22 | 94 |
 | P2 | 1 | 7 | 2 | 0 | 10 |
 | AI | 3 | 11 | 10 | 1 | 25 |
-| All | 106 | 117 | 109 | 27 | 359 |
+| All | 106 | 117 | 109 | 28 | 360 |
 
 <!-- screen-counts:end -->
 
@@ -353,6 +353,7 @@ Shared patterns (section W) appear once; every list and record page uses them.
 | INC-01 | Incentives | Page | /payments/incentives | RoDTEP, drawback and IGST refund per shipping bill: entitled, claimed, scroll, credited, errors | C6 | Built-mock | E02 |
 | INC-02 | Update claim | Dialog | — | Scroll no., amount sanctioned, credit date, error and fix | C6 | Built-mock | E02 |
 | INC-03 | RoDTEP scrips | Tab | /payments/incentives/scrips | Balance, expiry, sale or transfer, use against imports | P1 | Built-mock | E02 |
+| INC-04 | IGST refund check | Tab | /payments/incentives/igst-check | GSTR-1 upload per period; each IGST-paid shipping bill matched, mismatched (fields side by side, likely refund error, fix) or missing; return lines with no shipping bill | C6 | New | E09 |
 | LIC-01 | Licences | Page | /licences | Advance Authorisation and EPCG with obligation due dates | P1 | Built-mock | E02 |
 | LIC-02 | Licence record | Page | /licences/[id] | Import entitlement vs used; export obligation vs fulfilled; EO due; EODC status | P1 | Built-mock | E02 |
 | LIC-03 | Link to licence | Dialog | — | Link shipping bill or bill of entry lines to a licence | P1 | Built-mock | E02 |
