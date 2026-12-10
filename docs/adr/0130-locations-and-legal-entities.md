@@ -158,3 +158,9 @@ one). A location must be live and belong to the record's entity
   404. Unlinked rows (or rows linked only to a party) stay visible to every member. Freight quotes
   linked to another entity's shipment are no longer workspace-wide (amends the #613 bullet's last
   clause).
+- **Approvals (#631).** `approvals.entity_id` (nullable, no trigger) is set when an approval is
+  proposed: the proposer's entity, else its desk case's, else the entity of the record it is about
+  (a document, discrepancy or conversation through its shipment or order); NULL means it belongs to
+  no entity and every member sees it (migration 0611 backfills in the same order), and a restricted
+  member gets 404 on another entity's. Purser's drafted quotation belongs to the drafter's chosen
+  entity (a restricted member's home), else the workspace default.

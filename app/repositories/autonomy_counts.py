@@ -4,7 +4,8 @@ ADR 0459 "Part 2b"). Read-only, tenant-scoped through RLS.
 An approval is automatic when a policy decided it and no person did (`autonomy_policy_id IS NOT
 NULL AND decided_by IS NULL`). It counts on the day of its `created_at`, whatever its status:
 undone and reported items count too. The queries filter on `tenant_id` (RLS) and `created_at`, so
-they ride the existing `ix_approvals_automation`; no index of their own.
+they ride the existing `ix_approvals_automation`; no index of their own. The caps are
+workspace-wide, so the counts ignore a restricted caller's entity scope (#631).
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ class AutonomyCountRepository(BaseRepository[Approval]):
             func.count(case((Approval.autonomy_policy_id == policy_id, 1))),
             func.count(),
         ).where(_automatic(), Approval.created_at >= since)
-        row = (await self.db.execute(stmt)).one()
+        row = (await self.db.execute(stmt.execution_options(entity_scope=False))).one()
         return int(row[0]), int(row[1])
 
     async def automatic_by_local_day(self, tz: str, from_: datetime, to: datetime) -> list[int]:
@@ -51,5 +52,11 @@ class AutonomyCountRepository(BaseRepository[Approval]):
             .where(_automatic(), Approval.created_at >= from_, Approval.created_at < to)
             .subquery()
         )
-        stmt = select(func.count()).select_from(days).group_by(days.c.day).order_by(days.c.day)
+        stmt = (
+            select(func.count())
+            .select_from(days)
+            .group_by(days.c.day)
+            .order_by(days.c.day)
+            .execution_options(entity_scope=False)
+        )
         return [int(n) for n in (await self.db.execute(stmt)).scalars()]
