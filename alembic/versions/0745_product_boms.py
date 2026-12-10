@@ -1,7 +1,7 @@
 """product boms: bills of materials with revisions and their component lines
 
 Revision ID: 0745
-Revises: 0701
+Revises: 0438
 Create Date: 2026-12-10
 
 Written by hand (#644, ADR 0730).
@@ -28,7 +28,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0745"
-down_revision: str | None = "0701"
+down_revision: str | None = "0438"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
