@@ -265,8 +265,8 @@ class FakeRepo(MarginRepository):
     async def order(self, order_id: uuid.UUID) -> OrderFacts | None:
         return self.order_facts
 
-    async def live_shipments(self, order_id: uuid.UUID) -> list[uuid.UUID]:
-        return self.live
+    async def live_shipment_facts(self, order_id: uuid.UUID) -> list[ShipmentFacts]:
+        return [self.shipments[i] for i in self.live]
 
     async def has_live_shipments(self, order_id: uuid.UUID) -> bool:
         return bool(self.live)
@@ -357,6 +357,7 @@ def build(
     costs_repo: FakeCostsRepo | None = None,
     fx: FakeFx | None = None,
     role: Role = Role.OWNER,
+    policy: AccessPolicy | None = None,
 ) -> MarginService:
     fx = fx or FakeFx()
     return MarginService(
@@ -366,7 +367,7 @@ def build(
         costs_repo or FakeCostsRepo(),  # type: ignore[arg-type]
         fx,  # type: ignore[arg-type]
         fx,  # type: ignore[arg-type]
-        AccessPolicy.for_role(role),
+        policy if policy is not None else AccessPolicy.for_role(role),
     )
 
 
@@ -701,3 +702,33 @@ async def test_order_margin_is_hidden_without_margin_visibility() -> None:
     read = await build(repo, {SHIPMENT: costs_read(SHIPMENT)}, role=Role.VIEWER).sales_order(ORDER)
     assert read.amounts_visible is False
     assert read.actual_margin is None
+
+
+async def test_an_order_without_shipments_hides_costs_from_a_caller_who_may_not_see_them() -> None:
+    from app.core.access_policy import FieldClass, HiddenField, SensitiveResource
+    from app.core.permissions import permissions_for
+
+    bill = BilledService(
+        bill_id=uuid.uuid4(),
+        bill_ref="VB-1",
+        bill_date=date(2026, 12, 1),
+        currency="USD",
+        supplier="Seaways",
+        line_id=uuid.uuid4(),
+        line_no=1,
+        description="Freight",
+        cost_category="freight",
+        amount=D("300"),
+        to_order=True,
+    )
+    # Margin visible, costs on supplier bills hidden.
+    policy = AccessPolicy.build(
+        permissions_for(Role.OWNER),
+        [HiddenField(FieldClass.COST, SensitiveResource.VENDOR_BILL)],
+    )
+    repo = FakeRepo(live=[], unshipped_invoices=[invoice("1000")])
+    service = build(repo, {}, costs_repo=FakeCostsRepo(order_bills=[bill]), policy=policy)
+    read = await service.sales_order(ORDER)
+    assert read.amounts_visible is False
+    assert all(x.costed is None and x.actual is None for x in read.lines)
+    assert (read.actual_margin, read.costed_margin) == (None, None)

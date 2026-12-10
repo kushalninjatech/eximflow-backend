@@ -89,7 +89,7 @@ has no table or cache.
 
 ## Profit
 
-Issue #223 adds `GET /shipments/{id}/margin` and `GET /orders/sales-orders/{id}/margin` (screens
+Issue #223 adds `GET /shipments/{id}/margin` and `GET /orders/sales-orders/{sales_order_id}/margin` (screens
 MRG-01, SHP-03i, SO-02f). Read only: no table, no cache. Costs come from the section above (the
 costs read is called, not re-derived); this adds revenue, receipts' bank charges, realised FX and
 incentives, and the order roll-up. Everything is in the workspace's base currency.
@@ -147,5 +147,8 @@ incentives, and the order roll-up. Everything is in the workspace's base currenc
     false. Existence is checked first (404 for another workspace, an archived shipment, or one
     outside the caller's entities); nothing else is read for a caller who may not see amounts.
     The routes need `trade:read` or `finance:read`.
-11. **Cost.** A constant number of queries per shipment (invoices, receipt shares, claims, prices,
-    sheet, FX rows, rates, and the costs read's own); an order reads each live shipment in turn.
+11. **Cost.** The order-level facts (order, cost sheet, order lines, shipped quantities, live
+    shipments, base currency, rates) are read once and shared by the shipments' computations. Each
+    shipment adds a constant number of queries (its invoices, receipt shares, claims, prices, FX
+    rows, and the costs read's own, which reads the order-level facts again: that service is left
+    unchanged).

@@ -107,10 +107,18 @@ class MarginRepository:
         row = (await self.db.execute(stmt)).first()
         return None if row is None else OrderFacts(row[0], row[1])
 
-    async def live_shipments(self, order_id: uuid.UUID) -> builtins.list[uuid.UUID]:
-        """The order's shipments the caller can see that are not archived or cancelled."""
+    async def live_shipment_facts(self, order_id: uuid.UUID) -> builtins.list[ShipmentFacts]:
+        """The order's shipments the caller can see that are not archived or cancelled, in one
+        query (the facts the margin needs, so none is read again)."""
         stmt = (
-            select(Shipment.id)
+            select(
+                Shipment.id,
+                Shipment.sales_order_id,
+                Shipment.status,
+                Shipment.money_state,
+                Shipment.trade_direction,
+                Shipment.realisation_required,
+            )
             .where(
                 Shipment.sales_order_id == order_id,
                 Shipment.archived_at.is_(None),
@@ -118,7 +126,7 @@ class MarginRepository:
             )
             .order_by(Shipment.created_at, Shipment.id)
         )
-        return list((await self.db.execute(stmt)).scalars())
+        return [ShipmentFacts(*r) for r in (await self.db.execute(stmt)).all()]
 
     async def has_live_shipments(self, order_id: uuid.UUID) -> bool:
         """Whether any live shipment exists, whoever the caller is (an order-level cost is split

@@ -30,12 +30,20 @@ from app.repositories.margin import (
     ClaimFacts,
     InvoiceFacts,
     MarginRepository,
+    OrderFacts,
     ReceiptShare,
     ShipmentFacts,
+    ShippedPrice,
 )
 from app.repositories.money import FxFilters, RealisedFxRepository
-from app.repositories.shipment_costs import RateRow, ShipmentCostsRepository
+from app.repositories.shipment_costs import (
+    OrderLineFacts,
+    RateRow,
+    SheetFacts,
+    ShipmentCostsRepository,
+)
 from app.schemas.margin import MarginLineKey, MarginLineRead, MarginRead
+from app.schemas.shipment_costs import ShipmentCostsRead
 from app.services.fx_convert import Converter
 from app.services.payments.matching import FxRate
 from app.services.pricing import round_money
@@ -156,6 +164,36 @@ def receipt_charges(
     return out
 
 
+@dataclass
+class _OrderContext:
+    """The order-level facts shared by the shipments of one order, read once."""
+
+    facts: OrderFacts | None
+    sheet: SheetFacts | None
+    by_line: dict[uuid.UUID, dict[uuid.UUID, Decimal]]
+    lines: list[OrderLineFacts]
+
+
+@dataclass
+class _Loaded:
+    """One shipment's own facts."""
+
+    facts: ShipmentFacts
+    costs: ShipmentCostsRead
+    invoices: list[InvoiceFacts]
+    shares: list[ReceiptShare]
+    claims: list[ClaimFacts]
+    prices: list[ShippedPrice]
+
+
+@dataclass
+class _Unshipped:
+    invoices: list[InvoiceFacts]
+    shares: list[ReceiptShare]
+    bills: list[Any]
+    goods: list[Any]
+
+
 class _Money:
     """Converts to base with the rates fetched once."""
 
@@ -200,28 +238,39 @@ class MarginService:
         base = await self._base()
         if not self._visible():
             return self._hidden("shipment", shipment_id, shipment_id, base)
-        parts = await self._shipment_parts(facts, base)
-        if parts is None:
+        order = await self._order_context(facts.sales_order_id)
+        loaded = await self._load(facts)
+        if loaded is None:
             return self._hidden("shipment", shipment_id, shipment_id, base)
+        money = await self._money(base, [loaded], order)
+        parts = await self._compute(loaded, order, money, base)
         return self._read("shipment", shipment_id, shipment_id, base, parts)
 
     async def sales_order(self, order_id: uuid.UUID) -> MarginRead:
-        order = await self._repo.order(order_id)
-        if order is None:
+        order_facts = await self._repo.order(order_id)
+        if order_facts is None:
             raise NotFoundError(copy.ORDERS["sales_order_not_found"])
         base = await self._base()
-        if not self._visible():
+        # Amounts need margin visibility and the costs behind it; checked before any amount is
+        # read, whether or not the order has shipments.
+        if not self._visible() or not field_visible(
+            self._policy, FieldClass.COST, SensitiveResource.VENDOR_BILL
+        ):
             return self._hidden("sales_order", order_id, None, base)
-        total = Parts()
-        for shipment_id in await self._repo.live_shipments(order_id):
-            facts = await self._repo.shipment(shipment_id)
-            if facts is None:
-                continue
-            parts = await self._shipment_parts(facts, base)
-            if parts is None:
+        # The order-level facts are read once and shared by every shipment's computation.
+        order = await self._order_context(order_id, order_facts)
+        loaded: list[_Loaded] = []
+        for facts in await self._repo.live_shipment_facts(order_id):
+            one = await self._load(facts)
+            if one is None:
                 return self._hidden("sales_order", order_id, None, base)
-            total.absorb(parts)
-        total.absorb(await self._unshipped(order_id, base))
+            loaded.append(one)
+        unshipped = await self._load_unshipped(order_id)
+        money = await self._money(base, loaded, order, unshipped)
+        total = Parts()
+        for one in loaded:
+            total.absorb(await self._compute(one, order, money, base))
+        total.absorb(self._compute_unshipped(unshipped, money, base))
         return self._read("sales_order", order_id, None, base, total)
 
     # ------------------------------------------------------------ parts
@@ -231,51 +280,93 @@ class MarginService:
 
     async def _base(self) -> str:
         base = await self._costs_repo.base_currency(self._tenant_id)
-        assert base is not None
+        if base is None:
+            raise RuntimeError(f"workspace {self._tenant_id} has no base currency")
         return base
 
-    async def _money(self, base: str, currencies: Iterable[str], dates: Iterable[date]) -> _Money:
-        wanted = {base, *currencies}
-        days = list(dates)
+    async def _order_context(
+        self, order_id: uuid.UUID | None, facts: OrderFacts | None = None
+    ) -> _OrderContext:
+        """What the order's shipments share: the order, its cost sheet, its lines and what every
+        live shipment carries of them."""
+        if order_id is None:
+            return _OrderContext(None, None, {}, [])
+        order = facts or await self._repo.order(order_id)
+        sheet = await self._costs_repo.cost_sheet(order_id)
+        lines = await self._costs_repo.order_lines(order_id)
+        by_line: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = defaultdict(dict)
+        for s in await self._costs_repo.shipped(order_id):
+            held = by_line[s.sales_order_line_id]
+            held[s.shipment_id] = held.get(s.shipment_id, ZERO) + s.quantity
+        return _OrderContext(order, sheet, by_line, lines)
+
+    async def _money(
+        self,
+        base: str,
+        loaded: Sequence[_Loaded],
+        order: _OrderContext,
+        unshipped: _Unshipped | None = None,
+    ) -> _Money:
+        """The rates every amount needs, in one query."""
+        today = clock.now().date()
+        currencies: set[str] = set()
+        dates = [today]
+        if order.facts is not None:
+            currencies.add(order.facts.currency)
+        if order.sheet is not None:
+            currencies.add(order.sheet.currency)
+        for one in loaded:
+            currencies |= {i.currency for i in one.invoices}
+            currencies |= {s.currency for s in one.shares}
+            currencies |= {c.currency for c in one.claims if c.currency}
+            dates += [i.issue_date for i in one.invoices]
+            dates += [s.value_date for s in one.shares]
+        if unshipped is not None:
+            billed = (*unshipped.bills, *unshipped.goods)
+            currencies |= {i.currency for i in unshipped.invoices}
+            currencies |= {s.currency for s in unshipped.shares}
+            currencies |= {b.currency for b in billed}
+            dates += [i.issue_date for i in unshipped.invoices]
+            dates += [s.value_date for s in unshipped.shares]
+            dates += [b.bill_date for b in billed]
         rates = await self._costs_repo.rates(
-            wanted, start=min(days) - timedelta(days=FX_MAX_AGE_DAYS), end=max(days)
+            {base, *currencies},
+            start=min(dates) - timedelta(days=FX_MAX_AGE_DAYS),
+            end=max(dates),
         )
         return _Money(rates, base)
 
-    async def _shipment_parts(self, facts: ShipmentFacts, base: str) -> Parts | None:
-        """None when the caller may not see the costs behind the margin."""
+    async def _load(self, facts: ShipmentFacts) -> _Loaded | None:
+        """The shipment's own facts; None when the caller may not see the costs behind the
+        margin."""
         costs = await self._costs.get(facts.id)
         if not costs.visible:
             return None
+        invoices = await self._repo.invoices(shipment_id=facts.id)
+        return _Loaded(
+            facts=facts,
+            costs=costs,
+            invoices=invoices,
+            shares=await self._repo.receipt_shares([i.id for i in invoices]),
+            claims=await self._repo.claims(facts.id),
+            prices=await self._repo.shipped_prices(facts.id),
+        )
+
+    async def _compute(
+        self, loaded: _Loaded, order: _OrderContext, money: _Money, base: str
+    ) -> Parts:
+        facts, costs = loaded.facts, loaded.costs
+        invoices, shares, claims, prices = (
+            loaded.invoices,
+            loaded.shares,
+            loaded.claims,
+            loaded.prices,
+        )
         today = clock.now().date()
-        repo = self._repo
-        invoices = await repo.invoices(shipment_id=facts.id)
-        shares = await repo.receipt_shares([i.id for i in invoices])
-        claims = await repo.claims(facts.id)
-        prices = await repo.shipped_prices(facts.id)
-        order = None if facts.sales_order_id is None else await repo.order(facts.sales_order_id)
-        sheet = None
+        sheet = order.sheet
         ratio = None
         if facts.sales_order_id is not None:
-            sheet = await self._costs_repo.cost_sheet(facts.sales_order_id)
-            order_lines = await self._costs_repo.order_lines(facts.sales_order_id)
-            shipped = await self._costs_repo.shipped(facts.sales_order_id)
-            by_line: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = defaultdict(dict)
-            for s in shipped:
-                held = by_line[s.sales_order_line_id]
-                held[s.shipment_id] = held.get(s.shipment_id, ZERO) + s.quantity
-            ratio = shipped_ratio(order_lines, by_line, facts.id)
-
-        currencies = {i.currency for i in invoices}
-        currencies |= {s.currency for s in shares}
-        currencies |= {c.currency for c in claims if c.currency}
-        if order is not None:
-            currencies.add(order.currency)
-        if sheet is not None:
-            currencies.add(sheet.currency)
-        dates = [today, *(i.issue_date for i in invoices), *(s.value_date for s in shares)]
-        money = await self._money(base, currencies, dates)
-
+            ratio = shipped_ratio(order.lines, order.by_line, facts.id)
         parts = Parts(unconverted=costs.unconverted)
         # Costs: the shipment-costs read, converted with the rate it already names.
         for item in costs.items:
@@ -293,14 +384,15 @@ class MarginService:
         self._bank_charges(parts, shares, {i.id for i in invoices}, money)
         await self._realised_fx(parts, facts.id, base)
         self._incentives(parts, claims, sheet, ratio, money, today)
-        if order is not None:
+        order_facts = order.facts
+        if order_facts is not None:
             exact = [
-                round_money(p.line_total * p.shipped / p.ordered, order.currency)
+                round_money(p.line_total * p.shipped / p.ordered, order_facts.currency)
                 for p in prices
                 if p.line_total is not None and p.ordered > 0
             ]
             if exact:
-                converted = money.to_base(sum(exact, ZERO), order.currency, today)
+                converted = money.to_base(sum(exact, ZERO), order_facts.currency, today)
                 if converted is None:
                     parts.unconverted = True
                 else:
@@ -392,40 +484,34 @@ class MarginService:
             else:
                 parts.put("actual", "incentives", converted)
 
-    async def _unshipped(self, order_id: uuid.UUID, base: str) -> Parts:
+    async def _load_unshipped(self, order_id: uuid.UUID) -> _Unshipped:
         """What the order holds that no shipment carries: invoices of the order alone, and, when
         nothing is shipped, the bills allocated to the order itself (actual only)."""
-        today = clock.now().date()
         invoices = await self._repo.invoices(unshipped_of_order=order_id)
-        shares = await self._repo.receipt_shares([i.id for i in invoices])
         bills: list[Any] = []
         goods: list[Any] = []
         if not await self._repo.has_live_shipments(order_id):
             bills = list(await self._costs_repo.billed_services(_NIL, order_id))
             lines = await self._costs_repo.order_lines(order_id)
             goods = list(await self._costs_repo.billed_goods([ln.id for ln in lines]))
-        currencies = {i.currency for i in invoices} | {s.currency for s in shares}
-        currencies |= {b.currency for b in (*bills, *goods)}
-        dates = [
-            today,
-            *(i.issue_date for i in invoices),
-            *(s.value_date for s in shares),
-            *(b.bill_date for b in (*bills, *goods)),
-        ]
-        money = await self._money(base, currencies, dates)
+        return _Unshipped(
+            invoices, await self._repo.receipt_shares([i.id for i in invoices]), bills, goods
+        )
+
+    def _compute_unshipped(self, unshipped: _Unshipped, money: _Money, base: str) -> Parts:
         parts = Parts()
-        self._revenue(parts, invoices, money, base)
-        self._bank_charges(parts, shares, {i.id for i in invoices}, money)
-        if any(i.outstanding > 0 for i in invoices):
+        self._revenue(parts, unshipped.invoices, money, base)
+        self._bank_charges(parts, unshipped.shares, {i.id for i in unshipped.invoices}, money)
+        if any(i.outstanding > 0 for i in unshipped.invoices):
             parts.reasons.add("invoice_unpaid")
-        for b in bills:
+        for b in unshipped.bills:
             key = LINE_OF_CATEGORY.get(b.cost_category, "other")
             converted = money.to_base(b.amount, b.currency, b.bill_date)
             if converted is None:
                 parts.unconverted = True
             else:
                 parts.put("actual", key, converted)
-        for g in goods:
+        for g in unshipped.goods:
             converted = money.to_base(g.amount, g.currency, g.bill_date)
             if converted is None:
                 parts.unconverted = True

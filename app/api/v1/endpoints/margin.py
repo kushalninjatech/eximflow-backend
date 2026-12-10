@@ -44,7 +44,7 @@ async def get_shipment_margin(shipment_id: uuid.UUID, service: Margins) -> Margi
 
 
 @router.get(
-    "/orders/sales-orders/{order_id}/margin",
+    "/orders/sales-orders/{sales_order_id}/margin",
     response_model=MarginRead,
     dependencies=READ,
     operation_id="get_sales_order_margin",
@@ -54,5 +54,5 @@ async def get_shipment_margin(shipment_id: uuid.UUID, service: Margins) -> Margi
     + " The order's margin is the sum of its shipments' plus what no shipment carries yet.",
     openapi_extra=screens("MRG-01", "SO-02f"),
 )
-async def get_sales_order_margin(order_id: uuid.UUID, service: Margins) -> MarginRead:
-    return await service.sales_order(order_id)
+async def get_sales_order_margin(sales_order_id: uuid.UUID, service: Margins) -> MarginRead:
+    return await service.sales_order(sales_order_id)

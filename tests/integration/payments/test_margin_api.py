@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core import clock
 from app.core.constants import Role
@@ -41,7 +42,9 @@ from tests.integration.payments.test_shipment_costs_api import (
     World,
     bill,
     build,
+    counting,
     service_line,
+    ship,
     to,
     to_order,
 )
@@ -453,6 +456,69 @@ async def test_ac6_without_margin_visibility_the_money_is_null(
         assert (await margin(client, w.s1, headers))["amounts_visible"] is True, role
 
 
+async def test_an_order_without_shipments_hides_costs_without_cost_visibility(
+    client: httpx.AsyncClient, usd: Workspace
+) -> None:
+    from sqlalchemy import text
+
+    w = await build(client, usd)
+    async with tenant_session(ctx(usd), usd.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET archived_at = now() WHERE sales_order_id = :o"),
+            {"o": uuid.UUID(w.order_id)},
+        )
+    await bill(client, w, service_line("freight", "250.00", to_order(w, "250.00")))
+    role = await create_role(
+        client,
+        usd,
+        {
+            "name": "Margins without costs",
+            "permissions": ["tenant:read", "master:read", "trade:read", "finance:read"],
+            "hidden_fields": [{"field_class": "cost", "resource": "vendor_bill"}],
+        },
+    )
+    who = await member_with_role(client, usd, role)
+    read = await order_margin(client, w.order_id, who)
+    assert read["amounts_visible"] is False
+    assert all(x["costed"] is None and x["actual"] is None for x in read["lines"])
+    assert "250" not in str(read)
+
+
+async def test_the_order_margin_queries_grow_by_a_constant_per_shipment(
+    client: httpx.AsyncClient,
+    usd: Workspace,
+    make_workspace: WorkspaceFactory,
+    api_engine: AsyncEngine,
+) -> None:
+    w = await build(client, usd)  # two shipments
+    third = await ship(client, usd, w.order_id, w.order_line_id, "100")
+
+    async def measure(order_id: str, headers: dict[str, str]) -> list[str]:
+        with counting(api_engine) as statements:
+            ok_json(await client.get(f"{ORDERS}/{order_id}/margin", headers=headers))
+        return statements
+
+    other = await make_workspace(country="IN", currency="USD")
+    one = await build(client, other)
+    from sqlalchemy import text
+
+    async with tenant_session(ctx(other), other.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET archived_at = now() WHERE id = :i"), {"i": uuid.UUID(one.s2)}
+        )
+    single = await measure(one.order_id, other.headers())  # one live shipment
+    triple = await measure(w.order_id, usd.headers())  # three live shipments
+    # Order-level reads happen once for the margin itself; each further shipment adds the same
+    # fixed number of reads, so 1 -> 3 shipments is exactly twice the 1 -> 2 step.
+    async with tenant_session(ctx(usd), usd.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET archived_at = now() WHERE id = :i"), {"i": uuid.UUID(third)}
+        )
+    double = await measure(w.order_id, usd.headers())
+    assert len(triple) - len(double) == len(double) - len(single)
+    assert len(triple) > len(double) > len(single)
+
+
 # ---------------------------------------------------------------- AC7
 
 
@@ -512,7 +578,7 @@ def test_ac8_openapi(app: FastAPI) -> None:
     ship = paths["/api/v1/shipments/{shipment_id}/margin"]["get"]
     assert ship["operationId"] == "get_shipment_margin"
     assert ship["x-screens"] == ["MRG-01", "SHP-03i"]
-    order = paths["/api/v1/orders/sales-orders/{order_id}/margin"]["get"]
+    order = paths["/api/v1/orders/sales-orders/{sales_order_id}/margin"]["get"]
     assert order["operationId"] == "get_sales_order_margin"
     assert order["x-screens"] == ["MRG-01", "SO-02f"]
     for op in (ship, order):
