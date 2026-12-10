@@ -53,6 +53,7 @@ from app.schemas.ai_credits_ops import (
     OpsWorkspaceRef,
 )
 from app.schemas.platform_ops import Operator
+from app.services.ai_credit_policy_service import load_effective_policy
 from app.services.ai_credit_service import CreditLedger
 from app.services.platform_ops_service import PlatformOpsService
 
@@ -392,7 +393,9 @@ class AICreditOpsService:
             entries = await repo.latest_entries(limit)
             return OpsCreditAccountRead(
                 workspace=workspace,
-                state=credit_state(row.balance, row.cycle_credited),
+                state=credit_state(
+                    row.balance, row.cycle_credited, (await load_effective_policy(db)).low_ratio
+                ),
                 balance=row.balance,
                 cycle_started_at=row.cycle_started_at,
                 cycle_credited=row.cycle_credited,

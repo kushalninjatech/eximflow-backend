@@ -54,6 +54,7 @@ from app.schemas.ops_insights import (
     WeekCount,
 )
 from app.schemas.platform_ops import Operator
+from app.services.ai_credit_policy_service import load_effective_policy
 from app.services.platform_ops_service import PlatformOpsService
 
 SCAN_TASK = "eximflow.ops_insights.scan"
@@ -226,6 +227,7 @@ class OpsInsightsService:
             values["credit_state"] = credit_state(
                 account.balance if account else None,
                 account.cycle_credited if account else None,
+                (await load_effective_policy(s)).low_ratio,
             ).value
             values["credits_balance"] = account.balance if account else None
             values["credits_cycle_credited"] = account.cycle_credited if account else None
