@@ -10813,7 +10813,6 @@ SUBJECT_LABELS.setdefault("onboarding_proposal", "Proposed record")
 # --- end #690
 
 
-
 # --- #223 margin (ADR 0371 "Profit")
 MARGIN_LINE_LABELS: Final[dict[str, str]] = {
     "revenue": "Revenue",

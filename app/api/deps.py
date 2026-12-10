@@ -5295,7 +5295,6 @@ def get_onboarding_review_service(
 # --- end #690
 
 
-
 # --- #223 margin
 from app.repositories.margin import MarginRepository  # noqa: E402
 from app.services.margin_service import MarginService  # noqa: E402
