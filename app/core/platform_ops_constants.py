@@ -123,3 +123,16 @@ WORKSPACE_ALREADY_HELD_CODE: Final = "workspace_already_held"
 WORKSPACE_NOT_HELD_CODE: Final = "workspace_not_held"
 WORKSPACE_NOT_FOUND_CODE: Final = "workspace_not_found"
 # --- end #714
+
+
+# --- #730 inbound parking (ADR 0761)
+class ParkedInboundTimer(StrEnum):
+    """Inbound items received while the workspace was on hold; they fire after release."""
+
+    MESSAGE = "inbound.parked_message"
+    LEAD = "inbound.parked_lead"
+
+
+PARKED_MESSAGE_SUBJECT: Final = "integration_connection"
+PARKED_LEAD_SUBJECT: Final = "lead_source"
+# --- end #730

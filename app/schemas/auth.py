@@ -151,6 +151,10 @@ class MeRead(BaseModel):
     has_signature: bool = False
     # --- #714 platform holds (ADR 0704): the app renders the hold screen when set.
     workspace_hold: PlatformHold | None = None
+    # --- #707 early access plan: the workspace's plan ("early_access" today; None before it has
+    # a subscription), and whether that is the free Early access plan (the app's banner).
+    plan_code: str | None = None
+    early_access: bool = False
 
 
 class MemberRead(BaseModel):
