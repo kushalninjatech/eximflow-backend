@@ -64,7 +64,7 @@ def draft(f: RealisationFacts) -> dict[str, str | None]:
 
 def test_ac2_new_keys() -> None:
     out = draft(FULL)
-    assert OLD_KEYS <= set(out)
+    assert set(out) >= OLD_KEYS
     assert out["buyer_name"] == "Rhein Chemie Synthetic GmbH"
     assert out["realised_value"] == "12405.00"
     assert out["port_code"] == "INMUN1"
@@ -77,7 +77,9 @@ def test_ac2_new_keys() -> None:
     assert out["irm_purpose_code"] == "P0102"
     assert out["fields_to_check"] is None
     # The issue date wins over the remittance date.
-    assert draft(replace(FULL, remittance_issue_date=date(2026, 11, 29)))["irm_date"] == "2026-11-29"
+    assert (
+        draft(replace(FULL, remittance_issue_date=date(2026, 11, 29)))["irm_date"] == "2026-11-29"
+    )
 
 
 def test_ac3_shapes_flagged() -> None:
@@ -120,6 +122,6 @@ def test_ac4_old_facts_still_build() -> None:
         None,
     )
     out = draft(positional)
-    assert OLD_KEYS <= set(out)
+    assert set(out) >= OLD_KEYS
     assert out["irm_number"] is None
     assert out["fields_to_check"] is None
