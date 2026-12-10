@@ -49,3 +49,9 @@ from app.api.ops.v1 import limits  # noqa: E402
 
 ops_router.include_router(limits.router)
 # --- end #717
+
+# --- #716 platform AI override
+from app.api.ops.v1 import ai_overrides  # noqa: E402
+
+ops_router.include_router(ai_overrides.router)
+# --- end #716

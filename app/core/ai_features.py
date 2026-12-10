@@ -3,6 +3,7 @@
 Pure. A feature runs only when every switch on its path is on:
 
     AI_ENABLED (deployment) AND AI_<FEATURE>_ENABLED (deployment)
+    AND no EximFlow override for the workspace (#716, ADR 0706)
     AND the workspace's "AI" switch AND the workspace's switch for the feature
 
 A workspace can turn a feature off, never on beyond what the deployment allows. A feature that is
@@ -22,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 from app.core import copy
 from app.core.ai_credits import FREE_FEATURES
@@ -143,6 +144,9 @@ class FeatureReason(StrEnum):
     # This cycle's AI usage reached the runaway cap (the policy's multiple x the grant, #709,
     # ADR 0760 §5). Always on; clears with more credits, a higher multiple or the next cycle.
     CREDITS_CAP_REACHED = "credits_cap_reached"
+    # EximFlow turned all AI, or this feature, off for the workspace from `/ops/v1`, above the
+    # workspace's own switches (#716, ADR 0706). Stops shadow too. Clears when the override goes.
+    PLATFORM_OVERRIDE = "platform_override"
 
 
 # Reasons that pause a feature whose switches are on (usage limits, not switches).
@@ -158,6 +162,19 @@ PAUSE_REASONS: Final = frozenset(
 # Features AI credits can pause (#709): every feature a meter pauses, less the free ones (#706).
 # A feature with no meter, or a free one (`onboarding_import`), never pauses on credits.
 CREDIT_PAUSABLE: Final = features_paused_by(Meter) - FREE_FEATURES
+
+
+# What `/ops/v1` turned off for one workspace (#716, ADR 0706): every feature (`"all"`) or the
+# feature keys listed. Empty: no override.
+type PlatformOff = Collection[str] | Literal["all"]
+NO_PLATFORM_OVERRIDE: Final[frozenset[str]] = frozenset()
+
+
+def platform_turns_off(feature: AIFeature, platform_off: PlatformOff) -> bool:
+    """Does the platform override stop `feature`? (`"all"` is checked first: it is a `str`.)"""
+    if isinstance(platform_off, str):
+        return platform_off == MASTER_KEY
+    return feature.value in platform_off
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,12 +237,15 @@ def decide(
     paused: Collection[str] = frozenset(),
     credits_exhausted: bool = False,
     credits_cap_reached: bool = False,
+    platform_off: PlatformOff = NO_PLATFORM_OVERRIDE,
 ) -> FeatureDecision:
     """The effective state of one feature. `workspace` maps setting keys to the stored switch and
     `modes` to the stored mode; a missing key means on (inherit the deployment). `paused` holds
     the feature keys a used-up `pause` allowance stops this month (ADR 0214); the switches'
     reasons come first. `credits_exhausted` / `credits_cap_reached` (#709) stop the features in
-    `CREDIT_PAUSABLE`, after the switches and shadow and before the allowance.
+    `CREDIT_PAUSABLE`, after the switches and shadow and before the allowance. `platform_off`
+    (#716) is what EximFlow turned off for the workspace (`"all"` or feature keys): it comes right
+    after the deployment's switches, ahead of the workspace's own, and stops shadow too.
 
     A pause stops a feature that would be `on`. It does not stop shadow: shadow work is never
     billable and records no usage (ADR 0210 §9, ADR 0212), so it consumes no allowance."""
@@ -238,6 +258,8 @@ def decide(
         reason = FeatureReason.AI_OFF_FOR_DEPLOYMENT
     elif not deployment.features.get(feature, True):
         reason = FeatureReason.FEATURE_OFF_FOR_DEPLOYMENT
+    elif platform_turns_off(feature, platform_off):
+        reason = FeatureReason.PLATFORM_OVERRIDE
     elif master_mode is AIMode.OFF:
         reason = FeatureReason.AI_OFF_FOR_WORKSPACE
     elif feature_mode is AIMode.OFF:
@@ -255,7 +277,9 @@ def decide(
     else:
         reason = FeatureReason.ON
     mode = stricter(deployment_mode, workspace_mode)
-    if mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
+    if reason is FeatureReason.PLATFORM_OVERRIDE:
+        mode = AIMode.OFF  # platform says off means off: no shadow either
+    elif mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
         mode, reason = AIMode.OFF, FeatureReason.SHADOW_UNSUPPORTED
     elif reason in PAUSE_REASONS:
         mode = AIMode.OFF
@@ -275,11 +299,15 @@ def master_decision(
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],
     modes: Mapping[str, AIMode] | None = None,
+    *,
+    platform_off: PlatformOff = NO_PLATFORM_OVERRIDE,
 ) -> FeatureReason:
     """The workspace-wide "AI" switch: on, which side turned it off, or which side keeps it in
-    shadow."""
+    shadow. EximFlow's override of all AI (#716) comes right after the deployment."""
     if not deployment.ai_enabled or deployment.default_mode is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_DEPLOYMENT
+    if isinstance(platform_off, str) and platform_off == MASTER_KEY:
+        return FeatureReason.PLATFORM_OVERRIDE
     master = _workspace_mode(MASTER_KEY, workspace, modes or {})
     if master is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_WORKSPACE
@@ -303,7 +331,7 @@ def master_mode(
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    if decision.reason in PAUSE_REASONS:
+    if decision.reason in PAUSE_REASONS or decision.reason is FeatureReason.PLATFORM_OVERRIDE:
         template = decision.reason.value
     elif decision.mode is AIMode.SHADOW:
         template = "disabled_shadow"

@@ -462,6 +462,7 @@ Rules added by this plan:
 | `GET /ops/v1/signups` · `POST /ops/v1/signups/{id}/approve` · `…/decline` | Operators: self-service sign-ups and their state; approve (first credit grant, welcome email) or decline (email, scheduled deletion) | — | V1 | main |
 | `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
 | `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
+| `GET/PUT /ops/v1/workspaces/{id}/ai-override` | Operators: turn all AI or chosen AI features off for one workspace, above its own settings (reason `platform_override`, ADR 0706) | — | V1 | main |
 
 ---
 

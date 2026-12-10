@@ -71,6 +71,8 @@ class AIRunService:
             paused = await repos.features.paused_features(clock.now())
             # AI credits at 0 in `pause` mode, or the runaway cap (#709).
             credits = await credit_pause(repos.features)
+            # EximFlow's override from `/ops/v1` (#716, ADR 0706).
+            platform_off = await repos.features.platform_off()
         return decide(
             feature,
             switches,
@@ -79,6 +81,7 @@ class AIRunService:
             paused=paused,
             credits_exhausted=credits.exhausted,
             credits_cap_reached=credits.cap_reached,
+            platform_off=platform_off,
         )
 
     async def get_run(self, ctx: TenantContext, run_id: uuid.UUID) -> AIRunRead:
