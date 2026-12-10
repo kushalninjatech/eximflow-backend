@@ -107,7 +107,9 @@ async def list_canonical_fields(
 )
 async def upload_document(
     response: Response,
-    file: Annotated[UploadFile, File(description="PDF, PNG, JPEG or TIFF")],
+    file: Annotated[
+        UploadFile, File(description="PDF, PNG, JPEG, TIFF, HEIC, DOCX, XLSX, MSG or EML")
+    ],
     document_type_code: Annotated[str | None, Form(max_length=32)] = None,
     source: Annotated[DocumentSource, Form()] = DocumentSource.RECEIVED,
     shipment_id: Annotated[uuid.UUID | None, Form()] = None,

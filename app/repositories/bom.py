@@ -12,10 +12,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.bom_constants import BomStatus
 from app.models.bom import ProductBom, ProductBomLine
+from app.models.master_list import MasterListEntry
 from app.models.product import Product
 from app.models.product_catalog import ProductUnit
 from app.models.reference import Unit
 from app.repositories.base import BaseRepository
+from app.repositories.master_list import custom_unit_entries
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,9 @@ class BomRepository(BaseRepository[ProductBom]):
 
     async def reference_units(self) -> builtins.list[Unit]:
         return list((await self.db.execute(select(Unit))).scalars())
+
+    async def custom_units(self) -> builtins.list[MasterListEntry]:
+        return await custom_unit_entries(self.db)
 
     async def _with_lines(self, boms: builtins.list[ProductBom]) -> builtins.list[BomWithLines]:
         if not boms:

@@ -68,6 +68,7 @@ from app.services.price_lookup import (
     evaluate,
 )
 from app.services.product_catalog_service import converter_for, unit_facts
+from app.services.product_units import with_custom_units
 from app.services.record_support import ensure_can_see_archived, jsonable
 from app.services.subject_access import ensure_not_archived
 
@@ -365,7 +366,9 @@ class PriceListService:
                 details={"code": "packing_unknown", "packing_ids": bad_packings},
             )
         units = await self._units.for_products(product_ids)
-        facts = unit_facts(await self._reference.units())
+        facts = with_custom_units(
+            unit_facts(await self._reference.units()), await self._reference.custom_units()
+        )
         converters = {pid: converter_for(p, units[pid], facts) for pid, p in products.items()}
         seen: set[LineKey] = set()
         out: list[tuple[PriceListLine, list[PriceListBreak]]] = []
@@ -659,7 +662,9 @@ class PriceListService:
         converter = converter_for(
             product,
             (await self._units.for_products([product.id]))[product.id],
-            unit_facts(await self._reference.units()),
+            with_custom_units(
+                unit_facts(await self._reference.units()), await self._reference.custom_units()
+            ),
         )
         lookup = LookupQuery(
             on=on,
