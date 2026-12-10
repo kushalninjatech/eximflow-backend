@@ -117,11 +117,13 @@ def _pg_container() -> PostgresContainer:
 
 @dataclass
 class StackTiming:
-    """How long this worker's integration stack took to start (seconds), printed once per worker."""
+    """How this worker's integration stack started (seconds), printed once per worker.
+    `migrations`: how many times this worker ran `alembic upgrade head` through `_migrate`."""
 
     containers: float = 0.0
     migrate: float = 0.0
     clone: float = 0.0
+    migrations: int = 0
 
     def line(self) -> str:
         total = self.containers + self.migrate + self.clone
@@ -132,6 +134,11 @@ class StackTiming:
 
 
 STACK_TIMING = StackTiming()
+
+
+@pytest.fixture(scope="session")
+def stack_timing(stack_settings: Settings) -> StackTiming:
+    return STACK_TIMING
 
 
 def _report(config: pytest.Config, line: str) -> None:
@@ -145,6 +152,69 @@ def _report(config: pytest.Config, line: str) -> None:
     with capture.global_and_fixture_disabled():
         sys.stderr.write(f"[{worker}] {line}\n")
         sys.stderr.flush()
+
+
+# ------------------------------------------------------- one migration per container: a template
+#
+# `alembic upgrade head` runs once per Postgres container, into TEMPLATE_DB. The worker's database
+# and every `private_stack` database are copies of it (PostgreSQL docs, "Template Databases"):
+# the same schema, roles' grants and `alembic_version`, made in well under a second. Reference
+# data is loaded into each copy as before (the template has none). tests/integration/
+# test_migrations.py still runs the real chain, on an empty database of its own.
+
+TEMPLATE_DB = "eximflow_tmpl"
+
+
+def _prepare_database(dsn: SecretStr, name: str) -> None:
+    """A new, empty database prepared like infra/postgres/init.sql (the roles are cluster-wide)."""
+    asyncio.run(_superuser(dsn, "postgres", f"CREATE DATABASE {name} OWNER eximflow_owner"))
+    asyncio.run(
+        _superuser(
+            dsn,
+            name,
+            "ALTER SCHEMA public OWNER TO eximflow_owner",
+            "GRANT USAGE ON SCHEMA public TO eximflow_app",
+            "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+        )
+    )
+
+
+def _migrate(dsn: SecretStr, name: str) -> None:
+    """`alembic upgrade head` as the schema owner on database `name`. Runs its own event loop
+    (alembic/env.py), so call it off any running one."""
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes["dsn"] = SecretStr(
+        _db_dsn(dsn, user="eximflow_owner", password="eximflow_owner", database=name)
+    )
+    command.upgrade(cfg, "head")
+    STACK_TIMING.migrations += 1
+
+
+def _build_template(dsn: SecretStr) -> None:
+    """Migrate TEMPLATE_DB to head and mark it a template. env.py disposes its engine, so no
+    session is left on it (CREATE DATABASE … TEMPLATE refuses while one is)."""
+    _prepare_database(dsn, TEMPLATE_DB)
+    _migrate(dsn, TEMPLATE_DB)
+    asyncio.run(_superuser(dsn, "postgres", f"ALTER DATABASE {TEMPLATE_DB} IS_TEMPLATE true"))
+
+
+def _clone_statement(name: str) -> str:
+    return f"CREATE DATABASE {name} TEMPLATE {TEMPLATE_DB} OWNER eximflow_owner"
+
+
+def _with_database(settings: Settings, name: str) -> Settings:
+    """`settings` pointed at database `name` on the same server, for both roles."""
+    dsn = settings.postgres_migrate_dsn
+    return settings.model_copy(
+        update={
+            "postgres_dsn": SecretStr(
+                _db_dsn(dsn, user="eximflow_app", password="eximflow_app", database=name)
+            ),
+            "postgres_migrate_dsn": SecretStr(
+                _db_dsn(dsn, user="eximflow_owner", password="eximflow_owner", database=name)
+            ),
+        }
+    )
 
 
 @pytest.fixture(scope="session")
@@ -164,7 +234,7 @@ def stack_settings(request: pytest.FixtureRequest) -> Iterator[Settings]:
         _wait_http(f"{qdrant_url}/readyz")
         _wait_http(s3_url)
 
-        settings = Settings(
+        server = Settings(
             _env_file=None,  # type: ignore[call-arg]
             app_env=AppEnv.TEST,
             cell_id="it-1",
@@ -180,15 +250,20 @@ def stack_settings(request: pytest.FixtureRequest) -> Iterator[Settings]:
             s3_endpoint_url=s3_url,
             s3_bucket="eximflow-it",
         )
-
+        dsn = server.postgres_migrate_dsn
         STACK_TIMING.containers = time.monotonic() - started
+
         migrating = time.monotonic()
-        cfg = Config(str(ROOT / "alembic.ini"))
-        cfg.attributes["dsn"] = settings.postgres_migrate_dsn
-        command.upgrade(cfg, "head")
+        _build_template(dsn)
         STACK_TIMING.migrate = time.monotonic() - migrating
+
+        cloning = time.monotonic()
+        worker_db = "eximflow_worker"
+        asyncio.run(_superuser(dsn, "postgres", _clone_statement(worker_db)))
+        STACK_TIMING.clone = time.monotonic() - cloning
+
         _report(request.config, STACK_TIMING.line())
-        yield settings
+        yield _with_database(server, worker_db)
 
 
 @pytest.fixture(scope="session")
@@ -365,8 +440,9 @@ async def _superuser(dsn: SecretStr, database: str, *statements: str) -> None:
 
 @dataclass(frozen=True)
 class PrivateStack:
-    """The worker's containers with a database of the module's own: migrated to head, reference
-    data loaded, prepared like infra/postgres/init.sql (the roles are cluster-wide)."""
+    """The worker's containers with a database of the module's own: a copy of TEMPLATE_DB (migrated
+    to head, prepared like infra/postgres/init.sql; the roles are cluster-wide), reference data
+    loaded."""
 
     settings: Settings
     owner_engine: AsyncEngine
@@ -382,28 +458,9 @@ class PrivateStack:
 async def private_stack(stack_settings: Settings) -> AsyncIterator[PrivateStack]:
     name = f"private_{uuid.uuid4().hex[:10]}"
     dsn = stack_settings.postgres_migrate_dsn
-    await _superuser(dsn, "postgres", f"CREATE DATABASE {name} OWNER eximflow_owner")
-    await _superuser(
-        dsn,
-        name,
-        "ALTER SCHEMA public OWNER TO eximflow_owner",
-        "GRANT USAGE ON SCHEMA public TO eximflow_app",
-        "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
-    )
-    settings = stack_settings.model_copy(
-        update={
-            "postgres_dsn": SecretStr(
-                _db_dsn(dsn, user="eximflow_app", password="eximflow_app", database=name)
-            ),
-            "postgres_migrate_dsn": SecretStr(
-                _db_dsn(dsn, user="eximflow_owner", password="eximflow_owner", database=name)
-            ),
-        }
-    )
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.attributes["dsn"] = settings.postgres_migrate_dsn
-    # env.py runs its own event loop: off this one.
-    await asyncio.to_thread(command.upgrade, cfg, "head")
+    # A copy of the migrated template: no `alembic upgrade` here (one per container).
+    await _superuser(dsn, "postgres", _clone_statement(name))
+    settings = _with_database(stack_settings, name)
     owner = create_engine(settings, migrate=True)
     api = create_engine(settings.model_copy(update={"db_pool_size": 10}))
     try:
