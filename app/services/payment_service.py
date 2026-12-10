@@ -392,6 +392,7 @@ class PaymentService:
                 ref=c.ref,
                 amount=u.amount,
                 rate=u.spot_rate,
+                quote=c.quote,
                 gain_loss=u.gain_loss,
             )
             for u, c in rows
