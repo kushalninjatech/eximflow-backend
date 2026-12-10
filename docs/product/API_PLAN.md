@@ -186,6 +186,7 @@ Rules added by this plan:
 | `POST /orders/sales-orders/{id}/lines/{line_id}/cancel {qty, reason}` | Cancel a line, or short-close | SO-05 | C1 | main |
 | `GET /orders/sales-orders/{id}/fulfilment` | Ordered, shipped and balance per line | SO-02b, RPT-03 | C1 | main |
 | `POST /orders/sales-orders/{id}/purchase-orders` | Split into supplier POs | SO-07 | C1 | main |
+| `GET /orders/sales-orders/{id}/procurement` | Component demand and procurement coverage of one order | SO-07 | C1 | main |
 | `POST /orders/sales-orders/{id}/shipments` | Create a shipment from selected lines and quantities | SO-06 | C2 | main |
 | `GET /orders/sales-orders/{id}/requirements` | Documents required for the order | SO-02c | C2 | main |
 | `POST /orders/sales-orders/{id}/issue-proforma` | Allocate the PI number | PI-01 | C1 | main |
@@ -208,6 +209,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/orders/purchase-orders` CRUD + `/transitions` `/restore` | Supplier POs, acknowledgement and cargo-ready (PATCH) | PO-01/02/04 | C1 | main |
+| `GET /purchasing/demand` · `POST /purchasing/demand/purchase-orders` · `POST /purchasing/demand/{id}/review` | Component demand from BOMs, suggestions net of stock and open POs, POs with per-order shares | PO-01 | C1 | main |
 | `GET/POST /outgoing-payments` · `GET/PATCH …/{id}` · `POST …/{id}/transitions` | Advances and payments to suppliers: drafted → recorded → cancelled; recorded, never made (ADR 0122) | PO-02, PO-05 | C5 | main |
 | `GET /orders/purchase-orders/{id}/requirements` | Import purchase orders: documents, licences and permits the destination's rule packs require, and its import declarations (ADR 0139) | PO-02 | P1 | main |
 | `GET/POST /goods-receipts` · `GET/PATCH …/{id}` · `POST …/{id}/reverse` | Goods receipt: received, accepted and rejected per PO line, into a location or a container; reversal with a reason (ADR 0139) | GRN-01, PO-02 | P1 | main |
@@ -321,6 +323,8 @@ Rules added by this plan:
 | `POST /shipments/{id}/ai-check` | Document check with AI review: name/address analysis and correction drafts into Approvals | DOC-13 | AI | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` · `POST …/{id}/send` | Bundle and merge PDFs; send the merged set as a message (#285) | DOC-10 | P1 | main |
 | `/document-sets` CRUD + `POST …/{id}/merge` | Bundle and merge PDFs | DOC-10 | P1 | main |
+| `POST /generated-documents/{id}/reissue` | Reissue an out-of-date document from today's master data, same lineage (#681) | DOC-03 | P1 | main |
+| `POST /document-sets/{id}/reissue` | Reissue every out-of-date document of a set and swap the items (#681) | DOC-10, DOC-12 | P1 | main |
 | `/courier-dispatches` CRUD | Courier dispatches of original documents: courier, AWB, contents, recipient; prepared → sent → delivered or returned, stamps the dates; tracking link from a static template (#300, ADR 0357) | DOC-11 | P1 | main |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
@@ -393,6 +397,7 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
+| `GET /dashboards/owner/profit` | Profit of the shipments invoiced in the period, best and worst (from the per-shipment margin) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
@@ -443,7 +448,7 @@ Rules added by this plan:
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
-| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
+| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser (the message body takes an optional `answer_language`: Purser answers in the language asked in, ASCII digits, figures untouched; 422 `answer_language_unsupported`) | AI-01 | AI | main |
 | `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `POST /ai/drafts` · `GET /ai/drafts/kinds` · `POST /ai/drafts/{draft_id}/outcome` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `GET /ai/suggestions` · `POST /ai/suggestions/{ai_suggestion_id}/accept` · `POST /ai/suggestions/{ai_suggestion_id}/dismiss` | AI twins' suggestions on a record (evidence, confidence); a person accepts or dismisses, nothing is ever "cleared" by AI (#179, ADR 0080 amendment) | AI-09 | AI | main |

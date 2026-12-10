@@ -170,3 +170,45 @@ def _snapshot_for_tests() -> dict[tuple[str, str, str | None], PackDocument]:
 def _restore_for_tests(saved: dict[tuple[str, str, str | None], PackDocument]) -> None:
     _DOCUMENTS.clear()
     _DOCUMENTS.update(saved)
+
+
+# --- #680 CB_AUTH and AD_LETTER: the broker and bank keys, and a type's purposes (ADR 0710).
+FORM_VALUE_KEYS = FORM_VALUE_KEYS | {  # type: ignore[misc]
+    "broker.name_address",
+    "broker.licence",
+    "bank.name_address",
+    "bank.ad_code",
+    "bank.account_number",
+}
+
+
+def offered_in(country: str | None, doc_type: str) -> bool:
+    """Whether the pack of `country` registers `doc_type` (with any purpose or none)."""
+    from app.packs.registry import get_pack
+
+    code = (country or "").strip().upper()
+    if not code:
+        return False
+    _loaded()
+    pack = get_pack(code).code
+    return any(p == pack and t == doc_type for p, t, _ in _DOCUMENTS)
+
+
+def purposes(country: str | None, doc_type: str) -> tuple[str, ...]:
+    """The purposes the pack of `country` registers for `doc_type`, in registration order; empty
+    for a type registered without purposes (or not registered there)."""
+    from app.packs.registry import get_pack
+
+    code = (country or "").strip().upper()
+    if not code:
+        return ()
+    _loaded()
+    pack = get_pack(code).code
+    return tuple(
+        purpose
+        for p, t, purpose in _DOCUMENTS
+        if p == pack and t == doc_type and purpose is not None
+    )
+
+
+# --- end #680

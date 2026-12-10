@@ -132,6 +132,11 @@ class FakeSets:
     async def shipment_refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         return {i: self.s.shipments[i] for i in ids if i in self.s.shipments}
 
+    async def staleness_flags(
+        self, ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[bool, list[str]]]:
+        return {}
+
     async def party_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         return {i: self.s.parties[i] for i in ids if i in self.s.parties}
 

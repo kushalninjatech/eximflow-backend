@@ -436,6 +436,9 @@ document_types:
   EVD: "Export value declaration"
   # --- #291
   REALISATION_REQUEST: "Letter to the bank: realisation request"
+  # --- #680
+  CB_AUTH: "Letter of authority to the customs broker"
+  AD_LETTER: "Letter to the AD bank"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -623,3 +626,17 @@ rrq:
   closing: "We shall be grateful for your early reply."
   regards: "Yours faithfully,"
 # --- end #291 rrq letter
+
+# --- #680 pack letters (ADR 0710): generic words only; the letter's own words come from the pack
+pack_letter:
+  to: "To"
+  salutation: "Dear Sir or Madam,"
+  regards: "Yours faithfully,"
+  remittances: "Inward remittances"
+  irm_reference: "IRM reference"
+  date: "Date"
+  currency: "Currency"
+  amount: "Amount"
+  shipping_bill: "Shipping bill"
+  port: "Port"
+# --- end #680

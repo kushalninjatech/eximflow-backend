@@ -1,0 +1,37 @@
+{# --- #680 letter to the AD bank (ADR 0710): a pack document with a purpose (bill submission, IRM
+   realisation, EDPMS closure). The bank, the particulars, the request's wording and the
+   remittances (`pack_form["items"]`, pre-formatted) all come from `pack_form`, registered by the
+   issuing company's country pack; only generic words here. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ pack_form.title if pack_form else "" }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.common.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+</table>
+<div class="parties">
+  {% if pack_form and pack_form.addressee %}<div class="party"><h3>{{ t.pack_letter.to }}</h3>{% for l in pack_form.addressee %}<div>{{ l }}</div>{% endfor %}</div>{% endif %}
+  {{ m.party(t.pack_form.exporter, "seller", seller) }}
+</div>
+{% if pack_form %}
+<p>{{ t.pack_letter.salutation }}</p>
+<table class="grid">
+  <tr><th>#</th><th>{{ t.pack_form.particulars }}</th><th>{{ t.pack_form.value }}</th></tr>
+  {% for r in pack_form.rows %}
+  <tr><td>{{ loop.index }}</td><td>{{ r.label }}</td><td>{% for l in r.value.split("\n") %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% for l in pack_form.declaration %}<p class="declaration">{{ l }}</p>
+{% endfor %}
+{% if pack_form["items"] %}
+<h3>{{ t.pack_letter.remittances }}</h3>
+<table class="grid">
+  <tr><th>{{ t.pack_letter.irm_reference }}</th><th>{{ t.pack_letter.date }}</th><th>{{ t.pack_letter.currency }}</th><th class="num">{{ t.pack_letter.amount }}</th><th>{{ t.pack_letter.shipping_bill }}</th><th>{{ t.pack_letter.port }}</th></tr>
+  {% for i in pack_form["items"] %}<tr><td>{{ i.reference }}</td><td>{{ i.date }}</td><td>{{ i.currency }}</td><td class="num">{{ i.amount }}</td><td>{{ i.declaration_ref }}</td><td>{{ i.port_code }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+<p>{{ t.pack_letter.regards }}</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

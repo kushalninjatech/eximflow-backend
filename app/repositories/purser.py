@@ -229,6 +229,10 @@ class PurserLookupRepository:
         stmt = select(User.full_name).where(User.id == user_id)
         return (await self.db.execute(stmt)).scalars().first()
 
+    async def user_locale(self, user_id: uuid.UUID) -> str | None:
+        stmt = select(User.locale).where(User.id == user_id)
+        return (await self.db.execute(stmt)).scalars().first()
+
     # ---------------------------------------------------------------- documents and messages
 
     async def documents(

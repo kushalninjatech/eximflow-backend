@@ -85,6 +85,10 @@ _NAMES = {
     # --- end #678 shipper declarations
     ComposeDocType.EVD: "Export value declaration",  # --- #679
     ComposeDocType.REALISATION_REQUEST: "Letter to the bank: realisation request",  # --- #291
+    # --- #680
+    ComposeDocType.CB_AUTH: "Letter of authority to the customs broker",
+    ComposeDocType.AD_LETTER: "Letter to the AD bank",
+    # --- end #680
 }
 
 

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.ai.purser.language import base_tag, language_rule, resolve
 from app.ai.purser.planner import (
     Done,
     PlannerResult,
@@ -46,10 +47,12 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
     PermissionDeniedError,
+    UnprocessableError,
 )
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.purser_constants import (
+    ANSWER_LANGUAGES,
     ConversationStatus,
     PurserMessageStatus,
     PurserRole,
@@ -311,7 +314,13 @@ class PurserService:
         use_memory = await self._feature_on(ctx, AIFeature.MEMORY)
         skills_on = await self._feature_on(ctx, AIFeature.SKILLS)
         prepared = await self._prepare(
-            ctx, user, conversation_id, body.content, use_memory=use_memory, skills_on=skills_on
+            ctx,
+            user,
+            conversation_id,
+            body.content,
+            use_memory=use_memory,
+            skills_on=skills_on,
+            answer_language=body.answer_language,
         )
         answer_id = new_id()
         tools = permitted_tools(user.permissions, prepared.allowlist)
@@ -397,10 +406,19 @@ class PurserService:
         *,
         use_memory: bool = True,
         skills_on: bool = True,
+        answer_language: str | None = None,
     ) -> _Prepared:
         async with self._scope(ctx) as r:
             conversation = await self._own(r, user, conversation_id, lock=True)
             await self._require_role(r, user)
+            if answer_language is not None and base_tag(answer_language) not in ANSWER_LANGUAGES:
+                raise UnprocessableError(
+                    copy.PURSER["answer_language_unsupported"],
+                    details={
+                        "code": "answer_language_unsupported",
+                        "supported": sorted(ANSWER_LANGUAGES),
+                    },
+                )
             if conversation.status == ConversationStatus.ARCHIVED.value:
                 raise ConflictError(
                     copy.PURSER["conversation_archived"],
@@ -465,6 +483,7 @@ class PurserService:
             )
             tenant = await r.tenants.get(user.tenant_id)
             user_name = await r.lookups.user_name(user.user_id)
+            member_locale = await r.lookups.user_locale(user.user_id)
             scope_names = await r.lookups.party_names(
                 [m.scope_id for m in memories if m.scope == "party" and m.scope_id]
             )
@@ -486,6 +505,9 @@ class PurserService:
                 "user_role": user.role.value,
                 "memories": _memory_lines(memories, scope_names),
                 "skill": skill_text,
+                "language_rule": language_rule(
+                    resolve(answer_language, member_locale, tenant.locale if tenant else None)
+                ),
             },
             citable={("memory", m.id): RecordRef("memory", m.id, _short(m.text)) for m in memories},
             memory_ids=tuple(m.id for m in memories),

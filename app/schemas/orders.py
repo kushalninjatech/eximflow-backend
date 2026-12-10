@@ -462,6 +462,8 @@ class QuotationRead(_PricedRead):
     revision_reason: str | None = None
     # Sign-off of a margin below the floor (QUO-07): requested, approved or rejected.
     margin_approval_status: str | None = None
+    # The approval this quotation was created from (Purser's drafted quotation, #632).
+    source_approval_id: uuid.UUID | None = None
 
 
 class QuotationRevision(_ReadModel):

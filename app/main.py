@@ -200,6 +200,11 @@ def create_app() -> FastAPI:
 
     install_compose_staleness()
     # --- end #649
+    # --- #674 component demand: BOM demand at confirmation, review flags (ADR 0731).
+    from app.services.component_demand.hooks import install as install_component_demand
+
+    install_component_demand()
+    # --- end #674
 
     app = FastAPI(
         title="EximFlow API",

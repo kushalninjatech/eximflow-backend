@@ -10,17 +10,31 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
 
-from app.api.deps import get_compose_service, require
+from app.api.deps import (
+    get_compose_service,
+    get_document_reissue_service,
+    get_idempotency_service,
+    require,
+)
 from app.api.screens import screens
 from app.core import copy
 from app.core.compose_constants import ComposeDocType, ExportFormat
 from app.core.exceptions import UnprocessableError
+from app.core.http import etag_for
 from app.core.permissions import Permission
-from app.schemas.compose import GeneratedDocumentPage, GeneratedDocumentRead, GenerateRequest
+from app.schemas.compose import (
+    GeneratedDocumentPage,
+    GeneratedDocumentRead,
+    GenerateRequest,
+    ReissueRead,
+    ReissueRequest,
+)
 from app.services.compose_service import ComposeService
+from app.services.document_reissue_service import DocumentReissueService
+from app.services.idempotency_service import IdempotencyService
 
 router = APIRouter(tags=["document drafting"])
 
@@ -112,9 +126,13 @@ async def list_generated_documents(
     openapi_extra=screens("DOC-03"),
 )
 async def get_generated_document(
-    generated_document_id: uuid.UUID, service: ComposeService = Depends(get_compose_service)
+    generated_document_id: uuid.UUID,
+    response: Response,  # --- #681 reissue
+    service: ComposeService = Depends(get_compose_service),
 ) -> GeneratedDocumentRead:
-    return await service.get(generated_document_id)
+    found = await service.get(generated_document_id)
+    response.headers["ETag"] = etag_for(found.version)  # --- #681 reissue
+    return found
 
 
 @router.get(
@@ -166,3 +184,48 @@ def _not_the_letter(data: GenerateRequest) -> None:
 
 
 # --- end #291 rrq letter
+
+
+# --- #681 reissue (ADR 0711)
+@router.post(
+    "/generated-documents/{generated_document_id}/reissue",
+    response_model=ReissueRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    operation_id="reissue_generated_document",
+    summary="Reissue an out-of-date document from today's master data",
+    description=(
+        "Drafts the document again in the same lineage (a `proposed` new version that goes through"
+        " the normal check and finalise). Overrides are not carried over; `dropped_overrides`"
+        " lists their paths. Needs `If-Match` with the document's `version`. 409"
+        " `document_not_issued` or `document_superseded`; 422 `reissue_not_supported`."
+    ),
+    openapi_extra=screens("DOC-03"),
+)
+async def reissue_generated_document(
+    generated_document_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    service: DocumentReissueService = Depends(get_document_reissue_service),
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
+    body: ReissueRequest | None = None,
+    if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> ReissueRead:
+    data = body or ReissueRequest()
+    result = await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=data,
+        status=status.HTTP_201_CREATED,
+        call=lambda: service.reissue_one(
+            generated_document_id, if_match=if_match, doc_date=data.doc_date
+        ),
+        model=ReissueRead,
+    )
+    response.headers["ETag"] = etag_for(result.generated_document.version)
+    return result
+
+
+# --- end #681 reissue

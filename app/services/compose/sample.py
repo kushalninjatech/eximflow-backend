@@ -448,6 +448,45 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 ),
             }
         )
+    # --- #680 synthetic letters, not India's own wording
+    elif doc_type in (ComposeDocType.CB_AUTH, ComposeDocType.AD_LETTER):
+        from app.services.compose.context import PackFormItemSnap
+
+        letter = doc_type is ComposeDocType.AD_LETTER
+        master = master.model_copy(
+            update={
+                "pack_form": PackFormSnap(
+                    doc_type=doc_type.value,
+                    purpose="sample_purpose" if letter else None,
+                    title="SAMPLE PACK LETTER",
+                    addressee=["Synthetic Addressee Ltd", "1 Sample Road", "Mumbai 400001"],
+                    rows=[
+                        PackFormRowSnap(
+                            key="invoice.number_and_date",
+                            label="Invoice number and date",
+                            value="INV/26-27/0001, 2026-12-01",
+                        ),
+                        PackFormRowSnap(key=None, label="A particular the person fills in"),
+                    ],
+                    declaration="A sample request.\nA second sample line.",
+                    items=(
+                        [
+                            PackFormItemSnap(
+                                reference="IRM-SAMPLE-0001",
+                                date=date(2026, 11, 30),
+                                currency="USD",
+                                amount=Decimal("12500.00"),
+                                declaration_ref="1234567",
+                                port_code="INNSA1",
+                            )
+                        ]
+                        if letter
+                        else []
+                    ),
+                )
+            }
+        )
+    # --- end #680
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

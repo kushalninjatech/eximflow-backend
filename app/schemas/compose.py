@@ -144,6 +144,16 @@ class GenerateRequest(StrictModel):
     language: Locale | None = None
     # --- #324 labels: only valid for type LABELS (422 options_not_supported otherwise).
     options: LabelOptions | None = None
+    # --- #680 what a pack letter is for (AD_LETTER: bill_submission, irm_realisation,
+    # edpms_closure); 422 purpose_required / purpose_unknown / purpose_not_supported otherwise.
+    purpose: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")] | None = Field(
+        None,
+        description=(
+            "What a pack letter is for: `AD_LETTER` takes `bill_submission`, `irm_realisation` or"
+            " `edpms_closure`; every other type refuses it (`purpose_not_supported`)."
+        ),
+    )
+    # --- end #680
 
     @model_validator(mode="after")
     def _one_subject(self) -> Self:
@@ -222,6 +232,9 @@ class GeneratedDocumentRead(BaseModel):
     changed_fields: list[str] = []
     staleness_checked_at: datetime | None = None
     # --- end #649
+    # --- #681 reissue: the data editor's ETag counter, the `If-Match` of a reissue.
+    version: int = 1
+    # --- end #681 reissue
 
     meta: GeneratedDocumentMeta = Field(default_factory=GeneratedDocumentMeta)  # --- #311
 
@@ -255,3 +268,20 @@ class TemplatePreviewRequest(StrictModel):
 
 def finding_summaries(rows: list[dict[str, Any]]) -> list[FindingSummary]:
     return [FindingSummary.model_validate(r) for r in rows]
+
+
+# --- #681 reissue (ADR 0711)
+class ReissueRequest(StrictModel):
+    """Optional body of a reissue: the date to print (today when left out)."""
+
+    doc_date: date | None = None
+
+
+class ReissueRead(BaseModel):
+    """The new version and the old version's override paths, which master data replaced."""
+
+    generated_document: GeneratedDocumentRead
+    dropped_overrides: list[str] = []
+
+
+# --- end #681 reissue

@@ -24,6 +24,7 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 
 from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
 from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
@@ -134,6 +135,10 @@ SERIES: dict[ComposeDocType, str] = {
     # --- end #678 shipper declarations
     ComposeDocType.EVD: "export_value_declaration",  # --- #679
     ComposeDocType.REALISATION_REQUEST: "realisation_request_letter",  # --- #291
+    # --- #680
+    ComposeDocType.CB_AUTH: "customs_broker_authority",
+    ComposeDocType.AD_LETTER: "ad_bank_letter",
+    # --- end #680
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -285,6 +290,7 @@ class ComposeService:
         doc_type = req.type
         self._ensure_cost_access(doc_type)
         self._ensure_options(req)  # --- #324
+        _ensure_purpose(req)  # --- #680
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
         applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
@@ -312,6 +318,12 @@ class ComposeService:
             # One drafting at a time per request: its letter keeps one lineage and number.
             await self._r.documents.documents.lock_key(
                 f"{self._ctx.tenant_id}:rrq-letter:{realisation_request.id}"
+            )
+        form = loaded.master.pack_form  # --- #680
+        if shipment is not None and form is not None and form.purpose is not None:
+            # One drafting at a time per (shipment, type, purpose): one lineage and number each.
+            await self._r.documents.documents.lock_key(
+                f"{self._ctx.tenant_id}:pack-letter:{shipment.id}:{doc_type.value}:{form.purpose}"
             )
         if container is not None:
             number = container.doc_number or await self._numbering.next(
@@ -349,6 +361,9 @@ class ComposeService:
             realisation_request is not None
         ):  # --- #291 the letter's own lineage, kept on the request
             lineage_document_id = realisation_request.letter_document_id
+        purposed = await self._purpose_previous(doc_type, loaded)  # --- #680 per-purpose lineage
+        if purposed is not None:
+            lineage_document_id = purposed[0]
         stored = await self._documents.store_generated(
             GeneratedFile(
                 document_type_code=doc_type.value,
@@ -360,7 +375,8 @@ class ComposeService:
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
                 own_lineage=container is not None
                 or inspection is not None
-                or realisation_request is not None,  # --- #291
+                or realisation_request is not None  # --- #291
+                or (form is not None and form.purpose is not None),  # --- #680 own per purpose
                 lineage_document_id=lineage_document_id,
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
@@ -479,6 +495,7 @@ class ComposeService:
         doc_type = req.type
         self._ensure_cost_access(doc_type)
         self._ensure_options(req)  # --- #324
+        _ensure_purpose(req)  # --- #680
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
         applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
@@ -580,6 +597,7 @@ class ComposeService:
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
             options=req.options,  # --- #324
             realisation_request_id=req.realisation_request_id,  # --- #291
+            purpose=req.purpose,  # --- #680
         )
 
     # --- #311 buyer variant (ADR 0358)
@@ -785,6 +803,10 @@ class ComposeService:
             return gen.doc_number if gen is not None else None
         if loaded.shipment is None:
             return None
+        form = loaded.master.pack_form  # --- #680 a purposed letter: only its own purpose's number
+        if form is not None and form.purpose is not None:
+            purposed = await self._purpose_previous(doc_type, loaded)
+            return purposed[1] if purposed is not None else None
         current = await self._r.documents.documents.current_for_subject(
             subject="shipment", subject_id=loaded.shipment.id, type_code=doc_type.value
         )
@@ -794,6 +816,23 @@ class ComposeService:
             # Invoiced first, drawn up after: the document prints the invoice's number.
             return await self._r.lookups.invoice_ref(loaded.shipment.id)
         return None
+
+    # --- #680 one lineage per (type, purpose) of a pack letter (ADR 0710)
+    async def _purpose_previous(
+        self, doc_type: ComposeDocType, loaded: Loaded
+    ) -> tuple[uuid.UUID, str] | None:
+        """For a pack letter drafted for a purpose (AD_LETTER), the document and number of the
+        shipment's latest letter of the same purpose: a new version continues that lineage and
+        keeps its number. None for another purpose's first letter and for every other document."""
+        form = loaded.master.pack_form
+        if loaded.shipment is None or form is None or form.purpose is None:
+            return None
+        previous = await self._r.generated.latest_with_purpose(
+            loaded.shipment.id, doc_type.value, form.purpose
+        )
+        return (previous.document_id, previous.doc_number) if previous is not None else None
+
+    # --- end #680
 
     async def _number(self, doc_type: ComposeDocType, loaded: Loaded) -> str:
         """A new version keeps the document's number; a PI prints the order's PI number."""
@@ -1042,6 +1081,39 @@ class ComposeService:
             raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
         return row
 
+    # --- #681 reissue (ADR 0711)
+    async def reissue_source(self, generated_id: uuid.UUID) -> GeneratedDocument:
+        """The row to reissue: 404 for another tenant's or an unreadable one, as every read."""
+        return await self._require(generated_id)
+
+    async def reissue_request(
+        self, row: GeneratedDocument, doc_date: date | None = None
+    ) -> GenerateRequest:
+        """The request that drafts `row` again: the same type and subject, its template while that
+        is still live and active (else the default is picked) and its language."""
+        template = await self._r.templates.get_live(row.template_id) if row.template_id else None
+        template_id = template.id if template is not None and template.is_active else None
+        shipment_id = row.shipment_id
+        sales_order_id = None if shipment_id else row.sales_order_id
+        quotation_id = None if shipment_id or sales_order_id else row.quotation_id
+        purchase_order_id = (
+            None if shipment_id or sales_order_id or quotation_id else row.purchase_order_id
+        )
+        is_coa = row.document_type_code == ComposeDocType.COA.value
+        return GenerateRequest(
+            type=ComposeDocType(row.document_type_code),
+            shipment_id=None if is_coa else shipment_id,
+            sales_order_id=None if is_coa else sales_order_id,
+            quotation_id=None if is_coa else quotation_id,
+            purchase_order_id=None if is_coa else purchase_order_id,
+            inspection_id=row.inspection_id if is_coa else None,
+            template_id=template_id,
+            doc_date=doc_date,
+            language=row.locale,
+        )
+
+    # --- end #681 reissue
+
     async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:
         doc = await self._r.documents.documents.get_doc(gen.document_id)
         assert doc is not None
@@ -1085,6 +1157,7 @@ class ComposeService:
             changed_fields=list(gen.changed_fields),
             staleness_checked_at=gen.staleness_checked_at,
             # --- end #649
+            version=gen.version,  # --- #681 reissue
             meta=_meta(gen),  # --- #311
         )
 
@@ -1186,3 +1259,18 @@ def _meta(gen: GeneratedDocument) -> GeneratedDocumentMeta:
 
 
 # --- end #311
+
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+def _ensure_purpose(req: GenerateRequest) -> None:
+    """A purpose belongs to pack letters only: any other type refuses it (422
+    `purpose_not_supported`). Pack documents are checked by the loader, after the
+    `doc_type_not_offered` guard."""
+    from app.packs.compose_forms import pack_only_types
+    from app.services.compose.loader import purpose_not_supported
+
+    if req.purpose is not None and req.type.value not in pack_only_types():
+        raise purpose_not_supported(req.type.value, req.purpose)
+
+
+# --- end #680

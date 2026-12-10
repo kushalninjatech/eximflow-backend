@@ -465,8 +465,11 @@ class OutboxDispatcher:
         try:
             async with repos.session.begin_nested():
                 await handler(ctx, repos, item)
-        except ConflictError:
-            await self._fail(ctx, repos, item, "refused", report)
+        except ConflictError as exc:
+            # A handler may name its refusal with a known code (#632), else it is `refused`.
+            code = (exc.details or {}).get("code")
+            known = code if isinstance(code, str) and code in copy.OUTBOX_ERRORS else None
+            await self._fail(ctx, repos, item, known or "refused", report)
             return
         except Exception:
             log.exception("outbox_action_failed", kind=item.kind, item_id=str(item.id))

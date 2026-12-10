@@ -265,3 +265,9 @@ DEFAULT_SERIES["insurance_declaration_ref"] = ("INSD/{fy}/{seq:4}", NumberingRes
 # --- #291 rrq letter (ADR 0375)
 DEFAULT_SERIES["realisation_request_letter"] = ("RRL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #291 rrq letter
+
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+DEFAULT_SERIES["customs_broker_authority"] = ("CBA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["ad_bank_letter"] = ("ADL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #680

@@ -5256,6 +5256,36 @@ def get_onboarding_import_service(
 
 # --- end #682
 
+
+# --- #674 component demand
+from app.repositories.component_demand import ComponentDemandRepository  # noqa: E402
+from app.services.component_demand.service import ComponentDemandService  # noqa: E402
+
+
+def get_component_demand_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    purchase_orders: PurchaseOrderService = Depends(get_purchase_order_service),
+) -> ComponentDemandService:
+    """Component demand from BOMs (ADR 0731); POs are created through the purchase order service."""
+    # Hidden when suppliers are hidden on purchase orders or on product suppliers (ADR 0145).
+    suppliers_visible = field_visible(
+        current.policy, FieldClass.SUPPLIER, SensitiveResource.PURCHASE_ORDER
+    ) and field_visible(current.policy, FieldClass.SUPPLIER, SensitiveResource.PRODUCT_SUPPLIER)
+    return ComponentDemandService(
+        ctx,
+        ComponentDemandRepository(db),
+        BomRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        purchase_orders,
+        suppliers_visible=suppliers_visible,
+    )
+
+
+# --- end #674
+
 # --- #690 onboarding review
 from app.services.onboarding_review_service import (  # noqa: E402
     OnboardingReviewService,
@@ -5334,3 +5364,45 @@ def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateSe
 
 
 # --- end #692
+
+# --- #681 reissue (ADR 0711)
+from app.services.document_reissue_service import DocumentReissueService  # noqa: E402
+
+
+def get_document_reissue_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    compose: ComposeService = Depends(get_compose_service),
+    sets: DocumentSetService = Depends(get_document_set_service),
+) -> DocumentReissueService:
+    """Reissue one document, or the out-of-date documents of a set, through compose."""
+    return DocumentReissueService(ctx, repos, compose=compose, sets=sets)
+
+
+# --- end #681 reissue
+
+# --- #670 owner dashboard profit
+from app.repositories.dashboard import OwnerProfitRepository  # noqa: E402
+from app.services.owner_profit_service import OwnerProfitService  # noqa: E402
+
+
+def get_owner_profit_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    margins: MarginService = Depends(get_margin_service),
+) -> OwnerProfitService:
+    """Profit of the shipments invoiced in the period: the sum of the per-shipment margins."""
+    _, lookups, _ = _payment_parts(db, ctx)
+    return OwnerProfitService(
+        ctx,
+        OwnerProfitRepository(db),
+        lookups,
+        margins,
+        amounts_visible=field_visible(
+            current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
+        ),
+    )
+
+
+# --- end #670

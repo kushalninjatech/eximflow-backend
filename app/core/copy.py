@@ -10709,6 +10709,39 @@ EVENT_LINES.update(
 SUBJECT_LABELS.setdefault("onboarding_import", "Import from old documents")
 # --- end #682
 
+
+# --- #674 component demand (ADR 0731)
+DEMAND: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that component demand.",
+    "sales_order_not_found": "We couldn't find that sales order.",
+    "demand_not_found": "We couldn't find some of the component demand on this order. Reload.",
+    "demand_not_open": (
+        "Sales order {ref} is no longer confirmed or partly shipped, so its demand can't be"
+        " ordered."
+    ),
+    "share_exceeds_open": (
+        "Line {line_no}: {quantity} {unit} is more than the {open} {unit} still open on {ref}."
+    ),
+    "share_product_mismatch": (
+        "Line {line_no}: this demand is for another component than the line's product."
+    ),
+    "shares_exceed_line": "Line {line_no}: the shares add up to more than the line's quantity.",
+    "demand_mixed_entities": (
+        "This demand comes from sales orders of different legal entities."
+        " Raise one purchase order per entity."
+    ),
+    "demand_repeated": "The same demand is listed more than once. Give each demand one share.",
+    "line_unit_not_component_unit": (
+        "Line {line_no}: order {sku} in {unit}, the unit it is kept in."
+    ),
+    "demand_not_flagged": "This demand doesn't need a review.",
+    "audit_linked": "Purchase order {ref} serves {shares} component demand rows",
+    "audit_reviewed": "Component demand for {sku} on sales order {ref} reviewed",
+}
+EVENT_LINES["purchase_order.demand_linked"] = "Purchase order linked to component demand"
+EVENT_LINES["component_demand.reviewed"] = "Component demand reviewed"
+# --- end #674
+
 # --- #687 onboarding reading
 AI_RUN_TASK_SUMMARIES["onboarding_read"] = "Read an old document into proposed records"
 AI_RUN_TASK_SUMMARIES["onboarding_read_vision"] = (
@@ -10855,3 +10888,61 @@ ORIGIN_CERTIFICATES["origin_criterion_unknown"] = (
     " {allowed}."
 )
 # --- end #686
+
+
+# --- #700 Purser answer language
+PURSER["answer_language_unsupported"] = "Purser can't answer in that language yet."
+# --- end #700
+
+# --- #681 reissue (ADR 0711)
+REISSUE: Final[dict[str, str]] = {
+    "not_issued": "Only an issued document can be reissued. Finalise this one first.",
+    "superseded": "A newer version of this document exists. Reissue that one instead.",
+    "not_supported": "{name} can't be reissued here. Draft it again from its own screen.",
+    "unchanged": "Nothing differs from the issued document, so there is no new version to draft.",
+    "nothing_out_of_date": "None of the documents in this set is out of date.",
+    "audit": "Reissued {name} from today's data (was out of date: {was_out_of_date})",
+    "set_audit": "Reissued {count} out-of-date documents in {name}",
+}
+EVENT_LINES["document.reissued"] = "Document {document_type_code} reissued from today's data"
+# --- end #681 reissue
+
+# --- #632 Purser quotation handler
+OUTBOX_ERRORS.update(
+    {
+        "quotation_entity_out_of_scope": (
+            "Not done: the person who approved this can no longer work in this company's records."
+        ),
+        "quotation_draft_invalid": (
+            "Not done: the drafted quotation can't be created as it stands. Create it in Sales → "
+            "Quotations."
+        ),
+    }
+)
+PURSER["quotation_from_approval"] = (
+    "Drafted with Purser and approved by {name}. Prices from: {refs}."
+)
+# --- end #632
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+COMPOSE_PACK_LETTERS: Final[dict[str, str]] = {
+    "purpose_required": "Choose what the letter is for: {purposes}.",
+    "purpose_unknown": "This letter can't be drafted for '{purpose}'. Choose one of: {purposes}.",
+    "purpose_not_supported": "This document has no purpose to choose; leave it out.",
+    "customs_broker_required": (
+        "Add the shipment's customs broker first: the letter of authority is addressed to it."
+    ),
+    "shipping_bill_required": (
+        "Record the shipment's shipping bill number first: the letter quotes it."
+    ),
+    "no_remittance_allocated": (
+        "Map an inward remittance to this shipment first: the letter lists the remittances."
+    ),
+}
+DOCUMENT_TYPES.update(
+    {
+        "CB_AUTH": "Letter of authority to the customs broker",
+        "AD_LETTER": "Letter to the AD bank",
+    }
+)
+# --- end #680

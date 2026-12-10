@@ -672,15 +672,76 @@ class DocumentSetService:
         parties = await self._r.sets.party_names(
             list({r.recipient_party_id for r in rows if r.recipient_party_id is not None})
         )
+        flags = await self.staleness_flags(  # --- #681 reissue
+            [i.document.id for set_items in items.values() for i in set_items]
+        )
         return [
             _read(
                 r,
                 refs.get(r.shipment_id, ""),
                 parties.get(r.recipient_party_id) if r.recipient_party_id else None,
                 items.get(r.id, []),
+                flags,
             )
             for r in rows
         ]
+
+    # --- #681 reissue (ADR 0711)
+    async def staleness_flags(
+        self, document_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
+        """`(out_of_date, changed_fields)` of the generated documents among these documents."""
+        return await self._r.sets.staleness_flags(document_ids)
+
+    async def begin_reissue(
+        self, set_id: uuid.UUID, *, expected_version: int
+    ) -> tuple[DocumentSet, builtins.list[ItemRow]]:
+        """Lock the set, check the version, and give its items in position order."""
+        row = await self._writable(set_id)
+        ensure_version(expected_version, row.version)
+        items = (await self._r.sets.items([row.id])).get(row.id, [])
+        return row, items
+
+    async def finish_reissue(
+        self,
+        row: DocumentSet,
+        items: Sequence[ItemRow],
+        swaps: dict[uuid.UUID, uuid.UUID],
+    ) -> DocumentSetRead:
+        """Replace each swapped item's document (position, originals and copies stay), put the set
+        back to draft and record the update."""
+        before = (await self._reads([row]))[0]
+        rows = [
+            DocumentSetItem(
+                tenant_id=self._ctx.tenant_id,
+                set_id=row.id,
+                document_id=swaps.get(r.document.id, r.document.id),
+                position=r.item.position,
+                originals=r.item.originals,
+                copies=r.item.copies,
+            )
+            for r in items
+        ]
+        await self._r.sets.replace_items(row.id, rows)
+        changes = changes_between(_snapshot(before), _snapshot(await self._fresh(row)))
+        if row.status != DocumentSetStatus.DRAFT.value:
+            changes["status"] = {"from": row.status, "to": DocumentSetStatus.DRAFT.value}
+            row.status = DocumentSetStatus.DRAFT.value
+        row.version += 1
+        row.updated_by = self._ctx.actor_id
+        after = await self._fresh(row)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=row.id,
+            summary=copy.REISSUE["set_audit"].format(count=len(swaps), name=row.name)[:500],
+            changes=changes,
+        )
+        await self._event(row, "document_set.updated", fields=sorted(changes), reissued=len(swaps))
+        return after
+
+    # --- end #681 reissue
 
     async def _event(self, row: DocumentSet, type_: str, **extra: Any) -> None:
         await self._r.events.append(
@@ -706,8 +767,13 @@ def _names(documents: Sequence[Document]) -> str:
 
 
 def _read(
-    row: DocumentSet, shipment_ref: str, recipient_name: str | None, items: Sequence[ItemRow]
+    row: DocumentSet,
+    shipment_ref: str,
+    recipient_name: str | None,
+    items: Sequence[ItemRow],
+    flags: dict[uuid.UUID, tuple[bool, builtins.list[str]]] | None = None,
 ) -> DocumentSetRead:
+    flags = flags or {}  # --- #681 reissue
     return DocumentSetRead(
         id=row.id,
         name=row.name,
@@ -727,6 +793,8 @@ def _read(
                 copies=r.item.copies,
                 page_count=r.document.page_count,
                 final=is_final(r.document),
+                out_of_date=flags.get(r.document.id, (False, []))[0],  # --- #681 reissue
+                changed_fields=flags.get(r.document.id, (False, []))[1],
             )
             for r in items
         ],

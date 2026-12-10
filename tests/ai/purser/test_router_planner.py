@@ -24,6 +24,7 @@ VARS = {
     "user_role": "owner",
     "memories": "",
     "skill": "",
+    "language_rule": "Answer in the language of the person's latest question. If the question doesn't show a language (for example it is only a reference, a number or a name), answer in English (en).",
 }
 
 

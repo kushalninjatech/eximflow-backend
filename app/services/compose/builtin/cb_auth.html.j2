@@ -1,0 +1,28 @@
+{# --- #680 letter of authority to the customs broker (ADR 0710): a pack document. The addressee,
+   the particulars (rows in the pack's order) and the authorisation's wording all come from
+   `pack_form`, registered by the issuing company's country pack; only generic words here. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ pack_form.title if pack_form else "" }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.common.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+</table>
+<div class="parties">
+  {{ m.party(t.pack_form.exporter, "seller", seller) }}
+  {% if pack_form and pack_form.addressee %}<div class="party"><h3>{{ t.pack_letter.to }}</h3>{% for l in pack_form.addressee %}<div>{{ l }}</div>{% endfor %}</div>{% endif %}
+</div>
+{% if pack_form %}
+<p>{{ t.pack_letter.salutation }}</p>
+<table class="grid">
+  <tr><th>#</th><th>{{ t.pack_form.particulars }}</th><th>{{ t.pack_form.value }}</th></tr>
+  {% for r in pack_form.rows %}
+  <tr><td>{{ loop.index }}</td><td>{{ r.label }}</td><td>{% for l in r.value.split("\n") %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% for l in pack_form.declaration %}<p class="declaration">{{ l }}</p>
+{% endfor %}
+{% endif %}
+<p>{{ t.pack_letter.regards }}</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}
