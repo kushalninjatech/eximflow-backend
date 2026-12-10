@@ -68,7 +68,13 @@ def test_route_order_matches_the_snapshot() -> None:
         ]
         for c in iter_route_contexts(app.routes)
     ]
-    assert routes == json.loads((HERE / "route_order.json").read_text())
+    # The snapshot is the route order on dev when #799 landed. Later tickets add routes, so it must
+    # be a subsequence: every snapshotted route still exists, unchanged, in the same relative order
+    # (first match wins in Starlette). New routes may sit anywhere.
+    snapshot = json.loads((HERE / "route_order.json").read_text())
+    it = iter(routes)
+    lost = [r for r in snapshot if not any(r == c for c in it)]
+    assert lost == [], f"routes lost, changed or reordered since the #799 snapshot: {lost[:5]}"
 
 
 def _dependency_names(dependant: Any) -> list[str]:
@@ -85,7 +91,12 @@ def test_metadata_tables_match_the_snapshot() -> None:
 
     assert app.models.__all__
     tables = [t.name for t in Base.metadata.sorted_tables]
-    assert tables == json.loads((HERE / "metadata_tables.json").read_text())
+    # Later tickets add tables (and so shift the topological order): every snapshotted table must
+    # still be registered.
+    missing_tables = sorted(
+        set(json.loads((HERE / "metadata_tables.json").read_text())) - set(tables)
+    )
+    assert missing_tables == []
     # Every model `app.models` exported by name still is, as the same class.
     missing = [n for n in FROZEN["app.models"] if not hasattr(app.models, n)]
     assert missing == []
