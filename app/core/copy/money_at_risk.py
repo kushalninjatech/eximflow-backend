@@ -57,6 +57,10 @@ MONEY_AT_RISK_EXPLANATIONS: Final[dict[str, str]] = {
         "{amount} of incentive for {ref} has not been claimed yet (claim deadline: {date}); "
         "file the claim before the window closes."
     ),
+    "incentive_unclaimed_blocked": (
+        "{amount} of incentive for {ref} cannot be claimed yet (claim deadline: {date}); clear "
+        "what blocks the claim, then file it."
+    ),
     "incentive_not_credited": (
         "{amount} claimed for {ref} has not been credited yet (claim deadline: {date}); "
         "follow it up with the authority."

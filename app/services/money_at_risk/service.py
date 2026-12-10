@@ -26,7 +26,7 @@ from typing import Final
 from app.clients.queue.base import TaskQueue
 from app.core import clock
 from app.core.access_policy import AccessPolicy
-from app.core.alert_constants import AlertKind
+from app.core.alert_constants import MAX_PER_SOURCE, AlertKind
 from app.core.constants import ActorType, AuditAction
 from app.core.copy.money_at_risk import (
     MONEY_AT_RISK_ACTION_LABELS,
@@ -52,6 +52,7 @@ from app.core.rules_constants import LCStatus
 from app.core.tenancy import TenantContext
 from app.db.entities import entity_scope, set_entity_scope
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
+from app.models.money_at_risk import MoneyAtRiskItem
 from app.models.scrip import ScripStatus
 from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
@@ -197,11 +198,11 @@ class _Params(dict[str, str]):
 def explanation(item: RiskItem, today: date) -> str:
     raw = item.raw
     due = raw.due_on
-    template_key = (
-        "proceeds_deadline_passed"
-        if item.kind is MoneyAtRiskKind.PROCEEDS_DEADLINE and item.passed
-        else item.kind.value
-    )
+    template_key = item.kind.value
+    if item.kind is MoneyAtRiskKind.PROCEEDS_DEADLINE and item.passed:
+        template_key = "proceeds_deadline_passed"
+    elif item.action is SuggestedActionCode.CLEAR_BLOCKER:
+        template_key = "incentive_unclaimed_blocked"
     params = _Params(
         amount=f"{item.currency} {item.amount:,.2f}",
         ref=raw.subject_ref or MONEY_AT_RISK_TEXT["no_ref"],
@@ -260,7 +261,41 @@ def resolution_for(
     return cleared
 
 
+def one_recovery_per_money(
+    subject_type: str,
+    resolution: MoneyAtRiskResolution,
+    state: SubjectState | None,
+    recovered_invoices: Collection[uuid.UUID],
+) -> MoneyAtRiskResolution:
+    """A paid invoice was already counted `recovered`; the realisation record opened for the same
+    money is then `cleared`, so the money counts once."""
+    if (
+        subject_type == "realisation"
+        and resolution is MoneyAtRiskResolution.RECOVERED
+        and state is not None
+        and state.invoice_id is not None
+        and state.invoice_id in recovered_invoices
+    ):
+        return MoneyAtRiskResolution.CLEARED
+    return resolution
+
+
+def to_resolve(
+    rows: Sequence[MoneyAtRiskItem], capped: Collection[MoneyAtRiskKind]
+) -> builtins.list[MoneyAtRiskItem]:
+    """Rows no longer produced that may be resolved: never those of a kind whose rule hit its cap
+    (an item past the cap is still there, just not read this time); they stay open."""
+    return [r for r in rows if MoneyAtRiskKind(r.kind) not in capped]
+
+
 # ---------------------------------------------------------------- collection
+
+
+@dataclass(frozen=True)
+class Collected:
+    items: builtins.list[RiskItem]
+    # Kinds whose rule returned as many records as it reads (more may exist).
+    capped: frozenset[MoneyAtRiskKind]
 
 
 def system_context(tenant: Tenant | None, now: datetime) -> AlertContext:
@@ -281,10 +316,11 @@ async def collect(
     actx: AlertContext,
     permissions: Collection[Permission] | None,
     kinds: Collection[MoneyAtRiskKind] = ALL_KINDS,
-) -> builtins.list[RiskItem]:
+) -> Collected:
     """The live items of `kinds` a member with `permissions` may read (None: every kind), one
-    per key."""
+    per key, and the kinds whose rule hit its cap (`MAX_PER_SOURCE`)."""
     out: dict[str, RiskItem] = {}
+    capped: set[MoneyAtRiskKind] = set()
     for kind in ALL_KINDS:
         if kind not in kinds:
             continue
@@ -294,11 +330,14 @@ async def collect(
             continue
         if permissions is not None and source.read_permission not in permissions:
             continue
-        for raw in await rule(db, actx):
+        raws = await rule(db, actx)
+        if len(raws) >= MAX_PER_SOURCE:
+            capped.add(kind)
+        for raw in raws:
             item = risk_item(raw, actx.today)
             if item is not None and item.kind is kind:
                 out.setdefault(item.key, item)
-    return list(out.values())
+    return Collected(list(out.values()), frozenset(capped))
 
 
 @contextmanager
@@ -330,7 +369,8 @@ async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> Snapshot
     today = actx.today
     repo = MoneyAtRiskItemRepository(db)
     with _workspace_wide(db):
-        items = await collect(db, actx, None)
+        collected = await collect(db, actx, None)
+        items = collected.items
         changed = await repo.upsert(
             tenant.id,
             [
@@ -346,25 +386,43 @@ async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> Snapshot
             ],
             today,
         )
-        gone = await repo.open_rows({i.key for i in items})
+        gone = to_resolve(await repo.open_rows({i.key for i in items}), collected.capped)
         ids_by_type: dict[str, set[uuid.UUID]] = {}
         for row in gone:
             ids_by_type.setdefault(row.subject_type, set()).add(row.subject_id)
         states = await repo.subject_states(ids_by_type)
-        counts = {r: 0 for r in MoneyAtRiskResolution}
+        decided: dict[uuid.UUID, MoneyAtRiskResolution] = {}
         for row in gone:
-            resolution = resolution_for(
+            decided[row.id] = resolution_for(
                 MoneyAtRiskKind(row.kind),
                 row.subject_type,
                 states.get((row.subject_type, row.subject_id)),
             )
-            counts[resolution] += 1
-            await repo.resolve(
-                row.id,
-                resolution,
-                today,
-                row.last_amount if resolution is MoneyAtRiskResolution.RECOVERED else None,
+        # One recovery per money: invoices recovered before or in this run.
+        source_invoices = {
+            st.invoice_id
+            for (subject_type, _), st in states.items()
+            if subject_type == "realisation" and st.invoice_id is not None
+        }
+        recovered_invoices = await repo.recovered_invoices(source_invoices) | {
+            row.subject_id
+            for row in gone
+            if row.subject_type == "invoice" and decided[row.id] is MoneyAtRiskResolution.RECOVERED
+        }
+        by_resolution: dict[MoneyAtRiskResolution, builtins.list[uuid.UUID]] = {
+            r: [] for r in MoneyAtRiskResolution
+        }
+        for row in gone:
+            resolution = one_recovery_per_money(
+                row.subject_type,
+                decided[row.id],
+                states.get((row.subject_type, row.subject_id)),
+                recovered_invoices,
             )
+            by_resolution[resolution].append(row.id)
+        for resolution, ids in by_resolution.items():
+            await repo.resolve_many(ids, resolution, today)
+        counts = {r: len(ids) for r, ids in by_resolution.items()}
     return SnapshotReport(
         items=len(items),
         recovered=counts[MoneyAtRiskResolution.RECOVERED],
@@ -390,6 +448,7 @@ class MoneyAtRiskParts:
     items: builtins.list[RiskItem]
     recovered: builtins.list[Amount] | None
     recovered_since: date
+    capped: frozenset[MoneyAtRiskKind] = frozenset()
 
     @property
     def currencies(self) -> set[str]:
@@ -462,7 +521,8 @@ class MoneyAtRiskService:
             policy=self._policy,
             user_id=self._user_id,
         )
-        items = await collect(self._db, actx, self._permissions, kinds)
+        collected = await collect(self._db, actx, self._permissions, kinds)
+        items = collected.items
         fiscal_month = tenant.fiscal_year_start_month if tenant is not None else 1
         since = period_start(actx.today, DashboardPeriod.YEAR, fiscal_month)
         recovered = None
@@ -471,7 +531,7 @@ class MoneyAtRiskService:
                 Amount(r.currency, r.amount, r.count)
                 for r in await self._items.recovered(since, [k.value for k in kinds])
             ]
-        return MoneyAtRiskParts(tenant, actx, items, recovered, since)
+        return MoneyAtRiskParts(tenant, actx, items, recovered, since, collected.capped)
 
     def block(self, parts: MoneyAtRiskParts, fig: Figures) -> MoneyAtRiskBlock:
         """The owner dashboard's figure, at the dashboard's rates (the same listed rates)."""
@@ -515,7 +575,8 @@ class MoneyAtRiskService:
                 for kind in ALL_KINDS
             ],
             items=[_line(i, base, today, first_seen.get(i.key, today)) for i, base in shown],
-            truncated=len(based) > len(shown),
+            # More lines than shown, or a rule read as many records as it reads (more may exist).
+            truncated=len(based) > len(shown) or bool(parts.capped),
         )
 
 

@@ -80,6 +80,8 @@ class SubjectState:
     received_in_full: bool = False
     certificate_linked: bool = False
     lodged: bool = False
+    # Realisation records: the invoice the money was received against.
+    invoice_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -252,23 +254,34 @@ class MoneyAtRiskItemRepository:
             stmt = stmt.where(MoneyAtRiskItem.item_key.not_in(list(live_keys)))
         return list((await self.db.execute(stmt)).scalars().all())
 
-    async def resolve(
-        self,
-        row_id: uuid.UUID,
-        resolution: MoneyAtRiskResolution,
-        on: date,
-        recovered_amount: Decimal | None,
+    async def resolve_many(
+        self, row_ids: Sequence[uuid.UUID], resolution: MoneyAtRiskResolution, on: date
     ) -> None:
+        """One statement per resolution; `recovered` keeps the last amount flagged."""
+        if not row_ids:
+            return
+        recovered = resolution is MoneyAtRiskResolution.RECOVERED
         await self.db.execute(
             update(MoneyAtRiskItem)
-            .where(MoneyAtRiskItem.id == row_id)
+            .where(MoneyAtRiskItem.id.in_(list(row_ids)))
             .values(
                 resolution=resolution.value,
                 resolved_on=on,
-                recovered_amount=recovered_amount,
+                recovered_amount=MoneyAtRiskItem.last_amount if recovered else None,
                 updated_at=func.now(),
             )
         )
+
+    async def recovered_invoices(self, invoice_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        """Of these invoices, those whose proceeds item was already resolved `recovered`."""
+        if not invoice_ids:
+            return set()
+        stmt = select(MoneyAtRiskItem.subject_id).where(
+            MoneyAtRiskItem.subject_type == "invoice",
+            MoneyAtRiskItem.resolution == MoneyAtRiskResolution.RECOVERED.value,
+            MoneyAtRiskItem.subject_id.in_(list(invoice_ids)),
+        )
+        return set((await self.db.execute(stmt)).scalars().all())
 
     # ---------------------------------------------------------------- how items ended
 
@@ -317,10 +330,13 @@ async def _invoices(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, S
 
 async def _realisations(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, SubjectState]:
     stmt = select(
-        RealisationRecord.id, RealisationRecord.status, RealisationRecord.certificate_id
+        RealisationRecord.id,
+        RealisationRecord.status,
+        RealisationRecord.certificate_id,
+        RealisationRecord.invoice_id,
     ).where(RealisationRecord.id.in_(ids))
     return {
-        r[0]: SubjectState(status=r[1], certificate_linked=r[2] is not None)
+        r[0]: SubjectState(status=r[1], certificate_linked=r[2] is not None, invoice_id=r[3])
         for r in (await db.execute(stmt)).all()
     }
 

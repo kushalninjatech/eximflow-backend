@@ -3,15 +3,17 @@ sentences and action labels, the resolution table, the feed severities, and the 
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from app.clients.queue.fake import FakeTaskQueue
-from app.core.alert_constants import AlertKind
+from app.core.access_policy import AccessPolicy
+from app.core.alert_constants import MAX_PER_SOURCE, AlertKind
 from app.core.constants import ActorType
 from app.core.copy.money_at_risk import (
     MONEY_AT_RISK_ACTION_LABELS,
@@ -26,18 +28,23 @@ from app.core.money_at_risk_constants import (
     SuggestedActionCode,
 )
 from app.core.money_constants import AlertSeverity
+from app.core.permissions import Permission
 from app.core.tenancy import NoTenantContextError, TenantContext
+from app.models.money_at_risk import MoneyAtRiskItem
 from app.repositories.money_at_risk import SubjectState
-from app.services.alerts.registry import RawAlert
+from app.services.alerts.registry import AlertContext, RawAlert
 from app.services.alerts.sources.money_at_risk import scrip_severity, unclaimed_severity
 from app.services.money_at_risk.service import (
     MONEY_KIND_OF,
     RULES,
     SnapshotReport,
+    collect,
     explanation,
+    one_recovery_per_money,
     order_key,
     resolution_for,
     risk_item,
+    to_resolve,
 )
 from app.workers import money_at_risk_tasks
 from app.workers.base import TENANT_KWARG
@@ -224,3 +231,62 @@ def test_beat_and_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.SYSTEM)
     assert money_at_risk_tasks.snapshot_tenant(**{TENANT_KWARG: ctx.model_dump(mode="json")}) == 7
     assert FakeSnapshot.seen == [ctx.tenant_id]
+
+
+def test_one_recovery_per_money() -> None:
+    invoice = uuid.uuid4()
+    record = SubjectState(status="complete", invoice_id=invoice)
+    # The invoice was already counted: its realisation record is cleared, not counted again.
+    assert one_recovery_per_money("realisation", R.RECOVERED, record, {invoice}) is R.CLEARED
+    assert one_recovery_per_money("realisation", R.RECOVERED, record, set()) is R.RECOVERED
+    assert one_recovery_per_money("realisation", R.LOST, record, {invoice}) is R.LOST
+    assert one_recovery_per_money("invoice", R.RECOVERED, record, {invoice}) is R.RECOVERED
+    assert one_recovery_per_money("realisation", R.RECOVERED, None, {invoice}) is R.RECOVERED
+
+
+def _row(kind: MoneyAtRiskKind) -> MoneyAtRiskItem:
+    return MoneyAtRiskItem(kind=kind.value, subject_type="x", subject_id=uuid.uuid4())
+
+
+def test_a_capped_rule_truncates_and_never_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A kind whose rule read as many records as it reads keeps its rows open in the snapshot.
+    scrip, claim = _row(MoneyAtRiskKind.SCRIP_EXPIRING), _row(MoneyAtRiskKind.EBRC_MISSING)
+    assert to_resolve([scrip, claim], {MoneyAtRiskKind.SCRIP_EXPIRING}) == [claim]
+    assert to_resolve([scrip, claim], set()) == [scrip, claim]
+
+    async def full(db: object, actx: object) -> list[RawAlert]:
+        return [raw(AlertKind.SCRIP_EXPIRING, subject_type="scrip") for _ in range(MAX_PER_SOURCE)]
+
+    async def short(db: object, actx: object) -> list[RawAlert]:
+        return [raw(AlertKind.EBRC_MISSING, subject_type="realisation")]
+
+    monkeypatch.setitem(RULES, MoneyAtRiskKind.SCRIP_EXPIRING, (AlertKind.SCRIP_EXPIRING, full))
+    monkeypatch.setitem(RULES, MoneyAtRiskKind.EBRC_MISSING, (AlertKind.EBRC_MISSING, short))
+    actx = AlertContext(
+        today=TODAY,
+        now=datetime(2026, 12, 9, tzinfo=UTC),
+        base_currency="INR",
+        amounts_visible=True,
+        tenant=None,
+        policy=AccessPolicy.build(Permission),
+        user_id=None,
+    )
+    got = asyncio.run(
+        collect(
+            cast(Any, None),
+            actx,
+            None,
+            [MoneyAtRiskKind.SCRIP_EXPIRING, MoneyAtRiskKind.EBRC_MISSING],
+        )
+    )
+    assert got.capped == frozenset({MoneyAtRiskKind.SCRIP_EXPIRING})
+    assert len(got.items) == MAX_PER_SOURCE + 1
+
+
+def test_a_blocked_claim_says_clear_the_blocker() -> None:
+    blocked = risk_item(raw(AlertKind.INCENTIVE_UNCLAIMED, params={"status": "blocked"}), TODAY)
+    eligible = risk_item(raw(AlertKind.INCENTIVE_UNCLAIMED, params={"status": "eligible"}), TODAY)
+    assert blocked is not None
+    assert eligible is not None
+    assert "clear what blocks the claim" in explanation(blocked, TODAY)
+    assert "file the claim before" in explanation(eligible, TODAY)

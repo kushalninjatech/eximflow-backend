@@ -13,13 +13,13 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.core import clock
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
-from app.models.payments import IncentiveClaim, Invoice
+from app.models.payments import IncentiveClaim, Invoice, RealisationRecord
 from app.models.scrip import Scrip
 from app.services.money_at_risk import MoneyAtRiskSnapshot
 from tests.integration.alerts.test_alert_kinds_money_lc import (
@@ -42,7 +42,15 @@ from tests.integration.alerts.test_alerts_api import (
 )
 from tests.integration.conftest import Workspace
 from tests.integration.money.support import DASHBOARD, fx_rate
-from tests.integration.payments.support import API, customer, invoice, ok, sales_order
+from tests.integration.payments.money_support import allocate
+from tests.integration.payments.support import (
+    API,
+    customer,
+    invoice,
+    ok,
+    payment,
+    sales_order,
+)
 from tests.integration.shipments.conftest import make_shipment
 
 pytestmark = pytest.mark.integration
@@ -632,3 +640,62 @@ async def test_ac7_permissions_tenant_and_entity_scope(
     assert other_refreshed["items"] == []
     assert await _table(ws) == rows_before
     assert await _table(other_ws) == {}
+
+
+# ---------------------------------------------------------------- one recovery per money (review)
+
+
+async def test_paid_invoice_then_completed_record_counts_once(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    cust = await customer(client, ws)
+    so = await sales_order(client, ws, cust)
+    inv = str((await invoice(client, ws, so["id"], amount="100.00", issue_date="2025-01-15"))["id"])
+    owner = ws.headers()
+    await refresh(client, owner)
+    invoice_key = f"proceeds_deadline:invoice:{inv}"
+    assert invoice_key in await _table(ws)
+
+    # Paid in full: the invoice's item is recovered; the realisation record opened for the same
+    # money (its deadline passed) is now the proceeds item.
+    paid = await payment(client, ws, "100.00", payer_party_id=cust, value_date="2027-02-20")
+    await allocate(client, ws, paid["id"], inv, "100.00")
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        records = (
+            (
+                await s.execute(
+                    select(RealisationRecord.id).where(
+                        RealisationRecord.invoice_id == uuid.UUID(inv)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if records:
+            await s.execute(
+                update(RealisationRecord)
+                .where(RealisationRecord.id.in_(records))
+                .values(deadline=days(-3), status="open")
+            )
+    if not records:
+        await _realisation(ws, inv, realised_ago=3, deadline=days(-3), amount="100")
+    second = await refresh(client, owner)
+    rows = await _table(ws)
+    assert rows[invoice_key][7:9] == ("recovered", Decimal("100.0000"))
+    record_keys = [k for k in rows if k.startswith("proceeds_deadline:realisation:")]
+    assert len(record_keys) >= 1
+    assert all(rows[k][7] is None for k in record_keys)
+    assert amounts(second["recovered"]) == [("USD", "100.0000", 1)]
+
+    # The record completes: its item is cleared, not counted a second time.
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(RealisationRecord)
+            .where(RealisationRecord.invoice_id == uuid.UUID(inv))
+            .values(status="complete", completed_at=NOW)
+        )
+    third = await refresh(client, owner)
+    rows = await _table(ws)
+    assert all(rows[k][7:9] == ("cleared", None) for k in record_keys)
+    assert amounts(third["recovered"]) == [("USD", "100.0000", 1)]

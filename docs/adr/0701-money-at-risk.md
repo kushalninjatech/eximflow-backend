@@ -50,6 +50,14 @@ incentives not claimed and duty-credit scrips expiring.
    - LC with a lodged bank submission → `recovered`; expired, closed or cancelled without one →
      `lost`;
    - anything else (archived, cancelled, record gone) → `cleared`.
+   **One recovery per money:** a realisation row whose source invoice already has a `recovered`
+   row (from an earlier run or this one) resolves `cleared`, not `recovered`; the paid invoice
+   counted that money. **Partial recoveries** count the last outstanding amount flagged (a
+   shortfall or balance that shrank before the item ended counts what was last at risk).
+   **Capped rules:** every rule reads at most `MAX_PER_SOURCE` (200) records; when a rule returns
+   that many, the list says `truncated: true` and the snapshot resolves none of that kind's rows
+   (items past the cap are still there, only not read), so they are never marked `cleared` and
+   reopened later. Resolutions are written in one statement per resolution.
    `recovered_amount` = the last amount flagged. The `recovered` figure is Σ of it for rows
    resolved `recovered` in the fiscal year to date. A resolved row produced again reopens. A second
    run with the same records changes nothing. One `money_at_risk.refreshed` event per run; no
