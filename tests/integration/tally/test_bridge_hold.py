@@ -7,10 +7,13 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
+import structlog
 from structlog.testing import capture_logs
 
 from app.core import clock, copy
 from app.core.platform_ops_constants import PlatformHold
+from app.services.tally import hooks
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import default_registry
 from app.services.workspace_hold_service import WorkspaceHoldService
@@ -51,6 +54,11 @@ async def _release(ws: Workspace) -> None:
 async def _fire(ws: Workspace) -> int:
     service = TimerDispatchService(ws.sessions, default_registry())
     return (await service.fire_due(ctx(ws), now=clock.now())).fired
+
+
+def _fresh_hook_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hook's logger may be cached by an earlier test, which capture_logs cannot see."""
+    monkeypatch.setattr(hooks, "log", structlog.get_logger("tally.hooks"))
 
 
 async def _leased(client: httpx.AsyncClient, ws: Workspace) -> tuple[str, dict[str, Any]]:
@@ -168,7 +176,10 @@ async def test_parked_result_applied_after_release(
     assert after.json()["poll_after_s"] != 10
 
 
-async def test_parked_result_dropped_when_stale(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_parked_result_dropped_when_stale(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fresh_hook_log(monkeypatch)
     token, job = await _leased(client, ws)
     stranger = "0193a9f0-1c00-7000-8000-0000000000ff"
     await _hold(ws)
@@ -188,6 +199,7 @@ async def test_parked_result_dropped_when_stale(client: httpx.AsyncClient, ws: W
 async def test_parked_result_dropped_when_job_completed_otherwise(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    _fresh_hook_log(monkeypatch)
     token, job = await _leased(client, ws)
     [item] = job["items"]
     await _hold(ws)
@@ -305,6 +317,7 @@ async def test_second_hold_after_dropped_result_parks_again(
 async def test_parked_result_redelivery_changes_nothing(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    _fresh_hook_log(monkeypatch)
     token, job = await _leased(client, ws)
     [item] = job["items"]
     await _hold(ws)
