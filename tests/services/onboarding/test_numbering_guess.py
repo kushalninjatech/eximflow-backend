@@ -56,3 +56,12 @@ def test_braces_and_huge_runs_are_refused() -> None:
 def test_fits() -> None:
     assert fits("EXP/{fy}/{seq:3}", "EXP/24-25/402")
     assert not fits("EXP/{fy}/{seq:3}", "INV/24-25/402")
+
+
+def test_two_digit_years_order_across_the_century() -> None:
+    found = guess(["EXP/99-00/5", "EXP/00-01/1", "EXP/00-01/2", "EXP/00-01/3"])
+    assert found is not None
+    assert found.next_value == 4  # 00-01 is later than 99-00
+    found = guess(["EXP/98-99/7", "EXP/99-00/8", "EXP/99-00/9", "EXP/99-00/10"])
+    assert found is not None
+    assert found.next_value == 11

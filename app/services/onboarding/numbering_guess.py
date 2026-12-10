@@ -42,6 +42,11 @@ class _Parsed:
     digits: str
 
 
+def _century(yy: int) -> int:
+    """A two-digit year as a sortable year: 70-99 are 19xx, 00-69 are 20xx (`99-00` < `00-01`)."""
+    return 1900 + yy if yy >= 70 else 2000 + yy
+
+
 def _parse(number: str) -> _Parsed | None:
     text = number.strip()
     if "{" in text or "}" in text:
@@ -56,7 +61,7 @@ def _parse(number: str) -> _Parsed | None:
     )
     if fy is not None:
         prefix = f"{prefix[: fy.start()]}{{fy}}{prefix[fy.end() :]}"
-        reset, period = NumberingReset.FISCAL_YEAR, int(fy.group(1))
+        reset, period = NumberingReset.FISCAL_YEAR, _century(int(fy.group(1)))
     elif (year := _YEAR.search(prefix)) is not None:
         prefix = f"{prefix[: year.start()]}{{yyyy}}{prefix[year.end() :]}"
         reset, period = NumberingReset.CALENDAR_YEAR, int(year.group(1))

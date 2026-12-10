@@ -8,6 +8,7 @@ identifier: `group_key` is stored in clear text (the values of a bank row are en
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -61,17 +62,27 @@ def account_number_key(raw: str) -> str:
     return _NON_ALNUM.sub("", raw.upper())
 
 
-def _hash(salt: str, prefix: str, identifier: str) -> str:
-    digest = hashlib.sha256(f"{salt}|{prefix}|{identifier}".encode()).hexdigest()
+def _hash(salt: str, secret: bytes | None, prefix: str, identifier: str) -> str:
+    message = f"{salt}|{prefix}|{identifier}".encode()
+    if secret:
+        digest = hmac.new(secret, message, hashlib.sha256).hexdigest()
+    else:
+        digest = hashlib.sha256(message).hexdigest()
     return f"{prefix}:{digest}"
 
 
 def group_key(
-    kind: ProposalKind, values: Mapping[str, str], home_country: str, *, salt: str = ""
+    kind: ProposalKind,
+    values: Mapping[str, str],
+    home_country: str,
+    *,
+    salt: str = "",
+    secret: bytes | None = None,
 ) -> str | None:
     """The key rows of one record share, or None when nothing identifies the row (it stays alone).
 
-    `salt` (the workspace id) is mixed into the hash of bank identifiers."""
+    Bank identifiers are keyed with `secret` (a server secret, an HMAC) when there is one, else
+    hashed with `salt` (the workspace id)."""
     match kind:
         case ProposalKind.PARTY:
             country = country_of(values, home_country)
@@ -94,9 +105,9 @@ def group_key(
         case ProposalKind.COMPANY_BANK_ACCOUNT:
             iban = normalize_iban(values.get("iban", ""))
             if iban:
-                return _hash(salt, "iban", iban)
+                return _hash(salt, secret, "iban", iban)
             account = account_number_key(values.get("account_number", ""))
-            return _hash(salt, "acct", account) if account else None
+            return _hash(salt, secret, "acct", account) if account else None
         case ProposalKind.NUMBERING_SERIES:
             key = values.get("key", "").strip()
             return f"num:{key}"[:MAX_KEY] if key else None
@@ -104,31 +115,33 @@ def group_key(
 
 @dataclass(frozen=True, slots=True)
 class PartyCandidate:
-    """What the fuzzy match compares: a group's name, country and (if known) tax id."""
+    """What the fuzzy match compares: a group's name, country and the distinct tax ids of the
+    rows that joined it (normalised; empty while no row has one)."""
 
     key: str
     legal_name: str
     country: str
-    tax_id: str
+    tax_ids: frozenset[str] = frozenset()
 
 
 def fuzzy_party_match(
     legal_name: str, country: str, tax_id: str, candidates: Sequence[PartyCandidate]
 ) -> str | None:
-    """The key of the best group of the same country whose name is within `NAME_THRESHOLD`.
+    """The key of the one group of the same country whose name is within `NAME_THRESHOLD`.
 
-    Two different tax ids are two companies, whatever their names look like (safer for data)."""
+    Two different tax ids are two companies, whatever their names look like: a row whose tax id
+    is not in a group's non-empty set is refused by that group, so a group never holds two. When
+    two or more groups fit (a name-only row between two tax-id groups) the row stays unmerged:
+    the answer never depends on row order."""
     wanted = normalize_tax_id(tax_id)
-    best: tuple[float, str] | None = None
-    for c in candidates:
-        if c.country != country:
-            continue
-        if wanted and c.tax_id and wanted != c.tax_id:
-            continue
-        score = name_similarity(legal_name, c.legal_name)
-        if score >= NAME_THRESHOLD and (best is None or score > best[0]):
-            best = (score, c.key)
-    return best[1] if best else None
+    fits = [
+        c
+        for c in candidates
+        if c.country == country
+        and not (wanted and c.tax_ids and wanted not in c.tax_ids)
+        and name_similarity(legal_name, c.legal_name) >= NAME_THRESHOLD
+    ]
+    return fits[0].key if len(fits) == 1 else None
 
 
 @dataclass(frozen=True, slots=True)

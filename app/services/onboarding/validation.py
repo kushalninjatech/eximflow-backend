@@ -174,11 +174,10 @@ async def _validate_parties(
         duplicate = None
         if decision.status is ImportRowStatus.DUPLICATE and decision.entity_id is not None:
             duplicate = ("party", decision.entity_id)
-        errors = _errors(decision)
-        if not errors and (tax := _tax_id_issue(values)) is not None:
-            errors = (tax,)
+        tax = _tax_id_issue(values)
         out[p.id] = Validation(
-            errors=errors,
+            errors=_errors(decision),
+            warnings=(tax,) if tax is not None else (),
             duplicate_of=duplicate,
             duplicate_reason=decision.reason if duplicate else None,
         )
@@ -187,8 +186,8 @@ async def _validate_parties(
 
 def _tax_id_issue(values: dict[str, str]) -> Issue | None:
     """A tax id that has the shape of one of the country's types but fails its check (a wrong
-    check digit). The importer keeps an id it can't type as unverified, as manual entry does;
-    one that is plainly a mistyped GSTIN or VAT number is flagged."""
+    check digit). The importer keeps such an id as unverified, as manual entry does, so this is a
+    warning, not an error: the review shows exactly the errors accepting would hit."""
     country = parse_country(values.get("country", ""))
     value = values.get("tax_id", "")
     if country is None or not value:
@@ -200,7 +199,7 @@ def _tax_id_issue(values: dict[str, str]) -> Issue | None:
     for t, r in results:
         if r.code is ValidationCode.TAX_ID_CHECKSUM:
             message = copy.COMPANY["tax_id_invalid"].format(type=t.code, message=r.message)
-            return Issue("tax_id", "tax_id_invalid", message)
+            return Issue("tax_id", "tax_id_checksum", message)
     return None
 
 

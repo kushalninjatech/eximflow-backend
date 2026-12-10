@@ -238,6 +238,46 @@ async def test_same_name_other_country_stays_apart(ws: Workspace) -> None:
     assert sorted((p.values["country"], p.occurrences) for p in proposed) == [("AE", 2), ("IN", 1)]
 
 
+async def _party_proposals(ws: Workspace, batch: uuid.UUID) -> list[Snap]:
+    return _only(await _snap(ws, batch), ProposalStatus.PROPOSED, P)
+
+
+async def test_name_only_row_first_never_joins_two_tax_ids(ws: Workspace) -> None:
+    for order in ("name_first", "taxed_first"):
+        batch = await _batch(ws)
+        rows = [
+            _party("Northwind Trading GmbH"),
+            _party("Northwind Trading GmbH", tax_id="DE111111111"),
+            _party("Northwind Trading GmbH", tax_id="DE222222222"),
+        ]
+        if order == "taxed_first":
+            rows = [rows[1], rows[2], rows[0]]
+        for values in rows:
+            await _raw(ws, batch, P, values)
+        await _run(ws, batch)
+        proposed = await _party_proposals(ws, batch)
+        taxes = [p.values.get("tax_id") for p in proposed]
+        # Never two tax ids in one proposal; the two companies are two proposals.
+        assert sorted(t for t in taxes if t) == ["DE111111111", "DE222222222"], order
+        assert all("tax_id" not in p.values or p.occurrences >= 1 for p in proposed)
+
+
+async def test_ambiguous_name_only_row_stays_on_its_own(ws: Workspace) -> None:
+    batch = await _batch(ws)
+    await _raw(ws, batch, P, _party("Northwind Trading GmbH", tax_id="DE111111111"))
+    await _raw(ws, batch, P, _party("Northwind Trading GmbH", tax_id="DE222222222"))
+    await _raw(ws, batch, P, _party("Northwind Trading GmbH"))
+    await _run(ws, batch)
+    proposed = await _party_proposals(ws, batch)
+    assert len(proposed) == 3
+    assert sorted(p.occurrences for p in proposed) == [1, 1, 1]
+    assert sorted(p.values.get("tax_id", "") for p in proposed) == [
+        "",
+        "DE111111111",
+        "DE222222222",
+    ]
+
+
 async def test_incremental_runs(ws: Workspace) -> None:
     batch = await _batch(ws)
     await _raw(ws, batch, P, _party("Northwind Trading GmbH", tax_id="DE123456789"))

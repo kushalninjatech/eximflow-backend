@@ -80,11 +80,15 @@ async def test_party_tax_id_error(ws: Workspace) -> None:
 
     r_bad, r_good, r_fixed, r_no_country = await _validate(ws, bad, good, fixed, no_country)
 
-    assert _codes(r_bad.errors) == {"tax_id_invalid"}
-    assert "check character" in r_bad.errors[0].message
-    assert r_bad.errors[0].field == "tax_id"
+    # The importer accepts such an id as unverified, so it is a warning, not an error.
+    assert not r_bad.errors
+    assert _codes(r_bad.warnings) == {"tax_id_checksum"}
+    assert "check character" in r_bad.warnings[0].message
+    assert r_bad.warnings[0].field == "tax_id"
     assert not r_good.errors
+    assert not r_good.warnings
     assert not r_fixed.errors
+    assert not r_fixed.warnings
     assert any(e.field == "country" for e in r_no_country.errors)
     # Validation never changes a value.
     assert bad.values["tax_id"] == GSTIN_BAD_CHECK

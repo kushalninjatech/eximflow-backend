@@ -55,16 +55,50 @@ def test_bank_keys_are_hashes_not_identifiers() -> None:
     assert group_key(K.COMPANY_BANK_ACCOUNT, {"bank_name": "X"}, "IN") is None
 
 
+def _c(key: str, name: str, country: str, *tax: str) -> PartyCandidate:
+    return PartyCandidate(key, name, country, frozenset(tax))
+
+
 def test_fuzzy_party_match_same_country_only() -> None:
-    near = PartyCandidate("a", "Northwind Trading GmbH", "DE", "")
-    other_country = PartyCandidate("b", "Northwind Trading GmbH", "US", "")
+    near = _c("a", "Northwind Trading GmbH", "DE")
+    other_country = _c("b", "Northwind Trading GmbH", "US")
     assert fuzzy_party_match("NORTHWIND TRADING GMBH", "DE", "", [other_country, near]) == "a"
     assert fuzzy_party_match("Northwind Trading", "US", "", [near]) is None
     assert fuzzy_party_match("Southwind Holdings", "DE", "", [near]) is None
-    # Two different tax ids are two companies.
-    tax = PartyCandidate("c", "Northwind Trading GmbH", "DE", "DE111111111")
+
+
+def test_fuzzy_never_mixes_tax_ids() -> None:
+    tax = _c("c", "Northwind Trading GmbH", "DE", "DE111111111")
     assert fuzzy_party_match("Northwind Trading GmbH", "DE", "DE222222222", [tax]) is None
     assert fuzzy_party_match("Northwind Trading GmbH", "DE", "DE 111 111 111", [tax]) == "c"
+    # A group with no tax id yet takes one; a name-only row joins a group with tax ids.
+    assert (
+        fuzzy_party_match(
+            "Northwind Trading GmbH", "DE", "DE2", [_c("d", "Northwind Trading GmbH", "DE")]
+        )
+        == "d"
+    )
+    assert fuzzy_party_match("Northwind Trading GmbH", "DE", "", [tax]) == "c"
+
+
+def test_fuzzy_ambiguous_name_only_row_stays_unmerged() -> None:
+    one = _c("1", "Northwind Trading GmbH", "DE", "DE111111111")
+    two = _c("2", "Northwind Trading GmbH", "DE", "DE222222222")
+    assert fuzzy_party_match("Northwind Trading GmbH", "DE", "", [one, two]) is None
+    assert fuzzy_party_match("Northwind Trading GmbH", "DE", "", [two, one]) is None
+    # A taxed row still finds its own group.
+    assert fuzzy_party_match("Northwind Trading GmbH", "DE", "DE222222222", [one, two]) == "2"
+
+
+def test_bank_key_uses_the_server_secret_when_there_is_one() -> None:
+    iban = {"iban": "DE89 3704 0044 0532 0130 00"}
+    plain = group_key(K.COMPANY_BANK_ACCOUNT, iban, "IN", salt="t1")
+    keyed = group_key(K.COMPANY_BANK_ACCOUNT, iban, "IN", salt="t1", secret=b"server-secret")
+    other = group_key(K.COMPANY_BANK_ACCOUNT, iban, "IN", salt="t1", secret=b"other")
+    assert keyed not in (plain, other)
+    assert keyed == group_key(
+        K.COMPANY_BANK_ACCOUNT, iban, "IN", salt="t1", secret=b"server-secret"
+    )
 
 
 def test_effective_values_edits_win() -> None:

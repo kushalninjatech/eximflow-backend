@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from app.core import clock, copy
+from app.core.config import get_settings
 from app.core.constants import PartyRole
 from app.core.exceptions import NotFoundError
 from app.core.onboarding_constants import (
@@ -88,6 +89,19 @@ class _Group:
     key: str | None
     target: OnboardingProposal | None = None
     raw: list[OnboardingProposal] = field(default_factory=list)
+    # Party groups: the name and country the fuzzy match compares, and every distinct tax id
+    # (normalised) of the rows in the group, so a group never ends up with two.
+    name: str = ""
+    country: str = ""
+    taxes: set[str] = field(default_factory=set)
+
+    def add_values(self, values: Mapping[str, str], home: str) -> None:
+        if self.kind is not ProposalKind.PARTY:
+            return
+        if not self.name and values.get("legal_name"):
+            self.name, self.country = values["legal_name"], country_of(values, home)
+        if tax := normalize_tax_id(values.get("tax_id", "")):
+            self.taxes.add(tax)
 
 
 def _issue_json(field_name: str | None, code: str, message: str) -> dict[str, Any]:
@@ -150,6 +164,8 @@ async def consolidate(
         session = repos.imports.db
         home = batch.home_country
         salt = str(ctx.tenant_id)
+        keys = get_settings().field_encryption_keys
+        secret = keys.get_secret_value().encode() if keys is not None else None
         files = {f.id: f for f in await _drain(repos.files.for_batch, onboarding_import_id)}
         rows = await _drain(repos.proposals.for_batch, onboarding_import_id)
 
@@ -167,11 +183,14 @@ async def consolidate(
                 if slot not in index:
                     index[slot] = _Group(slot[0], r.group_key, target=r)
                     groups.append(index[slot])
+                    index[slot].add_values(effective_values(r.values, r.edits), home)
+                    for prev in merged_into.get(r.id, []):
+                        index[slot].add_values(effective_values(prev.values, {}), home)
         raw = [r for r in rows if r.status == ProposalStatus.RAW]
         for r in raw:
             kind = ProposalKind(r.kind)
             values = effective_values(r.values, {})
-            key = group_key(kind, values, home, salt=salt)
+            key = group_key(kind, values, home, salt=salt, secret=secret)
             g = index.get((kind, key)) if key else None
             if g is None and kind is ProposalKind.PARTY and values.get("legal_name"):
                 g = _fuzzy_group(groups, values, home)
@@ -181,6 +200,7 @@ async def consolidate(
                 if key:
                     index[(kind, key)] = g
             g.raw.append(r)
+            g.add_values(values, home)
 
         # --- facts the terms of a file give a party: only when the file names one customer
         customers = Counter(
@@ -264,25 +284,11 @@ def _fuzzy_group(groups: Sequence[_Group], values: Mapping[str, str], home: str)
     candidates: list[PartyCandidate] = []
     by_key: dict[str, _Group] = {}
     for n, g in enumerate(groups):
-        if g.kind is not ProposalKind.PARTY:
-            continue
-        source = (
-            effective_values(g.target.values, g.target.edits)
-            if g.target
-            else (effective_values(g.raw[0].values, {}) if g.raw else {})
-        )
-        if not source.get("legal_name"):
+        if g.kind is not ProposalKind.PARTY or not g.name:
             continue
         key = str(n)
         by_key[key] = g
-        candidates.append(
-            PartyCandidate(
-                key,
-                source["legal_name"],
-                country_of(source, home),
-                normalize_tax_id(source.get("tax_id", "")),
-            )
-        )
+        candidates.append(PartyCandidate(key, g.name, g.country, frozenset(g.taxes)))
     found = fuzzy_party_match(
         values["legal_name"], country_of(values, home), values.get("tax_id", ""), candidates
     )
