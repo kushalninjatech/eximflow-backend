@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 from app.core import clock
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.logging import get_logger
-from app.core.tally_constants import TallyTimer
+from app.core.tally_constants import SyncSource, TallyTimer
 from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
 from app.repositories import event_hooks
@@ -47,6 +47,16 @@ EVENT_SOURCES: Final[dict[str, str]] = {
     "payment.auto_allocated": PAYMENT_SUBJECT,
     "payment.allocation_reversed": PAYMENT_SUBJECT,
 }
+# --- #654 purchase vouchers: kept apart because `app/services/accounting/hooks.py` copies
+# EVENT_SOURCES for Zoho/Xero/QuickBooks, which don't post bills yet (ADR 0732).
+PURCHASE_EVENT_SOURCES: Final[dict[str, str]] = {
+    "vendor_bill.approved": SyncSource.VENDOR_BILL.value,
+    "vendor_bill.draft": SyncSource.VENDOR_BILL.value,
+    "vendor_bill.cancelled": SyncSource.VENDOR_BILL.value,
+    "outgoing_payment.recorded": SyncSource.OUTGOING_PAYMENT.value,
+    "outgoing_payment.cancelled": SyncSource.OUTGOING_PAYMENT.value,
+}
+# --- end #654
 
 
 async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> None:
@@ -55,7 +65,7 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
     settings = await scope.repo(TallySettingsRepository).current()
     if settings is None or not settings.enabled:
         return
-    source = EVENT_SOURCES[event.type]
+    source = (EVENT_SOURCES | PURCHASE_EVENT_SOURCES)[event.type]
     await scope.repo(TimerRepository).schedule(
         tenant_id=ctx.tenant_id,
         kind=TallyTimer.RECONCILE.value,
@@ -69,7 +79,7 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
 
 def install() -> None:
     """Called at app and worker start-up (idempotent)."""
-    event_hooks.register(HOOK_NAME, frozenset(EVENT_SOURCES), _hook)
+    event_hooks.register(HOOK_NAME, frozenset(EVENT_SOURCES | PURCHASE_EVENT_SOURCES), _hook)
 
 
 async def handle_reconcile(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
