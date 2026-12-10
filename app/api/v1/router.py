@@ -599,6 +599,21 @@ from app.api.v1.endpoints import report_schedules  # noqa: E402
 api_router.include_router(report_schedules.router)
 # --- end #264
 
+
+# --- #182 portal session
+from app.api.v1.endpoints import portal  # noqa: E402
+
+api_router.include_router(portal.router)
+# --- end #182
+
+
+# --- #179 AI twins base: AI suggestions
+from app.api.v1.endpoints import ai_suggestions  # noqa: E402
+
+api_router.include_router(ai_suggestions.router)
+# --- end #179
+
+
 # --- #682 onboarding import API
 from app.api.v1.endpoints import onboarding_imports  # noqa: E402
 

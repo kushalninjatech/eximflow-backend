@@ -57,6 +57,10 @@ class OpsAuditAction(StrEnum):
     WORKSPACE_LIMIT_SET = "workspace.limit_set"
     WORKSPACE_LIMIT_CLEARED = "workspace.limit_cleared"
     # --- end #717
+    # --- #716 platform AI override
+    WORKSPACE_AI_OVERRIDE_SET = "workspace.ai_override_set"
+    WORKSPACE_AI_OVERRIDE_CLEARED = "workspace.ai_override_cleared"
+    # --- end #716
 
 
 class OpsAuditTarget(StrEnum):

@@ -537,3 +537,28 @@ Goal from the owner: merge to `dev` ~4× faster without lowering safety. Plan an
 - **Owner steps pending** (`eximflow-wt/s15d-handoff/OWNER_CHECKLIST.md`): free GitHub org, transfer both repos, Claude GitHub App on the org, ruleset on `dev` with the merge queue (squash; batches 1–5; backend requires `check`, **frontend requires `ci`**), optional `CI_BOT_TOKEN` for the heads bot. Both CI workflows already have `merge_group:`. After the move: replace `kushalninjatech/...` in scripts and docs, and change §2 step 7 from "merge when green" to "enqueue" (`gh pr merge <n> --squash` enqueues once the queue is required).
 - **Session rules used:** when the owner pauses CI for a priority run, every session holds pushes and merges and cancels its own runs. A session must not cancel another session's runs if that session's permissions refused it. Shard measurements compare the shards' own step times, which queueing barely changes.
 - **Next options (owner decisions):** 10–12 shards after the org move; larger or paid runners; a ticket to speed up the slowest test files (the acceptance journey alone takes 766–1,154 s).
+
+## 7m. Credits, ops console, desks and seeds (session s15c = eximflow-96, 2026-12-10 ~08:00 → ~21:00 IST)
+
+Ran in parallel with s15a (`eximflow-88`: packs and core, its own trains S1–S3) and s15d (`eximflow-73`: CI throughput). Handoff notes: `eximflow-wt/s15c-handoff/STATE.md`. Lessons: LESSONS.md "Credits, ops console, desks and seeds".
+
+- **Merged (all issues closed):**
+  - Train 2: #714 #96 #645 #520 #80 #81 (PRs #733–#738).
+  - Train 3: #710 #711 #708 #679 #132 (#760–#764).
+  - Train 4: #133 #153 #656 #657 #226 #263 #267 #269 #271 #272 #242 (#769–#780).
+  - Train 5: #707 #730 #63 #766 (#789–#791). Also #785 (test clock freeze).
+  - Train 6: #741 credit policy (0791), #713 sign-up approval, #747, #715 holds (#804–#807).
+  - Train 7: #795, #709 pause at zero credits (owner option A), #717 usage limits (0794), #796 atomic sign-up audit (#813–#816).
+  - Train 8: #82 Collections desk, #83 Sales desk, #712 operator emails, #277 seed coverage (#842–#845).
+  - Train 9: #809 seat limit on every join path, #716 platform AI override (0708) (#854–#855). Dev head after: 1402bd3c, Alembic head 0708.
+- **Owner decisions recorded:** #709 = A (pause at zero, rescoped on #741's policy). #741 = runaway cap off when grant and cycle credits are both 0.
+- **Open / next:**
+  - #849 (owner): should "all AI off" also hold automatic actions? Recommendation A.
+  - #820 (demo seed gaps found by #277): built, reviewed (changes requested, then approved) and open as PR #856; merge when its CI is green.
+  - #750–#758, #767, #768, #786, #792 (eval and desk follow-ups) are claimed by s15c and not yet dispatched.
+  - #187 and #224 (paid billing) are V1.2; not dispatched.
+- **Process notes that worked:**
+  - Every ticket got a blind Opus review, and most reviews found a real defect (see LESSONS "Reviews keep paying").
+  - One cloud gate per train tail, plus the Mac hermetic suite (`--ignore=tests/integration`), then the tail's `ci:full`. `train_go.sh` merges each step. Afterwards, compare dev's train files with the tested tail sha.
+  - Migration races with s15a: whoever is green first merges and messages; the other runs `make heads-fix` (or lets the alembic-heads bot do it) and reruns its tail.
+  - The org move (Eximflow) and two CI freezes were held cleanly: nothing was pushed until the owner or s15d said resume.

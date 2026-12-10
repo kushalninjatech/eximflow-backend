@@ -102,7 +102,7 @@ from app.repositories.company import (
     CompanyRegistrationRepository,
     PaymentTermRepository,
 )
-from app.repositories.compose import ComposeRepositories
+from app.repositories.compose import ComposeRepositories, GeneratedDocumentRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.country_packs import WorkspaceCountryPackRepository
 from app.repositories.credit import (
@@ -1044,6 +1044,8 @@ def get_tenant_service(
         entities=LegalEntityRepository(db),
         roles=roles,
         role_repo=CustomRoleRepository(db),
+        invitations=InvitationRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -2961,7 +2963,12 @@ def get_owner_dashboard_service(
 ) -> OwnerDashboardService:
     repos, lookups, _ = _payment_parts(db, ctx)
     return OwnerDashboardService(
-        ctx, DashboardRepository(db), repos, lookups, amounts_visible=_amounts_visible(current)
+        ctx,
+        DashboardRepository(db),
+        repos,
+        lookups,
+        amounts_visible=_amounts_visible(current),
+        alerts=AlertFeedService(ctx, db, current),
     )
 
 
@@ -3393,6 +3400,8 @@ async def get_realisation_request_service(
     db: AsyncSession = DB,
     ctx: TenantContext = Depends(get_tenant_context),
     current: CurrentUser = Depends(get_current_user),
+    compose: ComposeService = Depends(get_compose_service),  # --- #291
+    approvals: ApprovalService = Depends(get_approval_service),  # --- #291
 ) -> RealisationRequestService:
     """Extension, write-off and reduction requests: finance data, recorded only. An approved
     write-off or reduction books credit notes through the invoice-note service (ADR 0102); an
@@ -3414,6 +3423,9 @@ async def get_realisation_request_service(
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            parties=PartyRepository(db),  # --- #291
+            generated=GeneratedDocumentRepository(db),  # --- #291
+            approvals=ApprovalRepository(db),  # --- #291
         ),
         numbering,
         InvoiceLifecycleService(ctx, repos, lookups, numbering, receivables, signals),
@@ -3425,6 +3437,8 @@ async def get_realisation_request_service(
             signals=signals,
             shipping_bills=get_shipping_bills(db, ctx),
         ),
+        drafter=compose,  # --- #291
+        proposer=approvals,  # --- #291
     )
 
 
@@ -5054,6 +5068,154 @@ def get_report_schedule_service(
 
 
 # --- end #264
+
+
+# --- #107 AI highlights on a report
+from app.ai.reports.summary import ReportSummariser  # noqa: E402
+from app.services.report_summary_service import ReportSummaryService  # noqa: E402
+
+
+def get_report_summary_service(
+    ctx: TenantContext = Depends(get_tenant_context),
+    reports: ReportService = Depends(get_report_service),
+    router: ModelRouter = Depends(get_model_router),
+) -> ReportSummaryService:
+    return ReportSummaryService(ctx, reports, ReportSummariser(router))
+
+
+# --- end #107
+
+
+# --- #182 portal session (ADR 0410 §5)
+from app.core.portal import WORKSPACE_HEADER, PortalErrorCode, PortalSession  # noqa: E402
+from app.services.portal_session_service import (  # noqa: E402
+    PortalSessionService,
+    not_invited,
+)
+
+
+def get_portal_directory() -> OrganizationDirectory | None:
+    """Where the portal resolver reads a Clerk user's verified email. Overridden in tests."""
+    return get_organization_directory()
+
+
+def get_portal_session_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSessionService:
+    return PortalSessionService(sessions, directory)
+
+
+def _portal_workspace(request: Request) -> uuid.UUID | None:
+    raw = request.headers.get(WORKSPACE_HEADER)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError as exc:
+        # Not a workspace id: no portal there.
+        raise not_invited() from exc
+
+
+async def get_portal_session(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    sessions: SessionMaker = Depends(get_session_factory),
+    auth: AuthProvider = Depends(get_auth),
+    limiter: RateLimiter = Depends(get_request_rate_limiter),
+    directory: OrganizationDirectory | None = Depends(get_portal_directory),
+) -> PortalSession:
+    """An outside person's portal session (ADR 0410 §5), never a member's. Refused tokens count
+    towards the per-IP limit exactly like member tokens (ADR 0066); API keys never open it."""
+    if credentials is None:
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        )
+    if is_api_key(credentials.credentials):
+        await record_auth_failure(request, limiter)
+        raise not_invited()
+    try:
+        principal = await auth.verify(credentials.credentials)
+    except UnauthorizedError as exc:
+        await record_auth_failure(request, limiter)
+        raise UnauthorizedError(
+            copy.PORTAL["sign_in_required"],
+            details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
+        ) from exc
+    try:
+        session = await PortalSessionService(sessions, directory).resolve(
+            principal, _portal_workspace(request)
+        )
+    except PermissionDeniedError as exc:
+        # A token no portal row accepts counts like a refused member token (ADR 0066).
+        if (exc.details or {}).get("code") == PortalErrorCode.NOT_INVITED.value:
+            await record_auth_failure(request, limiter)
+        raise
+    request.state.portal_session = session
+    return session
+
+
+# --- end #182
+
+
+# --- #179 AI twins base: AI suggestions
+from app.repositories.ai_suggestion import AISuggestionRepository  # noqa: E402
+from app.services.ai_suggestion_service import AISuggestionService  # noqa: E402
+
+
+def get_ai_suggestion_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> AISuggestionService:
+    """AI suggestions (#179): the permissions to read and decide follow each subject type."""
+    return AISuggestionService(
+        ctx,
+        db,
+        suggestions=AISuggestionRepository(db),
+        audit=AuditRepository(db),
+        events=EventRepository(db),
+        permissions=current.permissions,
+    )
+
+
+# --- end #179
+
+
+# --- #647 checklist check
+from app.repositories.customs import CustomsChecklistFindingRepository  # noqa: E402
+from app.repositories.extraction import ExtractionRunRepository as _ExtractionRuns  # noqa: E402
+from app.repositories.payments import IncentiveRepository as _Incentives  # noqa: E402
+from app.services.customs_checklist_check_service import (  # noqa: E402
+    CustomsChecklistCheckService,
+)
+
+
+def get_customs_checklist_check_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    consistency: ConsistencyService = Depends(get_consistency_service),
+) -> CustomsChecklistCheckService:
+    """The broker's checklist compared with our records (ADR 0720): deterministic, no AI."""
+    return CustomsChecklistCheckService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsChecklistFindingRepository(db),
+        CustomsDeclarationRepository(db),
+        CustomsLookupRepository(db),
+        repos,
+        consistency,
+        _Incentives(db),
+        _ExtractionRuns(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #647
 
 
 # --- #682 onboarding import API

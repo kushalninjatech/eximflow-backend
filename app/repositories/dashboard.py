@@ -15,14 +15,14 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, func, or_, select, tuple_
+from sqlalchemy import case, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.approval_constants import ApprovalStatus
 from app.core.constants import TradeDirection
 from app.core.exceptions import BadRequestError
-from app.core.order_constants import SalesOrderStatus
+from app.core.order_constants import PurchaseOrderStatus, QuotationStatus, SalesOrderStatus
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -31,13 +31,13 @@ from app.core.payment_constants import (
     PaymentStatus,
     RealisationStatus,
 )
-from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel
+from app.core.shipment_constants import ACTIVE_STATUSES, RiskLevel, ShipmentPhase, ShipmentStatus
 from app.db.entities import entity_scope
 from app.models.approval import Approval
 from app.models.dashboard import Dashboard
-from app.models.orders import SalesOrder
+from app.models.orders import PurchaseOrder, Quotation, SalesOrder
 from app.models.party import Party
-from app.models.payments import Invoice, PaymentReceived, RealisationRecord
+from app.models.payments import IncentiveClaim, Invoice, PaymentReceived, RealisationRecord
 from app.models.shipment import Shipment
 
 OPEN_ORDER_STATUSES = (
@@ -48,6 +48,10 @@ OPEN_ORDER_STATUSES = (
 _OPEN = tuple(s.value for s in OPEN_INVOICE_STATUSES)
 _ISSUED = tuple(s.value for s in ISSUED_INVOICE_STATUSES)
 _NAME = func.coalesce(Party.display_name, Party.legal_name)
+# Claims still to be paid out: what the incentives-pending report (RPT-08) lists.
+_OPEN_CLAIMS = ("eligible", "blocked", "claimed", "sanctioned")
+# The export register's value of an invoice: net of credit and debit notes (RPT-09).
+_INVOICE_VALUE = Invoice.total_amount + Invoice.debited_amount - Invoice.credited_amount
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,33 @@ class SumRow:
     currency: str
     amount: Decimal
     count: int
+
+
+@dataclass(frozen=True)
+class CustomerSumRow:
+    party_id: uuid.UUID
+    name: str
+    currency: str
+    amount: Decimal
+    count: int
+
+
+@dataclass(frozen=True)
+class ProgrammeSumRow:
+    pack_code: str
+    programme_code: str
+    currency: str
+    amount: Decimal
+    count: int
+
+
+@dataclass(frozen=True)
+class PipelineCounts:
+    quoted: int
+    ordered: int
+    in_production: int
+    ready_to_ship: int
+    on_the_water: int
 
 
 @dataclass(frozen=True)
@@ -309,6 +340,148 @@ class DashboardRepository:
         )
         count, oldest, over = (await self.db.execute(stmt)).one()
         return ApprovalStats(int(count), oldest, int(over))
+
+    # --- #652 owner dashboard figures
+    def _export_invoices(self) -> builtins.list[ColumnElement[bool]]:
+        """The export register's rows (RPT-09): issued export commercial invoices."""
+        return [
+            Invoice.kind == InvoiceKind.COMMERCIAL.value,
+            Invoice.trade_direction == TradeDirection.EXPORT.value,
+            Invoice.status.in_(_ISSUED),
+            *self._in_scope(Invoice),
+        ]
+
+    async def turnover(self, date_from: date, date_to: date) -> builtins.list[SumRow]:
+        """Export invoice value per currency, by issue date."""
+        stmt = (
+            select(Invoice.currency, func.sum(_INVOICE_VALUE), func.count())
+            .where(
+                *self._export_invoices(),
+                Invoice.issue_date >= date_from,
+                Invoice.issue_date <= date_to,
+            )
+            .group_by(Invoice.currency)
+            .order_by(Invoice.currency)
+        )
+        return [
+            SumRow(r[0], Decimal(r[1] or 0), int(r[2])) for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def turnover_by_customer(
+        self, date_from: date, date_to: date
+    ) -> builtins.list[CustomerSumRow]:
+        """The same value per customer and currency (one grouped statement; the caller ranks)."""
+        stmt = (
+            select(
+                Invoice.customer_id, _NAME, Invoice.currency, func.sum(_INVOICE_VALUE), func.count()
+            )
+            .join(Party, Party.id == Invoice.customer_id)
+            .where(
+                *self._export_invoices(),
+                Invoice.issue_date >= date_from,
+                Invoice.issue_date <= date_to,
+            )
+            .group_by(Invoice.customer_id, _NAME, Invoice.currency)
+            .order_by(Invoice.customer_id, Invoice.currency)
+        )
+        return [
+            CustomerSumRow(r[0], r[1], r[2], Decimal(r[3] or 0), int(r[4]))
+            for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def incentives_pending(self) -> builtins.list[ProgrammeSumRow]:
+        """Expected less received on open claims, per programme and currency (RPT-08)."""
+        pending = IncentiveClaim.expected_amount - func.coalesce(IncentiveClaim.received_amount, 0)
+        stmt = (
+            select(
+                IncentiveClaim.pack_code,
+                IncentiveClaim.programme_code,
+                IncentiveClaim.currency,
+                func.sum(pending),
+                func.count(IncentiveClaim.id),
+            )
+            .join(Shipment, Shipment.id == IncentiveClaim.shipment_id)
+            .where(
+                IncentiveClaim.status.in_(_OPEN_CLAIMS),
+                IncentiveClaim.currency.is_not(None),
+                *self._in_scope(IncentiveClaim, Shipment),
+            )
+            .group_by(
+                IncentiveClaim.pack_code, IncentiveClaim.programme_code, IncentiveClaim.currency
+            )
+            .order_by(IncentiveClaim.programme_code, IncentiveClaim.currency)
+        )
+        return [
+            ProgrammeSumRow(r[0], r[1], str(r[2]), Decimal(r[3] or 0), int(r[4]))
+            for r in (await self.db.execute(stmt)).all()
+        ]
+
+    async def pipeline_counts(self) -> PipelineCounts:
+        """Quoted, ordered, in production, ready to ship and on the water: three statements."""
+        quoted = (
+            await self.db.execute(
+                select(func.count(Quotation.id)).where(
+                    Quotation.status == QuotationStatus.SENT.value,
+                    Quotation.archived_at.is_(None),
+                    *self._in_scope(Quotation),
+                )
+            )
+        ).scalar_one()
+        in_production = exists().where(
+            PurchaseOrder.sales_order_id == SalesOrder.id,
+            PurchaseOrder.status == PurchaseOrderStatus.IN_PRODUCTION.value,
+            PurchaseOrder.archived_at.is_(None),
+        )
+        shipped = exists().where(
+            Shipment.sales_order_id == SalesOrder.id,
+            Shipment.status != ShipmentStatus.CANCELLED.value,
+        )
+        producing = (
+            SalesOrder.status.in_(
+                [SalesOrderStatus.CONFIRMED.value, SalesOrderStatus.PARTIALLY_SHIPPED.value]
+            )
+            & in_production
+        )
+        waiting = (
+            SalesOrder.status.in_(
+                [SalesOrderStatus.PI_ISSUED.value, SalesOrderStatus.CONFIRMED.value]
+            )
+            & ~producing
+            & ~shipped
+        )
+        orders = (
+            await self.db.execute(
+                select(
+                    func.count(SalesOrder.id).filter(waiting),
+                    func.count(SalesOrder.id).filter(producing),
+                ).where(SalesOrder.archived_at.is_(None), *self._in_scope(SalesOrder))
+            )
+        ).one()
+        phases = dict(
+            (
+                await self.db.execute(
+                    select(Shipment.phase, func.count(Shipment.id))
+                    .where(
+                        Shipment.archived_at.is_(None),
+                        Shipment.status != ShipmentStatus.CANCELLED.value,
+                        Shipment.phase.in_(
+                            [ShipmentPhase.PRE_SHIPMENT.value, ShipmentPhase.IN_TRANSIT.value]
+                        ),
+                        *self._in_scope(Shipment),
+                    )
+                    .group_by(Shipment.phase)
+                )
+            ).all()
+        )
+        return PipelineCounts(
+            quoted=int(quoted),
+            ordered=int(orders[0]),
+            in_production=int(orders[1]),
+            ready_to_ship=int(phases.get(ShipmentPhase.PRE_SHIPMENT.value, 0)),
+            on_the_water=int(phases.get(ShipmentPhase.IN_TRANSIT.value, 0)),
+        )
+
+    # --- end #652
 
 
 # --- #253 dashboards (saved sets of report widgets)

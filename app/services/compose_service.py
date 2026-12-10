@@ -133,6 +133,7 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.NWPD: "wood_packaging_declaration",
     # --- end #678 shipper declarations
     ComposeDocType.EVD: "export_value_declaration",  # --- #679
+    ComposeDocType.REALISATION_REQUEST: "realisation_request_letter",  # --- #291
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -306,6 +307,12 @@ class ComposeService:
             await self._r.documents.documents.lock_key(
                 f"{self._ctx.tenant_id}:inspection-coa:{loaded.inspection.id}"
             )
+        realisation_request = loaded.realisation_request  # --- #291
+        if realisation_request is not None:
+            # One drafting at a time per request: its letter keeps one lineage and number.
+            await self._r.documents.documents.lock_key(
+                f"{self._ctx.tenant_id}:rrq-letter:{realisation_request.id}"
+            )
         if container is not None:
             number = container.doc_number or await self._numbering.next(
                 SERIES[doc_type], entity_id=loaded_entity(loaded)
@@ -338,6 +345,10 @@ class ComposeService:
             lineage_document_id = (
                 previous[inspection.id].document_id if inspection.id in previous else None
             )
+        if (
+            realisation_request is not None
+        ):  # --- #291 the letter's own lineage, kept on the request
+            lineage_document_id = realisation_request.letter_document_id
         stored = await self._documents.store_generated(
             GeneratedFile(
                 document_type_code=doc_type.value,
@@ -347,7 +358,9 @@ class ComposeService:
                 doc_number=number,
                 shipment_id=doc_shipment_id,
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
-                own_lineage=container is not None or inspection is not None,
+                own_lineage=container is not None
+                or inspection is not None
+                or realisation_request is not None,  # --- #291
                 lineage_document_id=lineage_document_id,
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
@@ -376,6 +389,9 @@ class ComposeService:
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
                 inspection_id=inspection.id if inspection is not None else None,
+                realisation_request_id=(  # --- #291
+                    realisation_request.id if realisation_request is not None else None
+                ),
                 doc_number=number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -426,6 +442,9 @@ class ComposeService:
                 "quotation_id": str(gen.quotation_id) if gen.quotation_id else None,
                 "purchase_order_id": str(gen.purchase_order_id) if gen.purchase_order_id else None,
                 "inspection_id": str(gen.inspection_id) if gen.inspection_id else None,
+                "realisation_request_id": (  # --- #291
+                    str(gen.realisation_request_id) if gen.realisation_request_id else None
+                ),
             },
         )
         return await self._read(gen)
@@ -560,6 +579,7 @@ class ComposeService:
             inspection_id=req.inspection_id,
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
             options=req.options,  # --- #324
+            realisation_request_id=req.realisation_request_id,  # --- #291
         )
 
     # --- #311 buyer variant (ADR 0358)
@@ -756,6 +776,12 @@ class ComposeService:
             # A new version of an inspection's certificate keeps its number.
             previous = await self._r.quality.inspections.coa_documents([loaded.inspection.id])
             gen = previous.get(loaded.inspection.id)
+            return gen.doc_number if gen is not None else None
+        if (
+            loaded.realisation_request is not None
+        ):  # --- #291 a new version keeps the letter's number
+            letter = loaded.realisation_request.letter_document_id
+            gen = await self._r.generated.by_document(letter) if letter is not None else None
             return gen.doc_number if gen is not None else None
         if loaded.shipment is None:
             return None
@@ -1034,6 +1060,7 @@ class ComposeService:
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
+            realisation_request_id=gen.realisation_request_id,  # --- #291
             doc_number=gen.doc_number,
             doc_date=gen.doc_date,
             status=GeneratedStatus(gen.status),

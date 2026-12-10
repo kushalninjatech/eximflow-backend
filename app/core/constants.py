@@ -37,6 +37,8 @@ class ActorType(StrEnum):
     HUMAN = "human"
     AI = "ai"
     SYSTEM = "system"
+    # --- #182 portal session: an outside person acting through the portal (ADR 0410 §5)
+    EXTERNAL = "external"
 
 
 class TaskQueueName(StrEnum):

@@ -24,6 +24,8 @@ from app.ai.readers.base import UntrustedText, wrap_untrusted
 from app.ai.schemas.report_query import ReportFilterValue
 from app.clients.llm.base import ToolSpec
 from app.clients.llm.schema import strict_json_schema
+from app.core.alert_constants import AlertKind
+from app.core.money_constants import AlertSeverity
 from app.core.permissions import Permission
 from app.core.purser_constants import MemoryKind, MemoryScope, ToolKind, ToolStatus
 from app.core.report_constants import ReportKey
@@ -222,6 +224,16 @@ class ToolDefinition:
         return ToolSpec(self.name, self.description, strict_json_schema(self.input_model))
 
 
+# --- #669 list_alerts input
+class ListAlertsInput(ToolInput):
+    kinds: list[AlertKind] = Field(default_factory=list, max_length=14)
+    severities: list[AlertSeverity] = Field(default_factory=list, max_length=3)
+    mine: bool = Field(default=False, description="Only alerts assigned to me.")
+    limit: Limit = 10
+
+
+# --- end #669
+
 TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
         "search_shipments",
@@ -346,6 +358,18 @@ TOOLS: tuple[ToolDefinition, ...] = (
         "lane). It isn't used until a person confirms it.",
         ProposeMemoryInput,
     ),
+    # --- #669 list_alerts
+    ToolDefinition(
+        "list_alerts",
+        ToolKind.READ,
+        Permission.TRADE_READ,
+        "What needs attention now, most urgent first: overdue or near proceeds deadlines, "
+        "documents not ready before departure, LC dates, forward cover, incentives not credited, "
+        "expiring lots and registrations, low-margin quotations. Each item has its record, due "
+        "date and amount.",
+        ListAlertsInput,
+    ),
+    # --- end #669
 )
 
 TOOLS_BY_NAME: dict[str, ToolDefinition] = {t.name: t for t in TOOLS}

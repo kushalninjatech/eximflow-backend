@@ -31,6 +31,7 @@ from app.core.config import get_settings
 from app.core.constants import ActorType
 from app.core.exceptions import UnauthorizedError
 from app.core.tenancy import TenantContext
+from app.core.usage_limits import LimitMode
 from app.core.webhook_signing import sign, svix_key
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.audit import AuditLog
@@ -41,6 +42,7 @@ from app.models.user import AuthIdentity, User
 from app.services import auth_service
 from app.services.clerk_sync_service import ClerkSyncService, ensure_user
 from tests.integration.conftest import Workspace
+from tests.integration.seat_cap_support import set_seat_cap
 
 ME = "/api/v1/me"
 CLERK_URL = "/api/v1/webhooks/clerk"
@@ -157,6 +159,12 @@ def webhook(event_type: str, data: dict[str, Any]) -> tuple[bytes, dict[str, str
     return body, {"svix-id": mid, "svix-timestamp": ts, "svix-signature": f"v1,{sig}"}
 
 
+async def all_memberships(sessions: SessionMaker, tenant_id: uuid.UUID) -> list[Membership]:
+    ctx = TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, sessions) as s:
+        return list((await s.execute(select(Membership))).scalars())
+
+
 async def new_org_without_owner(sessions: SessionMaker, creator: str) -> tuple[str, uuid.UUID]:
     """`organization.created` arrived (the tenant exists, nobody is a member yet)."""
     org_id = f"org_{uuid.uuid4().hex[:10]}"
@@ -256,6 +264,20 @@ async def test_ac2_membership_created_with_mapped_role(
     assert len(audits) == before + 1
     assert audits[-1].subject_id == membership.id
     assert audits[-1].summary == f"{email} joined as Purchasing"
+
+
+async def test_seat_cap_pause_refuses_the_jit_join(
+    client: httpx.AsyncClient, ws: Workspace, directory: FakeOrganizationDirectory
+) -> None:
+    """#809: `_provision_membership` goes through the seat check; no membership is created."""
+    await set_seat_cap(ws.sessions, ws.tenant_id, 1, LimitMode.PAUSE)
+    subject = new_subject()
+    seed(directory, ws.org, subject, role="org:admin", created_by=ws.owner_subject)
+    r = await client.get(ME, headers=token(ws.org, subject))
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "seat_limit_reached"
+    joined = {m.user_id for m in await all_memberships(ws.sessions, ws.tenant_id)}
+    assert not joined & {i.user_id for i in await identities(ws.sessions, subject)}
 
 
 async def test_ac2_without_invitation_clerk_admin_still_joins_as_viewer(

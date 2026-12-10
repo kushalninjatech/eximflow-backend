@@ -9,12 +9,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CheckResult, DeclarationStatus, FindingDecision
 from app.models.customs import (
     CustomsChecklist,
+    CustomsChecklistFinding,
     CustomsDeclaration,
     CustomsDeclarationEvent,
     CustomsDeclarationLine,
@@ -87,6 +88,21 @@ class CustomsChecklistRepository(BaseRepository[CustomsChecklist]):
             .execution_options(populate_existing=True)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- #647 checklist check: the approve guard
+    async def open_blocking_findings(self, checklist_id: uuid.UUID) -> builtins.list[uuid.UUID]:
+        """Blocking findings of the version nobody settled (undecided, or asked of the broker)."""
+        f = CustomsChecklistFinding
+        stmt = (
+            select(f.id)
+            .where(
+                f.checklist_id == checklist_id,
+                f.result == CheckResult.BLOCKING.value,
+                or_(f.decision.is_(None), f.decision == FindingDecision.ASK_BROKER.value),
+            )
+            .order_by(f.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
 
 
 @dataclass(frozen=True)
@@ -284,3 +300,42 @@ class CustomsLookupRepository:
     async def tenant_country(self, tenant_id: uuid.UUID) -> str | None:
         stmt = select(Tenant.country).where(Tenant.id == tenant_id)
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+# --- #647 checklist check (ADR 0720)
+class CustomsChecklistFindingRepository(BaseRepository[CustomsChecklistFinding]):
+    model = CustomsChecklistFinding
+
+    async def for_checklist(
+        self, checklist_id: uuid.UUID
+    ) -> builtins.list[CustomsChecklistFinding]:
+        stmt = select(CustomsChecklistFinding).where(
+            CustomsChecklistFinding.checklist_id == checklist_id
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def locked(
+        self, checklist_id: uuid.UUID, finding_id: uuid.UUID
+    ) -> CustomsChecklistFinding | None:
+        stmt = (
+            select(CustomsChecklistFinding)
+            .where(
+                CustomsChecklistFinding.id == finding_id,
+                CustomsChecklistFinding.checklist_id == checklist_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def delete_ids(self, ids: Sequence[uuid.UUID]) -> None:
+        """Findings the comparison no longer produces (no customer record: derived rows)."""
+        if not ids:
+            return
+        await self.db.execute(
+            delete(CustomsChecklistFinding).where(CustomsChecklistFinding.id.in_(list(ids)))
+        )
+        await self.db.flush()
+
+    def add_all(self, rows: Sequence[CustomsChecklistFinding]) -> None:
+        self.db.add_all(rows)
