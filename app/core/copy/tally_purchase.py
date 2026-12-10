@@ -31,8 +31,8 @@ TALLY_SYNC_ERRORS.update(
             "{supplier} has no GSTIN: add it to the supplier, or post this bill in Tally by hand."
         ),
         "gst_state_unknown": (
-            "We can't tell which of your GSTINs bill {ref} belongs to: set the purchase order's "
-            "delivery location."
+            "We can't tell which of your GSTINs bill {ref} belongs to: set a primary GSTIN for "
+            "the entity, or the delivery location on the bill's purchase order."
         ),
         "bill_not_synced": (
             "Supplier bill {ref} is dated before {date}, when Tally sync starts: post this "

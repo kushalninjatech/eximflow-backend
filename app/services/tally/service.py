@@ -842,8 +842,14 @@ async def _candidates(
         *(("invoice_note", i) for i in await found.note_ids(sync_from=sync_from)),
         *(("payment", i) for i in await found.payment_ids(sync_from=sync_from)),
         # --- #654 purchase vouchers: bills before the payments against them
-        *(("vendor_bill", i) for i in await repos.purchase.bill_ids(sync_from=sync_from)),
-        *(("outgoing_payment", i) for i in await repos.purchase.payment_ids(sync_from=sync_from)),
+        *(
+            (SyncSource.VENDOR_BILL.value, i)
+            for i in await repos.purchase.bill_ids(sync_from=sync_from)
+        ),
+        *(
+            (SyncSource.OUTGOING_PAYMENT.value, i)
+            for i in await repos.purchase.payment_ids(sync_from=sync_from)
+        ),
         # --- end #654
     ]
 
@@ -861,7 +867,7 @@ async def _reconcile_all(
             case "invoice_note":
                 await engine.reconcile_note(source_id, sync_from)
             # --- #654 purchase vouchers
-            case "vendor_bill" | "outgoing_payment":
+            case SyncSource.VENDOR_BILL.value | SyncSource.OUTGOING_PAYMENT.value:
                 await engine.reconcile(source_type, source_id)
             # --- end #654
             case _:

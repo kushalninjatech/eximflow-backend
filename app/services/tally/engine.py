@@ -297,9 +297,9 @@ class TallySyncEngine:
             case "payment":
                 await self.reconcile_payment(source_id, sync_from)
             # --- #654 purchase vouchers
-            case "vendor_bill":
+            case SyncSource.VENDOR_BILL.value:
                 await purchase.reconcile_vendor_bill(self, source_id, sync_from)
-            case "outgoing_payment":
+            case SyncSource.OUTGOING_PAYMENT.value:
                 await purchase.reconcile_outgoing_payment(self, source_id, sync_from)
             # --- end #654
 
@@ -903,10 +903,10 @@ class TallySyncEngine:
                 allocation = await self._r.sources.allocation(original.source_id)
                 return allocation.reversal_reason if allocation else None
             # --- #654 purchase vouchers
-            case "vendor_bill":
+            case SyncSource.VENDOR_BILL.value:
                 bill = await self._r.purchase.bill(original.source_id)
                 return bill.status_reason if bill else None
-            case "outgoing_payment":
+            case SyncSource.OUTGOING_PAYMENT.value:
                 paid = await self._r.purchase.payment(original.source_id)
                 return paid.cancel_reason if paid else None
             # --- end #654

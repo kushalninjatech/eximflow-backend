@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final
 from app.core import clock
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.logging import get_logger
-from app.core.tally_constants import TallyTimer
+from app.core.tally_constants import SyncSource, TallyTimer
 from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
 from app.repositories import event_hooks
@@ -50,11 +50,11 @@ EVENT_SOURCES: Final[dict[str, str]] = {
 # --- #654 purchase vouchers: kept apart because `app/services/accounting/hooks.py` copies
 # EVENT_SOURCES for Zoho/Xero/QuickBooks, which don't post bills yet (ADR 0732).
 PURCHASE_EVENT_SOURCES: Final[dict[str, str]] = {
-    "vendor_bill.approved": "vendor_bill",
-    "vendor_bill.draft": "vendor_bill",
-    "vendor_bill.cancelled": "vendor_bill",
-    "outgoing_payment.recorded": "outgoing_payment",
-    "outgoing_payment.cancelled": "outgoing_payment",
+    "vendor_bill.approved": SyncSource.VENDOR_BILL.value,
+    "vendor_bill.draft": SyncSource.VENDOR_BILL.value,
+    "vendor_bill.cancelled": SyncSource.VENDOR_BILL.value,
+    "outgoing_payment.recorded": SyncSource.OUTGOING_PAYMENT.value,
+    "outgoing_payment.cancelled": SyncSource.OUTGOING_PAYMENT.value,
 }
 # --- end #654
 

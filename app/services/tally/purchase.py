@@ -7,14 +7,14 @@ reconcile, payloads built from the current records when a bridge leases the item
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from app.core import copy
 from app.core.buying_constants import VendorBillKind, VendorBillStatus
 from app.core.money_constants import OutgoingPaymentStatus
-from app.core.tally_constants import SyncKind, SyncSource, TallySyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallySyncStatus, purchase_key
 from app.models.buying import VendorBill
 from app.models.tally import TallySyncItem
 from app.schemas.tally import VoucherItem
@@ -34,11 +34,6 @@ LIVE_BILL = frozenset(
     }
 )
 ZERO = Decimal(0)
-
-
-def purchase_key(bill_id: uuid.UUID, approved_at: datetime) -> str:
-    """A bill sent back to draft and approved again is a new voucher (a new `approved_at`)."""
-    return f"purchase:{bill_id}:{approved_at.isoformat()}"
 
 
 def payment_key(payment_id: uuid.UUID) -> str:

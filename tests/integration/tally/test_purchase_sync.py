@@ -14,7 +14,14 @@ from app.core.constants import Role
 from app.services.accounting import hooks as accounting_hooks
 from app.services.tally import hooks as tally_hooks
 from tests.access_support import GSTIN
-from tests.integration.buying.support import BILLS
+from tests.integration.buying.support import (
+    BILLS,
+    masters,
+    po_line,
+    receipt_line,
+    receive,
+    warehouse,
+)
 from tests.integration.conftest import Workspace
 from tests.integration.money.support import outgoing, party
 from tests.integration.payments.support import API, FX, ok, post
@@ -107,7 +114,7 @@ async def _move(
     client: httpx.AsyncClient, ws: Workspace, bill: dict[str, Any], to: str, reason: str = "Fixing"
 ) -> dict[str, Any]:
     body: dict[str, Any] = {"to": to}
-    if to != "approved":
+    if to != "approved" or reason != "Fixing":
         body["reason"] = reason
     r = await client.post(f"{BILLS}/{bill['id']}/transitions", json=body, headers=ws.headers())
     return dict(ok(r))
@@ -434,3 +441,99 @@ async def test_other_workspace_and_permission(
     finance = await ws.add_member(Role.FINANCE)
     saved = await client.put(MAPPINGS, json=body, headers={**finance, "If-Match": etag})
     assert ok(saved)["purchase_ledger"] == "Purchases (Trading)"
+
+
+async def test_sync_now_backfills_a_bill_approved_again(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await ready(client, ws, **PURCHASE_MAPPING)
+    await _our_gstin(client, ws)
+    bill = await _bill(client, ws, await _supplier(ws, client))
+    await reconcile(ws)
+    [first] = await _kinds(client, ws, "purchase_voucher")
+    # Back to draft and approved again, and the timers for both events never ran.
+    await _move(client, ws, bill, "draft")
+    await _move(client, ws, bill, "approved")
+
+    ok(await client.post(SYNC, headers=ws.headers()))
+    items = await _kinds(client, ws, "purchase_voucher")
+    assert sorted(i["status"] for i in items) == ["cancelled", "pending"]
+    assert next(i for i in items if i["status"] == "cancelled")["id"] == first["id"]
+    # Nothing more to do on a second run.
+    ok(await client.post(SYNC, headers=ws.headers()))
+    assert len(await _kinds(client, ws, "purchase_voucher")) == 2
+
+
+async def test_goods_bill_uses_the_delivery_locations_gstin(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    token = await ready(client, ws, **PURCHASE_MAPPING)
+    plant = await warehouse(client, ws, "WH-GJ")
+    depot = await warehouse(client, ws, "WH-MH")
+    # Two states: the delivery location's GSTIN (27) decides, not "the only one".
+    for number, location in ((GSTIN, depot), (OTHER_STATE_GSTIN, plant)):
+        r = await client.post(
+            f"{API}/registrations",
+            json={"type_code": "GSTIN", "number": number, "location_id": location},
+            headers=ws.headers(),
+        )
+        assert r.status_code == 201, r.text
+    m = await masters(client, ws)
+    await execute(
+        ws,
+        "UPDATE parties SET tax_ids = CAST(:t AS jsonb) WHERE id = :id",
+        t=json.dumps([{"type": "GSTIN", "value": GSTIN}]),
+        id=m.local_supplier,
+    )
+    po = ok(
+        await client.post(
+            f"{API}/orders/purchase-orders",
+            json={
+                "supplier_id": m.local_supplier,
+                "currency": "INR",
+                "ship_to_location_id": depot,
+                "lines": [po_line(m.sorbitol)],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    po = ok(
+        await client.post(
+            f"{API}/orders/purchase-orders/{po['id']}/transitions",
+            json={"to": "issued"},
+            headers=ws.headers(),
+        )
+    )
+    await receive(client, ws, po, [receipt_line(po["lines"][0]["id"], "400")])
+    made = ok(
+        await client.post(
+            BILLS,
+            json={
+                "purchase_order_id": po["id"],
+                "supplier_bill_number": f"GJ/{uuid.uuid4().hex[:6].upper()}",
+                "bill_date": "2026-11-28",
+                "tax_amount": "180.00",
+                "lines": [
+                    {
+                        "purchase_order_line_id": po["lines"][0]["id"],
+                        "quantity": "400",
+                        "unit_price": "2.5000",
+                    }
+                ],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    bill = await _move(client, ws, made, "approved", "Approved with a reason")
+    await reconcile(ws)
+    job = _job(await lease(client, token))
+    [voucher] = [i["voucher"] for i in job["items"] if i["op"] == "voucher.create"]
+    assert voucher["number"] == bill["ref"]
+    assert _lines(voucher)[:3] == [
+        ("Purchases", "debit", "1000.00"),
+        ("Input CGST", "debit", "90.00"),
+        ("Input SGST", "debit", "90.00"),
+    ]
+    assert voucher["entries"][3]["amount"] == "1180.00"

@@ -126,7 +126,7 @@ def test_inter_state_is_igst() -> None:
     ]
 
 
-def test_odd_paise_go_to_sgst() -> None:
+def test_odd_paisa_goes_to_cgst() -> None:
     # tax 0.01: CGST rounds half up to 0.01, SGST is the zero rest and is dropped.
     v = purchase_voucher(
         bill(subtotal="100.00", freight="0.00", tax="0.01"),
@@ -315,3 +315,72 @@ def test_partial_payments_telescope() -> None:
         debits.append(v.entries[0].amount)
         before += amount
     assert sum(debits) == booking.value(total)
+
+
+def test_a_gstin_without_a_state_code_is_missing() -> None:
+    with pytest.raises(BuildProblemError) as bad:
+        route(supplier_gstin="XXAAACS1234F1Z5")
+    assert bad.value.code == "supplier_gstin_missing"
+
+
+def test_cancellations_lease_first_and_payments_after_bills() -> None:
+    from sqlalchemy import literal
+
+    from app.core.tally_constants import SyncKind
+    from app.repositories.tally import _PRIORITY
+
+    ranks = {}
+    for condition, value in _PRIORITY.whens:
+        ranks[condition.right.value] = value.value  # type: ignore[attr-defined]
+    assert ranks[SyncKind.CANCEL_VOUCHER.value] == 0
+    assert ranks[SyncKind.LEDGER.value] == 0
+    assert ranks[SyncKind.PURCHASE_VOUCHER.value] < ranks[SyncKind.PAYMENT_VOUCHER.value]
+    assert literal(0) is not None
+
+
+class _PurchaseReads:
+    def __init__(self, gstins: list[tuple[str, uuid.UUID | None]], ship_to: uuid.UUID | None):
+        self._gstins = gstins
+        self._ship_to = ship_to
+
+    async def gstins(self, entity_id: uuid.UUID) -> list[tuple[str, uuid.UUID | None]]:
+        return self._gstins
+
+    async def ship_to_location(self, purchase_order_id: uuid.UUID | None) -> uuid.UUID | None:
+        return self._ship_to if purchase_order_id is not None else None
+
+
+async def _state(
+    gstins: list[tuple[str, uuid.UUID | None]],
+    *,
+    ship_to: uuid.UUID | None = None,
+    order: bool = True,
+) -> str | None:
+    from types import SimpleNamespace
+
+    from app.services.tally.purchase import _our_state
+
+    engine = SimpleNamespace(_r=SimpleNamespace(purchase=_PurchaseReads(gstins, ship_to)))
+    bill = SimpleNamespace(
+        entity_id=uuid.uuid4(), purchase_order_id=uuid.uuid4() if order else None
+    )
+    return await _our_state(engine, bill)  # type: ignore[arg-type]
+
+
+async def test_our_state_single_state_entity() -> None:
+    one = [("27AAPFU0939F1ZV", None), ("27AAPFU0939F2ZU", uuid.uuid4())]
+    assert await _state(one, order=False) == "27"
+
+
+async def test_our_state_follows_the_purchase_orders_location() -> None:
+    here, there = uuid.uuid4(), uuid.uuid4()
+    gstins = [("27AAPFU0939F1ZV", here), ("24KCNJD4522E4Z1", there)]
+    assert await _state(gstins, ship_to=there) == "24"
+    assert await _state(gstins, ship_to=here) == "27"
+    assert await _state(gstins, ship_to=uuid.uuid4()) is None  # a location with no GSTIN
+
+
+async def test_our_state_unknown_for_a_multi_state_service_bill() -> None:
+    gstins = [("27AAPFU0939F1ZV", uuid.uuid4()), ("24KCNJD4522E4Z1", uuid.uuid4())]
+    assert await _state(gstins, order=False) is None
+    assert await _state([], order=False) is None

@@ -616,7 +616,7 @@ def gst_route(
         return TaxRoute.INPUT_TAX
     if supplier_country != "IN" or tax == ZERO:
         return TaxRoute.IGST
-    if not supplier_gstin or len(supplier_gstin) < 2:
+    if not supplier_gstin or not supplier_gstin[:2].isdigit():
         raise BuildProblemError("supplier_gstin_missing", supplier=supplier)
     if our_state is None:
         raise BuildProblemError("gst_state_unknown", ref=ref)
@@ -653,7 +653,7 @@ def purchase_voucher(
             party_ledger,
             EntrySide.CREDIT,
             net + tax,
-            bill=(bill.supplier_ref, BillType.NEW_REF),
+            bill=(_clean(bill.supplier_ref, TALLY_NAME_MAX), BillType.NEW_REF),
         )
     )
     narration = _narration(
@@ -749,7 +749,7 @@ def payment_voucher(
     else:
         name, booking, paid_before = bill
         supplier_debit = booking.step(paid_before, payment.amount)
-        allocation = (name, BillType.AGST_REF)
+        allocation = (_clean(name, TALLY_NAME_MAX), BillType.AGST_REF)
         foreign = payment.currency != base or booking.currency != base
     if bank.charges > ZERO and ledgers.bank_charges is None:
         raise missing("bank_charges_ledger")

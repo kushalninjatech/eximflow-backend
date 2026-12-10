@@ -6,6 +6,8 @@ copies of the values.
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
@@ -163,6 +165,12 @@ class TallyTimer(StrEnum):
     PARKED_RESULT = (
         "tally.parked_result"  # a job result posted while the workspace was held (ADR 0761)
     )
+
+
+def purchase_key(bill_id: uuid.UUID, approved_at: datetime) -> str:
+    """The idempotency key of a bill's purchase item: a bill sent back to draft and approved again
+    is a new voucher (a new `approved_at`), #654."""
+    return f"purchase:{bill_id}:{approved_at.isoformat()}"
 
 
 # Tokens a party ledger name template may use.

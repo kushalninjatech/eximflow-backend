@@ -21,7 +21,14 @@ from app.core.constants import TimerStatus
 from app.core.integration_constants import ImportedSubject
 from app.core.money_constants import OutgoingPaymentStatus
 from app.core.payment_constants import InvoiceKind, InvoiceNoteStatus
-from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, TallySyncStatus
+from app.core.tally_constants import (
+    BridgeKeyStatus,
+    JobStatus,
+    SyncKind,
+    SyncSource,
+    TallySyncStatus,
+    purchase_key,
+)
 from app.db.after_commit import after_commit
 from app.models.buying import VendorBill
 from app.models.company import CompanyBankAccount, CompanyRegistration
@@ -54,8 +61,12 @@ from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
 
 # Lease order: masters and ledgers first (vouchers name them), the sales voucher before what
-# adjusts its bill, cancellations last.
+# adjusts its bill; cancellations first (#654: a re-approved voucher waits for its cancellation).
 _PRIORITY = case(
+    # --- #654 purchase vouchers: a cancellation another item waits on (a re-approved bill or
+    # invoice reuses the voucher number) goes first, so waiting items can never starve it.
+    (TallySyncItem.kind == SyncKind.CANCEL_VOUCHER.value, 0),
+    # --- end #654
     (TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value, 0),
     (TallySyncItem.kind == SyncKind.LEDGER.value, 0),
     (TallySyncItem.kind == SyncKind.SALES_VOUCHER.value, 1),
@@ -1099,8 +1110,9 @@ class TallyPurchaseRepository:
         return [(str(n), loc) for n, loc in (await self.db.execute(stmt)).all()]
 
     async def bill_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
-        """Approved, partly paid and paid bills with no purchase item yet."""
-        stmt = select(VendorBill.id).where(
+        """Approved, partly paid and paid bills with no live purchase item for their current
+        approval (a bill approved again after an earlier voucher is a candidate again)."""
+        stmt = select(VendorBill.id, VendorBill.approved_at).where(
             VendorBill.status.in_(
                 [
                     VendorBillStatus.APPROVED.value,
@@ -1108,17 +1120,27 @@ class TallyPurchaseRepository:
                     VendorBillStatus.PAID.value,
                 ]
             ),
-            ~exists().where(
-                TallySyncItem.kind == SyncKind.PURCHASE_VOUCHER.value,
-                TallySyncItem.source_type == "vendor_bill",
-                TallySyncItem.source_id == VendorBill.id,
-            ),
+            VendorBill.approved_at.is_not(None),
         )
         if sync_from is not None:
             stmt = stmt.where(VendorBill.bill_date >= sync_from)
-        return list(
-            (await self.db.execute(stmt.order_by(VendorBill.bill_date, VendorBill.id))).scalars()
+        rows = (await self.db.execute(stmt.order_by(VendorBill.bill_date, VendorBill.id))).all()
+        if not rows:
+            return []
+        live = select(TallySyncItem.idempotency_key).where(
+            TallySyncItem.kind == SyncKind.PURCHASE_VOUCHER.value,
+            TallySyncItem.source_type == SyncSource.VENDOR_BILL.value,
+            TallySyncItem.source_id.in_([r[0] for r in rows]),
+            TallySyncItem.status.not_in(
+                [TallySyncStatus.CANCELLED.value, TallySyncStatus.SUPERSEDED.value]
+            ),
         )
+        have = set((await self.db.execute(live)).scalars())
+        return [
+            bid
+            for bid, approved in rows
+            if approved is not None and purchase_key(bid, approved) not in have
+        ]
 
     async def payment_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
         """Recorded payments with no payment item yet."""
@@ -1126,7 +1148,7 @@ class TallyPurchaseRepository:
             OutgoingPayment.status == OutgoingPaymentStatus.RECORDED.value,
             ~exists().where(
                 TallySyncItem.kind == SyncKind.PAYMENT_VOUCHER.value,
-                TallySyncItem.source_type == "outgoing_payment",
+                TallySyncItem.source_type == SyncSource.OUTGOING_PAYMENT.value,
                 TallySyncItem.source_id == OutgoingPayment.id,
             ),
         )
