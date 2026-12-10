@@ -1,0 +1,1297 @@
+# #657 launch-market facts re-check (DE, NL, FR, IT, ES), read 2026-12-10 from official sources.
+# One row per fact checked: what the pack had, what the source states, and what this ticket did.
+# Checked by tests/packs/test_eu_launch_recheck.py. Actions: none (matches), patched / added (the
+# pack changed; the row is to_verify), union_follow_up (a union-wide row differs from national law;
+# not edited here), unreachable (no official copy could be read), table_only (recorded, no pack row).
+ticket: 657
+states:
+- DE
+- NL
+- FR
+- IT
+- ES
+rows:
+- state: DE
+  fact: customs_value:DE:2025-07-01..
+  field: basis
+  value_before: CIF
+  value_after: CIF
+  source: https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1
+  source_title: 'Regulation (EU) No 952/2013 (UCC), art. 70(1) and art. 71(1)(e)(i): transport and insurance
+    up to the place of entry'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-DUTY-AND-VALUE
+  note: 'CIF: ''the cost of transport and insurance of the imported goods'' up to the place where goods
+    are brought into the Union (art. 71(1)(e)(i)).'
+- state: DE
+  fact: customs_value:DE:2025-07-01..:levy:IMPORT_VAT:DE:2025-07-01..
+  field: rate
+  value_before: '19'
+  value_after: '19'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__12.html
+  source_title: 'UStG § 12 (1): ''Die Steuer beträgt … 19 Prozent der Bemessungsgrundlage'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-VAT-RATES
+- state: DE
+  fact: union:e_invoice:VIDA_DRR
+  field: phases[0].starts
+  value_before: '2030-07-01'
+  value_after: '2030-07-01'
+  source: https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en
+  source_title: 'European Commission, VAT in the Digital Age (ViDA): ''From 1 July 2030: digital Reporting
+    Requirements'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Union date; no national implementation of the cross-border DRR read for this state.
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: phases[0].starts
+  value_before: '2025-01-01'
+  value_after: '2025-01-01'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+  source_title: UStG § 27 (38) Nr. 1 with § 14 (1) Satz 5 (receiving needs no consent where § 14 (2) Satz
+    2 Nr. 1 applies)
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-DE-E-RECHNUNG
+  note: Supplies made from 1 Jan 2025 fall under the e-invoice rule; the recipient's consent is not needed.
+    BMF FAQ e-rechnung.html answered HTTP 503 (security check), so the BMF letters were not re-read.
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: phases[1].starts
+  value_before: '2027-01-01'
+  value_after: '2027-01-01'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+  source_title: UStG § 27 (38) Nr. 1 and 2
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-DE-E-RECHNUNG
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: phases[1].threshold
+  value_before: '800000'
+  value_after: '800000'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+  source_title: 'UStG § 27 (38) Nr. 2: ''Gesamtumsatz (§ 19 Absatz 2) … nicht mehr als 800 000 Euro'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-DE-E-RECHNUNG
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: phases[1].scope
+  value_before: Issuers whose prior-year total turnover (§ 19 UStG) exceeded EUR 800,000 issue e-invoices
+    for supplies between businesses established in Germany; the rest may still issue other invoices until
+    the end of 2027
+  value_after: Issuers whose prior-year total turnover (§ 19 UStG) exceeded EUR 800,000 issue e-invoices
+    for supplies between businesses established in Germany; for a supply made in 2027 the rest may still
+    send other invoices by the end of 2027, and any issuer may still send an EDI invoice outside EN 16931
+    by then (UStG § 27 (38) Nr. 2 and 3)
+  source: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+  source_title: UStG § 27 (38) Nr. 2 and Nr. 3 (EDI invoices for supplies made in 2027, sent by 31 Dec
+    2027)
+  read_on: 2026-12-10
+  changed: true
+  action: patched
+  register_id: EU-DE-E-RECHNUNG
+  note: Nr. 3 lets any issuer send an EDI invoice outside § 14 (1) Satz 6 for a 2027 supply until 31 Dec
+    2027, whatever the turnover; the row didn't say so. The transitions count from the supply date and
+    the sending deadline.
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: phases[2].starts
+  value_before: '2028-01-01'
+  value_after: '2028-01-01'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+  source_title: UStG § 27 (38) Nr. 2 and 3 (no relief for supplies after 31 Dec 2027)
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-DE-E-RECHNUNG
+- state: DE
+  fact: e_invoice:DE_E_RECHNUNG:DE
+  field: destinations
+  value_before: '(<Destination.DOMESTIC: ''domestic''>,)'
+  value_after: '(<Destination.DOMESTIC: ''domestic''>,)'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__14.html
+  source_title: 'UStG § 14 (2) Satz 2 Nr. 1: both ''im Inland … ansässig'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-DE-E-RECHNUNG
+  note: Ansässig includes a fixed establishment involved in the supply and the § 1 (3) areas; a customer
+    established abroad is outside the duty.
+- state: DE
+  fact: retention:BOOKS_AND_CUSTOMS_DOCUMENTS:DE
+  field: years
+  value_before: '10'
+  value_after: '10'
+  source: https://www.gesetze-im-internet.de/ao_1977/__147.html
+  source_title: 'AO § 147 (3): Nr. 1 and 4a ''zehn Jahre'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: DE
+  fact: retention:BOOKS_AND_CUSTOMS_DOCUMENTS:DE
+  field: start
+  value_before: end_of_calendar_year
+  value_after: end_of_calendar_year
+  source: https://www.gesetze-im-internet.de/ao_1977/__147.html
+  source_title: 'AO § 147 (4): ''mit dem Schluss des Kalenderjahrs'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: '§ 147 (3) Satz 5: the period does not end while the documents matter for an open assessment period.'
+- state: DE
+  fact: retention:ACCOUNTING_VOUCHERS:DE
+  field: years
+  value_before: '8'
+  value_after: '8'
+  source: https://www.gesetze-im-internet.de/ao_1977/__147.html
+  source_title: 'AO § 147 (3): Nr. 4 ''acht Jahre'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: UStG § 14b (1) also keeps invoices eight years.
+- state: DE
+  fact: retention:COMMERCIAL_LETTERS:DE
+  field: years
+  value_before: '6'
+  value_after: '6'
+  source: https://www.gesetze-im-internet.de/ao_1977/__147.html
+  source_title: 'AO § 147 (3): ''die sonstigen … sechs Jahre'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: DE
+  fact: residency:BOOKS_LOCATION:DE
+  field: legal_basis
+  value_before: Abgabenordnung §146(2), (2a), (2b)
+  value_after: Abgabenordnung §146(2), (2a), (2b)
+  source: https://www.gesetze-im-internet.de/ao_1977/__146.html
+  source_title: AO § 146 (2), (2a), (2b)
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: 'Matches. Not modelled: UStG § 14b (2) Satz 3 asks a business keeping invoices outside Germany
+    to tell the tax office where.'
+- state: DE
+  fact: vat_id:DE
+  field: hint
+  value_before: DE + 9 digits
+  value_after: DE + 9 digits
+  source: https://www.bzst.de/SharedDocs/Downloads/DE/Merkblaetter/ust_idnr_aufbau.pdf?__blob=publicationFile&v=8
+  source_title: 'BZSt, Aufbau der USt-IdNr. in den EU-Mitgliedstaaten (12 Dec 2025): DE, ''neun, nur Ziffern'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: The leading digit 1-9 and the ISO 7064 check digit are not stated on the BZSt pages read; the
+    check stays as it is.
+- state: DE
+  fact: union:eori
+  field: pattern
+  value_before: '[A-Z]{2}[0-9A-Z]{1,15}'
+  value_after: '[A-Z]{2}[0-9A-Z]{1,15}'
+  source: https://www.zoll.de/DE/Fachthemen/Zoelle/EORI-Nummer/Fragen-Antworten/fragen-antworten_node.html
+  source_title: 'Zoll, EORI-Nummer: Fragen und Antworten'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: zoll.de states no internal structure; it keeps a 4-digit Niederlassungsnummer (0000 head office)
+    apart from the EORI number. Applications go through the Zoll-Portal from 1 Oct 2026.
+- state: DE
+  fact: union:tax_treatment:EXPORT_EXEMPT
+  field: effect
+  value_before: zero_rated
+  value_after: zero_rated
+  source: https://www.gesetze-im-internet.de/ustg_1980/__4.html
+  source_title: 'UStG § 4 Nr. 1 Buchst. a and § 6 (Ausfuhrlieferung): steuerfrei'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: DE
+  fact: union:tax_treatment:EXPORT_EXEMPT:evidence
+  field: documents
+  value_before: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  value_after: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  source: https://www.gesetze-im-internet.de/ustdv_1980/__9.html
+  source_title: 'UStDV § 9 (1) Nr. 1 and § 10: Ausgangsvermerk (electronic exit confirmation)'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-EXPORT-EVIDENCE
+  note: The Ausgangsvermerk covers both union documents. Germany also accepts shipping documents as fallback
+    (§ 10 (1) Nr. 2, (3)) and needs book records with the MRN (§ 13). No deadline.
+- state: DE
+  fact: union:tax_treatment:INTRA_EU_SUPPLY
+  field: buyer_ids
+  value_before: ('VAT',)
+  value_after: ('VAT',) plus a correct recapitulative statement as a condition
+  source: https://www.gesetze-im-internet.de/ustg_1980/__4.html
+  source_title: 'UStG § 4 Nr. 1 Buchst. b: no exemption if the Zusammenfassende Meldung is not or wrongly
+    filed'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: The union row only notes that the buyer's VAT number goes on the recapitulative statement; German
+    law (and Directive art. 138(1a)) makes filing it correctly a condition of the exemption.
+- state: DE
+  fact: union:tax_treatment:INTRA_EU_SUPPLY:evidence
+  field: deadline
+  value_before: None
+  value_after: None
+  source: https://www.gesetze-im-internet.de/ustdv_1980/__17a.html
+  source_title: 'UStDV § 17a (1) Nr. 2: Gelangensbestätigung by the 10th of the following month (buyer
+    transports)'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-INTRA-EVIDENCE
+  note: Mirrors art. 45a(1)(b)(i), which the union row's notes already describe.
+- state: DE
+  fact: union:retention:CUSTOMS_DOCUMENTS
+  field: years
+  value_before: '3'
+  value_after: '10'
+  source: https://www.gesetze-im-internet.de/ao_1977/__147.html
+  source_title: 'AO § 147 (1) Nr. 4a and (3): documents under UCC art. 15 (1) and 163, ten years'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  register_id: EU-CUSTOMS-RECORD-RETENTION
+  note: Germany keeps customs documents 10 years; the DE row BOOKS_AND_CUSTOMS_DOCUMENTS (CUSTOMS_DEC,
+    10 years) already covers this and the longest row wins, so the union minimum of 3 is not contradicted.
+- state: DE
+  fact: gap:DE_INTRA_EU_EVIDENCE
+  field: UStDV §§ 17a-17d proof of intra-EU supply
+  value_before: ''
+  value_after: art. 45a presumption, or copy of the invoice + Gelangensbestätigung (or § 17b (3) alternatives),
+    plus book records with the buyer's VAT number
+  source: https://www.gesetze-im-internet.de/ustdv_1980/__17b.html
+  source_title: 'UStDV § 17b (2): ''Doppel der Rechnung'' and ''Gelangensbestätigung''; § 17b (3) alternatives;
+    § 17d book records'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: The union evidence row has only the art. 45a pairs. Where the presumption doesn't apply, German
+    law requires the invoice copy and the buyer's Gelangensbestätigung (or a § 17b (3) alternative such
+    as a forwarder certificate); the union set lacks these documents.
+- state: DE
+  fact: gap:DE_NATIONAL_ID
+  field: Steuernummer / W-IdNr format and invoice duty
+  value_before: ''
+  value_after: 'W-IdNr: DE + 9 digits + 5-digit suffix (DE123456789-00001); invoices show the Steuernummer
+    or the USt-IdNr; the W-IdNr does not yet meet § 14 UStG'
+  source: https://www.bzst.de/DE/Unternehmen/Identifikationsnummern/Wirtschafts-Identifikationsnummer/wirtschaftsidentifikationsnummer_node.html
+  source_title: BZSt, Wirtschafts-Identifikationsnummer (Stand 10 Sep 2026); AO § 139c; UStG § 14 (4)
+    Nr. 2
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: 'No official format for the Steuernummer was found (zoll.de gives only an example). W-IdNr rollout:
+    since Nov 2024, corporations from Q4 2026, the rest from Q4 2027.'
+- state: DE
+  fact: gap:DE_EXPORT_LEGEND
+  field: invoice wording for exports and intra-EU supplies
+  value_before: ''
+  value_after: 'no fixed wording; a note that the supply is exempt; intra-EU: both VAT ids, invoice by
+    the 15th of the following month'
+  source: https://www.gesetze-im-internet.de/ustg_1980/__14a.html
+  source_title: UStG § 14 (4) Satz 1 Nr. 8 (a note that an exemption applies) and § 14a (3)
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The union legends satisfy § 14 (4) Nr. 8. § 14a (3) adds the seller's own USt-IdNr and the 15th-of-next-month
+    deadline, neither of which is a legend.
+- state: FR
+  fact: customs_value:FR:2025-07-01..
+  field: basis
+  value_before: CIF
+  value_after: CIF
+  source: https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1
+  source_title: 'Regulation (EU) No 952/2013 (UCC), art. 70(1) and art. 71(1)(e)(i): transport and insurance
+    up to the place of entry'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-DUTY-AND-VALUE
+  note: 'CIF: ''the cost of transport and insurance of the imported goods'' up to the place where goods
+    are brought into the Union (art. 71(1)(e)(i)).'
+- state: FR
+  fact: customs_value:FR:2025-07-01..:levy:IMPORT_VAT:FR:2025-07-01..
+  field: rate
+  value_before: '20'
+  value_after: '20'
+  source: https://bofip.impots.gouv.fr/bofip/1376-PGP.html/identifiant=BOI-TVA-LIQ-20-20140919
+  source_title: 'BOI-TVA-LIQ-20-20140919 §1: ''Il est fixé à 20 % pour la France métropolitaine et la
+    Corse (CGI, art. 278)'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-VAT-RATES
+- state: FR
+  fact: union:e_invoice:VIDA_DRR
+  field: phases[0].starts
+  value_before: '2030-07-01'
+  value_after: '2030-07-01'
+  source: https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en
+  source_title: 'European Commission, VAT in the Digital Age (ViDA): ''From 1 July 2030: digital Reporting
+    Requirements'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Union date; no national implementation of the cross-border DRR read for this state.
+- state: FR
+  fact: e_invoice:E_INVOICING_REPORTING:FR
+  field: phases[0].starts
+  value_before: '2026-09-01'
+  value_after: '2026-09-01'
+  source: https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/faq---fe_je-decouvre-la-facturation-electronique.pdf
+  source_title: DGFiP FAQ 'Je découvre la facturation électronique' (version du 01/09/2026), Q5.1 and
+    Q8.1
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: service-public.gouv.fr (the row's source, A18953) was in maintenance on 2026-12-10; the row stays
+    verified on its own source and the DGFiP FAQ states the same dates.
+- state: FR
+  fact: e_invoice:E_INVOICING_REPORTING:FR
+  field: phases[0].scope
+  value_before: Large companies and intermediate-size companies (ETI) issue and report; every company
+    must be able to receive e-invoices
+  value_after: Large companies and intermediate-size companies (ETI) issue and report; every company must
+    be able to receive e-invoices
+  source: https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/faq---fe_je-decouvre-la-facturation-electronique.pdf
+  source_title: 'DGFiP FAQ ''Je découvre la facturation électronique'' (version du 01/09/2026), Q5.1:
+    every company receives; GE and ETI issue'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: The size test applies per legal unit (SIREN).
+- state: FR
+  fact: e_invoice:E_INVOICING_REPORTING:FR
+  field: phases[1].starts
+  value_before: '2027-09-01'
+  value_after: '2027-09-01'
+  source: https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/faq---fe_je-decouvre-la-facturation-electronique.pdf
+  source_title: 'DGFiP FAQ ''Je découvre la facturation électronique'' (version du 01/09/2026), Q5.1:
+    PME and micro-enterprises issue ''au plus tard le 1er septembre 2027'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: e_invoice:E_INVOICING_REPORTING:FR
+  field: notes[0]
+  value_before: E-invoicing covers domestic B2B supplies; exports and intra-EU supplies are e-reported
+    (transactions internationales).
+  value_after: E-invoicing covers domestic B2B supplies; exports and intra-EU supplies are e-reported
+    (transactions internationales).
+  source: https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/faq---fe_je-decouvre-la-facturation-electronique.pdf
+  source_title: 'DGFiP FAQ ''Je découvre la facturation électronique'' (version du 01/09/2026), Q7.1 and
+    Q9.1: exports and intra-EU supplies are e-reported, invoice by invoice'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: e_invoice:E_INVOICING_REPORTING:FR
+  field: issued_through
+  value_before: An accredited platform (plateforme agréée)
+  value_after: An accredited platform (plateforme agréée)
+  source: https://www.impots.gouv.fr/sites/default/files/media/1_metier/2_professionnel/EV/2_gestion/290_facturation_electronique/faq---fe_je-decouvre-la-facturation-electronique.pdf
+  source_title: 'DGFiP ''Guide pratique de démarrage au 1er septembre 2026'', Q1: CGI art. 289 bis, plateforme
+    agréée'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: retention:BOOKS_AND_INVOICES:FR
+  field: years
+  value_before: '10'
+  value_after: '10'
+  source: https://bofip.impots.gouv.fr/bofip/2837-PGP.html/identifiant=BOI-BIC-DECLA-30-10-20-30-20180720
+  source_title: 'BOI-BIC-DECLA-30-10-20-30-20180720: Code de commerce art. L123-22, ''conservés pendant
+    dix ans'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: BOFiP counts from the closing of the books ('clôture des livres'), the row's close of the financial
+    year.
+- state: FR
+  fact: retention:TAX_RECORDS:FR
+  field: years
+  value_before: '6'
+  value_after: '6'
+  source: https://bofip.impots.gouv.fr/bofip/645-PGP.html/identifiant=BOI-CF-COM-10-10-30-20250903
+  source_title: 'BOI-CF-COM-10-10-30-20250903: LPF art. L102 B, ''au moins six ans'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: retention:TAX_RECORDS:FR
+  field: start
+  value_before: issue
+  value_after: issue
+  source: https://bofip.impots.gouv.fr/bofip/645-PGP.html/identifiant=BOI-CF-COM-10-10-30-20250903
+  source_title: 'BOI-CF-COM-10-10-30-20250903: ''à compter de la date de la dernière opération … ou de
+    la date à laquelle les documents … ont été établis'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: vat_id:FR
+  field: hint
+  value_before: FR + 2-character key + 9-digit SIREN
+  value_after: FR + 2-character key + 9-digit SIREN
+  source: https://www.impots.gouv.fr/professionnel/les-numeros-didentification
+  source_title: 'impots.gouv.fr, Les numéros d''identification: ''FR et 11 chiffres (clé informatique
+    de 2 chiffres + le numéro SIREN)'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: The page states a 2-digit key; the pack also accepts letter keys (older VIES structure). Narrowing
+    it could refuse real numbers, so the rule is unchanged and listed under noticed-but-not-done.
+- state: FR
+  fact: union:eori
+  field: pattern
+  value_before: '[A-Z]{2}[0-9A-Z]{1,15}'
+  value_after: '[A-Z]{2}[0-9A-Z]{1,15}'
+  source: https://www.impots.gouv.fr/professionnel/les-numeros-didentification
+  source_title: 'impots.gouv.fr, Les numéros d''identification: EORI ''FR + SIRET'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: FR + 14 digits fits the union shape. douane.gouv.fr was in maintenance, so a reported move to
+    FR + SIREN couldn't be checked.
+- state: FR
+  fact: union:tax_treatment:EXPORT_EXEMPT
+  field: effect
+  value_before: zero_rated
+  value_after: zero_rated
+  source: https://bofip.impots.gouv.fr/bofip/2266-PGP.html/identifiant=BOI-TVA-CHAMP-30-30-10-10-20131118
+  source_title: 'BOI-TVA-CHAMP-30-30-10-10-20131118: CGI art. 262 I exemption'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: FR
+  fact: union:tax_treatment:EXPORT_EXEMPT:evidence
+  field: documents
+  value_before: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  value_after: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  source: https://bofip.impots.gouv.fr/bofip/2266-PGP.html/identifiant=BOI-TVA-CHAMP-30-30-10-10-20131118
+  source_title: 'BOI-TVA-CHAMP-30-30-10-10-20131118 §140: electronic exit certification or alternative
+    proofs (CGI ann. III art. 74)'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-EXPORT-EVIDENCE
+  note: The union pair is France's primary proof; France also accepts alternatives. No B2B deadline (CJEU
+    C-563/12, cited in BOI-TVA-CHAMP-30-30-10-20-20260211 §27).
+- state: FR
+  fact: union:tax_treatment:INTRA_EU_SUPPLY
+  field: buyer_ids
+  value_before: ('VAT',)
+  value_after: ('VAT',) plus the recapitulative statement as a condition
+  source: https://bofip.impots.gouv.fr/bofip/697-PGP.html/identifiant=BOI-TVA-CHAMP-30-20-10-20260701
+  source_title: 'BOI-TVA-CHAMP-30-20-10-20260701: valid buyer VAT number; no exemption without the état
+    récapitulatif (CGI art. 289 B)'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: France makes filing the recapitulative statement a condition of the exemption (Directive art.
+    138(1a)); the union row only notes the number goes on it.
+- state: FR
+  fact: union:tax_treatment:INTRA_EU_SUPPLY:evidence
+  field: deadline
+  value_before: None
+  value_after: None
+  source: https://bofip.impots.gouv.fr/bofip/697-PGP.html/identifiant=BOI-TVA-CHAMP-30-20-10-20260701
+  source_title: 'BOI-TVA-CHAMP-30-20-10-20260701 §90: art. 45 bis presumption, otherwise proof ''par tout
+    moyen'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-INTRA-EVIDENCE
+  note: No deadline. France also accepts other proof by any means beyond the art. 45a pairs (wider, not
+    stricter, than the union row).
+- state: FR
+  fact: union:retention:CUSTOMS_DOCUMENTS
+  field: years
+  value_before: '3'
+  value_after: '3'
+  source: https://www.douane.gouv.fr/
+  source_title: 'Code des douanes art. 65: not readable (Legifrance HTTP 403, douane.gouv.fr in maintenance)'
+  read_on: 2026-12-10
+  changed: false
+  action: unreachable
+  register_id: EU-CUSTOMS-RECORD-RETENTION
+  note: Tried legifrance.gouv.fr (403, Cloudflare) and douane.gouv.fr (maintenance redirect) on 2026-12-10.
+    FR rows keep tax records 6 and books 10 years.
+- state: FR
+  fact: gap:FR_E_INVOICE_SCOPE
+  field: receivers from 2026-09-01, e-reporting of exports and intra-EU supplies, platform reference
+  value_before: ''
+  value_after: phases and scope match; the invoice id is the supplier's own number (≤ 35 characters),
+    not a platform reference
+  source: https://www.impots.gouv.fr/specifications-externes-b2b
+  source_title: DGFiP spécifications externes v3.2, Annexe 7 règle G1.05 (invoice id ≤ 35 characters)
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: Every company receives from 2026-09-01; exports and intra-EU B2B supplies are e-reported invoice
+    by invoice on the issuer's phase. The platform assigns no invoice reference (only a technical flow
+    id), so no reference pattern is added.
+- state: FR
+  fact: gap:FR_NATIONAL_ID
+  field: SIREN / SIRET format and invoice duty
+  value_before: ''
+  value_after: SIREN 9 digits; SIRET 14 digits (SIREN + 5-digit NIC); the customer's SIREN is a mandatory
+    invoice mention from 2026-09-01
+  source: https://www.impots.gouv.fr/professionnel/les-numeros-didentification
+  source_title: impots.gouv.fr, Les numéros d'identification; DGFiP FAQ Q3.4 (new mentions from 2026-09-01)
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: 'Code de commerce R123-237 (the seller''s SIREN/RCS mention) couldn''t be read: Legifrance HTTP
+    403.'
+- state: FR
+  fact: gap:FR_EXPORT_LEGEND
+  field: invoice wording for exports and intra-EU supplies
+  value_before: ''
+  value_after: 'cite the CGI or Directive provision, or state the nature of the operation; intra-EU: ''Exonération
+    TVA, art. 262 ter-I du CGI'' or an equivalent'
+  source: https://bofip.impots.gouv.fr/bofip/140-PGP.html/identifiant=BOI-TVA-DECLA-30-20-20-10-20131018
+  source_title: 'BOI-TVA-DECLA-30-20-20-10-20131018 §490-500: CGI ann. II art. 242 nonies A, I-12°'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: A Directive citation is allowed (BOI-TVA-DECLA-30-20-20-30-20250108), so the union legends satisfy
+    it. The provision is I-12°, not I-10°.
+- state: IT
+  fact: customs_value:IT:2025-07-01..
+  field: basis
+  value_before: CIF
+  value_after: CIF
+  source: https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1
+  source_title: 'Regulation (EU) No 952/2013 (UCC), art. 70(1) and art. 71(1)(e)(i): transport and insurance
+    up to the place of entry'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-DUTY-AND-VALUE
+  note: 'CIF: ''the cost of transport and insurance of the imported goods'' up to the place where goods
+    are brought into the Union (art. 71(1)(e)(i)).'
+- state: IT
+  fact: customs_value:IT:2025-07-01..:levy:IMPORT_VAT:IT:2025-07-01..
+  field: rate
+  value_before: '22'
+  value_after: '22'
+  source: https://www.agenziaentrate.gov.it/portale/web/english/nse/business/vat-in-italy
+  source_title: 'Agenzia delle Entrate, VAT in Italy: ''In Italy the standard Vat rate is 22%'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-VAT-RATES
+- state: IT
+  fact: union:e_invoice:VIDA_DRR
+  field: phases[0].starts
+  value_before: '2030-07-01'
+  value_after: '2030-07-01'
+  source: https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en
+  source_title: 'European Commission, VAT in the Digital Age (ViDA): ''From 1 July 2030: digital Reporting
+    Requirements'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Union date; no national implementation of the cross-border DRR read for this state.
+- state: IT
+  fact: e_invoice:SDI:IT
+  field: phases[0].starts
+  value_before: '2019-01-01'
+  value_after: '2019-01-01'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1
+  source_title: 'd.lgs. 127/2015 art. 1 c. 3 (aggiornamento 3: invoices issued from 1 Jan 2019)'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-SDI
+- state: IT
+  fact: e_invoice:SDI:IT
+  field: phases[1].starts
+  value_before: '2022-07-01'
+  value_after: '2022-07-01'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1
+  source_title: d.lgs. 127/2015 art. 1 c. 3-bis and aggiornamento 19 (DL 36/2022 art. 18 c. 3)
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-SDI
+  note: 'Outbound data: no threshold, by the invoice deadline. The EUR 5,000 carve-out in c. 3-bis covers
+    inbound purchases only, which the row doesn''t model.'
+- state: IT
+  fact: e_invoice:SDI:IT
+  field: phases[2].starts
+  value_before: '2024-01-01'
+  value_after: '2024-01-01'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1
+  source_title: 'd.lgs. 127/2015 art. 1 c. 3, aggiornamento 19: ''a partire dal 1° gennaio 2024 per i
+    restanti soggetti'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-SDI
+- state: IT
+  fact: e_invoice:SDI:IT
+  field: reference_pattern
+  value_before: '[A-Za-z0-9]{1,36}'
+  value_after: '[A-Za-z0-9]{1,36}'
+  source: https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10
+  source_title: 'Specifiche tecniche v1.10, IdentificativoSdI: ''Formato alfanumerico … 1 … 36'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-SDI
+  note: The Agenzia lists v1.10 as usable from 11 Jan 2027 and v1.9.1 until then; the type is the same.
+- state: IT
+  fact: e_invoice:SDI:IT
+  field: notes[4]
+  value_before: ''
+  value_after: 'From 1 Jan 2027 the rules are in the Testo unico IVA (D.Lgs. 10/2026): Allegato art. 77
+    c. 4 keeps the cross-border data rule, with the customs declaration (dichiarazione doganale) in place
+    of the bolletta doganale; Specifiche tecniche v1.10 apply from 11 Jan 2027, v1.9.1 until then, with
+    the same IdentificativoSdI type.'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10
+  source_title: D.Lgs. 19 gennaio 2026 n. 10 (Testo unico IVA), Allegato art. 77 c. 4 and art. 171 (applies
+    from 1 Jan 2027)
+  read_on: 2026-12-10
+  changed: true
+  action: patched
+  register_id: EU-IT-SDI
+  note: From 1 Jan 2027 d.lgs. 127/2015 art. 1 is repealed and the cross-border rule is TU IVA art. 77
+    c. 4, with 'dichiarazione doganale' for 'bolletta doganale'. Added as a note; the phases are unchanged.
+- state: IT
+  fact: tax_treatment:INTRA_EU_SUPPLY:IT
+  field: e_invoice
+  value_before: SDI
+  value_after: SDI
+  source: https://www.agenziaentrate.gov.it/portale/fatturazione-elettronica-e-dati-fatture-transfrontaliere-new
+  source_title: Agenzia delle Entrate, Fatturazione elettronica e dati fatture transfrontaliere
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-SDI
+- state: IT
+  fact: retention:BOOKS_AND_INVOICES:IT
+  field: years
+  value_before: '10'
+  value_after: '10'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:regio.decreto:1942-03-16;262:2~art2220
+  source_title: 'Codice civile art. 2220: ''conservate per dieci anni dalla data dell''ultima registrazione'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IT-RECORD-RETENTION
+  note: DPR 600/1973 art. 22 c. 2 keeps them until the period's assessment is final, even beyond (D.Lgs.
+    141/2026 art. 29 c. 2 from 1 Jan 2027). The pack's old URN opens the code's preamble; the :2 URN is
+    added.
+- state: IT
+  fact: vat_id:IT
+  field: hint
+  value_before: IT + 11 digits
+  value_after: IT + 11 digits
+  source: https://www.agenziaentrate.gov.it/portale/documents/20143/2736730/Il+Glossario+del+Fisco.pdf/c0abdf4e-cdbe-5c74-b8af-cca28621810c
+  source_title: 'Agenzia delle Entrate, Le parole del fisco, ''Partita IVA'': 11 numeric characters (7
+    + 3 + 1 check)'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: The office-code ranges and the Luhn check digit are not stated in the sources read; unchanged.
+- state: IT
+  fact: union:eori
+  field: pattern
+  value_before: '[A-Z]{2}[0-9A-Z]{1,15}'
+  value_after: IT + 11-digit partita IVA, or IT + 16-character codice fiscale (18 characters)
+  source: https://www.adm.gov.it/portale/documents/20182/4527682/GUIDA+DOGANALE+IMPRESE_REV06122019.pdf/deec6239-d431-4dba-b838-710d57479bd5
+  source_title: 'ADM, Guida doganale imprese (rev. 6 Dec 2019): ''IT'' + partita IVA, or + codice fiscale
+    without one'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: IT + a person's 16-character codice fiscale is 18 characters, longer than the union pattern's
+    15 after the prefix allows; ADM's Expo page says IT + 11 digits only. The union EORI pattern may refuse
+    such numbers.
+- state: IT
+  fact: union:tax_treatment:EXPORT_EXEMPT
+  field: effect
+  value_before: zero_rated
+  value_after: zero_rated
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633~art8
+  source_title: 'DPR 633/1972 art. 8: cessioni all''esportazione, non imponibili'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: 'Italy calls exports ''non imponibili'' (zero-rated), as the row''s effect does. From 1 Jan 2027:
+    TU IVA art. 45.'
+- state: IT
+  fact: union:tax_treatment:EXPORT_EXEMPT:evidence
+  field: documents
+  value_before: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  value_after: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  source: https://www.adm.gov.it/portale/documents/20182/891924/gtr-n-20070627-3945.pdf/5ed96fd9-5bcb-453c-a971-ca7733aa2ce5
+  source_title: 'ADM nota 27 Jun 2007 prot. 3945 §2.1: proof of exit is the ''risultati di uscita'' message'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-EXPORT-EVIDENCE
+- state: IT
+  fact: union:tax_treatment:INTRA_EU_SUPPLY
+  field: buyer_ids
+  value_before: ('VAT',)
+  value_after: ('VAT',) plus the Intrastat listing as a condition
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legge:1993-08-30;331~art41
+  source_title: 'DL 331/1993 art. 41 c. 2-ter: buyer''s VAT number communicated and the elenco (Intrastat)
+    filed'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: Italy makes the recapitulative listing a condition of non-taxability (Directive art. 138(1a));
+    the union row only notes the number goes on it.
+- state: IT
+  fact: union:tax_treatment:INTRA_EU_SUPPLY:evidence
+  field: deadline
+  value_before: None
+  value_after: None
+  source: https://www.agenziaentrate.gov.it/portale/documents/20143/2471176/circolare+n.+12+prova+trasporto+merci+in+cessione+intracomunitaria+rev+2....pdf/654f6ce4-9f92-825d-a0c4-ba9b3ca845df
+  source_title: 'Agenzia delle Entrate circolare 12/E of 12 May 2020 §3: national practice still applies
+    where art. 45-bis does not'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-INTRA-EVIDENCE
+  note: No deadline; Italy accepts national proofs (CMR, document sets) besides the art. 45a pairs.
+- state: IT
+  fact: union:retention:CUSTOMS_DOCUMENTS
+  field: years
+  value_before: '3'
+  value_after: '3'
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2024-09-26;141
+  source_title: 'D.Lgs. 141/2024 (national customs provisions), art. 103 c. 1 (c): fine for not keeping
+    customs documents; no national period'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-CUSTOMS-RECORD-RETENTION
+  note: No national customs period found; UCC art. 51 (3 years) governs. For VAT, import records follow
+    DPR 600/1973 art. 22.
+- state: IT
+  fact: gap:IT_NATIONAL_ID
+  field: codice fiscale / partita IVA format and invoice duty
+  value_before: ''
+  value_after: 'codice fiscale: 16 alphanumeric (persons), 11 digits (entities); invoices show the seller''s
+    partita IVA and the buyer''s partita IVA, EU VAT id or codice fiscale'
+  source: https://www.agenziaentrate.gov.it/portale/schede/istanze/codice-fiscale-modello-aa5_6/scheda-info-cf-aa5_6
+  source_title: 'Agenzia delle Entrate, codice fiscale (AA5/6): 11 digits for entities; DPR 633/1972 art.
+    21 c. 2 (d)-(f)'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The 16-character personal form is from the Agenzia's 'che cos'è' page; that a company's codice
+    fiscale equals its partita IVA isn't stated in the sources read.
+- state: IT
+  fact: gap:IT_EXPORT_LEGEND
+  field: invoice wording for exports and intra-EU supplies
+  value_before: ''
+  value_after: «operazione non imponibile» (norm reference optional)
+  source: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633~art21
+  source_title: 'DPR 633/1972 art. 21 c. 6 (b): annotation «operazione non imponibile»; DL 331/1993 art.
+    46 c. 2'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: 'Italian law requires the annotation ''operazione non imponibile'' for exports and intra-EU supplies
+    and keeps ''esente'' for art. 10 exemptions; the union legend says ''VAT exempt''. From 1 Jan 2027:
+    TU IVA art. 72 c. 6 (b).'
+- state: ES
+  fact: customs_value:ES:2025-07-01..
+  field: basis
+  value_before: CIF
+  value_after: CIF
+  source: https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1
+  source_title: 'Regulation (EU) No 952/2013 (UCC), art. 70(1) and art. 71(1)(e)(i): transport and insurance
+    up to the place of entry'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-DUTY-AND-VALUE
+  note: 'CIF: ''the cost of transport and insurance of the imported goods'' up to the place where goods
+    are brought into the Union (art. 71(1)(e)(i)).'
+- state: ES
+  fact: customs_value:ES:2025-07-01..:levy:IMPORT_VAT:ES:2025-07-01..
+  field: rate
+  value_before: '21'
+  value_after: '21'
+  source: https://sede.agenciatributaria.gob.es/Sede/iva/calculo-iva-repercutido-clientes/tipos-impositivos-iva.html
+  source_title: 'Agencia Tributaria, tipos impositivos (updated 4 Dec 2026): ''El tipo general de IVA
+    es el 21%'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-VAT-RATES
+- state: ES
+  fact: union:e_invoice:VIDA_DRR
+  field: phases[0].starts
+  value_before: '2030-07-01'
+  value_after: '2030-07-01'
+  source: https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en
+  source_title: 'European Commission, VAT in the Digital Age (ViDA): ''From 1 July 2030: digital Reporting
+    Requirements'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Union date; no national implementation of the cross-border DRR read for this state.
+- state: ES
+  fact: e_invoice:ES_VERIFACTU:ES
+  field: phases[0].starts
+  value_before: '2028-10-06'
+  value_after: '2028-10-06'
+  source: https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html
+  source_title: 'Agencia Tributaria, nota informativa (updated 25 Nov 2026): ''antes del 6 de octubre
+    de 2028'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-ES-VERIFACTU
+  note: RDL 43/2026 disposición final 1ª sets no calendar date; it points to RD 238/2026 disposición final
+    4ª.1.b (Orden in force 6 Oct 2026 + 24 months).
+- state: ES
+  fact: e_invoice:ES_VERIFACTU:ES
+  field: notes[1]
+  value_before: Mandatory B2B e-invoicing (Real Decreto 238/2026) applies 12 months (turnover above EUR
+    8 m) and 24 months (everyone else) after Orden HAC/1028/2026 came into force on 6 Oct 2026, i.e. from
+    6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria; Real Decreto-ley 43/2026 ties the 6 Oct 2028
+    VERI*FACTU deadline to the last of these. Its scope and dates aren't loaded as a row yet.
+  value_after: Mandatory B2B e-invoicing (Real Decreto 238/2026) is its own row, ES_B2B_E_INVOICE; Real
+    Decreto-ley 43/2026 ties the 6 Oct 2028 VERI*FACTU deadline to its second phase (24 months after Orden
+    HAC/1028/2026 came into force on 6 Oct 2026; RD 238/2026 disposición final 4ª.1.b).
+  source: https://www.boe.es/eli/es/rdl/2026/11/24/43
+  source_title: Real Decreto-ley 43/2026, disposición final 1ª (new disposición final 4ª of RD 1007/2023)
+  read_on: 2026-12-10
+  changed: true
+  action: patched
+  register_id: EU-ES-VERIFACTU
+  note: The note said B2B e-invoicing wasn't loaded as a row; it now points to the new ES_B2B_E_INVOICE
+    row.
+- state: ES
+  fact: e_invoice:ES_B2B_E_INVOICE:ES
+  field: phases[0].starts
+  value_before: ''
+  value_after: '2027-10-06'
+  source: https://www.boe.es/eli/es/rd/2026/03/25/238
+  source_title: Real Decreto 238/2026, disposición final 4ª.1.a, with Orden HAC/1028/2026 in force 6 Oct
+    2026
+  read_on: 2026-12-10
+  changed: true
+  action: added
+  register_id: EU-ES-B2B-E-INVOICE
+  note: '12 months after the Orden''s entry into force (disposición final única: the day after publication
+    on 5 Oct 2026).'
+- state: ES
+  fact: e_invoice:ES_B2B_E_INVOICE:ES
+  field: phases[0].threshold
+  value_before: ''
+  value_after: '8000000'
+  source: https://www.boe.es/eli/es/rd/2026/03/25/238
+  source_title: 'Real Decreto 238/2026, disposición final 4ª.1.a: turnover over EUR 8 m in the previous
+    calendar year (Ley 37/1992 art. 121)'
+  read_on: 2026-12-10
+  changed: true
+  action: added
+  register_id: EU-ES-B2B-E-INVOICE
+- state: ES
+  fact: e_invoice:ES_B2B_E_INVOICE:ES
+  field: phases[1].starts
+  value_before: ''
+  value_after: '2028-10-06'
+  source: https://www.boe.es/eli/es/rd/2026/03/25/238
+  source_title: 'Real Decreto 238/2026, disposición final 4ª.1.b: 24 months after the Orden'
+  read_on: 2026-12-10
+  changed: true
+  action: added
+  register_id: EU-ES-B2B-E-INVOICE
+- state: ES
+  fact: e_invoice:ES_B2B_E_INVOICE:ES
+  field: destinations
+  value_before: ''
+  value_after: '(<Destination.DOMESTIC: ''domestic''>,)'
+  source: https://www.boe.es/boe/dias/2026/03/31/pdfs/BOE-A-2026-7295.pdf
+  source_title: 'Real Decreto 238/2026 art. 3.1: recipient with its seat, permanent establishment or domicile
+    in Spain'
+  read_on: 2026-12-10
+  changed: true
+  action: added
+  register_id: EU-ES-B2B-E-INVOICE
+  note: Exports and intra-EU supplies to customers established abroad are out of scope; the issuer needn't
+    be established in Spain.
+- state: ES
+  fact: retention:BUSINESS_RECORDS:ES
+  field: years
+  value_before: '6'
+  value_after: '6'
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-1885-6627#a30
+  source_title: 'Código de Comercio art. 30.1: ''durante seis años, a partir del último asiento'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-ES-RECORD-RETENTION
+  note: 'Ley 58/2003 arts. 66 and 70: four-year limitation from the filing deadline (ten years for carry-forwards,
+    art. 66 bis.2).'
+- state: ES
+  fact: vat_id:ES
+  field: hint
+  value_before: ES + 9 characters
+  value_after: ES + 9 characters
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-2007-15984
+  source_title: 'Real Decreto 1065/2007 art. 25.1: the NIF with the prefix ES'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: ES
+  fact: union:eori
+  field: pattern
+  value_before: '[A-Z]{2}[0-9A-Z]{1,15}'
+  value_after: '[A-Z]{2}[0-9A-Z]{1,15}'
+  source: https://sede.agenciatributaria.gob.es/Sede/EORI.html
+  source_title: 'Agencia Tributaria, EORI (updated 30 Jul 2026): ES + NIF; non-EU operators ES + K + 11
+    characters'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Both shapes fit the union pattern.
+- state: ES
+  fact: union:tax_treatment:EXPORT_EXEMPT
+  field: effect
+  value_before: zero_rated
+  value_after: zero_rated
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740
+  source_title: 'Ley 37/1992 art. 21.1º: exenta'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: ES
+  fact: union:tax_treatment:EXPORT_EXEMPT:evidence
+  field: documents
+  value_before: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  value_after: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-1992-28925
+  source_title: 'Real Decreto 1624/1992 art. 9.1.1º: ''salida efectiva … cuando así resulte de la legislación
+    aduanera'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-EXPORT-EVIDENCE
+  note: Spain also asks the exporter to keep invoices, contracts and transport documents for the limitation
+    period. A one-month deadline applies only when the buyer transports (art. 9.1.2º.A.b).
+- state: ES
+  fact: union:tax_treatment:INTRA_EU_SUPPLY
+  field: buyer_ids
+  value_before: ('VAT',)
+  value_after: ('VAT',) plus modelo 349 as a condition
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740
+  source_title: 'Ley 37/1992 art. 25.Uno: buyer''s VAT number communicated to the seller; recapitulative
+    statement (modelo 349)'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: Spain makes the recapitulative statement a condition of the exemption (Directive art. 138(1a));
+    the union row only notes the number goes on it.
+- state: ES
+  fact: union:tax_treatment:INTRA_EU_SUPPLY:evidence
+  field: deadline
+  value_before: None
+  value_after: None
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-1992-28925
+  source_title: 'Real Decreto 1624/1992 art. 13.2: any evidence admitted in law, in particular art. 45
+    bis'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-INTRA-EVIDENCE
+  note: No deadline; Spain accepts any proof besides the art. 45a pairs.
+- state: ES
+  fact: union:retention:CUSTOMS_DOCUMENTS
+  field: years
+  value_before: '3'
+  value_after: '3'
+  source: https://www.boe.es/diario_boe/txt.php?id=BOE-A-2019-12996
+  source_title: 'Resolución of 2 Sep 2019 (DUA instructions): keep documents for UCC art. 51 and the tax
+    periods'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-CUSTOMS-RECORD-RETENTION
+  note: No customs-specific national period; tax (4 years) and Código de Comercio (6 years, ES BUSINESS_RECORDS
+    row) are longer and already in the pack.
+- state: ES
+  fact: gap:ES_B2B_E_INVOICE
+  field: mandatory B2B e-invoicing row
+  value_before: ''
+  value_after: added as e_invoice:ES_B2B_E_INVOICE:ES (2027-10-06 above EUR 8 m; 2028-10-06 the rest;
+    domestic B2B only)
+  source: https://www.boe.es/boe/dias/2026/03/31/pdfs/BOE-A-2026-7295.pdf
+  source_title: Real Decreto 238/2026 (BOE no. 79, 31 Mar 2026), arts. 3, 4, 10, 12, disposiciones final
+    4ª and transitorias 2ª-3ª
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: 'The BOE PDF is dated 31 Mar 2026 (in force 20 Apr 2026). No official shape for a platform reference:
+    the unique code is NIF + series and number + date (Orden HAC/1028/2026 art. 6).'
+- state: ES
+  fact: gap:ES_NATIONAL_ID
+  field: NIF format and invoice duty
+  value_before: ''
+  value_after: 'NIF: DNI digits + letter; NIE X/Y/Z + 7 digits + letter; K/L/M + 7 + letter; entities
+    letter + 7 digits + control; issuer NIF always, recipient NIF for intra-EU supplies, reverse charge
+    and supplies in Spain'
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-2008-3580
+  source_title: 'Orden EHA/451/2008 (entities: letter + 7 digits + control); RD 1065/2007 arts. 19-20;
+    RD 1619/2012 art. 6.1.d'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The 8-digit DNI length isn't stated in the texts read. Under the B2B e-invoicing solution both
+    NIFs are required (RD 238/2026 art. 11.3).
+- state: ES
+  fact: gap:ES_EXPORT_LEGEND
+  field: invoice wording for exports and intra-EU supplies
+  value_before: ''
+  value_after: a reference to the Directive or Ley 37/1992 provision, or an indication that the operation
+    is exempt; no fixed wording
+  source: https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696
+  source_title: 'Real Decreto 1619/2012 art. 6.1.j: reference to the Directive or Ley provision, or that
+    the operation is exempt'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The union legends satisfy it.
+- state: NL
+  fact: customs_value:NL:2025-07-01..
+  field: basis
+  value_before: CIF
+  value_after: CIF
+  source: https://publications.europa.eu/resource/cellar/80502785-3178-11e3-8d1c-01aa75ed71a1.0006.03/DOC_1
+  source_title: 'Regulation (EU) No 952/2013 (UCC), art. 70(1) and art. 71(1)(e)(i): transport and insurance
+    up to the place of entry'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-DUTY-AND-VALUE
+  note: 'CIF: ''the cost of transport and insurance of the imported goods'' up to the place where goods
+    are brought into the Union (art. 71(1)(e)(i)).'
+- state: NL
+  fact: customs_value:NL:2025-07-01..:levy:IMPORT_VAT:NL:2025-07-01..
+  field: rate
+  value_before: '21'
+  value_after: '21'
+  source: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/tarieven_en_vrijstellingen/
+  source_title: 'Belastingdienst, btw-tarieven: ''Het algemene btw-tarief is 21%'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-IMPORT-VAT-RATES
+- state: NL
+  fact: union:e_invoice:VIDA_DRR
+  field: phases[0].starts
+  value_before: '2030-07-01'
+  value_after: '2030-07-01'
+  source: https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en
+  source_title: 'European Commission, VAT in the Digital Age (ViDA): ''From 1 July 2030: digital Reporting
+    Requirements'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Union date; no national implementation of the cross-border DRR read for this state.
+- state: NL
+  fact: retention:BUSINESS_RECORDS:NL
+  field: years
+  value_before: '7'
+  value_after: '7'
+  source: https://wetten.overheid.nl/BWBR0002320/2026-01-01
+  source_title: 'Algemene wet inzake rijksbelastingen art. 52(4): ''gedurende zeven jaar te bewaren'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-NL-RECORD-RETENTION
+- state: NL
+  fact: retention:BUSINESS_RECORDS:NL
+  field: legal_basis
+  value_before: 'Dutch tax law: business records kept for at least 7 years'
+  value_after: 'Algemene wet inzake rijksbelastingen art. 52(4): business records kept for seven years'
+  source: https://wetten.overheid.nl/BWBR0002320/2026-01-01
+  source_title: Algemene wet inzake rijksbelastingen art. 52(4)
+  read_on: 2026-12-10
+  changed: true
+  action: patched
+  register_id: EU-NL-RECORD-RETENTION
+  note: The row said 'Dutch tax law' (article from memory); it now cites AWR art. 52(4).
+- state: NL
+  fact: retention:BUSINESS_RECORDS:NL
+  field: notes[1]
+  value_before: ''
+  value_after: The Belastingdienst starts the seven years when a record loses its current value (actualiteitswaarde);
+    EximFlow counts from the end of the record's calendar year.
+  source: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/ondernemen/administratie/hoelang-moet-u-gegevens-bewaren
+  source_title: 'Belastingdienst, Hoelang moet u gegevens bewaren: ''Vervalt de actualiteitswaarde? Dan
+    begint de bewaartermijn'''
+  read_on: 2026-12-10
+  changed: true
+  action: patched
+  register_id: EU-NL-RECORD-RETENTION
+  note: The period starts when a record loses its current value, not at the end of the calendar year.
+    StartEvent has no such start; the row keeps the end of the calendar year as an assumption, says so,
+    and asks the adviser.
+- state: NL
+  fact: retention:BUSINESS_RECORDS:NL
+  field: notes[0]
+  value_before: 'Immovable-property records and One Stop Shop (Union scheme) records: 10 years.'
+  value_after: 'Immovable-property records and One Stop Shop (Union scheme) records: 10 years.'
+  source: https://wetten.overheid.nl/BWBR0002629/2026-01-01
+  source_title: Wet OB 1968 art. 34a (immovable property, 9 years after the year of first use) and art.
+    28sj (Union scheme, 10 years)
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-NL-RECORD-RETENTION
+- state: NL
+  fact: vat_id:NL
+  field: hint
+  value_before: NL + 9 digits + B + 2 digits
+  value_after: NL + 9 digits + B + 2 digits
+  source: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/btw-identificatienummer-en-omzetbelastingnummer
+  source_title: 'Belastingdienst, btw-identificatienummer: ''landcode NL 9 cijfers letter B 2 cijfers'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+- state: NL
+  fact: union:eori
+  field: pattern
+  value_before: '[A-Z]{2}[0-9A-Z]{1,15}'
+  value_after: '[A-Z]{2}[0-9A-Z]{1,15}'
+  source: https://www.douane.nl/onderwerpen/invoer-en-uitvoer/nodig-bij-aangifte/eori-nummer/eori-nummer-aanvragen/
+  source_title: 'Douane, EORI-nummer aanvragen: NL + RSIN padded to 9 digits'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: Fits the union pattern. Sole traders have no RSIN; the page doesn't state their number's shape.
+- state: NL
+  fact: union:tax_treatment:EXPORT_EXEMPT
+  field: effect
+  value_before: zero_rated
+  value_after: zero_rated
+  source: https://wetten.overheid.nl/BWBR0002629/2026-01-01
+  source_title: 'Wet OB 1968 art. 9(2)(b) and Tabel II, a, post 2: tarief van nihil'
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  note: NL zero-rates exports (0 %), not an exemption; the row's effect is zero-rated.
+- state: NL
+  fact: union:tax_treatment:EXPORT_EXEMPT:evidence
+  field: documents
+  value_before: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  value_after: ('CUSTOMS_DEC', 'EXIT_CONFIRMATION')
+  source: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/zakendoen_buiten_de_eu/administratie_bijhouden/administratie_bijhouden_als_u_zakendoet_buiten_de_eu
+  source_title: 'Belastingdienst, administratie bijhouden als u zakendoet buiten de EU: customs documents,
+    MRN and ''bewijs van uitgang'''
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-EXPORT-EVIDENCE
+  note: 'Uitvoeringsbesluit OB art. 12(1): the rate must follow from books and records. The Belastingdienst
+    also expects the waybill, payment and insurance proof. No deadline.'
+- state: NL
+  fact: union:tax_treatment:INTRA_EU_SUPPLY
+  field: buyer_ids
+  value_before: ('VAT',)
+  value_after: ('VAT',) plus the ICP listing as a condition
+  source: https://wetten.overheid.nl/BWBR0002633/2026-01-01
+  source_title: 'Uitvoeringsbesluit OB 1968 art. 12(2)(a)(2°): buyer''s VAT id and the ICP listing (art.
+    37a)'
+  read_on: 2026-12-10
+  changed: false
+  action: union_follow_up
+  note: NL makes filing the ICP listing a condition of the 0 % rate (Directive art. 138(1a)); the union
+    row only notes the number goes on it.
+- state: NL
+  fact: union:tax_treatment:INTRA_EU_SUPPLY:evidence
+  field: deadline
+  value_before: None
+  value_after: None
+  source: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/administratie_bijhouden_van_goederen_en_diensten_naar_andere_eu-landen/aantonen_dat_u_goederen_levert_aan_afnemers_die_aangifte_doen/aantonen_dat_u_goederen_levert_aan_afnemers_die_aangifte_doen
+  source_title: Belastingdienst, aantonen dat u goederen levert aan afnemers die aangifte doen
+  read_on: 2026-12-10
+  changed: false
+  action: none
+  register_id: EU-INTRA-EVIDENCE
+  note: No deadline; NL accepts books and records generally (e.g. a 'vervoersverklaring') besides the
+    art. 45a pairs.
+- state: NL
+  fact: union:retention:CUSTOMS_DOCUMENTS
+  field: years
+  value_before: '3'
+  value_after: '7'
+  source: https://kennisbank.douane.nl/handboeken/hdu/overige_algemene_bepalingen/overige_algemene_bepalingen-bewaarplicht/
+  source_title: 'Douane Handboek, bewaarplicht: art. 51 DWU at least 3 years; Algemene douanewet art.
+    1:32: seven years'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  register_id: EU-CUSTOMS-RECORD-RETENTION
+  note: NL keeps customs records 7 years from the end of the year the export declaration was accepted.
+    The NL BUSINESS_RECORDS row (7 years, trade record types) already covers customs declarations; the
+    union minimum isn't contradicted.
+- state: NL
+  fact: gap:NL_E_INVOICE
+  field: national B2B e-invoicing or e-reporting mandate
+  value_before: ''
+  value_after: none in force or legislated; B2G only; planned e-invoicing from 2030-07-01 and reporting
+    from 2031-07-01 (bill not yet in parliament)
+  source: https://www.rijksoverheid.nl/actueel/nieuws/2026/09/11/kabinet-kiest-voor-invoering-e-facturatie-en-rapportage-voor-bedrijven
+  source_title: Rijksoverheid news 11 Sep 2026, 'Kabinet kiest voor invoering e-facturatie en -rapportage
+    voor bedrijven'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The bill goes to consultation and to the Tweede Kamer before summer 2027. Today the seller chooses
+    paper or e-invoice with the buyer's consent (Wet OB art. 35b(1)). Stb. 2026, 327 implements ViDA's
+    OSS parts only.
+- state: NL
+  fact: gap:NL_NATIONAL_ID
+  field: KvK number / RSIN format and invoice duty
+  value_before: ''
+  value_after: KvK-nummer 8 digits; RSIN 9 digits (none for sole traders); invoices show the KvK number
+    and the btw-id
+  source: https://www.kvk.nl/over-het-handelsregister/kvk-nummer-alles-wat-je-moet-weten/
+  source_title: 'KvK, KVK-nummer: eight digits; Handelsregisterwet 2007 art. 27(1)'
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: Handelsregisterwet art. 27(1) (wetten.overheid.nl BWBR0021777) requires the register number on
+    invoices; Wet OB art. 35a(1)(c) the btw-id.
+- state: NL
+  fact: gap:NL_EXPORT_LEGEND
+  field: invoice wording for exports and intra-EU supplies
+  value_before: ''
+  value_after: 'intra-EU: ''tabel II, onderdeel a, post 6, Wet OB ''68'' or ''artikel 138, lid 1, Richtlijn
+    2006/112'', any language; export: the 0 % rate, no wording'
+  source: https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/zakendoen_met_het_buitenland/goederen_en_diensten_naar_andere_eu_landen/factureren/extra_factuureisen_bij_goederen
+  source_title: Belastingdienst, extra factuureisen bij goederen; Wet OB 1968 art. 35a(1)(l)
+  read_on: 2026-12-10
+  changed: false
+  action: table_only
+  note: The union intra-EU legend is one of the two accepted forms; the export legend is allowed but not
+    required.

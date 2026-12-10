@@ -44,6 +44,18 @@ VAT_DIRECTIVE: Final = (
 )
 AO_147: Final = "https://www.gesetze-im-internet.de/ao_1977/__147.html"
 FR_RECORDS: Final = "https://entreprendre.service-public.gouv.fr/vosdroits/F10029"
+# #657 re-check of the Netherlands' business records (read 2026-12-10): AWR art. 52(4) (seven
+# years, no start rule), Wet OB 1968 art. 34a (immovable property: nine years after the year of
+# first use) and art. 28sj (Union scheme: ten years after the year of the transaction), and the
+# Belastingdienst's page, which starts the period when a record loses its current value
+# ("Vervalt de actualiteitswaarde? Dan begint de bewaartermijn").
+NL_AWR: Final = "https://wetten.overheid.nl/BWBR0002320/2026-01-01"
+NL_WET_OB: Final = "https://wetten.overheid.nl/BWBR0002629/2026-01-01"
+NL_BEWAREN: Final = (
+    "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/"
+    "ondernemen/administratie/hoelang-moet-u-gegevens-bewaren"
+)
+NL_RECHECK_READ: Final = "(read 2026-12-10)"
 ACCOUNTING_VOUCHERS: Final = ("CI", "FREIGHT_INV", "PAYMENT_ADVICE")
 # The research's suggested wording (europe.md §1 row 5a), printed with its en dash.
 EXPORT_LEGEND: Final = "VAT exempt – export, Article 146(1)(a) Directive 2006/112/EC"  # noqa: RUF001
@@ -311,14 +323,26 @@ RETENTION: Final = (
         name="Business records",
         years=7,
         start=StartEvent.END_OF_CALENDAR_YEAR,
-        legal_basis="Dutch tax law: business records kept for at least 7 years",
+        legal_basis=(
+            "Algemene wet inzake rijksbelastingen art. 52(4): business records kept for seven years"
+        ),
         document_types=tuple(sorted(TRADE_RECORD_TYPES)),
-        notes=("Immovable-property records and One Stop Shop (Union scheme) records: 10 years.",),
+        notes=(
+            "Immovable-property records and One Stop Shop (Union scheme) records: 10 years.",
+            "The Belastingdienst starts the seven years when a record loses its current value "
+            "(actualiteitswaarde); EximFlow counts from the end of the record's calendar year.",
+        ),
         provenance=to_verify(
             "https://business.gov.nl/regulation/keeping-business-records/",
+            f"{NL_AWR} (art. 52(4)) {NL_RECHECK_READ}",
+            f"{NL_WET_OB} (art. 34a, art. 28sj) {NL_RECHECK_READ}",
+            f"{NL_BEWAREN} {NL_RECHECK_READ}",
             what=(
-                "The periods are verified; the page cites no article (AWR art. 52 from memory) "
-                "and no start, so the end of the calendar year is assumed."
+                "The periods are verified (AWR art. 52(4): seven years; Wet OB 1968 art. 34a and "
+                "art. 28sj: immovable property and the Union scheme). The law states no start; "
+                "the Belastingdienst counts from when a record loses its current value "
+                "(actualiteitswaarde), so the end of the record's calendar year is an "
+                "assumption: a tax adviser confirms it is never earlier for trade records."
             ),
         ),
     ),
@@ -543,14 +567,14 @@ CCT_OJ: Final = (
 # standard one, and a line with a reduced rate enters its own.
 _RATES_CHECKED_FROM: Final = date(2025, 7, 1)
 _NATIONAL: Final[dict[str, str]] = {
-    "DE": "https://www.gesetze-im-internet.de/ustg_1980/__12.html (UStG §12(1): 19 Prozent)",
+    "DE": "https://www.gesetze-im-internet.de/ustg_1980/__12.html (UStG §12(1): 19 Prozent; read 2026-12-10)",
     "EE": (
         "https://www.emta.ee/en/business-client/taxes-and-payment/value-added-tax "
         "(24% from 1 July 2025)"
     ),
     "ES": (
         "https://sede.agenciatributaria.gob.es/Sede/iva/calculo-iva-repercutido-clientes/"
-        "tipos-impositivos-iva.html (tipo general 21%)"
+        "tipos-impositivos-iva.html (tipo general 21%; read 2026-12-10)"
     ),
     "FI": (
         "https://vero.fi/en/businesses-and-corporations/taxes-and-charges/vat/rates-of-vat/ "
@@ -558,15 +582,15 @@ _NATIONAL: Final[dict[str, str]] = {
     ),
     "FR": (
         "https://bofip.impots.gouv.fr/bofip/1376-PGP.html/identifiant=BOI-TVA-LIQ-20-20140919 "
-        "(CGI art. 278, taux normal 20%)"
+        "(CGI art. 278, taux normal 20%; read 2026-12-10)"
     ),
     "IT": (
         "https://www.agenziaentrate.gov.it/portale/web/english/nse/business/vat-in-italy "
-        "(standard rate 22%)"
+        "(standard rate 22%; read 2026-12-10)"
     ),
     "NL": (
         "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/"
-        "btw/tarieven_en_vrijstellingen/ (algemeen tarief 21%)"
+        "btw/tarieven_en_vrijstellingen/ (algemeen tarief 21%; read 2026-12-10)"
     ),
     "PL": (
         "https://podatki.gov.pl/en/value-added-tax/general-vat-rules-and-rates (standard rate 23%)"

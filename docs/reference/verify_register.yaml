@@ -1100,10 +1100,10 @@ items:
   - id: EU-NL-RECORD-RETENTION
     country: EU
     topic: Business record retention in the Netherlands
-    assumed: Business records are kept 7 years (AWR art. 52), counted from the end of the calendar year.
+    assumed: "Business records are kept 7 years (AWR art. 52(4)); immovable-property and Union-scheme records 10 years (Wet OB 1968 art. 34a, art. 28sj). The law states no start and the Belastingdienst starts the period when a record loses its current value (actualiteitswaarde); EximFlow counts from the end of the record's calendar year, which a tax adviser confirms is never earlier for trade records."
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: Algemene wet inzake rijksbelastingen art. 52 (wetten.overheid.nl).
+    source: "Algemene wet inzake rijksbelastingen art. 52(4) (https://wetten.overheid.nl/BWBR0002320/2026-01-01), Wet OB 1968 arts. 28sj and 34a (https://wetten.overheid.nl/BWBR0002629/2026-01-01), Belastingdienst 'Hoelang moet u gegevens bewaren' (https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/ondernemen/administratie/hoelang-moet-u-gegevens-bewaren), all read 2026-12-10 (#657)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:retention:BUSINESS_RECORDS:NL"}
@@ -1266,7 +1266,7 @@ items:
     assumed: "Books, correspondence, documentation and receipts of the business: 6 years from end of fiscal year (Código de Comercio art. 30.1: six years from the last entry made in the books)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
-    source: "Código de Comercio art. 30.1 (BOE consolidated text), read 2026-12-04."
+    source: "Código de Comercio art. 30.1 (BOE consolidated text), read 2026-12-04; re-read 2026-12-10 for #657 (https://www.boe.es/buscar/act.php?id=BOE-A-1885-6627#a30), unchanged, with Ley 58/2003 arts. 66 and 70 (https://www.boe.es/buscar/act.php?id=BOE-A-2003-23186): four-year limitation, shorter."
     expert: "tax adviser"
     anchors:
       - {data: "pack:EU:retention:BUSINESS_RECORDS:ES"}
@@ -1317,7 +1317,7 @@ items:
     assumed: "Accounting records, invoices and letters received and sent: 10 years from end of fiscal year (Codice civile art. 2220: ten years from the date of the last entry; invoices, letters and telegrams received and copies of those sent for the same period)."
     used_in: "Retention rows a deleted workspace keeps documents for, per member state (retention-residency, ADR 0233); SET-11."
     why: "A wrong period or start deletes statutory records early or keeps them too long."
-    source: "Codice civile art. 2220 (Normattiva), read 2026-12-04."
+    source: "Codice civile art. 2220 (Normattiva), read 2026-12-04; re-read 2026-12-10 for #657 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:regio.decreto:1942-03-16;262:2~art2220), unchanged, with DPR 600/1973 art. 22 c. 2 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1973-09-29;600~art22): kept until the period's assessment is final (D.Lgs. 141/2026 art. 29 c. 2 from 1 Jan 2027)."
     expert: "tax adviser"
     anchors:
       - {data: "pack:EU:retention:BOOKS_AND_INVOICES:IT"}
@@ -1496,10 +1496,10 @@ items:
   - id: EU-IT-SDI
     country: EU
     topic: Italy's SDI e-invoicing and cross-border data
-    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito."
+    assumed: "Invoices between parties resident or established in Italy go through SDI since 1 Jan 2019; from 1 Jul 2022 cross-border supplies' data goes through SDI by the invoice deadline (recipient code XXXXXXX), with no threshold, except operations with a customs bill (bolletta doganale), so a non-EU export needs no SDI reference; flat-rate taxpayers joined on 1 Jul 2022 (above EUR 25,000, their threshold only) and 1 Jan 2024; the Identificativo SdI is alphanumeric, 1 to 36 characters, and belongs to the file SDI receives, so a batch (lotto) sent as one file shares one id; when SDI rejects the file (ricevuta di scarto) its invoices count as not issued (si considerano non emesse), so the id is recorded from the ricevuta di consegna or ricevuta di impossibilità di recapito. From 1 Jan 2027 the cross-border rule is the Testo unico IVA (D.Lgs. 10/2026) art. 77 c. 4, same scope, with the dichiarazione doganale in place of the bolletta doganale."
     used_in: E-invoicing scope (SET-04), the invoice's e-invoice reference (INV-01/02) and Italy's intra-EU supply treatment.
     why: A wrong scope asks Italian exporters for a reference they don't have, or lets an intra-EU invoice finalise without one.
-    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05."
+    source: "Agenzia delle Entrate circolare 26/E of 13 Jul 2022 (https://www.agenziaentrate.gov.it/portale/documents/20143/4562953/circolare+n.+26+del+13.07.2022.pdf/1dd1ef7e-5561-a226-67f9-1848bb2d648f) and 13/E of 2 Jul 2018 (https://www.agenziaentrate.gov.it/portale/documents/20143/297470/Circolare+n+13+del+02+luglio+2018_Circolare_13_02072018.pdf/da0b0db7-64eb-ac7b-c925-4fdbc776279d); Guida alla compilazione delle fatture elettroniche e dell'esterometro v1.9 (https://www.agenziaentrate.gov.it/portale/documents/20143/451259/Guida_compilazione-FE-Esterometro-V1.9_2024-03-05.pdf/67fe4c2d-1174-e8de-f1ee-cea77b7f5203), all read 2026-12-04; Specifiche tecniche (Allegato A) v1.10 of 20 Nov 2026 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-10): IdentificativoSDI table, XSD IdentificativoSdI_Type, §1.6; v1.9.1 (https://www.agenziaentrate.gov.it/portale/documents/d/guest/allegato-a-specifiche-tecniche-vers-1-9-1), same type; update list (https://www.agenziaentrate.gov.it/portale/documents/d/guest/motivi_dell_aggiornamento_20novembre2026); read 2026-12-05.; re-read for #657 on 2026-12-10: d.lgs. 127/2015 art. 1 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2015-08-05;127~art1), the Testo unico IVA, D.Lgs. 10/2026, Allegato art. 77 c. 4 and art. 171 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10), and the Agenzia page listing v1.10 as usable from 11 Jan 2027 (https://www.agenziaentrate.gov.it/portale/fatturazione-elettronica-e-dati-fatture-transfrontaliere-new)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:SDI:IT"}
@@ -1530,10 +1530,10 @@ items:
   - id: EU-DE-E-RECHNUNG
     country: EU
     topic: Germany's E-Rechnung scope and phases
-    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
+    assumed: Businesses established in Germany receive e-invoices from 1 Jan 2025 and issue them from 1 Jan 2027 (prior-year total turnover above EUR 800,000) or 1 Jan 2028; for a supply made in 2027 any issuer may still send an EDI invoice outside EN 16931 by 31 Dec 2027 (UStG § 27 (38) Nr. 3); only supplies between businesses both established in Germany are covered, so exports and intra-EU supplies to customers established abroad need no e-invoice reference.
     used_in: E-invoicing scope (SET-04); German export invoices ask for no reference.
     why: If supplies abroad were covered, German exporters' invoices would be non-compliant.
-    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04."
+    source: "BMF-Schreiben of 15 Oct 2024, III C 2 - S 7287-a/23/10001 :007, BStBl I S. 1320, Rn. 13, 16 and 62 to 65 (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile&v=4); BMF-Schreiben of 15 Oct 2025, III C 2 - S 7287-a/00019/007/243, UStAE 14.1 (4) and (6) (https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5); BMF FAQ E-Rechnung (https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). All read 2026-12-04. Re-read for #657 on 2026-12-10: UStG § 27 (38) (https://www.gesetze-im-internet.de/ustg_1980/__27.html) and § 14 (1), (2) (https://www.gesetze-im-internet.de/ustg_1980/__14.html); the BMF FAQ answered HTTP 503 (security check)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:DE_E_RECHNUNG:DE"}
@@ -1553,20 +1553,20 @@ items:
     assumed: Businesses established in Spain must have adapted their invoicing systems before 6 Oct 2028 (Real Decreto-ley 43/2026); SII filers and the Basque and Navarre foral regimes are excluded; every invoice, exports and intra-EU supplies included, is recorded.
     used_in: E-invoicing scope (SET-04).
     why: A wrong date or scope tells a Spanish exporter it is (or isn't) in scope when it isn't (or is).
-    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04."
+    source: "Agencia Tributaria, nota informativa on the extended deadline (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html) and FAQ ámbitos de aplicación (https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-ambitos-aplicacion.html); BOE Real Decreto-ley 43/2026 (https://www.boe.es/eli/es/rdl/2026/11/24/43). All read 2026-12-04; the nota informativa and the Real Decreto-ley re-read 2026-12-10 for #657, unchanged (the RDL points to RD 238/2026 disposición final 4ª.1.b, the Agencia Tributaria states 6 Oct 2028)."
     expert: tax adviser
     anchors:
       - {data: "pack:EU:e_invoice:ES_VERIFACTU:ES"}
   - id: EU-ES-B2B-E-INVOICE
     country: EU
     topic: Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)
-    assumed: "No row yet. The obligation applies 12 months (turnover above EUR 8 m) and 24 months (everyone else) after the ministerial order on the public e-invoicing solution, Orden HAC/1028/2026, in force 6 Oct 2026: from 6 Oct 2027 and 6 Oct 2028 per the Agencia Tributaria (Real Decreto-ley 43/2026 ties the VERI*FACTU deadline to the last of these). The dates are only in the VERI*FACTU row's note; next step: read RD 238/2026 for its scope and add the row."
+    assumed: "Businesses and professionals issue, send and receive e-invoices for supplies to businesses and professionals with their seat, permanent establishment or domicile in Spain (RD 238/2026 art. 3.1), so exports and intra-EU supplies to customers abroad are out of scope; from 6 Oct 2027 if their prior-year turnover exceeded EUR 8 m, from 6 Oct 2028 for the rest (12 and 24 months after Orden HAC/1028/2026 came into force on 6 Oct 2026; disposición final 4ª.1); the first group attaches a readable PDF for 12 months; the recipient reports acceptance, rejection and full payment within four days (small natural persons from 6 Oct 2029); no official shape for a platform reference, so none is recorded."
     used_in: E-invoicing scope (SET-04) for Spanish entities.
-    why: Spanish B2B sellers won't see the obligation until a row is added.
-    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238); BOE Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587); Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html). All read 2026-12-04."
+    why: A wrong date or scope tells a Spanish seller it is (or isn't) in scope, or asks an exporter for an e-invoice it doesn't need.
+    source: "BOE Real Decreto 238/2026, BOE-A-2026-7295 (https://www.boe.es/eli/es/rd/2026/03/25/238; PDF https://www.boe.es/boe/dias/2026/03/31/pdfs/BOE-A-2026-7295.pdf), arts. 3, 4, 10, 12, disposición final 4ª, disposiciones transitorias 2ª and 3ª; Orden HAC/1028/2026, BOE-A-2026-20587 (https://www.boe.es/buscar/doc.php?id=BOE-A-2026-20587), arts. 5, 6 and disposición final única; Ley 56/2007 art. 2 bis (https://www.boe.es/buscar/act.php?id=BOE-A-2007-22440); Ley 18/2022 disposición final 8ª (https://www.boe.es/buscar/act.php?id=BOE-A-2022-15818). All read 2026-12-10 (#657). Agencia Tributaria, Orden HAC/1028/2026 (https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026/orden-hac-1028-2026-2-electronica.html), read 2026-12-04."
     expert: tax adviser
     anchors:
-      - {path: app/packs/eu/einvoice.py, text: "Spain's mandatory B2B e-invoicing (Real Decreto 238/2026)"}
+      - {data: "pack:EU:e_invoice:ES_B2B_E_INVOICE:ES"}
   # --- end #211
   # --- #197 EU import: H1 schema, import VAT, EUR 3 low-value duty, CBAM declarant
   - id: EU-IMPORT-MRN-LETTERS
