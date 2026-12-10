@@ -34,7 +34,7 @@ TABLE: dict[str, dict[str, int]] = {
     # --- lc_bank (#263): four LCs and three bank submissions per exporter workspace. KNOWN GAP:
     # the module declares harbourline and gulfgate too, but needs five open shipments with a sales
     # order and those workspaces have three, so it returns 0 there without raising. Meridian only
-    # until the module is fixed (reported on #277; widen to EXPORTERS then).
+    # until the module is fixed (reported on #277; widen to EXPORTERS then). Same follow-up: #820.
     "list_letters_of_credit": {"meridian": 4},
     "list_bank_submissions": {"meridian": 3},
     # --- customs (#267): every workspace
@@ -48,7 +48,9 @@ TABLE: dict[str, dict[str, int]] = {
     # --- masters_extras (#271): meridian and nordhafen
     "list_price_lists": dict.fromkeys(("meridian", "nordhafen"), 1),
     "list_registrations": dict.fromkeys(("meridian", "nordhafen"), 1),
-    # --- work_ai (#272): tasks in four workspaces; screenings, skills, samples in the exporters
+    # --- work_ai (#272). KNOWN GAP (follow-up #820): `work_ai` does not list gulfgate, so it has
+    # no tasks, and as an exporter it should also have screenings, skills and samples. Not the
+    # design: widen tasks to ALL and the other three to EXPORTERS once #820 seeds gulfgate.
     "list_tasks": dict.fromkeys(("meridian", "nordhafen", "harbourline", "lakeshore"), 5),
     "list_screenings": dict.fromkeys(("meridian", "harbourline"), 1),
     "list_skills": dict.fromkeys(("meridian", "harbourline"), 1),
@@ -98,12 +100,13 @@ def _paths(world: DemoWorld) -> dict[str, str]:
     return out
 
 
-def _rows(body: Any) -> int:
+def _rows(body: Any) -> tuple[int, str]:
+    """(row count, reason when the body is not a list screen's shape)."""
     if isinstance(body, list):
-        return len(body)
-    if isinstance(body, Mapping):
-        return len(body.get("items", []))
-    return 0
+        return len(body), ""
+    if isinstance(body, Mapping) and isinstance(body.get("items"), list):
+        return len(body["items"]), ""
+    return 0, "response has no `items` list"
 
 
 async def report(
@@ -127,10 +130,16 @@ async def report(
                 if path is None:
                     gap = Gap(operation_id, spec.key, minimum, 0, "no such list endpoint")
                 else:
-                    found = _rows(await api.get(path, limit=PAGE))
-                    if found >= minimum:
-                        continue
-                    gap = Gap(operation_id, spec.key, minimum, found)
+                    response = await api.call_full(
+                        "GET", path, params={"limit": PAGE}, expect=tuple(range(200, 600))
+                    )
+                    if response.status != 200:
+                        gap = Gap(operation_id, spec.key, minimum, 0, f"HTTP {response.status}")
+                    else:
+                        found, why = _rows(response.body)
+                        if found >= minimum and not why:
+                            continue
+                        gap = Gap(operation_id, spec.key, minimum, found, why)
                 result.gaps.append(gap)
                 result.empty[spec.key] = result.empty.get(spec.key, 0) + 1
         finally:
