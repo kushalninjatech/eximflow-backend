@@ -56,10 +56,57 @@ rule 2): like payments out (ADR 0122), it records what finance did.
    confirmation, comments, tasks, history; finance permissions), searchable by reference and the
    bank's deal number.
 
+## Amendment (#240): utilise, roll over, undo, and realised FX
+
+10. **Utilise** (`POST /fx-contracts/{id}/utilise {amount, spot_rate, utilised_on?, payment_id?,
+    reference?}`, `If-Match`) on `booked`, `partly_utilised` or `rolled_over`: amount at most the
+    balance (422 `exceeds_forward_balance`); gain or loss = (contract rate − spot) × amount in the
+    quote currency, rounded once (ADR 0023), positive a gain; `utilised_amount` and
+    `balance_amount` move by the amount and the status becomes `partly_utilised` or, at a zero
+    balance, `utilised` (a further write is 409 `fx_contract_closed`). With `payment_id` the
+    receipt must exist in the workspace (404), be in the contract's `base` currency (422
+    `payment_currency_mismatch`), and the utilisations linked to it may not exceed its amount (422
+    `exceeds_payment`; the receipt row is locked while checking).
+11. **Roll over** (`POST /fx-contracts/{id}/rollover {to_maturity, to_rate, rolled_on?}`,
+    `If-Match`) on `booked`, `partly_utilised`, `rolled_over` or `expired` with a balance:
+    `to_maturity` after the current maturity (422 `rollover_date`); a rollover row records
+    from/to maturity and rate and the balance; the contract takes the new maturity and rate and
+    becomes `rolled_over` (still usable and cancellable). The maturity timer keeps its dedupe
+    key: a pending one moves to the new date with the new payload, a fired one (the contract had
+    expired) is re-armed, and the handler ignores any wake-up whose date no longer matches the
+    contract's. The handler now also expires a `rolled_over` contract.
+12. **Undo** (`DELETE /fx-contracts/{id}/utilisations/{uid}?reason=`, `If-Match`) on a
+    `booked`-to-`utilised` or `expired` contract (not `cancelled`; the ticket does not forbid
+    `expired`, and mistakes happen) deletes the utilisation row and restores balance, utilised
+    amount and total gain or loss; the status is the one the remaining history gives (last
+    rollover: `rolled_over`; last utilisation: `partly_utilised` or `utilised`; none: `booked`),
+    which is what it was before that utilisation when it was the latest; an `expired` contract
+    stays `expired`. After a rollover the balance returns under the new rate and maturity (the
+    contract is not moved back). The reason goes in the audit entry. Record only: no approval, no
+    outbox.
+13. **Events** `fx_contract.utilised`, `.rolled_over`, `.utilisation_undone`: reference, status
+    and the utilisation id, never amounts.
+14. **Realised FX (ADR 0123)** keeps measuring receipts against the invoices' booked rates; the
+    forward gain or loss is a **separate** figure and never changes those numbers.
+    `GET /payments/realised-fx` gains `forward_gain_loss` on each group and on the report.
+    **Groups** are allocation-based: the summed gain or loss of utilisations linked to the
+    receipts of that group, counting only contracts quoted in the workspace's base currency
+    (amounts of different currencies are never added). A receipt's figure is spread over ALL its
+    live allocations pro rata to the amounts they cover, rounded to 4 places (the remainder on the
+    last line when the report shows every allocation), so a report filtered to one customer shows
+    only that customer's share. The **report total** is every forward gain or loss in the period,
+    independent of allocations and filters: utilisations on receipts by the receipt's value date,
+    and utilisations without a receipt by `utilised_on`; groups need not add up to it.
+    `GET /payments/{id}` gains `forward_utilisations` (`fx_contract_id`, `ref`, `amount`,
+    `rate` = the spot rate recorded, `gain_loss`).
+15. **Expiry after a rollover**: the maturity task is keyed `fx_contract:<id>:maturity`; when that
+    task was finished and the contract expires again, the new task is keyed with the maturity
+    date appended, so finance always has an open task for the latest maturity.
+
 ## Consequences
 
-- The utilisation ticket adds `/utilise` and `/rollover`, keeps `utilised_amount + balance_amount`
-  equal to `amount`, and re-schedules the maturity timer with the same dedupe key on a rollover.
-- Realised FX (ADR 0123) can add forward gains and losses once utilisations exist.
+- `utilised_amount + balance_amount` always equals `amount`; a rollover re-schedules the maturity
+  timer with the same dedupe key.
+- Forward gains and losses sit beside realised FX (ADR 0123), not inside it.
 - Contracts are not tied to a legal entity yet (ADR 0130); add `entity_id` when finance per entity
   needs it.
