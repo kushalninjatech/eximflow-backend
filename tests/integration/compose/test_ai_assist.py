@@ -17,6 +17,7 @@ from app.ai.router.health import ProviderHealth
 from app.ai.router.recording import InMemoryRecorder
 from app.ai.router.router import ModelRouter
 from app.api import deps
+from app.api.deps import base as deps_base  # #799: patch where the provider reads it
 from app.clients.budget.fake import MemoryBudgetStore
 from app.clients.llm.fake import FakeLLMProvider
 from app.clients.llmtrace.fake import RecordingTracer
@@ -48,7 +49,7 @@ def app(app: FastAPI, llm: FakeLLMProvider, monkeypatch: pytest.MonkeyPatch) -> 
         health=ProviderHealth(failure_threshold=3, open_s=30),
     )
     enabled = get_settings().model_copy(update={"ai_document_drafting_enabled": True})
-    monkeypatch.setattr(deps, "get_settings", lambda: enabled)
+    monkeypatch.setattr(deps_base, "get_settings", lambda: enabled)
     app.dependency_overrides[deps.get_compose_assist] = lambda: ComposeAssistReader(router)
     return app
 

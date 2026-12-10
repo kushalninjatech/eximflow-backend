@@ -7,7 +7,7 @@ Answers stream live on `GET /api/v1/stream` (`purser.delta`, `purser.tool`, then
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, status
 
@@ -124,3 +124,7 @@ async def ask(
     user: CurrentUser = Depends(MEMBER),
 ) -> PurserMessageRead:
     return await service.ask(user, conversation_id, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 640

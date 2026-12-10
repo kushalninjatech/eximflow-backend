@@ -7,7 +7,7 @@ before it is saved; `POST /preview` does the same without saving.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from fastapi.responses import HTMLResponse
@@ -155,3 +155,7 @@ async def restore_template(
     template = await service.restore(document_template_id)
     response.headers["ETag"] = etag_for(template.version)
     return template
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 280

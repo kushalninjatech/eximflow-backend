@@ -25,13 +25,13 @@ from __future__ import annotations
 
 import re
 import string
-from collections.abc import ItemsView, Iterator, Mapping, ValuesView
+from collections.abc import ItemsView, Iterable, Iterator, Mapping, ValuesView
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 from typing import Any, Final, cast
 
 import yaml
@@ -355,15 +355,42 @@ def localize_groups(namespace: dict[str, Any]) -> list[str]:
     return wrapped
 
 
+def _package_modules(package: ModuleType) -> list[ModuleType]:
+    """Every module of a package (#799: `app.core.copy.<feature>` modules hold their own groups)."""
+    from app.core.discovery import import_submodules
+
+    return import_submodules(package.__name__, getattr(package, "__path__", []))
+
+
+def localize_modules(modules: Iterable[ModuleType]) -> list[str]:
+    """`localize_groups` over several namespaces at once: a group bound in more than one of them
+    (`copy.X` re-exports `copy.<feature>.X`) becomes ONE `LocalizedGroup`, rebound everywhere, so
+    every import path reads the same translated object. Idempotent; returns the names wrapped now."""
+    wrappers: dict[tuple[int, str], LocalizedGroup[Any]] = {}
+    wrapped: list[str] = []
+    for module in modules:
+        namespace = vars(module)
+        for name, value in list(namespace.items()):
+            if not (name.lstrip("_").isupper() and type(value) is dict):
+                continue
+            key = (id(value), name)
+            group = wrappers.get(key)
+            if group is None:
+                group = wrappers[key] = LocalizedGroup(name, value)
+                wrapped.append(name)
+            namespace[name] = group
+    return wrapped
+
+
 def install() -> None:
     """Load and validate every catalog against its English group, once, at start-up: a catalog
     error stops the process instead of a request. Wraps copy groups appended after #338's block
-    too. A catalog whose group isn't loaded in this process (the problem titles live in
+    too, in the package and in every module of it (#799), as one object per group. A catalog whose group isn't loaded in this process (the problem titles live in
     `app.core.exceptions`) is checked when that group is first read; `test_copy_catalogs` checks
     that every catalog file names a real group."""
     from app.core import copy as copy_module
 
-    localize_groups(vars(copy_module))
+    localize_modules([copy_module, *_package_modules(copy_module)])
     for language, groups in catalogs().items():
         for name in groups:
             group = _GROUPS.get(name)

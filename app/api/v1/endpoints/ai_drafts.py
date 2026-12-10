@@ -8,7 +8,7 @@ drafted fields and saves through the normal form, then reports the outcome (not 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Response, status
 
@@ -80,3 +80,7 @@ async def record_ai_draft_outcome(
     422 `draft_outcome_invalid` for repeated, overlapping or too many paths."""
     await service.outcome(draft_id, body)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1580

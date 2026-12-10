@@ -4,7 +4,7 @@ seller's regimes, and a person's decision per line and regime — thin."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Response
 
@@ -77,3 +77,7 @@ async def put_sales_order_line_export_control(
     row = await service.decide(order_id, line_id, regime, body, if_match=if_match)
     response.headers["ETag"] = etag_for(row.version)
     return row
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1470

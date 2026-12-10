@@ -4,6 +4,8 @@ production."""
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_dev_workspace_service
@@ -27,3 +29,7 @@ async def create_dev_workspace(
     verified second factor), optionally seeded with synthetic master data, so parallel
     end-to-end suites never share data. Development and test only (404 elsewhere)."""
     return await service.create(body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 970

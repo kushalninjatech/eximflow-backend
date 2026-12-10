@@ -8,7 +8,7 @@ action; reading one needs `tenant:read`; reading a document's signatures needs `
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 
@@ -99,3 +99,7 @@ async def list_document_signatures(
     """The signatures in the document's current file, checked offline: intact, sound, covering
     the whole file, certificate valid at signing time. Revocation is not checked."""
     return await service.signatures(document_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1540

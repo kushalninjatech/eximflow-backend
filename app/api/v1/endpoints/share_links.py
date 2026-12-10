@@ -4,7 +4,7 @@ thin. Reads need `trade:read`, creating and revoking `trade:write`."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
@@ -96,3 +96,7 @@ async def get_share_link(share_link_id: uuid.UUID, service: ShareLinkSvc) -> Sha
 async def revoke_share_link(share_link_id: uuid.UUID, service: ShareLinkSvc) -> None:
     """Revoking a link already revoked changes nothing and answers 204 again."""
     await service.revoke(share_link_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1260

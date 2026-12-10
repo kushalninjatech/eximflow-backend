@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Final
 
 from fastapi import APIRouter, Depends
 
@@ -29,3 +30,7 @@ async def get_my_nav_counts(
 ) -> NavCountsRead:
     """Pending approvals, unread conversations and my open tasks, each as its list shows them."""
     return await service.counts()
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1060

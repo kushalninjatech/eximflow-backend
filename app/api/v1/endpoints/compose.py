@@ -8,7 +8,7 @@ must never run script or load anything.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
@@ -229,3 +229,7 @@ async def reissue_generated_document(
 
 
 # --- end #681 reissue
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 270

@@ -7,7 +7,7 @@ costs, so reading them needs cost access like the per-shipment list.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query
 
@@ -43,3 +43,7 @@ async def list_all_exceptions(
     return await service.list_all(
         status=status, shipment_id=shipment_id, cursor=cursor, limit=limit
     )
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1200

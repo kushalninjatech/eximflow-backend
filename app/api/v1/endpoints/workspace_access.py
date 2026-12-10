@@ -5,7 +5,7 @@ Works while every other route answers 403 `workspace_<hold>`, so the app can exp
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -32,3 +32,7 @@ async def get_workspace_access(
     `pending_approval` (sign-up under review), `suspended` (paused) or `declined` (sign-up not
     approved), with `since`, the copy to show and whom to contact."""
     return await service.access(current.tenant_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1650

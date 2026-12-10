@@ -6,7 +6,7 @@ mode source, so none of them may be cached (`Cache-Control: no-store`)."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -126,3 +126,7 @@ async def rotate_lead_source_secret(
     """The new secret, shown once; the old one stops working at once."""
     response.headers["Cache-Control"] = NO_STORE
     return await service.rotate_secret(source_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1390

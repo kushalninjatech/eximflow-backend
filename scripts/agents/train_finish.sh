@@ -20,7 +20,7 @@ uv run ruff format --check -q . 2>&1 | grep -v VIRTUAL && { echo "STOP: format";
 uv run mypy 2>&1 | grep -v VIRTUAL | tail -1 | grep -q "^Success" || { echo "STOP: mypy"; uv run mypy 2>&1 | grep error | head -5; exit 1; }
 uv run lint-imports 2>&1 | grep -q "0 broken" || { echo "STOP: imports"; exit 1; }
 python3 scripts/ci/alembic_heads.py --check >/dev/null || { echo "STOP: heads"; python3 scripts/ci/alembic_heads.py --check; exit 1; }
-for f in app/api/deps.py app/api/v1/router.py app/core/copy.py app/models/__init__.py app/core/numbering.py app/core/constants.py app/core/subjects.py app/services/timer_handlers.py app/services/compose/loader.py app/services/compose/context.py; do
+for f in app/api/deps/__init__.py app/api/v1/router.py app/core/copy/__init__.py app/models/__init__.py app/core/numbering.py app/core/constants.py app/core/subjects.py app/services/timer_handlers.py app/services/compose/loader.py app/services/compose/context.py; do
   [ -f "$f" ] || continue
   new=$(comm -13 <(git show origin/dev:"$f" 2>/dev/null | grep -o '^# --- #[0-9]*.*' | sort | uniq -d) <(grep -o '^# --- #[0-9]*.*' "$f" | sort | uniq -d))
   [ -n "$new" ] && { echo "STOP: duplicated block in $f: $new"; exit 1; }

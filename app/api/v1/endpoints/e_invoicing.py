@@ -4,7 +4,7 @@ is in scope of. Thin: the service decides."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Path, Response
 
@@ -53,3 +53,7 @@ async def put_entity_e_invoicing(
     if item.version is not None:
         response.headers["ETag"] = etag_for(item.version)
     return item
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1080

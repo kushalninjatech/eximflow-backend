@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_access_request_service
@@ -34,3 +36,7 @@ async def create_access_request(
     service: AccessRequestService = Depends(get_access_request_service),
 ) -> AccessRequestRead:
     return await service.create(body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1230

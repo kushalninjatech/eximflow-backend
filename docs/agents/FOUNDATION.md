@@ -3,7 +3,7 @@
 Moved from `docs/AGENT_BRIEF.md` to keep the brief small. Read only the bullets your ticket uses. Style reference: `apollo-backend/app` (ADR 0008); table design starts from `docs/reference/schema_v0.sql`.
 
 
-- Auth + tenancy (`app/api/deps.py`): `require(Permission.X)` as an endpoint/router dependency; `DB` (= `Depends(get_db, scope="function")`, the request's RLS tenant transaction, committed before the response); `get_tenant_context` gives the `TenantContext` (tenant, actor, request id). Permissions live in `app/core/permissions.py`; add new ones there if a module needs them.
+- Auth + tenancy (`app/api/deps/base.py`, re-exported by `app.api.deps`): `require(Permission.X)` as an endpoint/router dependency; `DB` (= `Depends(get_db, scope="function")`, the request's RLS tenant transaction, committed before the response); `get_tenant_context` gives the `TenantContext` (tenant, actor, request id). Permissions live in `app/core/permissions.py`; add new ones there if a module needs them.
 - Audit + activity: `AuditRepository.record(ctx, action=, subject_type=, subject_id=, summary=, changes=)` and `EventRepository.append(ctx, type=, subject_type=, subject_id=, payload=)` in the same transaction as every write. Use `app/core/diff.changes_between` for field changes.
 - Concurrency: versioned aggregates use `VersionMixin`; endpoints set `ETag` (`etag_for`) and writes call `parse_if_match` → service `ensure_version`. Row locks via `repo.get_for_update`/`get_live(lock=True)`.
 - Reliability: `OutboxRepository.enqueue(...)` for EVERY external side effect (idempotency key required); `TimerRepository.schedule(..., dedupe_key=)` for anything time-based; `IdempotencyService.run(...)` for create endpoints taking `Idempotency-Key`.

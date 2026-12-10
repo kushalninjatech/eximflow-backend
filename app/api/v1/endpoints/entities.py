@@ -5,7 +5,7 @@ entity numbering series, inter-company trades and the group summary. Thin: the s
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 
@@ -261,3 +261,7 @@ async def create_intercompany_purchase_order(
         call=lambda: service.intercompany_purchase_order(sales_order_id, body),
         model=PurchaseOrderDetail,
     )
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 100

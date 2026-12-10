@@ -5,7 +5,7 @@ sync log and retry (ADR 0395)."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -204,3 +204,7 @@ async def retry_accounting_sync_item(
 ) -> AccountingSyncItemRead:
     """Send a failed or waiting entry again (after fixing what its message says)."""
     return await service.retry(parse_provider(provider), accounting_sync_item_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1660

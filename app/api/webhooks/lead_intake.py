@@ -10,7 +10,7 @@ signatures and unknown tokens are throttled too. Bodies over 64 KB are refused u
 from __future__ import annotations
 
 import hashlib
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, status
 
@@ -96,3 +96,7 @@ async def receive_lead(
         signature=x_eximflow_signature,
     )
     return LeadIntakeReceipt(status=result)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1400

@@ -6,7 +6,7 @@ Writes to a party take `If-Match` (its ETag); creates accept an `Idempotency-Key
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -329,3 +329,7 @@ async def restore_contact(
     party_id: uuid.UUID, contact_id: uuid.UUID, service: PartyService = Depends(get_party_service)
 ) -> ContactRead:
     return await service.restore_contact(party_id, contact_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 150

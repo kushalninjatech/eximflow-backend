@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -680,3 +680,13 @@ async def set_purchasing_settings(
 
 
 routers = (goods_receipts_router, stock_router, lots_router, vendor_bills_router, settings_router)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (910, goods_receipts_router),
+    (920, stock_router),
+    (930, lots_router),
+    (940, vendor_bills_router),
+    (950, settings_router),
+)

@@ -4,7 +4,7 @@ delivery log, redelivery and a test event. (Inbound provider webhooks are `/webh
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -245,3 +245,7 @@ async def redeliver_webhook(
 ) -> WebhookDeliveryRead:
     """Sends the same event again (same `webhook-id`) as a new delivery."""
     return await service.redeliver(webhook_delivery_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 70

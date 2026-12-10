@@ -5,7 +5,7 @@ start it, upload files, follow the reading, download a file, close it. Every rou
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile, status
 
@@ -178,3 +178,7 @@ async def close_onboarding_import(
     batch = await service.close(onboarding_import_id, parse_if_match(if_match))
     response.headers["ETag"] = etag_for(batch.version)
     return batch
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1750

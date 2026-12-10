@@ -8,7 +8,7 @@ an `ETag`; writes to an existing presentation take `If-Match`; the create accept
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -193,3 +193,7 @@ async def cancel_lc_presentation_received(
     """From `received` or `refused`, with a reason (409 `presentation_not_cancellable`)."""
     p = await service.cancel(presentation_id, body, expected_version=parse_if_match(if_match))
     return _with_etag(response, p)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1610

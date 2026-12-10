@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -104,3 +104,7 @@ async def review_accuracy_sample(
     outdated"). The verdict and the accuracy numbers don't change. Reviewing again replaces the
     note; the audit log keeps the earlier ones."""
     return await service.review(sample_id, body.note)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 500

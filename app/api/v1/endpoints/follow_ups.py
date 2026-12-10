@@ -6,7 +6,7 @@ Reading needs `trade:read`; snooze and stop need `trade:write` and accept `If-Ma
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
@@ -81,3 +81,7 @@ async def stop_follow_up(
     read = await service.stop(follow_up_id, data, expected_version=_version(if_match))
     response.headers["ETag"] = etag_for(read.version)
     return read
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 540

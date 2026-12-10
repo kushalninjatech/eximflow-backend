@@ -8,7 +8,7 @@ Record only: nothing is sent to the bank from here. Reads need `finance:read`, w
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -184,3 +184,7 @@ async def send_realisation_request(
 
 
 # --- end #291 rrq letter
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1150

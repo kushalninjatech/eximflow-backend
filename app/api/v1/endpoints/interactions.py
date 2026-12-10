@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -125,3 +125,7 @@ async def archive_interaction(
     interaction_id: uuid.UUID, service: Service, if_match: IfMatch = None
 ) -> None:
     await service.archive(interaction_id, expected_version=parse_if_match(if_match))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 720

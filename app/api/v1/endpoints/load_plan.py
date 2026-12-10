@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 
@@ -35,3 +35,7 @@ async def get_load_plan(
     service: Annotated[LoadPlanService, Depends(get_load_plan_service)],
 ) -> LoadPlanRead:
     return await service.get(shipment_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1270

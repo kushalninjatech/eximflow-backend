@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
@@ -225,3 +226,7 @@ async def get_data_request(
     data_request_id: uuid.UUID, service: DataRightsService = Depends(get_data_rights_service)
 ) -> DataRequestRead:
     return await service.get(data_request_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 30

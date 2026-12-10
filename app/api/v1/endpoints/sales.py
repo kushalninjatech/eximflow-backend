@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -321,3 +321,8 @@ async def get_sales_order_requirements(
     service: SalesOrderService = Depends(get_sales_order_service),
 ) -> OrderRequirements:
     return await service.requirements(sales_order_id, mode=mode)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 390
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((400, costing_router),)

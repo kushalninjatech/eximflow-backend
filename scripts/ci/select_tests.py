@@ -61,6 +61,10 @@ FULL_FILES = frozenset(
         "app/core/tracing.py",
         "app/core/clock.py",
         "app/core/ids.py",
+        # The top sections of the split registries (#799): nearly every provider and every copy group
+        # of the existing code lives there; feature modules next to them follow the import graph.
+        "app/api/deps/base.py",
+        "app/core/copy/base.py",
         "pyproject.toml",
         "uv.lock",
         "alembic.ini",
@@ -73,14 +77,15 @@ FULL_FILES = frozenset(
         "scripts/ci/select_tests.py",
     }
 )
-# Append-only registries (TICKET_STANDARD §5): nearly every ticket appends a block to one. A pure
-# append selects the users of what it adds; any other change runs the full suite (#797).
+# Shared registries (TICKET_STANDARD §5). permissions/constants are append-only: a pure append
+# selects the users of what it adds; any other change runs the full suite (#797). The other four are
+# frozen or discovery-only since #799: tickets don't edit them; feature modules follow the import graph.
 REGISTRY_FILES = frozenset(
     {
-        "app/core/copy.py",
+        "app/core/copy/__init__.py",
         "app/core/permissions.py",
         "app/core/constants.py",
-        "app/api/deps.py",
+        "app/api/deps/__init__.py",
         "app/api/v1/router.py",
         "app/models/__init__.py",
     }

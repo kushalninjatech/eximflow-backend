@@ -4,7 +4,7 @@ live on `GET /stream` as `notification.created` events, visible only to their re
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
@@ -85,3 +85,7 @@ async def put_notification_preferences(
     prefs = await service.put_preferences(body, expected_version=expected)
     response.headers["ETag"] = etag_for(prefs.version)
     return prefs
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 730

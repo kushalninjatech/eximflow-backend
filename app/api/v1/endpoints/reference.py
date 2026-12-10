@@ -6,7 +6,7 @@ Public and read-only (no auth yet); the same for every tenant, so responses are 
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
@@ -178,3 +178,7 @@ async def list_supported_languages(response: Response) -> list[SupportedLanguage
 
 
 # --- end #338
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 20

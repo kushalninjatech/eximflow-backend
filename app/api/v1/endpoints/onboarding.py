@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_getting_started_service, require
@@ -92,3 +94,7 @@ async def restore_getting_started(
 ) -> OnboardingRead:
     """Show the checklist again for the signed-in person."""
     return await service.restore()
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 90

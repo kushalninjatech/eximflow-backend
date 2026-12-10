@@ -4,7 +4,7 @@ and amendments (LC-01…06, ADRs 0034, 0099) — thin."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -361,3 +361,7 @@ async def create_import_lc_from_po(
 
 
 # --- end #349
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 460

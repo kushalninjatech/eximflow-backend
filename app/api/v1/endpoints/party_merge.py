@@ -6,7 +6,7 @@ Owners and admins (`master:write` + `records:archived`), not limited to entities
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 
@@ -74,3 +74,7 @@ async def merge_party(
         call=lambda: service.merge(party_id, body),
         model=MergeResult,
     )
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 140

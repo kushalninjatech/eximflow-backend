@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query
 
@@ -42,3 +42,7 @@ async def list_compliance_calendar(
     kind: Annotated[list[ComplianceKind] | None, Query(description="Only these kinds")] = None,
 ) -> ComplianceCalendar:
     return await service.calendar(start=from_, end=to, kinds=kind)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1210

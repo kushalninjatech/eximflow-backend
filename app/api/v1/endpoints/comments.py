@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -88,3 +88,7 @@ async def list_comment_revisions(
     comment_id: uuid.UUID, service: Service
 ) -> list[CommentRevisionRead]:
     return await service.revisions(comment_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 690

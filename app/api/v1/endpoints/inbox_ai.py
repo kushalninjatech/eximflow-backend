@@ -13,6 +13,7 @@ Every POST here needs its AI feature (ADR 0080): 409 `ai_feature_disabled` while
 from __future__ import annotations
 
 import uuid
+from typing import Final
 
 from fastapi import APIRouter, Depends
 
@@ -114,3 +115,10 @@ async def requirement_analysis(
     service: RequirementAnalysisService = Depends(get_requirement_analysis_service),
 ) -> RequirementAnalysisRead:
     return await service.get(ctx, requirement_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (620, inbox_router),
+    (630, orders_router),
+)

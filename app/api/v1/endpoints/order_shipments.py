@@ -4,7 +4,7 @@ of a shipment from its documents, a correction request for a mismatch. Thin."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -84,3 +84,7 @@ async def request_correction(
 ) -> ProposalOutcome:
     """Draft a correction request for a mismatch; it waits in Approvals (never sent directly)."""
     return await service.propose_correction(discrepancy_id, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 380

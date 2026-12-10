@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, status
 
@@ -36,3 +36,7 @@ async def create_workspace(
     same workspace. Works with or without an active workspace in the session; API keys are
     refused."""
     return await service.create(user, body, idempotency_key)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1560

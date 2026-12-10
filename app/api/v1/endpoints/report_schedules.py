@@ -4,7 +4,7 @@ creator or a workspace admin (`settings:manage`)."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -186,3 +186,7 @@ async def restore_report_schedule(
     schedule = await service.restore(report_schedule_id, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(schedule.version)
     return schedule
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1720

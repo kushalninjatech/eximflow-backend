@@ -3,6 +3,8 @@ session, never on a member's `get_current_user`; later portal tickets append the
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends
 
 from app.api.deps import (
@@ -36,3 +38,7 @@ async def get_portal_me(
     storage: ObjectStorage = Depends(get_object_storage),
 ) -> PortalMeRead:
     return await service.me(portal, storage)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1730

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, status
 
@@ -86,3 +86,7 @@ async def rollback(
     skill_id: uuid.UUID, service: Service, actor: CurrentUser = Depends(MANAGE)
 ) -> SkillDetail:
     return await service.rollback(skill_id, actor)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 660
