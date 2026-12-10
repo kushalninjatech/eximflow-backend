@@ -183,8 +183,12 @@ async def test_decline_holds_schedules_deletion_and_emails(
     assert tenant.status == "active"
     # The decline email goes through the platform workspace's outbox, not the held one.
     assert await outbox(ws) == []
-    (mail,) = await outbox(platform(api_sessions), "operator.email")
-    assert mail.payload["to"] == signup.email
+    # The platform outbox is shared by every test: keep only this sign-up's mail.
+    (mail,) = [
+        m
+        for m in await outbox(platform(api_sessions), "operator.email")
+        if m.payload.get("to") == signup.email
+    ]
     assert mail.payload["subject"] == "About your EximFlow sign-up"
     assert SECRET in mail.payload["body_text"]
     assert get_settings().support_inbox_address in mail.payload["body_text"]
