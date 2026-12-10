@@ -75,6 +75,7 @@ Rules added by this plan:
 | `POST /interactions` · `GET /interactions?subject_type=&subject_id=&created_by=&kind=&from=&to=&contact_id=` · `GET/PATCH/DELETE /interactions/{id}` | Log a call, meeting or follow-up (optionally with a follow-up task); my calls across records; edit by the author within 7 days; archive | ENQ-05, INB-05 | C1 | main |
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
+| `GET/POST /calendar/holidays` · `DELETE /calendar/holidays/{id}` · `GET /calendar/business-days?country=&from=&days=` | Workspace holiday overrides (add a moon-sighted or local holiday, make a library holiday a working day) and N business days after a date | CAL-01, SET-01 | P1 | main |
 | `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
 
 ## 2. Access, workspace and settings (A, B, Q)
