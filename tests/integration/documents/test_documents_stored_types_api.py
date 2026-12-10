@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import unquote
+
 import httpx
 import pytest
 
@@ -69,6 +71,9 @@ async def test_stored_only_types_are_stored_without_rendering(
     dl = await client.get(f"{URL}/{body['id']}/download", headers=ws.headers())
     assert dl.status_code == 200, dl.text
     assert dl.json()["url"]
+    disposition = unquote(dl.json()["url"])
+    assert "attachment" in disposition
+    assert f'filename="{filename.rsplit(".", 1)[0]}.{filename.rsplit(".", 1)[1]}"' in disposition
 
     # A PDF in the same workspace still renders.
     p = await put(client, ws, pdf([["x"]]), "x.pdf")
@@ -135,3 +140,18 @@ async def test_other_workspace_and_role_without_write(
     viewer = await ws.add_member(Role.VIEWER)
     assert (await client.get(f"{URL}/{body['id']}", headers=viewer)).status_code == 200
     assert (await put(client, ws, s.XLSX, "x.xlsx", headers=viewer)).status_code == 403
+
+
+async def test_download_forces_the_detected_extension(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    body = (await put(client, ws, s.EML, "x.hta")).json()
+    assert body["original_filename"] == "x.hta"
+    dl = await client.get(f"{URL}/{body['id']}/download", headers=ws.headers())
+    disposition = unquote(dl.json()["url"])
+    assert "attachment" in disposition
+    assert 'filename="x.eml"' in disposition
+    assert "x.hta" not in disposition
+    msg = (await put(client, ws, s.MSG, "macro.xls")).json()
+    dl = await client.get(f"{URL}/{msg['id']}/download", headers=ws.headers())
+    assert 'filename="macro.msg"' in unquote(dl.json()["url"])

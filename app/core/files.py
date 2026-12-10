@@ -77,18 +77,37 @@ def _is_heic(data: bytes) -> bool:
     return any(data[i : i + 4] in _HEIC_BRANDS for i in range(16, end - 3, 4))
 
 
+_MAX_CONTENT_TYPES = 2**20
+_MACRO_CONTENT_MARKERS: Final = (b"macroenabled", b"vbaproject")
+
+
 def _ooxml_type(data: bytes) -> str | None:
+    """DOCX or XLSX without macros, else None. Part names are compared in lower case (Office
+    does); a macro part, an Excel 4.0 macro sheet or a content type that declares macros refuses."""
     if not data.startswith(_ZIP_MAGIC):
         return None
     try:
-        names = zipfile.ZipFile(io.BytesIO(data)).namelist()  # central directory only
-    except (zipfile.BadZipFile, ValueError, OSError):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = {i.filename.lower(): i for i in z.infolist()}
+            if "[content_types].xml" not in infos:
+                return None
+            for name in infos:
+                if "macrosheets/" in name or (name.endswith(".bin") and "vba" in name):
+                    return None
+            if infos["[content_types].xml"].file_size > _MAX_CONTENT_TYPES:
+                return None
+            with z.open(infos["[content_types].xml"]) as f:
+                declared = f.read(_MAX_CONTENT_TYPES + 1)
+    except (zipfile.BadZipFile, ValueError, OSError, RuntimeError, NotImplementedError):
         return None
-    if "[Content_Types].xml" not in names or any(n.endswith("vbaProject.bin") for n in names):
+    if len(declared) > _MAX_CONTENT_TYPES:
         return None
-    if "word/document.xml" in names:
+    lowered = declared.lower()
+    if any(m in lowered for m in _MACRO_CONTENT_MARKERS):
+        return None
+    if "word/document.xml" in infos:
         return DOCX
-    if "xl/workbook.xml" in names:
+    if "xl/workbook.xml" in infos:
         return XLSX
     return None
 

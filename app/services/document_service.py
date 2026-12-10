@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -168,7 +169,11 @@ class DocumentService:
             raise PayloadTooLargeError(
                 copy.DOCUMENTS["too_large"].format(limit_mb=self._settings.max_bytes // 2**20)
             )
-        mime = sniff_mime(data) if renderable_only else sniff_stored_mime(data)
+        mime = (
+            sniff_mime(data)
+            if renderable_only
+            else await asyncio.to_thread(sniff_stored_mime, data)
+        )
         if mime is None:
             key = "unsupported_type" if renderable_only else "unsupported_upload_type"
             raise UnsupportedMediaTypeError(
@@ -622,9 +627,15 @@ class DocumentService:
     async def download_url(self, document_id: uuid.UUID) -> SignedUrlRead:
         doc = await self._require(document_id)
         ttl = self._settings.signed_url_ttl
-        url = await self._storage.signed_url(
-            self._ctx, doc.storage_key, ttl, download_name=doc.original_filename
-        )
+        name = doc.original_filename
+        if doc.mime_type in STORED_ONLY_MIME_TYPES:
+            # The sniffing of these types is loose: the extension we serve is the one we detected.
+            name = (
+                name.rsplit(".", 1)[0] + _EXTENSIONS[doc.mime_type]
+                if "." in name
+                else (name + _EXTENSIONS[doc.mime_type])
+            )
+        url = await self._storage.signed_url(self._ctx, doc.storage_key, ttl, download_name=name)
         return SignedUrlRead(url=url, expires_at=clock.now() + ttl)
 
     async def page_image_url(self, document_id: uuid.UUID, page_number: int) -> SignedUrlRead:

@@ -48,6 +48,10 @@ def test_sniff_stored_mime(data: bytes, expected: str) -> None:
     [
         s.DOCM,
         s.XLSM,
+        s.DOCM_UPPER,
+        s.DOCM_RENAMED,
+        s.DOCM_MACRO_TYPE,
+        s.XLSX_MACROSHEET,
         s.PPTX,
         b"PK\x03\x04" + b"\x00" * 64,
         s.AVIF,

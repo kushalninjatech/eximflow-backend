@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from app.core import copy
@@ -33,3 +35,24 @@ async def test_a_type_nobody_takes_lists_the_accepted_ones(tenant_a: TenantConte
     with pytest.raises(UnsupportedMediaTypeError) as err:
         await svc.upload(DocumentUploadMeta(), UploadedFile("a.docm", None, s.DOCM))
     assert err.value.message == copy.DOCUMENTS["unsupported_upload_type"]
+
+
+async def test_a_stale_render_task_leaves_a_stored_only_document_alone() -> None:
+    from types import SimpleNamespace
+    from typing import Any
+
+    from app.clients.rendering.base import RenderLimits
+    from app.clients.rendering.fake import FakeRenderer
+    from app.clients.storage.fake import FakeStorage
+    from app.services.document_render_service import DocumentRenderService, RenderOutcome
+
+    svc = DocumentRenderService(
+        cast(Any, object()),
+        FakeStorage(),
+        FakeRenderer(),
+        RenderLimits(dpi=72, max_px=2000, max_pages=5),
+    )
+    doc = SimpleNamespace(render_status="failed", render_error="no preview", mime_type=s.DOCX_MIME)
+    out = await svc._claim_found(cast(Any, None), cast(Any, object()), cast(Any, doc))
+    assert out is RenderOutcome.SKIPPED
+    assert (doc.render_status, doc.render_error) == ("failed", "no preview")
