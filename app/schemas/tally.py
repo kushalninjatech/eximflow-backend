@@ -234,6 +234,7 @@ class JobResultRead(BaseModel):
     items: list[ItemStatus]
     # Items of the job the bridge did not report: they go back to the queue.
     released: list[uuid.UUID]
+    parked: bool = False
 
 
 # ================================================================ TLY-01: status

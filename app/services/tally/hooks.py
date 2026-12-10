@@ -9,17 +9,22 @@ business write; running a reconcile twice changes nothing.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Final
 
 from app.core import clock
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.logging import get_logger
 from app.core.tally_constants import TallyTimer
 from app.core.tenancy import TenantContext
 from app.models.audit import DomainEvent
 from app.repositories import event_hooks
+from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.event_hooks import HookScope
 from app.repositories.reliability import TimerRepository
 from app.repositories.tally import TallyRepositories, TallySettingsRepository
+from app.schemas.tally import JobResult
+from app.services.tally.bridge import BridgeIdentity, BridgeSettings, TallyBridgeService
 from app.services.tally.engine import PAYMENT_SUBJECT, TallySyncEngine
 
 if TYPE_CHECKING:
@@ -76,3 +81,39 @@ async def handle_reconcile(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -
 
 def register_tally_timers(registry: TimerHandlerRegistry) -> None:
     registry.register(TallyTimer.RECONCILE.value, handle_reconcile)
+    # --- #747 tally bridge holds
+    registry.register(TallyTimer.PARKED_RESULT.value, handle_parked_result)
+
+
+# --- #747 tally bridge holds
+async def handle_parked_result(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
+    """Timer handler: apply a job result the bridge posted while the workspace was held
+    (ADR 0761). Runs in the dispatcher's transaction, so it only touches the database."""
+    p = job.payload
+    identity = BridgeIdentity(
+        tenant_id=ctx.tenant_id,
+        key_row_id=uuid.UUID(p["key_row_id"]),
+        key_id=p["key_id"],
+        bridge_id=uuid.UUID(p["bridge_id"]),
+        hold=None,
+    )
+    db = uow.timers.db
+    service = TallyBridgeService(
+        ctx,
+        identity,
+        TallyRepositories.on(db),
+        AuditRepository(db),
+        EventRepository(db),
+        settings=BridgeSettings(),
+    )
+    try:
+        await service.report(job.subject_id, JobResult.model_validate(p["result"]))
+    except (NotFoundError, ConflictError, UnprocessableError) as exc:
+        log.warning(
+            "tally_parked_result_dropped",
+            job_id=str(job.subject_id),
+            code=(exc.details or {}).get("code"),
+        )
+
+
+# --- end #747

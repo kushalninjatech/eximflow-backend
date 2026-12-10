@@ -15,10 +15,15 @@ from typing import TYPE_CHECKING
 from app.clients.channels.base import INTEGRATION_DISCONNECT
 from app.clients.channels.base import MessagingSender as ChannelSender
 from app.clients.mailer.factory import build_mailer
-from app.clients.mailer.sender import NotificationEmailSender, SupportEmailSender
+from app.clients.mailer.sender import (
+    NotificationEmailSender,
+    OperatorEmailSender,
+    SupportEmailSender,
+)
 from app.clients.messaging.base import MessagingSender
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
+from app.core.platform_ops_constants import OPERATOR_EMAIL_KIND
 from app.core.record_constants import NOTIFICATION_EMAIL_KIND, SUPPORT_EMAIL_KIND
 
 if TYPE_CHECKING:
@@ -82,6 +87,9 @@ def build_action_senders(
         # --- #55 support requests: the support inbox only, never an address from a request.
         senders[SUPPORT_EMAIL_KIND] = SupportEmailSender(mailer, settings.support_inbox_address)
         # --- end #55
+        # --- #713 sign-up approval: the decline notice from the platform workspace's outbox.
+        senders[OPERATOR_EMAIL_KIND] = OperatorEmailSender(mailer)
+        # --- end #713
     if settings.messaging_provider == "composio":
         senders[INTEGRATION_DISCONNECT] = _channel_sender(_sessions(sessions))
     from app.clients.auth.factory import build_organization_directory

@@ -140,6 +140,45 @@ class WorkspaceHoldService:
         )
         return state
 
+    async def switch(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        expected: PlatformHold,
+        new: PlatformHold,
+        reason: str | None,
+        actor_label: str,
+    ) -> HoldState:
+        """Change the workspace's hold from `expected` to `new` in one step (a sign-up declined:
+        `pending_approval` to `declined`). 409 `workspace_not_held` unless its current hold is
+        `expected`. Audit and event as `hold` writes them (the reason stays on the tenant row)."""
+        ctx = _system(tenant_id)
+        async with tenant_session(ctx, self._sessions) as s:
+            tenant = await _holdable(TenantRepository(s), tenant_id)
+            existing = current_hold(tenant)
+            if existing is not expected:
+                raise ConflictError(
+                    copy.WORKSPACE_HOLD_ERRORS["not_held"],
+                    details={
+                        "code": WORKSPACE_NOT_HELD_CODE,
+                        "hold": existing.value if existing is not None else None,
+                    },
+                )
+            tenant.platform_hold = new.value
+            tenant.platform_hold_reason = reason[:HOLD_REASON_MAX] if reason else None
+            tenant.platform_hold_at = clock.now()
+            await s.flush()
+            await _record(s, ctx, tenant_id, HELD_EVENT, new, expected, new)
+            state = _state(tenant)
+        log.info(
+            "workspace_hold_switched",
+            tenant_id=str(tenant_id),
+            before=expected.value,
+            hold=new.value,
+            actor=actor_label,
+        )
+        return state
+
     async def access(self, tenant_id: uuid.UUID) -> WorkspaceAccessRead:
         """What a member sees (`GET /workspace/access`): the hold's copy, never its reason."""
         state = await self.state(tenant_id)

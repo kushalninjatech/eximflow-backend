@@ -40,6 +40,7 @@ from app.core.exceptions import (
     UpstreamUnavailableError,
 )
 from app.core.logging import get_logger
+from app.core.platform_ops_constants import SIGNUP_APPROVAL_REQUIRED, PlatformHold
 from app.core.setup_constants import ScreeningAction, ScreeningSource, ScreeningStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
@@ -51,6 +52,7 @@ from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import AuthIdentityRepository, TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.numbering import NumberingRepository
+from app.repositories.platform_settings import PlatformSettingsRepository
 from app.schemas.workspace_create import SignedInUser, WorkspaceCreate, WorkspaceCreated
 from app.services.clerk_sync_service import (
     TENANT_ID_META,
@@ -246,6 +248,11 @@ class WorkspaceCreationService:
                     if existing is not None:
                         return existing, False
                     await self._limit(tenants, user)
+                    # --- #713 sign-up approval: decided when the row is inserted, under this lock.
+                    pending = await PlatformSettingsRepository(s).get_bool(
+                        SIGNUP_APPROVAL_REQUIRED, False
+                    )
+                    # --- end #713
                     slug = slugify(body.name, "workspace")
                     if attempt > 0 or await tenants.get_by_slug(slug) is not None:
                         slug = f"{slug[:50]}-{uuid.uuid4().hex[:8]}"
@@ -265,6 +272,10 @@ class WorkspaceCreationService:
                             creation_key=key,
                             creation_request_hash=digest,
                             created_at=clock.now(),
+                            # --- #713: pending until an operator approves (ADR 0705)
+                            platform_hold=PlatformHold.PENDING_APPROVAL.value if pending else None,
+                            platform_hold_at=clock.now() if pending else None,
+                            # --- end #713
                         )
                     )
                     tenant_id = tenant.id

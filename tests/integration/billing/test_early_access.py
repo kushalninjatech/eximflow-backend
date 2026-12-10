@@ -19,7 +19,6 @@ from app.clients.queue.fake import FakeTaskQueue
 from app.core import clock
 from app.core.ai_credits import ZERO, CreditEntryKind
 from app.core.ai_usage import Meter, format_period, period_of
-from app.core.config import get_settings
 from app.core.constants import ActorType, Role
 from app.core.platform_ops_constants import PLATFORM_TENANT_ID
 from app.core.tenancy import TenantContext
@@ -225,7 +224,12 @@ async def test_runs_twice_grants_once(ws: Workspace) -> None:
 
 async def test_rollover_keeps_balance(ws: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
     await _january_then_used(ws)
-    monkeypatch.setattr(get_settings(), "ai_credits_rollover", True)
+
+    async def rollover(self: EarlyAccessService) -> tuple[Decimal, bool]:
+        return D("1500"), True
+
+    # #741: roll-over comes from the credit policy, no longer from `Settings.ai_credits_rollover`.
+    monkeypatch.setattr(EarlyAccessService, "_policy", rollover)
     result = await cycle(ws, datetime(2027, 2, 1, 0, 7, tzinfo=IST))
     assert (result.granted, result.expired) == (D("1500"), ZERO)
     assert await entries(ws, CreditEntryKind.EXPIRY) == []
