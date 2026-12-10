@@ -326,7 +326,8 @@ class OriginWorksheetService:
             if country is not None and country not in parties:
                 raise _unprocessable(
                     "origin_country_not_party",
-                    country=country,
+                    # Not `country`: details name the field only (`country` is for not-in-force).
+                    given=country,
                     agreement=agreement.name,
                     field=name,
                     agreement_code=agreement.code,

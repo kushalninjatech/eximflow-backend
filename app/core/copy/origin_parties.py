@@ -9,7 +9,7 @@ ORIGIN.update(
         "origin_price_basis_not_accepted": (
             "{agreement} measures value on the {accepted} price. Enter the price on that basis."
         ),
-        "origin_country_not_party": "{country} isn't a party to {agreement}.",
+        "origin_country_not_party": "{given} isn't a party to {agreement}.",
         "origin_trading_parties_required": (
             "{agreement} entered into force on different dates for different countries. Choose"
             " the exporting and importing countries."
