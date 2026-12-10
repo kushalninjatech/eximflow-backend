@@ -210,3 +210,40 @@ REQUEST_RULES = (
 
 REALISATION = _dataclasses.replace(REALISATION, requests=REQUEST_RULES)
 # --- end #283
+
+
+# --- #865 export proceeds countdown
+# The RBI caution list, read on rbi.org.in on 2026-12-11:
+# - FEMA 23(R)/2026-RB Reg 13 ("Unrealised exports"): proceeds unrealised for more than one
+#   year from the due date of realisation (or the AD bank's extended period) restrict further
+#   exports to full advance or an irrevocable LC. Its proviso keeps exporters already on the
+#   Caution List on 30-09-2026 under the orders of Reg 16 of the 2015 Regulations; it states no
+#   number of days after which an exporter is caution-listed.
+# - A.P. (DIR Series) Circular No. 03 (RBI/2020-21/50) of 09-10-2020: the Reserve Bank
+#   caution-lists an exporter on the AD bank's recommendation (adverse notice of an agency,
+#   exporter not traceable, no genuine efforts to realise); no period is stated.
+# So no threshold is carried: the countdown shows `overdue`, never `caution`, for India.
+from app.packs.base import CautionRule  # noqa: E402
+
+RBI_CAUTION_LISTING_2020 = "https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978"
+CAUTION_ACCESSED = _date(2026, 12, 11)
+
+# TODO(verify): RBI caution-list threshold for unrealised export proceeds; no official source
+# states a number of days (FEMA 23(R)/2026-RB Reg 13, RBI circular of 09-10-2020).
+CAUTION = CautionRule(
+    label="RBI caution list",
+    after_days_overdue=None,
+    sources=(FEMA_2026, RBI_CAUTION_LISTING_2020),
+    accessed_on=CAUTION_ACCESSED,
+    verify="RBI caution-list threshold for unrealised export proceeds: no official number of "
+    "days found; the AD bank recommends caution-listing case by case",
+    notes=(
+        "FEMA 23(R)/2026-RB Reg 13: proceeds unrealised more than one year past the due date "
+        "restrict further exports to full advance or an irrevocable letter of credit.",
+        "The Reserve Bank caution-lists an exporter on the AD bank's recommendation; no number "
+        "of days is published.",
+    ),
+)
+
+REALISATION = _dataclasses.replace(REALISATION, caution=CAUTION, declaration_bank_field="ad_code")
+# --- end #865

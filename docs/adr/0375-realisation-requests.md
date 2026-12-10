@@ -154,3 +154,32 @@ target invoices; realisation records are optional references.
   request becomes `sent`, with an audit row and the event `realisation_request.sent`. It is
   idempotent and ignores an approval that is not the request's current one. A hand-made `PATCH
   status=sent` (record only) is kept.
+
+## Proceeds countdown per shipping bill (#865)
+
+- **Read model, no writes.** `GET /export-proceeds` (`finance:read`, RLS-01) lists every open
+  live export shipping bill of the workspace's country (`customs_declarations` export, filed /
+  cleared / completed, numbered); `GET /export-proceeds/{declaration_id}` returns one, open or
+  closed (404 `shipping_bill_not_found` otherwise). Its invoices are the live export commercial
+  invoices of the bill's shipment; with more than one live bill on a shipment each row shows them
+  (`shared_shipment`) and only the earliest bill counts them in `totals`. A bill is closed when it
+  has an invoice, nothing is outstanding and every non-cancelled realisation record is complete.
+- **Chain from the pack.** Steps are `shipping_bill`, `invoice`, then the scheme's stage codes and
+  labels (`done | partial | missing | not_yet`). A live IRM allocation to the invoice or the bill
+  counts as stage index 1 when the pack has a remittance scheme and at least two stages: mapping an
+  IRM doesn't move the record's stage, and the countdown must not call mapped money unproved.
+- **Due date.** Per invoice: the latest approved extension, else the earliest open record
+  deadline, else issue date + the pack's period (`fallback_due_date` in
+  `app/services/export_proceeds_rules.py`, the one place #823 changes). The row takes the
+  earliest; `due_date_basis` says where it came from.
+- **Bands.** `band_for` uses the alerts window (`PROCEEDS_NEAR_DAYS`): `ok` (> 30 days),
+  `due_soon` (0-30), `overdue` (< 0), `caution` (overdue by more than the pack's
+  `CautionRule.after_days_overdue`), `no_due_date`. India carries no number (no official source
+  states one; register `IN-CAUTION-LIST`), so it never shows `caution`.
+- **Drafts, not requests.** For an open row due soon or overdue with money outstanding, the row
+  carries `request_drafts`: per currency (and legal entity), one extension and one write-off body
+  that `POST /realisation-requests` accepts unchanged, unless a live request of that kind already
+  covers one of the invoices. The extension asks for 90 days after the latest current deadline
+  (a starting value the person edits). Nothing is created until a person posts it.
+- **Bank.** `RealisationScheme.declaration_bank_field` names the declaration field that identifies
+  the bank (IN: `ad_code`); the core never reads it by name.

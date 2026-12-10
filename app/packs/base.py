@@ -547,6 +547,31 @@ class CertificateFormat:
     notes: tuple[str, ...] = ()
 
 
+# --- #865 export proceeds countdown
+@dataclass(frozen=True, slots=True)
+class CautionRule:
+    """When unrealised proceeds put an exporter at risk of the regulator's caution list. A
+    `None` threshold means no official source states a number of days: the countdown then shows
+    `overdue`, never `caution`."""
+
+    label: str
+    after_days_overdue: int | None
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    verified: bool = False
+    verify: str | None = None
+    notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.after_days_overdue is not None and not 1 <= self.after_days_overdue <= 3650:
+            raise ValueError("a caution threshold is 1-3650 days overdue")
+        if not self.sources:
+            raise ValueError("a caution rule cites its sources")
+
+
+# --- end #865
+
+
 @dataclass(frozen=True, slots=True)
 class RealisationScheme:
     name: str
@@ -564,6 +589,11 @@ class RealisationScheme:
     # --- #283 realisation requests: what the pack allows (ADR 0375); none -> request_not_in_pack.
     requests: tuple[RealisationRequestRule, ...] = ()
     # --- end #283
+    # --- #865 export proceeds countdown: the regulator's caution list, and which declaration
+    # field names the bank that tracks the shipping bill (IN: "ad_code"); the core reads both.
+    caution: CautionRule | None = None
+    declaration_bank_field: str | None = None
+    # --- end #865
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
