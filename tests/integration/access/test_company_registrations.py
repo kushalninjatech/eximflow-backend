@@ -340,3 +340,21 @@ async def test_already_expired_registration_reminds_now(
         ).scalar_one()
     assert "expired on 01 Nov 2026" in task.title
     assert date(2026, 11, 1) < NOW.date() + timedelta(days=1)
+
+
+async def test_one_primary_gstin_per_entity(client: httpx.AsyncClient, ws: Workspace) -> None:
+    first = await post(client, ws, {"type_code": "GSTIN", "number": GSTIN, "is_primary": True})
+    assert first.status_code == 201, first.text
+    assert first.json()["is_primary"] is True
+    second = await post(client, ws, {"type_code": "GSTIN", "number": "24KCNJD4522E4Z1"})
+    assert second.status_code == 201, second.text
+    assert second.json()["is_primary"] is False
+    r = await client.patch(
+        f"{REG}/{second.json()['id']}",
+        json={"is_primary": True},
+        headers=if_match(ws.headers(), 1),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["is_primary"] is True
+    again = await client.get(f"{REG}/{first.json()['id']}", headers=ws.headers())
+    assert again.json()["is_primary"] is False

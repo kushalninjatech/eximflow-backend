@@ -95,6 +95,14 @@ class CompanyRegistration(
             postgresql_where=text("archived_at IS NULL"),
         ),
         Index("ix_company_registrations_valid_to", "tenant_id", "valid_to"),
+        Index(
+            "uq_company_registrations_primary",
+            "entity_id",
+            "country",
+            "type_code",
+            unique=True,
+            postgresql_where=text("is_primary AND archived_at IS NULL"),
+        ),
     )
 
     country: Mapped[str] = mapped_column(String(2))
@@ -111,6 +119,9 @@ class CompanyRegistration(
         ForeignKey("documents.id", ondelete="SET NULL"), default=None
     )
     print_on_documents: Mapped[bool] = mapped_column(default=False)
+    # The entity's primary registration of its type (one per entity, country and type): the GSTIN
+    # a service bill without a purchase order belongs to (#921).
+    is_primary: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     # The branch, plant or warehouse it belongs to (a GSTIN per state), else the whole entity
     # (ADR 0130 §6).
