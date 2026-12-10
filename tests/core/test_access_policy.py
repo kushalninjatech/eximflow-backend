@@ -384,11 +384,12 @@ def test_every_visibility_flag_a_service_gets_comes_from_the_policy() -> None:
     `reveal_sensitive=` handed to a service is a policy call (or a fixed boolean for internal,
     caller-less work), so the paths other modules add (supplier bills, stock and receipts,
     payments out, samples, the consistency view, import of open orders) can't skip it."""
-    # app/api/deps is a package since #799: every module of it, as one tree.
-    tree = ast.Module(
-        body=[n for f in sorted(DEPS.glob("*.py")) for n in ast.parse(f.read_text()).body],
-        type_ignores=[],
-    )
+    # app/api/deps is a package since #799: every module of it, as one tree (nodes know their file).
+    trees = {f: ast.parse(f.read_text()) for f in sorted(DEPS.glob("*.py"))}
+    for f, module in trees.items():
+        for sub in ast.walk(module):
+            sub.source_file = f.relative_to(ROOT).as_posix()  # type: ignore[attr-defined]
+    tree = ast.Module(body=[n for m in trees.values() for n in m.body], type_ignores=[])
     flags = {"costs_visible", "suppliers_visible", "reveal", "reveal_sensitive"}
     offenders: list[str] = []
     for node in ast.walk(tree):
@@ -405,7 +406,7 @@ def test_every_visibility_flag_a_service_gets_comes_from_the_policy() -> None:
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
             if name in POLICY_CALLS:
                 continue
-        offenders.append(f"app/api/deps:{node.lineno} {node.arg}")
+        offenders.append(f"{getattr(node, 'source_file', 'app/api/deps')}:{node.lineno} {node.arg}")
     assert offenders == []
 
 

@@ -61,6 +61,10 @@ FULL_FILES = frozenset(
         "app/core/tracing.py",
         "app/core/clock.py",
         "app/core/ids.py",
+        # The top sections of the split registries (#799): nearly every provider and every copy group
+        # of the existing code lives there; feature modules next to them follow the import graph.
+        "app/api/deps/base.py",
+        "app/core/copy/base.py",
         "pyproject.toml",
         "uv.lock",
         "alembic.ini",

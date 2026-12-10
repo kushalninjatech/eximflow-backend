@@ -423,7 +423,17 @@ def init_text(p: Plan, doc: str) -> str:
         lines.append(f"from {module} import (")
         lines += [f"    {n} as {n}," for n in names]
         lines.append(")")
+    if p.package == "app.core.copy":
+        lines += ["", *COPY_DISCOVERY_TAIL.split("\n")]
     return "\n".join(lines) + "\n"
+
+
+# Feature modules added after the split (strings, or `.update` of an existing group) are loaded by
+# discovery, so every process that imports the package runs them (review s16).
+COPY_DISCOVERY_TAIL = """# Discovery: every other module of the package runs too, in name order (new feature modules).
+from app.core.discovery import import_submodules as _import_submodules  # noqa: E402
+
+_import_submodules(__name__, __path__)"""
 
 
 def as_reexport(src: str, name: str) -> str:

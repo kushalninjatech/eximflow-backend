@@ -23,8 +23,6 @@ Outside all of these the language is English, so workers and tests behave exactl
 
 from __future__ import annotations
 
-import importlib
-import pkgutil
 import re
 import string
 from collections.abc import ItemsView, Iterable, Iterator, Mapping, ValuesView
@@ -359,10 +357,9 @@ def localize_groups(namespace: dict[str, Any]) -> list[str]:
 
 def _package_modules(package: ModuleType) -> list[ModuleType]:
     """Every module of a package (#799: `app.core.copy.<feature>` modules hold their own groups)."""
-    return [
-        importlib.import_module(info.name)
-        for info in pkgutil.walk_packages(getattr(package, "__path__", []), f"{package.__name__}.")
-    ]
+    from app.core.discovery import import_submodules
+
+    return import_submodules(package.__name__, getattr(package, "__path__", []))
 
 
 def localize_modules(modules: Iterable[ModuleType]) -> list[str]:

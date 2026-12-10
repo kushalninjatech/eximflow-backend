@@ -159,6 +159,8 @@ def test_a_pack_change_runs_that_packs_tests_only(index: sel.RepoIndex) -> None:
         "alembic/env.py",
         "tests/sharding.py",
         ".github/workflows/ci.yml",
+        "app/api/deps/base.py",
+        "app/core/copy/base.py",
     ],
 )
 def test_shared_foundations_run_the_full_suite(index: sel.RepoIndex, path: str) -> None:
@@ -532,6 +534,14 @@ def test_a_registry_change_selects_the_tests_that_import_the_registry(
     )
     assert plan.mode == "selective"
     assert set(plan.paths) == {"tests/core/test_permission_labels.py", *ALWAYS}
+
+
+def test_a_feature_module_of_a_split_registry_follows_the_import_graph(
+    index: sel.RepoIndex,
+) -> None:
+    plan = sel.plan(["app/api/deps/vessels.py"], index)
+    assert plan.mode == "selective"
+    assert "app/api/deps/vessels.py" not in sel.FULL_FILES
 
 
 def test_data_under_core_runs_the_full_suite(index: sel.RepoIndex) -> None:

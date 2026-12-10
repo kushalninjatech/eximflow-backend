@@ -57,10 +57,26 @@ def test_route_order_matches_the_snapshot() -> None:
     from app.main import create_app
 
     app = create_app()
+    # Path and methods in matching order, plus tags and every dependency (by name), so an include
+    # that lost its arguments (`webhook_limit`) shows too.
     routes = [
-        [c.path, sorted(getattr(c, "methods", None) or [])] for c in iter_route_contexts(app.routes)
+        [
+            c.path,
+            sorted(getattr(c, "methods", None) or []),
+            list(getattr(c, "tags", None) or []),
+            _dependency_names(c.dependant) if getattr(c, "dependant", None) else [],
+        ]
+        for c in iter_route_contexts(app.routes)
     ]
     assert routes == json.loads((HERE / "route_order.json").read_text())
+
+
+def _dependency_names(dependant: Any) -> list[str]:
+    names: list[str] = []
+    for sub in dependant.dependencies:
+        names.append(getattr(sub.call, "__qualname__", None) or type(sub.call).__qualname__)
+        names += _dependency_names(sub)
+    return names
 
 
 def test_metadata_tables_match_the_snapshot() -> None:
@@ -100,27 +116,44 @@ def test_frozen_reexports_cover_every_old_name(package: str) -> None:
 # ---------------------------------------------------------------- AC5: frozen, and no feature names
 
 
+DISCOVERY_TAIL = {
+    "from app.core.discovery import import_submodules as _import_submodules",
+    "_import_submodules(__name__, __path__)",
+}
+
+
 def reexport_problems(package: str, source: str) -> list[str]:
-    """Names an `__init__.py` binds beyond the frozen list, and any statement that isn't an import
-    (new code belongs in a module of its own)."""
+    """Names an `__init__.py` binds beyond the frozen list, modules it names beyond the modules that
+    existed at the split, and any other statement (new code belongs in a module of its own; the
+    package's discovery tail loads it)."""
     frozen = set(FROZEN[package]) | {"annotations"}
-    submodules = {p.stem for p in PACKAGES[package].glob("*.py")}
+    modules = set(FROZEN[f"{package} modules"])
     problems: list[str] = []
     for node in ast.parse(source).body:
+        where = f"(line {node.lineno})"
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue  # the docstring
+        if package == "app.core.copy" and ast.unparse(node) in DISCOVERY_TAIL:
+            continue
         if isinstance(node, ast.ImportFrom):
+            if node.module == package:  # `from app.core.copy import <block>`: runs that module
+                problems += [
+                    f"module {a.name} {where}" for a in node.names if a.name not in modules
+                ]
+                continue
+            if (node.module or "").startswith(f"{package}."):
+                module = (node.module or "").removeprefix(f"{package}.")
+                if module not in modules:
+                    problems.append(f"module {module} {where}")
             for alias in node.names:
                 name = alias.asname or alias.name
-                if node.module == package and alias.name in submodules and alias.asname is None:
-                    continue  # `from app.core.copy import <block>`: runs that module
                 if name not in frozen:
-                    problems.append(f"{name} (line {node.lineno})")
+                    problems.append(f"{name} {where}")
         elif isinstance(node, ast.Import):
             names = [a.asname or a.name for a in node.names]
-            problems += [f"{n} (line {node.lineno})" for n in names if n not in frozen]
+            problems += [f"{n} {where}" for n in names if n not in frozen]
         else:
-            problems.append(f"{type(node).__name__} statement (line {node.lineno})")
+            problems.append(f"{type(node).__name__} statement {where}")
     return problems
 
 
@@ -128,10 +161,49 @@ def reexport_problems(package: str, source: str) -> list[str]:
 def test_registry_reexports_are_frozen(package: str) -> None:
     source = (PACKAGES[package] / "__init__.py").read_text()
     assert reexport_problems(package, source) == []
-    # A ticket adding its name here instead of importing it from its own module is caught.
+    # A ticket adding its name here instead of importing it from its own module is caught,
+    line = source.count("\n") + 1
     added = source + f"from {package}.courier import COURIER_TITLE as COURIER_TITLE\n"
-    assert reexport_problems(package, added) == [f"COURIER_TITLE (line {added.count(chr(10))})"]
+    assert reexport_problems(package, added) == [
+        f"module courier (line {line})",
+        f"COURIER_TITLE (line {line})",
+    ]
+    # and so is naming its module here (discovery loads it), or any other statement.
+    named = source + f"from {package} import courier\n"
+    assert reexport_problems(package, named) == [f"module courier (line {line})"]
     assert reexport_problems(package, source + "X = 1\n")
+
+
+def test_the_copy_package_loads_modules_it_does_not_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A feature module that only extends an existing group runs whenever the package does."""
+    (tmp_path / "zz_extend_799.py").write_text(
+        "from app.core.copy.base import DOCUMENT_TYPES\n\n"
+        'DOCUMENT_TYPES.update({"ZZ_799": "Test document"})\n'
+    )
+    script = f"""
+import importlib.machinery, sys
+import app.core
+# The temporary module is found on the package's path before the package runs.
+spec = importlib.machinery.PathFinder.find_spec("app.core.copy", app.core.__path__)
+spec.submodule_search_locations.append({str(tmp_path)!r})
+module = importlib.util.module_from_spec(spec)
+sys.modules["app.core.copy"] = module
+spec.loader.exec_module(module)
+from app.core import copy
+assert copy.DOCUMENT_TYPES["ZZ_799"] == "Test document"
+print("loaded")
+"""
+    done = subprocess.run(  # noqa: S603 - our own interpreter and code
+        [sys.executable, "-c", "import importlib.util\n" + script],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "loaded"
 
 
 def feature_imports(source: str) -> list[str]:
