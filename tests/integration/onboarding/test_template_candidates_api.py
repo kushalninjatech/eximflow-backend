@@ -29,6 +29,7 @@ async def add_file(
     status: str = "read",
     source_kind: str = "pdf",
     pages: int | None = 1,
+    read_at: datetime = datetime(2026, 1, 1, tzinfo=UTC),
 ) -> uuid.UUID:
     row = OnboardingImportFile(
         tenant_id=ws.tenant_id,
@@ -43,7 +44,7 @@ async def add_file(
         doc_type=doc_type,
         page_count=pages,
         proposals_count=proposals,
-        read_at=datetime(2026, 1, 1, tzinfo=UTC),
+        read_at=read_at,
     )
     async with tenant_session(system_ctx(ws), ws.sessions) as s:
         s.add(row)
@@ -113,3 +114,23 @@ async def test_without_master_write_is_403(
     h = await ws.add_member(role)
     r = await client.get(f"{API}/{batch['id']}/template-candidates", headers=h)
     assert r.status_code == 403, r.text
+
+
+async def test_equal_proposals_latest_read_wins(client: httpx.AsyncClient, ws: Workspace) -> None:
+    batch = await new_batch(client, ws)
+    bid = batch["id"]
+    await add_file(
+        ws, bid, "old.pdf", "Quotation", proposals=12, read_at=datetime(2025, 12, 1, tzinfo=UTC)
+    )
+    newer = await add_file(
+        ws, bid, "new.pdf", "COO_PREF", proposals=12, read_at=datetime(2026, 2, 1, tzinfo=UTC)
+    )
+    await add_file(ws, bid, "coo.pdf", "COO", proposals=1)
+    await add_file(
+        ws, bid, "q.pdf", "Quote", proposals=12, read_at=datetime(2026, 2, 1, tzinfo=UTC)
+    )
+    body = ok(await client.get(f"{API}/{bid}/template-candidates", headers=ws.headers()))
+    by_type = {i["doc_type"]: i for i in body["items"]}
+    assert by_type["quotation"]["filename"] == "q.pdf"  # later read_at than old.pdf
+    assert by_type["certificate_of_origin"]["sample_file_id"] == str(newer)
+    assert [i["doc_type"] for i in body["items"]] == ["quotation", "certificate_of_origin"]

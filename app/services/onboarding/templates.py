@@ -13,12 +13,13 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final
+from typing import Final
 
 from app.core import copy
 from app.core.exceptions import NotFoundError
 from app.core.onboarding_constants import FileStatus, SourceKind
 from app.repositories.onboarding_import import OnboardingRepositories
+from app.schemas.onboarding_templates import TemplateCandidateRead
 
 CANDIDATE_TYPES: Final = (
     "commercial_invoice",
@@ -75,7 +76,7 @@ def canonical_doc_type(raw: str | None) -> str | None:
         return "packing_list"
     if "quotation" in text or "quote" in text or "offer" in text:
         return "quotation"
-    if "certificate of origin" in text or text in {"coo", "co"}:
+    if "certificate of origin" in text or "eur.1" in text or text in {"coo", "coo pref", "co"}:
         return "certificate_of_origin"
     return None
 
@@ -118,11 +119,7 @@ class TemplateCandidateService:
     def __init__(self, repos: OnboardingRepositories) -> None:
         self._r = repos
 
-    @classmethod
-    def on(cls, session: Any) -> TemplateCandidateService:
-        return cls(OnboardingRepositories.on(session))
-
-    async def candidates(self, onboarding_import_id: uuid.UUID) -> list[TemplateCandidate]:
+    async def candidates(self, onboarding_import_id: uuid.UUID) -> list[TemplateCandidateRead]:
         if await self._r.imports.get(onboarding_import_id) is None:
             raise NotFoundError(
                 copy.ONBOARDING_IMPORT["not_found"],
@@ -148,4 +145,13 @@ class TemplateCandidateService:
                 for r in rows
             )
             if cursor is None:
-                return pick_candidates(files)
+                return [
+                    TemplateCandidateRead(
+                        doc_type=c.doc_type,
+                        files=c.files,
+                        sample_file_id=c.sample.id,
+                        filename=c.sample.filename,
+                        page_count=c.sample.page_count or 0,
+                    )
+                    for c in pick_candidates(files)
+                ]

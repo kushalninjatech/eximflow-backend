@@ -35,6 +35,8 @@ from app.services.onboarding.templates import (
         ("Offer", "quotation"),
         ("Certificate of Origin", "certificate_of_origin"),
         ("COO", "certificate_of_origin"),
+        ("COO_PREF", "certificate_of_origin"),
+        ("EUR.1", "certificate_of_origin"),
         ("CO", "certificate_of_origin"),
         ("Shipping Bill", None),
         ("BL", None),

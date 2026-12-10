@@ -5,21 +5,16 @@ it to template from a sample."""
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import DB, require
+from app.api.deps import get_template_candidate_service, require
 from app.api.screens import screens
 from app.core.permissions import Permission
-from app.schemas.onboarding_templates import TemplateCandidateRead, TemplateCandidates
+from app.schemas.onboarding_templates import TemplateCandidates
 from app.services.onboarding.templates import TemplateCandidateService
 
 router = APIRouter(prefix="/onboarding-imports", tags=["onboarding import"])
-
-
-def get_template_candidate_service(db: Any = DB) -> TemplateCandidateService:
-    return TemplateCandidateService.on(db)
 
 
 @router.get(
@@ -36,16 +31,4 @@ async def list_template_candidates(
     """For each kind of document the customer issues (invoice, proforma, packing list, quotation,
     certificate of origin) found at least twice among the read PDFs, the file to hand to
     template from a sample. Empty while nothing qualifies (or AI reading was off)."""
-    found = await service.candidates(onboarding_import_id)
-    return TemplateCandidates(
-        items=[
-            TemplateCandidateRead(
-                doc_type=c.doc_type,
-                files=c.files,
-                sample_file_id=c.sample.id,
-                filename=c.sample.filename,
-                page_count=c.sample.page_count or 0,
-            )
-            for c in found
-        ]
-    )
+    return TemplateCandidates(items=await service.candidates(onboarding_import_id))
