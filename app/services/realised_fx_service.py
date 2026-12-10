@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.core import copy
 from app.core.exceptions import UnprocessableError
@@ -20,6 +21,7 @@ from app.core.money_constants import RealisedFxGroupBy, RealisedFxKind, Realised
 from app.core.payment_constants import FxRateSource
 from app.core.tenancy import TenantContext
 from app.models.payments import Invoice
+from app.repositories.fx_contract import FxContractRepository
 from app.repositories.money import FxFilters, FxRow, RealisedFxRepository
 from app.repositories.payments import FxRateRepository, PaymentLookups, PaymentRepositories
 from app.schemas.money import (
@@ -44,6 +46,8 @@ from app.services.payments.realised_fx import (
     totals,
 )
 from app.services.payments_support import tenant_today
+
+_CENT4 = Decimal("0.0001")
 
 # One call computes at most this many allocations; a longer period is refused (422).
 MAX_LINES = 5000
@@ -261,7 +265,11 @@ class RealisedFxService:
                 copy.MONEY["range_too_large"], details={"code": "range_too_large"}
             )
         computed = await self._calc.compute(rows, base)
-        groups = await self._groups(computed, group_by) if group_by is not None else []
+        forward = await self._forward_by_line(computed)
+        forward_total = await FxContractRepository(self._fx.db).forward_gain_in_window(
+            start, end, base
+        )
+        groups = await self._groups(computed, group_by, forward) if group_by is not None else []
         return RealisedFxReport(
             base_currency=base,
             time_zone=zone,
@@ -273,16 +281,22 @@ class RealisedFxService:
             rates=sorted(computed.rates.values(), key=lambda r: (r.currency, r.rate_date)),
             missing_rates=sorted(computed.missing.values(), key=lambda m: (m.currency, m.on)),
             lines=computed.lines if lines else [],
+            forward_gain_loss=forward_total,
         )
 
     async def _groups(
-        self, computed: Computed, group_by: RealisedFxGroupBy
+        self,
+        computed: Computed,
+        group_by: RealisedFxGroupBy,
+        forward: Sequence[Decimal],
     ) -> builtins.list[RealisedFxGroup]:
         buckets: dict[str, list[FxResult]] = defaultdict(list)
+        forward_sums: dict[str, Decimal] = defaultdict(Decimal)
         labels: dict[str, str] = {}
-        for line, result in zip(computed.lines, computed.results, strict=True):
+        for line, result, fwd in zip(computed.lines, computed.results, forward, strict=True):
             key, label = _group_key(line, group_by)
             buckets[key].append(result)
+            forward_sums[key] += fwd
             labels.setdefault(key, label)
         if group_by is RealisedFxGroupBy.CUSTOMER:
             names = await self._r.invoices.party_names([uuid.UUID(k) for k in buckets])
@@ -297,9 +311,58 @@ class RealisedFxService:
         if group_by is RealisedFxGroupBy.MONTH:
             ordered = sorted(buckets)
         return [
-            RealisedFxGroup(key=k, label=labels[k], totals=totals_read(buckets[k], computed.base))
+            RealisedFxGroup(
+                key=k,
+                label=labels[k],
+                totals=totals_read(buckets[k], computed.base),
+                forward_gain_loss=forward_sums[k],
+            )
             for k in ordered
         ]
+
+    # --- #240 forward utilisation
+    async def _forward_by_line(self, computed: Computed) -> builtins.list[Decimal]:
+        """Each line's share of its receipt's forward gain or loss (ADR 0373), aligned with
+        `computed.lines`. Separate from the realised figures, so nothing is counted twice. A
+        receipt's gain is spread over ALL its live allocations, so a report filtered to one
+        customer shows only that customer's share."""
+        repo = FxContractRepository(self._fx.db)
+        ids = sorted({line.payment_id for line in computed.lines}, key=str)
+        gains = await repo.forward_gain_by_payment(ids, computed.base)
+        totals = await repo.live_allocated_by_payment([i for i in ids if gains.get(i)])
+        return split_forward_gain(
+            [(ln.payment_id, ln.amount) for ln in computed.lines], gains, totals
+        )
+
+
+def split_forward_gain(
+    lines: Sequence[tuple[uuid.UUID, Decimal]],
+    gains: dict[uuid.UUID, Decimal],
+    totals: dict[uuid.UUID, Decimal],
+) -> builtins.list[Decimal]:
+    """Spread each receipt's forward gain over its live allocations pro rata to the amounts they
+    cover (`totals`: all of them, not only the lines shown), rounded to 4 places. When the lines
+    shown are all of the receipt's allocations, the last takes the remainder so the shares add up
+    exactly."""
+    out = [Decimal(0)] * len(lines)
+    by_payment: dict[uuid.UUID, builtins.list[int]] = defaultdict(list)
+    for i, (payment_id, _) in enumerate(lines):
+        by_payment[payment_id].append(i)
+    for payment_id, idx in by_payment.items():
+        gain = gains.get(payment_id)
+        shown = sum((lines[i][1] for i in idx), Decimal(0))
+        total = totals.get(payment_id, shown)
+        if not gain or total <= 0:
+            continue
+        complete = shown == total
+        left = gain
+        for i in idx[:-1] if complete else idx:
+            share = (gain * lines[i][1] / total).quantize(_CENT4, rounding=ROUND_HALF_UP)
+            out[i] = share
+            left -= share
+        if complete:
+            out[idx[-1]] = left
+    return out
 
 
 def _group_key(line: RealisedFxLine, group_by: RealisedFxGroupBy) -> tuple[str, str]:
