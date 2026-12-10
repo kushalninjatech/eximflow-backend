@@ -105,6 +105,15 @@ class NotificationEmailSender:
         ):
             raise SendError(_MALFORMED, retryable=False)
         storage = self._storage()
+        # Sizes first: nothing is downloaded when the files are missing or too large together.
+        total = 0
+        for ref in refs:
+            size = await storage.size(ctx, ref.storage_key)
+            if size is None:
+                raise SendError("attachment_missing", retryable=False)
+            total += size
+            if total > MAX_ATTACHMENT_BYTES:
+                raise SendError("attachments_too_large", retryable=False)
         loaded: list[tuple[_AttachmentRef, bytes]] = []
         total = 0
         for ref in refs:
@@ -113,7 +122,7 @@ class NotificationEmailSender:
             except NotFoundError as exc:
                 raise SendError("attachment_missing", retryable=False) from exc
             total += len(data)
-            if total > MAX_ATTACHMENT_BYTES:
+            if total > MAX_ATTACHMENT_BYTES:  # replaced by a larger file since its size was read
                 raise SendError("attachments_too_large", retryable=False)
             loaded.append((ref, data))
         try:

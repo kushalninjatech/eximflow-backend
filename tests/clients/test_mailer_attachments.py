@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
 from app.clients.channels.base import SendError
@@ -50,6 +51,7 @@ class CountingStorage(FakeStorage):
         super().__init__()
         self.provided = 0
         self.reads: list[str] = []
+        self.sized: list[str] = []
 
     def provider(self) -> ObjectStorage:
         self.provided += 1
@@ -58,6 +60,10 @@ class CountingStorage(FakeStorage):
     async def get(self, ctx: TenantContext, key: str) -> bytes:
         self.reads.append(key)
         return await super().get(ctx, key)
+
+    async def size(self, ctx: TenantContext, key: str) -> int | None:
+        self.sized.append(key)
+        return await super().size(ctx, key)
 
 
 def test_system_email_attachment_rules() -> None:
@@ -190,7 +196,7 @@ async def test_sender_attachment_failures(attachments: Any, message: str, wired:
     assert mailer.sent == {}
 
 
-async def test_sender_stops_loading_once_over_the_limit() -> None:
+async def test_sender_checks_sizes_before_downloading() -> None:
     storage = CountingStorage()
     for n in range(3):
         await storage.put(CTX, f"report-schedules/{RUN}-{n}.xlsx", SIX_MIB, XLSX)
@@ -200,7 +206,76 @@ async def test_sender_stops_loading_once_over_the_limit() -> None:
         await sender.send(
             CTX, NOTIFICATION_EMAIL_KIND, {**BASE, "attachments": refs}, idempotency_key="f2"
         )
-    assert storage.reads == [f"report-schedules/{RUN}-0.xlsx", f"report-schedules/{RUN}-1.xlsx"]
+    # Stops at the second size (12 MiB > 10 MiB) and downloads nothing.
+    assert storage.sized == [f"report-schedules/{RUN}-0.xlsx", f"report-schedules/{RUN}-1.xlsx"]
+    assert storage.reads == []
+    # A missing file is found the same way, before any download.
+    missing = CountingStorage()
+    await missing.put(CTX, KEY, b"PK", XLSX)
+    sender = NotificationEmailSender(FakeSystemMailer(), storage=missing.provider)
+    refs = [_ref(KEY), _ref(f"report-schedules/{RUN}-gone.xlsx")]
+    with pytest.raises(SendError, match="attachment_missing"):
+        await sender.send(
+            CTX, NOTIFICATION_EMAIL_KIND, {**BASE, "attachments": refs}, idempotency_key="f3"
+        )
+    assert missing.reads == []
+
+
+async def test_sender_rechecks_the_bytes_it_downloaded() -> None:
+    """A file replaced by a larger one between its size check and its download is still refused."""
+
+    class Shrinking(CountingStorage):
+        async def size(self, ctx: TenantContext, key: str) -> int | None:
+            return 1
+
+    storage = Shrinking()
+    await storage.put(CTX, KEY, SIX_MIB, XLSX)
+    await storage.put(CTX, f"report-schedules/{RUN}-2.xlsx", SIX_MIB, XLSX)
+    mailer = FakeSystemMailer()
+    refs = [_ref(KEY), _ref(f"report-schedules/{RUN}-2.xlsx")]
+    with pytest.raises(SendError, match="attachments_too_large"):
+        await NotificationEmailSender(mailer, storage=storage.provider).send(
+            CTX, NOTIFICATION_EMAIL_KIND, {**BASE, "attachments": refs}, idempotency_key="f4"
+        )
+    assert mailer.sent == {}
+
+
+def test_file_name_refuses_c1_and_bidi_controls() -> None:
+    for name in ("report\u202exlsx.exe", "a\x85b.pdf", "a\x9fb.pdf", "a\u200eb", "a\u2066b"):
+        with pytest.raises(ValidationError):
+            _att(name=name)
+    assert _att(name="Rechnung Müller\u00a0Dez.pdf").file_name.startswith("Rechnung")
+
+
+async def test_s3_size_heads_the_object_without_reading_it() -> None:
+    import boto3
+    from botocore.stub import Stubber
+
+    from app.clients.storage.s3 import S3Storage
+
+    storage = S3Storage(
+        Settings(  # type: ignore[call-arg]
+            _env_file=None,
+            s3_endpoint_url="http://storage.example.test",
+            s3_region="eu-west-1",
+            s3_bucket="b",
+        )
+    )
+    client = boto3.client(
+        "s3", region_name="eu-west-1", aws_access_key_id="x", aws_secret_access_key="x"
+    )
+    storage._client = client
+    stub = Stubber(client)
+    full = f"tenants/{CTX.tenant_id}/{KEY}"
+    stub.add_response("head_object", {"ContentLength": 1234}, {"Bucket": "b", "Key": full})
+    stub.add_client_error("head_object", "404", http_status_code=404)
+    stub.add_client_error("head_object", "403", http_status_code=403)
+    with stub:
+        assert await storage.size(CTX, KEY) == 1234
+        assert await storage.size(CTX, KEY) is None
+        with pytest.raises(ClientError):
+            await storage.size(CTX, KEY)
+        stub.assert_no_pending_responses()
 
 
 async def test_factory_wires_storage_provider(monkeypatch: pytest.MonkeyPatch) -> None:

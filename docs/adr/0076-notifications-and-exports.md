@@ -110,3 +110,9 @@ the first failure wins:
 There is no record-type read check: the file is rendered with the schedule creator's access by
 design (ADR 0393). Notification and digest emails never carry attachments: a non-empty
 `attachments` on them is refused with `attachment_not_allowed` after their usual checks pass.
+
+Files are sized (`ObjectStorage.size`, a HEAD on S3) before any is downloaded, so a missing or
+oversized set is refused without reading it. They load before the mailer's duplicate check
+(`mailer:sent:<key>`): if the process crashes after SES accepted the email and the file is then
+deleted, the retry records `attachment_missing` although the email went out. That is a wrong
+status, never a double send.

@@ -19,7 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MAX_ATTACHMENTS: Final = 5
 MAX_ATTACHMENT_BYTES: Final = 10 * 1024 * 1024  # total raw bytes per email
 _MIME_TYPE: Final = r"^[\w.+-]+/[\w.+-]+$"
-_BAD_NAME_CHARS: Final = re.compile(r"[/\\\x00-\x1f\x7f]")
+# Path separators, C0/C1 controls, and bidi controls that could disguise an extension
+# (e.g. "report\u202exlsx.exe" shows as "reportexe.xlsx").
+_BAD_NAME_CHARS: Final = re.compile(
+    r"[/\\\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 
 
 class SystemAttachment(BaseModel):

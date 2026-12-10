@@ -42,7 +42,7 @@ FILE = b"PK\x03\x04synthetic order book"
 
 
 class CountingStorage(FakeStorage):
-    """FakeStorage that remembers every read (tenant-scoped key)."""
+    """FakeStorage that remembers every read and size lookup (tenant-scoped key)."""
 
     def __init__(self, inner: FakeStorage) -> None:
         super().__init__()
@@ -52,6 +52,10 @@ class CountingStorage(FakeStorage):
     async def get(self, ctx: TenantContext, key: str) -> bytes:
         self.reads.append(f"{ctx.tenant_id}/{key}")
         return await super().get(ctx, key)
+
+    async def size(self, ctx: TenantContext, key: str) -> int | None:
+        self.reads.append(f"size:{ctx.tenant_id}/{key}")
+        return await super().size(ctx, key)
 
 
 async def _dispatch(ws: Workspace, storage: FakeStorage) -> tuple[DispatchReport, FakeSystemMailer]:

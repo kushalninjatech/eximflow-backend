@@ -30,6 +30,10 @@ class FakeStorage:
         except KeyError:
             raise NotFoundError("object not found") from None
 
+    async def size(self, ctx: TenantContext, key: str) -> int | None:
+        found = self.objects.get(tenant_key(ctx, key))
+        return None if found is None else len(found[0])
+
     async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
         root = tenant_root(ctx)
         return sorted(k[len(root) :] for k in self.objects if k.startswith(root + prefix))
