@@ -57,7 +57,10 @@ V1 (those tickets moved to V1.2). In this codebase "credit" already means trade 
 - One account lock per metered event serialises a workspace's AI usage. That is acceptable at
   early-access volume; a sharded or batched balance can come later without changing the ledger.
 - Entries are not partitioned until volume needs it.
-- #709 pauses AI at 0 by reading `AICreditRepository.exhausted()`; #710/#711 add the workspace and
+- #709 pauses AI from the account and the effective credit policy (ADR 0760): `credit_pause` in
+  `app/services/ai_feature_service.py` gives `credits_exhausted` (balance 0, `at_zero = pause`) or
+  `credits_cap_reached` (the runaway cap); in the default mode AI carries on at 0 and the ledger
+  emails the support inbox once per exhaustion (ADR 0080 amendment); #710/#711 add the workspace and
   operator APIs; #707 opens accounts, posts the early-access and monthly grants and expires unused
   credits.
 - The `channel_messages` meter joins the rate card when WhatsApp lands (V1.1).

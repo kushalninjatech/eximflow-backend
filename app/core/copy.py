@@ -5448,6 +5448,12 @@ TALLY: Final[dict[str, str]] = {
     "retried": "Tally sync of {what} queued again",
     "confirmed_in_tally": "{what} marked as already in Tally",
     "masters_refresh": "Reading ledger and voucher type names from Tally",
+    # --- #29 sync now
+    "not_mapped": (
+        "Save the Tally mapping and turn sync on before syncing. Integrations → Tally → Mapping."
+    ),
+    "sync_requested": "Tally sync requested: {count} records not yet in Tally",
+    # --- end #29
     "bridge_not_registered": "The bridge must register before it asks for work.",
     "job_not_found": "Job not found.",
     "job_already_reported": "This job's result was already recorded, and differently.",
@@ -10032,3 +10038,71 @@ DESK_COLLECTIONS: Final[dict[str, str]] = {
     "message_if_approved": "The message goes to {party}'s contact from master data.",
 }
 # --- end #82
+
+# --- #717 usage limits
+AI_USAGE["allowance_locked"] = "EximFlow set this limit. Contact us to change it."
+USAGE_LIMITS: Final[dict[str, str]] = {
+    "workspace_not_found": "We could not find that workspace.",
+    "seat_limit_reached": (
+        "This workspace has reached its limit of {limit} members. Contact us to add more."
+    ),
+    "audit_set": "EximFlow set the {key} limit",
+    "audit_cleared": "EximFlow removed the {key} limit override",
+}
+# --- end #717
+
+# --- #709 credits pause: the at-zero pause, the runaway cap and the support alert (ADR 0760)
+AI_FEATURE_ERRORS["credits_exhausted"] = (
+    "{name} is paused: this month's AI credits are used up. {manual}"
+)
+AI_FEATURE_ERRORS["credits_cap_reached"] = (
+    "{name} is paused: this month's AI use reached the safety limit for this workspace. {manual}"
+)
+AI_FEATURE_REASONS["credits_exhausted"] = "Paused: AI credits used up"
+AI_FEATURE_REASONS["credits_cap_reached"] = "Paused: AI use reached the monthly safety limit"
+AI_CREDIT_ALERTS: Final[dict[str, str]] = {
+    "exhausted_subject": "AI credits used up: {workspace}",
+    "exhausted_summary": "AI credits used up: {workspace}",
+    "exhausted_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "Credits this cycle: {cycle_credited} (since {cycle_started_at})\n"
+        "Used up at: {armed_at}\n"
+        "\nIts credit policy keeps AI working at 0 credits, so its members see no change. "
+        "Usage from now on is recorded as unfunded until credits are added.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+    "cap_subject": "AI use reached the safety limit: {workspace}",
+    "cap_summary": "AI use reached the safety limit: {workspace}",
+    "cap_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "AI credits used this cycle: {used} (since {cycle_started_at})\n"
+        "Safety limit: {cap} ({multiple} x the larger of the monthly grant {grant} and the "
+        "{cycle_credited} credits this cycle)\n"
+        "\nAI features that use credits are paused for this workspace until more credits are "
+        "added, its limit is raised or the next cycle starts. Manual work carries on.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+}
+# --- end #709
+
+# --- #675 tally read-back (ADR 0733)
+TALLY.update(
+    {
+        "ledger_renamed": "Tally ledger {old} was renamed {new}; vouchers now post to {new}",
+        "ledger_matched": "Linked to the Tally ledger {name}",
+        "stock_item_renamed": "Tally stock item {old} was renamed {new}",
+        "stock_item_matched": "Linked to the Tally stock item {name}",
+        "review_opened": "Tally name {name} needs a decision",
+        "review_resolved": "Tally name {name} reviewed: {action}",
+        "review_not_found": "Tally review not found.",
+        "review_closed": "This review was already settled.",
+        "party_already_linked": "That party already has a Tally ledger.",
+        "product_already_linked": "That product already has a Tally stock item.",
+        "tally_name_unknown": "That name isn't in the latest list read from Tally.",
+        "resolve_target_required": "Say which record to link, or choose to ignore this name.",
+        "product_not_found": "Choose a product from this workspace.",
+        "ledger_already_linked": "That Tally ledger already belongs to another party.",
+        "stock_item_already_linked": "That Tally stock item already belongs to another product.",
+    }
+)
+# --- end #675

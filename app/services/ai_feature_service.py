@@ -10,14 +10,18 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
+from typing import Final
 
 from app.core import clock, copy
+from app.core.ai_credit_policy import over_cap, runaway_cap
+from app.core.ai_credits import ZERO
 from app.core.ai_features import (
     MASTER_KEY,
     SETTING_KEYS,
     SHADOW_FEATURES,
     AIFeature,
     AIMode,
+    CreditPause,
     DeploymentSwitches,
     FeatureDecision,
     FeatureReason,
@@ -36,6 +40,7 @@ from app.models.ai_feature import AIFeatureSetting
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_feature import AIFeatureSettingRepository, ai_feature_settings
 from app.schemas.ai_feature import AIFeatureRead, AIFeaturesRead
+from app.services.ai_credit_policy_service import load_effective_policy
 
 log = get_logger("ai_features")
 
@@ -50,6 +55,34 @@ def deployment_switches() -> DeploymentSwitches:
     return get_settings().ai_switches
 
 
+NO_CREDIT_PAUSE: Final = CreditPause()
+
+
+async def credit_pause(repo: AIFeatureSettingRepository) -> CreditPause:
+    """Do AI credits stop this workspace's metered features right now (#709, ADR 0760)? Read
+    live, so a top-up, a policy change or a new cycle lifts it on the next decision.
+
+    - No credit account: never (not on credits).
+    - `exhausted`: the balance is 0 and the effective policy's at-zero mode is `pause`. In the
+      default `continue_and_alert` mode AI carries on at 0 (usage is recorded as unfunded).
+    - `cap_reached`: always on, whatever the mode: this cycle's usage (charged + unfunded) has
+      reached `runaway_multiple x max(monthly_grant, cycle_credited)`. Off when both are 0.
+    """
+    account = await repo.credit_account()
+    if account is None:
+        return NO_CREDIT_PAUSE
+    policy = await load_effective_policy(repo.db)
+    if policy.pauses_at_zero and account.balance <= ZERO:
+        # The earlier reason wins in `decide`, so the cap needs no sum.
+        return CreditPause(exhausted=True)
+    if runaway_cap(policy, account.cycle_credited) is None:
+        return NO_CREDIT_PAUSE
+    used = await repo.cycle_credit_usage(account.cycle_started_at)
+    if over_cap(used, policy, account.cycle_credited):
+        return CreditPause(cap_reached=True)
+    return NO_CREDIT_PAUSE
+
+
 async def feature_decision(
     repo: AIFeatureSettingRepository,
     feature: AIFeature,
@@ -62,7 +95,16 @@ async def feature_decision(
         return decide(feature, switches, {})
     workspace, modes = await repo.state()
     paused = await repo.paused_features(clock.now())
-    return decide(feature, switches, workspace, modes=modes, paused=paused)
+    credits = await credit_pause(repo)
+    return decide(
+        feature,
+        switches,
+        workspace,
+        modes=modes,
+        paused=paused,
+        credits_exhausted=credits.exhausted,
+        credits_cap_reached=credits.cap_reached,
+    )
 
 
 async def feature_enabled(
@@ -119,6 +161,7 @@ class AIFeatureService:
         self._deployment = deployment or deployment_switches()
         self._cache: tuple[dict[str, bool], dict[str, AIMode]] | None = None
         self._paused: frozenset[str] | None = None
+        self._credits: CreditPause | None = None
 
     async def _state(self) -> tuple[Mapping[str, bool], Mapping[str, AIMode]]:
         if self._cache is None:
@@ -131,16 +174,25 @@ class AIFeatureService:
             self._paused = await self._repo.paused_features(clock.now())
         return self._paused
 
+    async def _credit_pause(self) -> CreditPause:
+        """Whether AI credits stop metered features (#709), read once per service instance."""
+        if self._credits is None:
+            self._credits = await credit_pause(self._repo)
+        return self._credits
+
     async def decision(self, feature: AIFeature) -> FeatureDecision:
         if not self._deployment.allows(feature):
             return decide(feature, self._deployment, {})
         workspace, modes = await self._state()
+        credits = await self._credit_pause()
         return decide(
             feature,
             self._deployment,
             workspace,
             modes=modes,
             paused=await self._paused_features(),
+            credits_exhausted=credits.exhausted,
+            credits_cap_reached=credits.cap_reached,
         )
 
     async def enabled(self, feature: AIFeature) -> bool:
@@ -162,9 +214,18 @@ class AIFeatureService:
         master = master_decision(self._deployment, switches, modes)
         workspace_master = _stored_mode(rows.get(MASTER_KEY))
         paused = await self._paused_features() if self._deployment.ai_enabled else frozenset()
+        credits = await self._credit_pause() if self._deployment.ai_enabled else NO_CREDIT_PAUSE
         features = []
         for feature in AIFeature:
-            d = decide(feature, self._deployment, switches, modes=modes, paused=paused)
+            d = decide(
+                feature,
+                self._deployment,
+                switches,
+                modes=modes,
+                paused=paused,
+                credits_exhausted=credits.exhausted,
+                credits_cap_reached=credits.cap_reached,
+            )
             row = rows.get(feature.value)
             features.append(
                 AIFeatureRead(
@@ -287,6 +348,7 @@ class AIFeatureService:
             log.info("ai_feature_changed", feature=key, enabled=enabled, mode=target.value)
         self._cache = None
         self._paused = None
+        self._credits = None
         await self._repo.refresh(row)
         return await self.overview()
 
@@ -318,7 +380,16 @@ class AIFeatureGate:
         async with self._scope(ctx) as repo:
             workspace, modes = await repo.state()
             paused = await repo.paused_features(clock.now())
-        return decide(feature, switches, workspace, modes=modes, paused=paused)
+            credits = await credit_pause(repo)
+        return decide(
+            feature,
+            switches,
+            workspace,
+            modes=modes,
+            paused=paused,
+            credits_exhausted=credits.exhausted,
+            credits_cap_reached=credits.cap_reached,
+        )
 
     async def enabled(self, ctx: TenantContext, feature: AIFeature) -> bool:
         return (await self.decision(ctx, feature)).enabled
