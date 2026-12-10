@@ -4,14 +4,16 @@
 # - per-party entry into force (#739), from the depositary's tables, NZ MFAT,
 #   https://www.mfat.govt.nz/en/about-us/who-we-are/treaties/comprehensive-and-progressive-agreement-for-tpp
 #   (read 2026-12-11): VN 14/01/2019, PE 19/09/2021, MY 29/11/2022, CL 21/02/2023,
-#   BN 12/07/2023. MFAT lists Japan as 30/12/2019 although Japan ratified on 06/07/2018 and
-#   was one of the first six (in force 30/12/2018), so JP keeps effective_from.
+#   BN 12/07/2023. JP keeps effective_from (2018-12-30), from the same MFAT table: CPTPP
+#   entered into force 60 days after the sixth ratification, deposited 31/10/2018
+#   (Australia), and Japan deposited on 06/07/2018, among the first six. MFAT's
+#   "30/12/2019" in Japan's row is a typo.
 #   UK: the Accession Protocol table gives 15/12/2024 for JP, MY, CL, NZ, PE, SG and VN,
 #   12/02/2025 BN, 24/12/2025 AU, 22/06/2026 MX, 01/09/2026 CA and 22/02/2025 for the UK
 #   itself. The engine holds one date per party, so GB takes the latest of these
 #   (2026-09-01), the first day the Protocol is in force for the UK with every Party: a
 #   UK trade dated earlier is refused rather than risk a pair not yet in force.
-#   TODO(verify): CPTPP per-party dates (#739), UK pairwise dates and Japan's MFAT row.
+#   TODO(verify): CPTPP per-party dates (#739), UK pairwise dates.
 # - de minimis: Art. 3.11(1) 10 % of the value of the good; Annex 3-C exceptions
 #   don't touch the loaded chapters.
 # - RVC: no value-content line is loaded (thresholds differ by method), so

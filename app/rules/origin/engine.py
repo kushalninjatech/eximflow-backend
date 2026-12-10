@@ -218,7 +218,7 @@ def evaluate(
         )
         effective = psr.rvc_pct
         uplift = agreement.fob_rvc_uplift_pct
-        if price_basis is PriceBasis.FOB and uplift > 0:
+        if price_basis == PriceBasis.FOB and uplift > 0:
             effective = min(_HUNDRED, psr.rvc_pct + uplift)
             sentences.append(
                 t["fob_uplift"].format(uplift=plain(uplift), threshold=plain(effective))
