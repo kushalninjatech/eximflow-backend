@@ -17,7 +17,8 @@ from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from app.core.claim_constants import CLOSED_CLAIM_STATUSES, ClaimDirection, ClaimGroupBy
 from app.core.payment_constants import InvoiceStatus
 from app.core.permissions import Permission
-from app.models.claim import Claim, ClaimEvent
+from app.models.claim import Claim, ClaimEvent, ClaimEvidence
+from app.models.document import Document
 from app.models.insurance import InsurancePolicy
 from app.models.orders import SalesOrder
 from app.models.party import Party
@@ -49,6 +50,13 @@ class GroupTotal:
     visible_sum: Decimal | None
 
 
+@dataclass(frozen=True)
+class EvidenceRow:
+    evidence: ClaimEvidence
+    document: Document
+    uploader: str | None
+
+
 @dataclass
 class ClaimLabels:
     shipments: dict[uuid.UUID, Linked] = field(default_factory=dict)
@@ -57,6 +65,7 @@ class ClaimLabels:
     policies: dict[uuid.UUID, str] = field(default_factory=dict)
     users: dict[uuid.UUID, str] = field(default_factory=dict)
     parties: dict[uuid.UUID, str] = field(default_factory=dict)
+    evidence_counts: dict[uuid.UUID, int] = field(default_factory=dict)
 
 
 def _escape_like(value: str) -> str:
@@ -177,6 +186,70 @@ class ClaimRepository(BaseRepository[Claim]):
         await self.db.flush()
         return event
 
+    # ---------------------------------------------------------------- evidence
+
+    async def document(self, document_id: uuid.UUID) -> Document | None:
+        """A current-lineage document of this workspace (RLS hides other workspaces')."""
+        stmt = select(Document).where(Document.id == document_id, Document.archived_at.is_(None))
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def evidence_rows(
+        self, claim_id: uuid.UUID, *, evidence_id: uuid.UUID | None = None
+    ) -> builtins.list[EvidenceRow]:
+        """The claim's evidence with the file facts, oldest first."""
+        stmt = (
+            select(ClaimEvidence, Document, User.full_name)
+            .join(Document, Document.id == ClaimEvidence.document_id)
+            .outerjoin(User, User.id == ClaimEvidence.created_by)
+            .where(ClaimEvidence.claim_id == claim_id)
+            .order_by(ClaimEvidence.created_at, ClaimEvidence.id)
+        )
+        if evidence_id is not None:
+            stmt = stmt.where(ClaimEvidence.id == evidence_id)
+        return [
+            EvidenceRow(e, d, None if name is None else str(name))
+            for e, d, name in (await self.db.execute(stmt)).all()
+        ]
+
+    async def evidence_ids(self, claim_id: uuid.UUID) -> builtins.set[uuid.UUID]:
+        stmt = select(ClaimEvidence.id).where(ClaimEvidence.claim_id == claim_id)
+        return set((await self.db.execute(stmt)).scalars())
+
+    async def evidence_counts(self, claim_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
+        if not claim_ids:
+            return {}
+        stmt = (
+            select(ClaimEvidence.claim_id, func.count())
+            .where(ClaimEvidence.claim_id.in_(set(claim_ids)))
+            .group_by(ClaimEvidence.claim_id)
+        )
+        return {r[0]: int(r[1]) for r in (await self.db.execute(stmt)).all()}
+
+    async def evidence_for_document(
+        self, claim_id: uuid.UUID, document_id: uuid.UUID
+    ) -> ClaimEvidence | None:
+        stmt = select(ClaimEvidence).where(
+            ClaimEvidence.claim_id == claim_id, ClaimEvidence.document_id == document_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def add_evidence(self, evidence: ClaimEvidence) -> ClaimEvidence:
+        self.db.add(evidence)
+        await self.db.flush()
+        return evidence
+
+    async def remove_evidence(
+        self, claim_id: uuid.UUID, evidence_id: uuid.UUID
+    ) -> ClaimEvidence | None:
+        stmt = select(ClaimEvidence).where(
+            ClaimEvidence.id == evidence_id, ClaimEvidence.claim_id == claim_id
+        )
+        found = (await self.db.execute(stmt)).scalar_one_or_none()
+        if found is not None:
+            await self.db.delete(found)
+            await self.db.flush()
+        return found
+
     # ---------------------------------------------------------------- what a claim links to
 
     async def base_currency(self, tenant_id: uuid.UUID) -> str:
@@ -276,6 +349,7 @@ class ClaimRepository(BaseRepository[Claim]):
             )
             out.policies = {r[0]: str(r[1]) for r in (await self.db.execute(pstmt)).all()}
         out.users = await self.user_names(owner_ids)
+        out.evidence_counts = await self.evidence_counts([c.id for c in claims])
         customers = {
             linked.customer_id
             for table in (out.shipments, out.orders, out.invoices)

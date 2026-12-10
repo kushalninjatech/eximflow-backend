@@ -412,7 +412,7 @@ Rules added by this plan:
 
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
-| `/claims` CRUD + `/transitions` + `/settlement` | Claims | CLM-01/02 | P1 | change — missing: `/claims/{id}/settlement` |
+| `/claims` CRUD + `/transitions` + `POST /claims/{id}/evidence` · `DELETE /claims/{id}/evidence/{evidence_id}` (#322) + `/settlement` | Claims | CLM-01/02 | P1 | change |
 | `GET/POST /cases` · `GET/PATCH /cases/{id}` · `POST /cases/{id}/links` · `DELETE /cases/{id}/links/{link_id}` · `POST /cases/{id}/transitions` · `GET/PUT /settings/cases` | Cases: buyer and supplier complaints and requests with owner, priority and response target; resolving needs a note; response targets per priority (`settings:manage`) | CAS-01, CAS-02 | P1 | main |
 | `POST /inbox/threads/{id}/case` | Open a case from a conversation (one case per conversation; the party comes from the conversation) | INB-01, CAS-01, CAS-02 | P1 | main |
 | `GET /returns` | Returns of rejected goods by status, buyer and shipment (#294, ADR 0413) | RET-01 | P2 | main |

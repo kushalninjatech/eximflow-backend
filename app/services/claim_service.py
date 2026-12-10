@@ -50,9 +50,9 @@ from app.core.ids import new_id
 from app.core.permissions import Permission
 from app.core.sales_constants import FX_MAX_AGE_DAYS
 from app.core.tenancy import TenantContext
-from app.models.claim import Claim, ClaimEvent
+from app.models.claim import Claim, ClaimEvent, ClaimEvidence
 from app.repositories.activity import AuditRepository, EventRepository
-from app.repositories.claim import ClaimLabels, ClaimRepository, GroupTotal, Linked
+from app.repositories.claim import ClaimLabels, ClaimRepository, EvidenceRow, GroupTotal, Linked
 from app.repositories.payments import FxRateRepository
 from app.repositories.reliability import TimerRepository
 from app.schemas.claim import (
@@ -62,6 +62,8 @@ from app.schemas.claim import (
     ClaimCreate,
     ClaimDetail,
     ClaimEventRead,
+    ClaimEvidenceInput,
+    ClaimEvidenceRead,
     ClaimFilter,
     ClaimGroup,
     ClaimMoney,
@@ -74,8 +76,10 @@ from app.schemas.claim import (
     QuantityRead,
     money,
 )
+from app.schemas.document import DocumentUploadMeta, UploadedFile
 from app.schemas.pagination import Page
 from app.services.claim_timers import notice_due, sync_reminders, time_bar_of
+from app.services.document_service import DocumentService
 from app.services.numbering_service import NumberingService
 from app.services.payments.matching import FxRate, find_rate
 from app.services.payments.money import fits_minor_unit, round_money
@@ -258,6 +262,7 @@ class ClaimService:
         ctx: TenantContext,
         repos: ClaimRepositories,
         numbering: NumberingService,
+        documents: DocumentService,
         *,
         permissions: frozenset[Permission] = frozenset(),
         amounts_visible: bool = False,
@@ -265,6 +270,7 @@ class ClaimService:
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
+        self._documents = documents
         self._permissions = permissions
         # May this reader see the amounts of received claims (the margin rule)?
         self._amounts_visible = amounts_visible
@@ -557,6 +563,9 @@ class ClaimService:
             await self._check_owner(data.owner_id)
             claim.owner_id = data.owner_id
         if "survey" in sent:
+            report = data.survey.report_evidence_id if data.survey else None
+            if report is not None and report not in await self._r.claims.evidence_ids(claim.id):
+                raise _unprocessable("survey_report_unknown")
             claim.survey = data.survey.model_dump(mode="json") if data.survey else None
         if "root_cause" in sent:
             claim.root_cause = data.root_cause.value if data.root_cause else None
@@ -688,6 +697,120 @@ class ClaimService:
             },
         )
 
+    # ================================================================ evidence
+
+    async def add_evidence(
+        self, claim_id: uuid.UUID, data: ClaimEvidenceInput, file: UploadedFile | None
+    ) -> ClaimEvidenceRead:
+        """Attach a file (stored as a document: scanned, hashed, size-capped) or an existing
+        document of this workspace to the claim."""
+        claim = await self._writable(claim_id)
+        self._check_evidence_open(claim)
+        if (file is None) == (data.document_id is None):
+            raise _unprocessable("evidence_file_or_document")
+        if file is not None:
+            document_id = (await self._documents.upload(DocumentUploadMeta(), file)).document.id
+        else:
+            assert data.document_id is not None
+            if await self._r.claims.document(data.document_id) is None:
+                raise _not_found("document_not_found")
+            document_id = data.document_id
+        if await self._r.claims.evidence_for_document(claim.id, document_id) is not None:
+            raise ConflictError(
+                copy.CLAIMS["evidence_duplicate"], details={"code": "evidence_duplicate"}
+            )
+        evidence = await self._r.claims.add_evidence(
+            ClaimEvidence(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                claim_id=claim.id,
+                document_id=document_id,
+                kind=data.kind.value,
+                note=data.note or None,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        [row] = await self._r.claims.evidence_rows(claim.id, evidence_id=evidence.id)
+        name = row.document.original_filename
+        kind_label = copy.CLAIM_EVIDENCE_KIND_LABELS[evidence.kind]
+        await self._timeline(
+            claim,
+            ClaimEventKind.EVIDENCE,
+            text=copy.CLAIMS["evidence_added"].format(kind=kind_label, name=name),
+        )
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=claim.id,
+            summary=copy.CLAIMS["evidence_added_audit"].format(ref=claim.ref, name=name)[:500],
+            changes={"evidence": {"from": None, "to": str(evidence.id)}},
+        )
+        await self._event(
+            claim,
+            "claim.evidence_added",
+            evidence_id=str(evidence.id),
+            document_id=str(document_id),
+            evidence_kind=evidence.kind,
+        )
+        return self._evidence_read(row)
+
+    async def remove_evidence(self, claim_id: uuid.UUID, evidence_id: uuid.UUID) -> None:
+        """Unlink the evidence; the document stays, it may be used elsewhere."""
+        claim = await self._writable(claim_id)
+        self._check_evidence_open(claim)
+        rows = await self._r.claims.evidence_rows(claim.id, evidence_id=evidence_id)
+        if not rows:
+            raise _not_found("evidence_not_found")
+        row = rows[0]
+        await self._r.claims.remove_evidence(claim.id, evidence_id)
+        # A survey that pointed at this report no longer has one.
+        if claim.survey and claim.survey.get("report_evidence_id") == str(evidence_id):
+            claim.survey = {**claim.survey, "report_evidence_id": None}
+            await self._r.claims.flush()
+        name = row.document.original_filename
+        await self._timeline(
+            claim,
+            ClaimEventKind.EVIDENCE,
+            text=copy.CLAIMS["evidence_removed"].format(name=name),
+        )
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=claim.id,
+            summary=copy.CLAIMS["evidence_removed_audit"].format(ref=claim.ref, name=name)[:500],
+            changes={"evidence": {"from": str(evidence_id), "to": None}},
+        )
+        await self._event(
+            claim,
+            "claim.evidence_removed",
+            evidence_id=str(evidence_id),
+            document_id=str(row.document.id),
+        )
+
+    @staticmethod
+    def _check_evidence_open(claim: Claim) -> None:
+        if claim.status == ClaimStatus.SETTLED:
+            raise ConflictError(
+                copy.CLAIMS["claim_closed"].format(status=_label(claim.status)),
+                details={"code": "claim_closed", "status": claim.status},
+            )
+
+    @staticmethod
+    def _evidence_read(row: EvidenceRow) -> ClaimEvidenceRead:
+        return ClaimEvidenceRead(
+            id=row.evidence.id,
+            kind=row.evidence.kind,
+            file_name=row.document.original_filename,
+            size_bytes=row.document.size_bytes,
+            content_type=row.document.mime_type,
+            note=row.evidence.note,
+            uploaded_at=row.evidence.created_at,
+            uploaded_by_name=row.uploader or copy.CLAIMS["former_member"],
+            document_id=row.document.id,
+        )
+
     # ================================================================ reads
 
     async def get(self, claim_id: uuid.UUID) -> ClaimDetail:
@@ -770,7 +893,9 @@ class ClaimService:
             survey=survey,
             settlement=None,
             recoveries=[],
-            evidence=[],
+            evidence=[
+                self._evidence_read(row) for row in await self._r.claims.evidence_rows(claim.id)
+            ],
             rejection_reason=claim.rejection_reason,
             withdrawal_reason=claim.withdrawal_reason,
             events=[
@@ -844,7 +969,7 @@ class ClaimService:
             time_bar=time_bar_of(c),
             owner_id=c.owner_id,
             owner_name=labels.users.get(c.owner_id) if c.owner_id else None,
-            evidence_count=0,
+            evidence_count=labels.evidence_counts.get(c.id, 0),
             settlement_pending=False,
             amounts_visible=visible,
             version=c.version,
