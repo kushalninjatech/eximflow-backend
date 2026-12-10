@@ -213,7 +213,7 @@ def cancel_request(cancel: CancelVoucher, company: str | None) -> str:
 
 
 def _collection_request(
-    collection_id: str, tdl_type: str, company: str | None, *, parent: bool
+    collection_id: str, tdl_type: str, company: str | None, *, parent: bool, guid: bool = False
 ) -> str:
     root = ET.Element("ENVELOPE")
     header = _sub(root, "HEADER")
@@ -234,13 +234,19 @@ def _collection_request(
     _sub(collection, "NATIVEMETHOD", "Name")
     if parent:
         _sub(collection, "NATIVEMETHOD", "Parent")
+    if guid:
+        # TODO(verify): TallyPrime returns GUID for Ledger and StockItem collections via
+        # NATIVEMETHOD GUID (help.tallysolutions.com TDL reference, read during this ticket).
+        # Register: IN-TALLY-BRIDGE-GUID.
+        _sub(collection, "NATIVEMETHOD", "GUID")
     return _serialise(root)
 
 
 def export_request(kind: MasterKind, company: str | None) -> str:
     """Names (and parents) of one kind of master in the company."""
     collection_id, tdl_type = EXPORT_COLLECTIONS[kind]
-    return _collection_request(collection_id, tdl_type, company, parent=True)
+    guid = kind in (MasterKind.LEDGER, MasterKind.STOCK_ITEM)
+    return _collection_request(collection_id, tdl_type, company, parent=True, guid=guid)
 
 
 def companies_request() -> str:

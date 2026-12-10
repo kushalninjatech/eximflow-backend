@@ -295,7 +295,10 @@ class Bridge:
                 outcome = ItemOutcome(item.id, "unreachable", message=str(exc))
                 self._finish(job, item, outcome)
                 return outcome
-            masters[kind.value] = [{"name": n.name, "parent": n.parent} for n in names]
+            masters[kind.value] = [
+                {"name": n.name, "parent": n.parent, **({"guid": n.guid} if n.guid else {})}
+                for n in names
+            ]
         outcome = ItemOutcome(item.id, "exported", masters=masters)
         self._finish(job, item, outcome)
         return outcome
