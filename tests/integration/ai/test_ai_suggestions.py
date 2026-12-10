@@ -137,13 +137,16 @@ async def events(ws: Workspace, type_: str) -> list[DomainEvent]:
 # ---------------------------------------------------------------- AC1: evidence is required
 
 
-@pytest.mark.parametrize("evidence", [[], [{}]])
+@pytest.mark.parametrize(
+    ("evidence", "code"),
+    [([], "ai_suggestion_evidence_required"), ([{}], "ai_suggestion_evidence_invalid")],
+)
 async def test_a_suggestion_without_evidence_is_refused(
-    ws: Workspace, evidence: list[dict[str, Any]]
+    ws: Workspace, evidence: list[dict[str, Any]], code: str
 ) -> None:
     with pytest.raises(UnprocessableError) as caught:
         await create(ws, evidence=evidence)
-    assert caught.value.details == {"code": "ai_suggestion_evidence_required"}
+    assert caught.value.details == {"code": code}
     async with tenant_session(system(ws), ws.sessions) as s:
         assert (await s.execute(text("SELECT count(*) FROM ai_suggestions"))).scalar_one() == 0
 
