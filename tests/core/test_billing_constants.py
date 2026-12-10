@@ -39,7 +39,10 @@ def test_ac4_entitlement_keys_cover_every_meter() -> None:
     assert len(meter_keys) == 9
     other = {k.value for k in BillingEntitlementKey} - meter_keys
     # Seats, and feature flags when they come; nothing else.
-    assert {k for k in other if not k.startswith(FEATURE_PREFIX)} == {"seats_included"}
+    assert {k for k in other if not k.startswith(FEATURE_PREFIX)} == {
+        "seats_included",
+        "monthly_credit_grant",  # #707: AI credits per month (migration 0705)
+    }
 
 
 @pytest.mark.parametrize("meter", list(Meter))
@@ -65,7 +68,10 @@ def test_migration_frozen_copies_match_the_enums() -> None:
     assert tuple(m.INTERVALS) == tuple(v.value for v in PlanInterval)
     assert tuple(m.STATUSES) == tuple(v.value for v in SubscriptionStatus)
     assert tuple(m.PROVIDERS) == tuple(v.value for v in BillingProviderKey)
-    assert tuple(m.ENTITLEMENT_KEYS) == tuple(v.value for v in BillingEntitlementKey)
+    # #707: migration 0705 adds `monthly_credit_grant` after 0570.
+    assert (*m.ENTITLEMENT_KEYS, "monthly_credit_grant") == tuple(
+        v.value for v in BillingEntitlementKey
+    )
 
 
 def test_migration_seed_is_valid_for_the_enums() -> None:
@@ -78,7 +84,9 @@ def test_migration_seed_is_valid_for_the_enums() -> None:
     }
     for code in codes:
         keys = {key for plan, key, _ in m.ENTITLEMENTS if plan == code}
-        assert keys == {k.value for k in BillingEntitlementKey if not is_feature(k)}
+        assert keys == {k.value for k in BillingEntitlementKey if not is_feature(k)} - {
+            "monthly_credit_grant"  # #707: the Early access plan's key (migration 0705)
+        }
 
 
 def test_seed_rows_are_marked_placeholder() -> None:

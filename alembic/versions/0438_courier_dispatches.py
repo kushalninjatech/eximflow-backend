@@ -1,7 +1,7 @@
 """courier dispatches: original documents sent by courier, with AWB, contents and dates
 
 Revision ID: 0438
-Revises: 0790
+Revises: 0792
 Create Date: 2026-12-10
 
 Written by hand (ADR 0357, ticket #300; the ticket's `down_revision` 0437 is today's head 0701).
@@ -25,7 +25,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0438"
-down_revision: str | None = "0790"
+down_revision: str | None = "0792"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

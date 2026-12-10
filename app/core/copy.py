@@ -9775,3 +9775,11 @@ EVENT_LINES.update(
     }
 )
 # --- end #300
+
+# --- #707 early access plan
+EARLY_ACCESS: Final[dict[str, str]] = {
+    "plan_name": "Early access",
+    "grant_reason": "Early access monthly credits",
+    "audit_subscription_started": "Plan started: {plan}",
+}
+# --- end #707
