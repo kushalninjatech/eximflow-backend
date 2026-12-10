@@ -1,0 +1,1 @@
+{"code":0,"message":"The invoice has been created.","invoice":{"invoice_id":"982000000123456","invoice_number":"EXP-INV-0098","reference_number":"EXP-INV-0098","status":"draft","customer_id":"982000000000777","currency_code":"USD","exchange_rate":83.12,"total":1180.00}}
