@@ -1,11 +1,11 @@
 """insurance declarations: one shipment declared under a marine policy
 
 Revision ID: 0435
-Revises: 0701
+Revises: 0745
 Create Date: 2026-12-10
 
 ADR 0354 ("Declarations", #252). `insurance_declarations` (versioned, archivable, tenant RLS,
-forced). `down_revision` is "0701", not the "0434" the ticket reserved: "0434" was the head when it
+forced). `down_revision` is "0745" (the live head at merge), not the "0434" the ticket reserved: "0434" was the head when it
 was written and the chain has moved on; one head on the branch (ADR 0006).
 
 Entity scope follows the shipment (ADR 0130 §2): the `set_entity_id` trigger takes `entity_id`
@@ -24,7 +24,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0435"
-down_revision: str | None = "0701"
+down_revision: str | None = "0745"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

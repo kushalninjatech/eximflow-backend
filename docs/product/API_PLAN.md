@@ -419,7 +419,8 @@ Rules added by this plan:
 | `GET /screenings` | Screening log across parties (`unresolved`, `status`, `party_id` filters), newest first | SCR-01 | P1 | main |
 | `GET /screenings/{id}` · `POST /screening-matches/{id}/decide` | One screening with its matches (each names list and version); an owner or finance person clears or confirms a match with a reason, and only an owner authorises a confirmed match with a licence reference (ADRs 0234, 0235) | PTY-10, SCR-01 | P1 | main |
 | `GET /screening-lists` | The official lists: publisher, licence, refreshed or not, current version (ADR 0234) | SCR-01 | P1 | main |
-| `/insurance-policies` CRUD · `/insurance-declarations` CRUD | Policies and per-shipment declarations | INS-01 | P1 | change — missing: `GET /insurance-declarations`, `POST /insurance-declarations`, `GET /insurance-declarations/{id}`, `PATCH /insurance-declarations/{id}`, `DELETE /insurance-declarations/{id}` |
+| `/insurance-policies` CRUD | Policies | INS-01 | P1 | main |
+| `/insurance-declarations` CRUD · `POST /insurance-declarations/{id}/transitions` | Per-shipment declarations under a marine policy: insured value and premium computed from the policy, draft → declared → certified, late flag (ADR 0354) | INS-01, SHP-03 | P1 | main |
 | `POST /insurance-policies/{id}/restore` | Restore an archived insurance policy (owners and admins, ADR 0354) | INS-01 | P1 | main |
 | `/workspace/external-users` CRUD | CHA, forwarder, buyer and supplier accounts with record-level access | POR-02–06 | P2 | main |
 | `GET /portal/shipments` · `POST /portal/shipments/{id}/documents` · `POST /portal/shipments/{id}/milestones` · `GET /portal/orders` · `POST /portal/purchase-orders/{id}/acknowledge` | Portal APIs scoped to the external user | POR-02–06 | P2 | new |
