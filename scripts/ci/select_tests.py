@@ -92,7 +92,7 @@ FULL_SHARE = 0.4
 # Seconds of tests (tests/shard_durations.json) one 4-worker job runs in ~7-8 minutes. The durations
 # are measured on 4 busy workers (#798), so a job takes about a quarter of its budget.
 SHARD_BUDGET_S = 1800.0
-MAX_SHARDS = 8
+MAX_SHARDS = 10
 
 # Python source roots and the import name of a file under them.
 SOURCE_ROOTS = {
