@@ -86,21 +86,15 @@ def test_frozen_reexports_cover_every_old_name(package: str) -> None:
     assert missing == []
     changed = [n for n, fp in old.items() if _fingerprint(getattr(module, n)) != fp]
     assert changed == []
-    # Both import paths agree: a provider is the very same object; a copy group has the same
-    # text (start-up localization re-wraps groups in the package namespace only, as it did).
+    # Both import paths agree: the very same object (start-up localization rebinds a copy group in
+    # the package and in its own module together).
     tree = ast.parse((PACKAGES[package] / "__init__.py").read_text())
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module not in (None, "__future__"):
             source = importlib.import_module(node.module)
             for alias in node.names:
-                ours, theirs = (
-                    getattr(module, alias.asname or alias.name),
-                    getattr(source, alias.name),
-                )
-                if package == "app.api.deps":
-                    assert ours is theirs, alias.name
-                else:
-                    assert _canon(ours) == _canon(theirs), alias.name
+                ours = getattr(module, alias.asname or alias.name)
+                assert ours is getattr(source, alias.name), alias.name
 
 
 # ---------------------------------------------------------------- AC5: frozen, and no feature names
@@ -238,3 +232,80 @@ def test_a_new_model_module_is_registered(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "registered"
+
+
+# ---------------------------------------------------------------- copy in feature modules
+
+NEW_COPY = """
+from typing import Final
+
+from app.core.localization import localize_groups
+
+ZZ_COURIER_799: Final[dict[str, str]] = {"title": "Courier dispatch", "body": "Sent"}
+
+localize_groups(globals())
+"""
+
+
+def test_a_feature_copy_module_is_translated_like_the_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.core.copy as copy
+    from app.core import localization
+
+    (tmp_path / "zz_courier_799.py").write_text(NEW_COPY)
+    monkeypatch.setattr(copy, "__path__", [*copy.__path__, str(tmp_path)])
+    real = localization.catalogs()
+    spanish = {"ZZ_COURIER_799": {"title": "Envío por mensajería"}}
+    monkeypatch.setattr(
+        localization, "catalogs", lambda: {**real, "es": {**real.get("es", {}), **spanish}}
+    )
+    try:
+        localization.install()
+        module = importlib.import_module("app.core.copy.zz_courier_799")
+        group = module.ZZ_COURIER_799
+        assert isinstance(group, localization.LocalizedGroup)
+        with localization.copy_language("es"):
+            assert group["title"] == "Envío por mensajería"
+            assert group["body"] == "Sent"  # no translation: English
+        assert group["title"] == "Courier dispatch"
+        # An existing block's group is one object through either path, translated alike.
+        from app.core.copy import access_requests
+
+        assert access_requests.NOTIFICATION_TEXT is copy.NOTIFICATION_TEXT
+        with localization.copy_language("es"):
+            assert dict(access_requests.NOTIFICATION_TEXT) == dict(copy.NOTIFICATION_TEXT)
+    finally:
+        sys.modules.pop("app.core.copy.zz_courier_799", None)
+        localization._GROUPS.pop("ZZ_COURIER_799", None)
+
+
+def test_every_module_of_the_copy_package_has_wrapped_groups() -> None:
+    """After start-up no copy module holds a plain dict group (every import path translates)."""
+    import pkgutil
+
+    import app.core.copy as copy
+    from app.core import localization
+
+    localization.install()
+    plain = [
+        f"{info.name}.{name}"
+        for info in pkgutil.iter_modules(copy.__path__)
+        for name, value in vars(importlib.import_module(f"app.core.copy.{info.name}")).items()
+        if name.lstrip("_").isupper() and type(value) is dict
+    ]
+    assert plain == []
+
+
+def test_new_copy_modules_wrap_their_groups_at_import() -> None:
+    """A module added after the split ends with `localize_groups(globals())`, so a caller's
+    `from app.core.copy.<feature> import X` binds the translated group, not a plain dict."""
+    existing = set(FROZEN["app.core.copy modules"])
+    missing = [
+        path.name
+        for path in sorted(PACKAGES["app.core.copy"].glob("*.py"))
+        if path.stem != "__init__"
+        and path.stem not in existing
+        and "localize_groups(globals())" not in path.read_text()
+    ]
+    assert missing == []
