@@ -820,6 +820,10 @@ async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     state = _AI_CREDIT_STATES.get(event.type)
     if state is None:
         return []
+    # #707 (owner, #709): in the default mode (AI carries on at 0) customers see no low or
+    # used-up warning; the events stay on record. #709 turns them back on for `pause` mode.
+    if state in ("low", "exhausted"):
+        return []
     payload = event.payload
     balance = _credits(payload.get("balance"))
     credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
