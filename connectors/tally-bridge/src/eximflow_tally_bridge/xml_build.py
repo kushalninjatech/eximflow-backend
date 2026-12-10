@@ -236,7 +236,7 @@ def _collection_request(
         _sub(collection, "NATIVEMETHOD", "Parent")
     if guid:
         # TODO(verify): TallyPrime returns GUID for Ledger and StockItem collections via
-        # NATIVEMETHOD GUID (help.tallysolutions.com TDL reference, read during this ticket).
+        # NATIVEMETHOD GUID. Not confirmed: the Tally developer docs page could not be read.
         # Register: IN-TALLY-BRIDGE-GUID.
         _sub(collection, "NATIVEMETHOD", "GUID")
     return _serialise(root)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from bridge_support import COMPANY, FIXTURES, FakeApi, contract, fixture_text
@@ -12,7 +10,7 @@ from eximflow_tally_bridge.__main__ import main
 from eximflow_tally_bridge.config import BridgeConfig
 from eximflow_tally_bridge.joblog import JobLog
 from eximflow_tally_bridge.jobs import MasterKind
-from eximflow_tally_bridge.testing import FakeTallyServer, collection_response
+from eximflow_tally_bridge.testing import FakeTallyServer, collection_response, import_response
 from eximflow_tally_bridge.xml_build import export_request
 from eximflow_tally_bridge.xml_parse import parse_collection
 from test_runner import make_bridge
@@ -50,12 +48,15 @@ def test_parse_guid_present_missing_and_too_long() -> None:
 async def test_result_carries_guid_only_when_present(
     config: BridgeConfig, job_log: JobLog, fake_tally: FakeTallyServer
 ) -> None:
-    api = FakeApi(contract("lease_masters_export.json" if False else "lease_mixed.json"))
+    api = FakeApi(contract("lease_mixed.json"))
     fake_tally.enqueue(
+        import_response(created=0, altered=1),
+        import_response(last_vch_id=1002),
+        import_response(created=0, cancelled=1, last_vch_id=990),
         fixture_text("collection_ledgers_guid.xml"),
-        collection_response("GROUP", [("Sundry Debtors", None)]),
-        collection_response("VOUCHERTYPE", []),
-        fixture_text("collection_ledgers_guid.xml"),
+        collection_response("GROUP", [("Sundry Debtors", "Current Assets")]),
+        collection_response("VOUCHERTYPE", [("Sales", "Sales")]),
+        fixture_text("collection_stock_items_guid.xml"),
     )
     bridge = make_bridge(config, api, fake_tally.url, job_log)
     await bridge.run_once()
@@ -68,7 +69,10 @@ async def test_result_carries_guid_only_when_present(
     }
     assert "guid" not in ledgers["Export Sales"]
     assert "guid" not in ledgers["Long Guid Ltd"]
-    assert all("guid" not in m for m in masters["group"])
+    for kind in ("group", "voucher_type"):
+        assert masters[kind]
+        assert all("guid" not in m for m in masters[kind])
+    assert masters["stock_item"] == [{"name": "Steel Pipe 40mm", "parent": "Pipes", "guid": GUID}]
     await bridge.aclose()
 
 
@@ -81,7 +85,7 @@ def _masters(api: FakeApi) -> dict[str, list[dict[str, str | None]]]:
     raise AssertionError("no masters in the report")
 
 
-def test_version(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert __version__ == "0.2.0"
     with pytest.raises(SystemExit):
         main(["--version"])
