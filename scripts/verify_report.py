@@ -1,6 +1,6 @@
 """The owner's list of everything still unverified (ADR 0127): `docs/reference/VERIFY.md`.
 
-    uv run python scripts/verify_report.py          # rewrite docs/reference/VERIFY.md
+    uv run python scripts/verify_report.py          # write docs/reference/VERIFY.md (not committed)
     uv run python scripts/verify_report.py --check  # exit 1 if anything is unregistered or stale
 
 Two kinds of things need a person to check them before customers rely on them:
@@ -16,8 +16,12 @@ assume, where it's used, why it matters, the primary source to check and who sho
 (glob) plus a piece of the `TODO(verify)` line, or a pack datum's key. The report is generated
 from the register and what the scan finds, so it can't drift: `--check` (and
 `tests/scripts/test_verify_report.py`) fail when a note or datum has no entry, when an anchor no
-longer matches anything, or when VERIFY.md is out of date. Lines that only talk about the
+longer matches anything, or when an entry is incomplete. Lines that only talk about the
 convention are listed under `ignore` with a reason.
+
+VERIFY.md is not committed (#797: every pull request regenerated it, so every merge made the open
+ones conflict). It is git-ignored; `make verify-report` writes it locally, and CI uploads it as
+the `verify-report` artifact of every push to `dev`.
 """
 
 from __future__ import annotations
@@ -428,20 +432,18 @@ def explain(result: Result) -> list[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("--check", action="store_true", help="fail if VERIFY.md would change")
+    parser.add_argument(
+        "--check", action="store_true", help="register checks only; write and compare no file"
+    )
     args = parser.parse_args(argv)
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     _, result, text = build()
     for line in explain(result):
         print(line, file=sys.stderr)
-    report = ROOT / REPORT
     if args.check:
-        current = report.read_text(encoding="utf-8") if report.exists() else ""
-        if current != text:
-            print(f"{REPORT} is out of date: run `make verify-report`", file=sys.stderr)
-            return 1
         return 0 if result.ok else 1
+    report = ROOT / REPORT
     report.write_text(text, encoding="utf-8")
     print(f"wrote {REPORT}: {text.count(chr(10))} lines")
     return 0 if result.ok else 1

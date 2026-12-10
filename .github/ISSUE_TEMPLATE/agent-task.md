@@ -67,7 +67,7 @@ labels: ["type:task", "status:agent-ready"]
 - [ ] Diff touches only *Owns* and append-only blocks
 - [ ] No existing test changed, removed, skipped or xfailed; no stubs, TODO placeholders or hard-coded test values
 - [ ] Migration (if any) uses the reserved id, is reversible, has RLS; one head on the branch
-- [ ] Generated files regenerated with the repo's commands
+- [ ] Generated files regenerated with the repo's commands (`make openapi api-coverage`; API plan totals and `docs/reference/VERIFY.md` are not committed)
 - [ ] Committed on the ticket branch (no push, merge or rebase)
 
 ## 11. Stop conditions
