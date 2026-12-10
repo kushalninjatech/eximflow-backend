@@ -36,6 +36,7 @@ from app.models.quality import Inspection
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
+from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms  # --- #686
 from app.repositories.compose import ComposeRepositories
 from app.rules.lc.terms_sheet import LcTermsSheetTerms, printed_clauses
 from app.schemas.compose import LabelOptions
@@ -1574,7 +1575,8 @@ class SnapshotLoader:
             ],
         )
         # --- #686 the form's invoice box: the shipment's current commercial invoice
-        if snap.kind == "preferential":
+        spec = self._origin_form_with_boxes(snap, cert)
+        if spec is not None:
             number, on = await self._invoice(loaded.shipment.id)
             with_invoice = loaded.master.model_copy(
                 update={"invoice_number": number, "invoice_date": on}
@@ -1588,18 +1590,13 @@ class SnapshotLoader:
 
     # --- #686 preferential CoO draft (ADR 0713 "Draft print and criteria")
     @staticmethod
-    def _origin_form_layout(
-        snap: OriginCertificateSnap, cert: OriginCertificate, master: MasterSnapshot
-    ) -> OriginCertificateSnap:
-        """The certificate with its form's boxes and one item per certificate line, when it is
-        preferential and the form (from the exporting country's pack) lists boxes. Lines pair
-        with the shipment's by number, never by position. Otherwise the certificate as it is, and
-        the CoO prints as before."""
-        from app.packs.origin import OriginKind, find_form, origin_forms
-        from app.services.compose.context import OriginBoxSnap, OriginItemSnap
-
+    def _origin_form_with_boxes(
+        snap: OriginCertificateSnap, cert: OriginCertificate
+    ) -> OriginFormSpec | None:
+        """The certificate's listed form when it prints as a layout: preferential, with boxes,
+        not self-certified."""
         if snap.kind != "preferential":
-            return snap
+            return None
         spec = find_form(
             origin_forms(cert.exporting_country, cert.importing_country),
             cert.form_code,
@@ -1607,6 +1604,21 @@ class SnapshotLoader:
             cert.agreement_code,
         )
         if spec is None or spec.self_certified or not spec.boxes:
+            return None
+        return spec
+
+    @staticmethod
+    def _origin_form_layout(
+        snap: OriginCertificateSnap, cert: OriginCertificate, master: MasterSnapshot
+    ) -> OriginCertificateSnap:
+        """The certificate with its form's boxes and one item per certificate line, when it is
+        preferential and the form (from the exporting country's pack) lists boxes. Lines pair
+        with the shipment's by number, never by position. Otherwise the certificate as it is, and
+        the CoO prints as before."""
+        from app.services.compose.context import OriginBoxSnap, OriginItemSnap
+
+        spec = SnapshotLoader._origin_form_with_boxes(snap, cert)
+        if spec is None:
             return snap
 
         def joined(*parts: str) -> str:
@@ -1663,6 +1675,9 @@ class SnapshotLoader:
         values: dict[str, list[str]] = {
             "exporter": master.seller.block() if master.seller is not None else [],
             "consignee": list(master.consignee_lines),
+            # The importer of record is the consignee; the buyer when there is none. The exporter
+            # corrects the draft where they differ.
+            "importer": list(master.consignee_lines) or master.buyer.block(),
             "transport": [line for line in transport if line],
             "port_of_loading": [master.pol] if master.pol else [],
             "port_of_discharge": [master.pod] if master.pod else [],

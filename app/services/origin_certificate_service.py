@@ -303,7 +303,13 @@ class OriginCertificateService:
             form, lines = await self._validated(shipment, self._merged(cert, current, data, sent))
             for key, value in self._form_columns(form).items():
                 setattr(cert, key, value)
-            if "lines" in sent or "kind" in sent:
+            was = {v.shipment_line_id: v.origin_criterion for v in current}  # --- #686
+            if (
+                "lines" in sent
+                or "kind" in sent
+                # The criteria worked out for the new form (spelling, worksheet prefill) are kept.
+                or any(was.get(line_id) != criterion for line_id, _, criterion in lines)
+            ):
                 new_lines = self._line_rows(cert.id, lines)
         if "worksheet_ref" in sent:
             cert.worksheet_ref = data.worksheet_ref

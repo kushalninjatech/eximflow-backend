@@ -134,6 +134,7 @@ async def worksheet(
     product_id: str,
     *,
     confirmed: bool = True,
+    passing: bool = True,
     **kw: Any,
 ) -> dict[str, Any]:
     """The ticket's methanol example (HS 2905.11, FOB USD 100,000, USD 40,000 of imported gas):
@@ -154,12 +155,20 @@ async def worksheet(
         ],
         **kw,
     }
+    if not passing:
+        # The same heading at 70 % of the price: neither CTH nor 40 % regional value content.
+        body["inputs"] = [
+            {"description": "Crude methanol", "hs_code": "290519", "origin": "CN", "value": "70000"}
+        ]
     r = await client.post(
         f"{API}/products/{product_id}/origin-worksheets", json=body, headers=ws.headers()
     )
     sheet = ok(r, 201)
-    assert sheet["result"]["status"] == "pass"
-    assert sheet["result"]["rule"] == "CTH_OR_RVC"
+    if passing:
+        assert sheet["result"]["status"] == "pass"
+        assert sheet["result"]["rule"] == "CTH_OR_RVC"
+    else:
+        assert sheet["result"]["status"] == "fail"
     if confirmed:
         r = await client.post(
             f"{API}/origin-worksheets/{sheet['id']}/confirm",
@@ -385,6 +394,63 @@ async def test_no_prefill_without_a_valid_mapping(
     # The same worksheet prefills once the form maps its rule.
     forms[:] = [form_spec()]
     assert await prefilled(product, line) == "CTH"
+
+
+async def test_a_worksheet_for_another_agreement_or_that_fails_gives_no_prefill(
+    client: httpx.AsyncClient, ws: Workspace, forms: list[OriginFormSpec]
+) -> None:
+    m = await methanol_world(client, ws)
+    # A form of another agreement: the product's SYNTH-FTA worksheet isn't evidence for it.
+    product, line = await extra_line(client, ws, m)
+    await worksheet(client, ws, product)
+    forms[:] = [form_spec(code="SYN-OTHER", agreement_code="SYNTH-OTHER")]
+    r = await client.post(
+        m.url,
+        json=cert_body(
+            m,
+            [{"shipment_line_id": line["id"]}],
+            form_code="SYN-OTHER",
+            agreement_code="SYNTH-OTHER",
+        ),
+        headers=ws.headers(),
+    )
+    assert criteria_of(ok(r, 201)) == {line["line_no"]: None}
+    # A worksheet whose result isn't a pass can't be confirmed, and gives nothing either way.
+    forms[:] = [form_spec()]
+    product, line = await extra_line(client, ws, m)
+    failed = await worksheet(client, ws, product, confirmed=False, passing=False)
+    assert failed["result_status"] == "fail"
+    cert = ok(await create(client, ws, m, [{"shipment_line_id": line["id"]}]), 201)
+    assert criteria_of(cert) == {line["line_no"]: None}
+
+
+async def test_a_form_change_without_lines_keeps_the_criteria_it_works_out(
+    client: httpx.AsyncClient, ws: Workspace, forms: list[OriginFormSpec]
+) -> None:
+    m = await methanol_world(client, ws)
+    forms[:] = [
+        form_spec(code="FREE", boxes=(), criteria=(), criterion_for_rule=(), sources=()),
+        form_spec(),
+    ]
+    lines = [
+        {"shipment_line_id": m.acetone["id"], "origin_criterion": "wo"},
+        {"shipment_line_id": m.methanol["id"]},
+    ]
+    r = await client.post(m.url, json=cert_body(m, lines, form_code="FREE"), headers=ws.headers())
+    cert = ok(r, 201)
+    assert criteria_of(cert) == {m.acetone["line_no"]: "wo", m.methanol["line_no"]: None}
+    await worksheet(client, ws, m.product_id)
+    # Only the form changes: the case fix and the worksheet prefill are written.
+    r = await client.patch(
+        f"{m.url}/{cert['id']}",
+        json={"form_code": FORM_CODE},
+        headers=if_match(ws.headers(), cert["version"]),
+    )
+    got = ok(r)
+    assert got["version"] == cert["version"] + 1
+    assert criteria_of(got) == {m.acetone["line_no"]: "WO", m.methanol["line_no"]: "CTH"}
+    read = await client.get(m.url, headers=ws.headers())
+    assert criteria_of(read.json()[0]) == criteria_of(got)
 
 
 # ------------------------------------------------------------------ AC6

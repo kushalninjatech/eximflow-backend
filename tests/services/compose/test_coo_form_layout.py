@@ -87,6 +87,7 @@ BOXES = (
     FormBox(no="12", label="Declaration by the exporter", key="exporter_declaration"),
     FormBox(no="13", label="Certification", key="certification"),
     FormBox(no="14", label="Producer", key="producer"),
+    FormBox(no="15", label="Importer", key="importer"),
 )
 DECLARATION = "The undersigned declares that the goods qualify.\nSecond line."
 
@@ -319,3 +320,17 @@ def test_a_certificate_covering_two_of_three_lines_has_two_item_rows(
     sheet = SnapshotLoader._origin_form_layout(snap(lines=lines), cert_row, master)  # type: ignore[arg-type]
     assert [(i.item_no, i.line_no) for i in sheet.items] == [(1, 3), (2, 1)]
     assert sheet.items[0].packages_description.endswith("Third line")
+
+
+def test_the_importer_box_is_the_consignee_else_the_buyer(provider: list[OriginFormSpec]) -> None:
+    del provider
+    master = sample_context(ComposeDocType.COO).master
+    by_key = {b.key: b for b in laid_out(snap()).boxes}
+    assert by_key["importer"].value == list(master.consignee_lines)
+    assert by_key["producer"].value == []
+    # Without a separate consignee the buyer is the importer.
+    alone = {b.key: b for b in laid_out(snap(), consignee_lines=[]).boxes}
+    assert alone["importer"].value == master.buyer.block()
+    assert "Rhein &lt;Synthetic&gt; Chemie" in html_lib.escape(
+        printed(laid_out(snap(), consignee_lines=[]))
+    )
