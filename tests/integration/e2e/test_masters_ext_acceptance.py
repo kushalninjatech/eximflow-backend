@@ -315,7 +315,9 @@ async def test_masters_ext_by_hand_with_ai_off(client: httpx.AsyncClient, ws: Wo
             201,
         )
     assert kyc["status"] == "expiring"
-    status = await call(client, "GET", f"{API}/parties/{buyer['id']}/kyc-documents", owner)
+    # Read at the same frozen time: on the real clock a file expiring on 9 Dec is expired.
+    with clock.frozen_at(NOW):
+        status = await call(client, "GET", f"{API}/parties/{buyer['id']}/kyc-documents", owner)
     assert status["kyc_status"] == "expiring"
     ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
     due = datetime(2026, 12, 2, 9, 5, tzinfo=UTC)  # the 7-days-before reminder, 09:00 UTC
