@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from structlog.testing import capture_logs
 
 from app.core.constants import MembershipStatus, Role
@@ -27,6 +28,11 @@ from tests.integration.conftest import PrivateStack, Workspace
 from tests.integration.ops.conftest import PersonFactory
 
 EVENT = "usage_limits.seat_limit_exceeded"
+
+
+@pytest.fixture
+def api_sessions(private_stack: PrivateStack) -> async_sessionmaker[AsyncSession]:
+    return private_stack.api_sessions
 
 
 @pytest.fixture(autouse=True)
