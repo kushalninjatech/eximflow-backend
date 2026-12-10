@@ -1,0 +1,84 @@
+# EU-Japan EPA, Chapter 3 (rules of origin) and Annex 3-B product-specific rules
+# (HS 2017; no HS 2022 transposition found). Entry into force 1 February 2019
+# (OJ L 9, 11.1.2019).
+# - de minimis: Art. 3.6(1)(a) 10 % of the ex-works or FOB price for chapters 1-49
+#   and 64-97; chapters 50-63 use weight tolerances (Annex 3-A Notes 6-8), so no
+#   textile line is loaded.
+# - cumulation: Art. 3.5 bilateral only (the parties list covers it).
+# Only CTH / CTSH lines are loaded. Not loaded: lines with MaxNOM (EXW) / RVC (FOB)
+# alternatives, chemical-reaction or other process alternatives, exceptions,
+# sub-descriptions of a heading, and chapters 50-63.
+# TODO(verify): starter rules of origin for EU-JP-EPA (#153); a customs broker checks them.
+code: EU-JP-EPA
+name: "EU-Japan Economic Partnership Agreement"
+parties: ["EU", "JP"]
+effective_from: 2019-02-01
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "EU-Japan EPA, OJ L 330, 27.12.2018, Chapter 3 and Annex 3-B, Publications Office, https://publications.europa.eu/resource/cellar/d40c8f20-09a4-11e9-81b4-01aa75ed71a1.0006.02/DOC_1 (read 2026-12-10); Japan Customs copy of Annex 3-B, https://www.customs.go.jp/roo/english/text/eu3.pdf (read 2026-12-10); entry into force, OJ L 9, 11.1.2019, https://publications.europa.eu/resource/cellar/243c1b18-154b-11e9-81b4-01aa75ed71a1.0006.03/DOC_1 (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3-B; the annex is in HS 2017, so check codes changed in HS 2022 before relying on a line."
+# 61 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "2501", rule: CTH}  # CTH (p. 12)
+  - {hs_prefix: "2601", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2602", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2603", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2604", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2605", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2606", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2607", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2608", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2609", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2610", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2611", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2612", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2613", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2614", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2615", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2616", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2617", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2618", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2619", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2620", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "2621", rule: CTH}  # CTH (p. 13)
+  - {hs_prefix: "290611", rule: CTSH}  # CTSH (p. 15)
+  - {hs_prefix: "291814", rule: CTSH}  # CTSH (p. 15)
+  - {hs_prefix: "291815", rule: CTSH}  # CTSH (p. 15)
+  - {hs_prefix: "292242", rule: CTSH}  # CTSH (p. 16)
+  - {hs_prefix: "2940", rule: CTSH}  # CTSH (p. 17)
+  - {hs_prefix: "3501", rule: CTH}  # CTH (p. 21)
+  - {hs_prefix: "350220", rule: CTH}  # CTH (p. 21)
+  - {hs_prefix: "3503", rule: CTH}  # CTH (p. 21)
+  - {hs_prefix: "350400", rule: CTH}  # CTH (p. 21)
+  - {hs_prefix: "3823", rule: CTSH}  # CTSH (p. 22)
+  - {hs_prefix: "7201", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "7202", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "7203", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "7204", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "7205", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "7206", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "721810", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "722410", rule: CTH}  # CTH (p. 59)
+  - {hs_prefix: "730120", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7303", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "730900", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7310", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7311", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7312", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7313", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7314", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "731519", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "731581", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7316", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7317", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7318", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "731990", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "732020", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7321", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7322", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7323", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7324", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "7325", rule: CTH}  # CTH (p. 60)
+  - {hs_prefix: "732690", rule: CTH}  # CTH (p. 60)
