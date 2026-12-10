@@ -562,3 +562,30 @@ Ran in parallel with s15a (`eximflow-88`: packs and core, its own trains S1–S3
   - One cloud gate per train tail, plus the Mac hermetic suite (`--ignore=tests/integration`), then the tail's `ci:full`. `train_go.sh` merges each step. Afterwards, compare dev's train files with the tested tail sha.
   - Migration races with s15a: whoever is green first merges and messages; the other runs `make heads-fix` (or lets the alembic-heads bot do it) and reruns its tail.
   - The org move (Eximflow) and two CI freezes were held cleanly: nothing was pushed until the owner or s15d said resume.
+
+## 7-s16fe. Frontend merge train (session s16 FE lead, 2026-12-10 22:28 → ~03:00 IST)
+
+Ran beside a backend session and touched no backend PRs. Running log: `eximflow-frontend-wt/s16-state.md`. Lessons: LESSONS.md entries tagged "2026-12-10, s16".
+
+- **Method:**
+  - Stack PRs on `int/fe-batch-5`…`int/fe-batch-9`, each on the one before. Each batch goes through local lint, vitest and wording checks, then a `workflow_dispatch` full CI run (which includes smoke).
+  - Squash-merge the PRs into `dev` in batch order. After each batch, check that the `dev` tree matches the tested batch tree.
+  - Every PR gets a reviewer agent against its ticket's ACs. Builder agents fix the defects and the lead pushes the fixes.
+- **Merged into dev (39 PRs):**
+  - Batch 5: #356 (smoke baseline: portal/me 404→403 after BE #834), #352, #330, #331, #332, #338, #339, #341, #349, #350.
+  - Batch 6: #322, #327, #333, #317, #318, #315, #320, #340.
+  - Batch 7: #301, #303, #304, #306, #308, #314, #316.
+  - Batch 8: #310, #313, #311, #312, then #309 after its fix.
+  - Batch 9: #326, #325, #307, #302, #305, #300.
+  - German glue: #357 (184 keys) and #358 (240 keys).
+  - Italian: #351, with 176 keys added for screens merged since part A.
+- **Dev:** head and CI state are in the handoff note in the running log. `dev` has no branch protection or rulesets, so checks don't gate merges; the merge train is the only gate.
+- **Follow-ups (not yet ticketed):**
+  - Backend: add `cases` to the saved-views `ViewPage` enum. The FE hides saved views on Cases until then (`notInContract`).
+  - Un-fixme these http specs once the backend supports them: sales ac2 (#331/#318), the settings finance test (#326/#322), letterhead (#325/#322) and documents ac4b (#332). No CI job runs `tests/e2e/http`, only the local and agent gates do.
+  - Make mock registration explicit instead of import-time. Two regressions tonight (#340, #309) came from barrel imports registering mocks.
+  - #326 deviates from the literal AC: bank accounts are visible with `finance:read` and editable with `finance:write`. The reason is explained on the PR.
+  - Native review of German terms (Sperrstatus, Fall/Fälle) and Italian terms ("Pratica" for case). The guide marks them unverified.
+  - Flakes to add to FE #274: i18n-fr /approvals phone overflow, origin-worksheet:93 EUR option, patterns.spec:197 phone Escape, and the keyboard quotation-builder test.
+- **Not merged:** none of the original queue.
+- **Next batch:** with the PR queue empty, pick the next V1 FE tickets. Any PR that adds English keys in a German or Italian namespace must also add those locales' keys, or `de-*`/`it-platform` goes red.
