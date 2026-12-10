@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
+
 from app.core.constants import ActorType
 from app.core.onboarding_constants import (
     FileStatus,
@@ -472,16 +474,16 @@ async def test_numbering_and_summary(ws: Workspace) -> None:
 
 async def test_existing_workspace_series_is_not_proposed(ws: Workspace) -> None:
     batch = await _batch(ws)
+    # Provisioning already made the workspace's invoice series: give it the printed template.
     async with tenant_session(ctx_for(ws), ws.sessions) as s:
-        s.add(
-            NumberingSeries(
-                tenant_id=ws.tenant_id,
-                key="invoice",
-                template="EXP/{fy}/{seq:3}",
-                reset="fiscal_year",
-                next_value=5,
+        series = (
+            await s.execute(
+                select(NumberingSeries).where(
+                    NumberingSeries.key == "invoice", NumberingSeries.entity_id.is_(None)
+                )
             )
-        )
+        ).scalar_one()
+        series.template = "EXP/{fy}/{seq:3}"
     for number in ("EXP/25-26/1", "EXP/25-26/2", "EXP/25-26/3"):
         await _file(ws, batch, doc_type="CI", facts={"number": number})
     await _run(ws, batch)
