@@ -499,6 +499,23 @@ class RealisationService:
             assert payment is not None
             payment_reference = payment.bank_reference
         buyer = await self._l.parties.get_live(invoice.customer_id)
+        # --- #641 the remittance this payment arrived on (never guessed between unrelated ones).
+        mapped = await self._r.remittance_allocations.live_for_invoice_with_remittances(
+            record.invoice_id
+        )
+        chosen = [m for m in mapped if record.payment_id and m[1].payment_id == record.payment_id]
+        if not chosen and len({r.id for _, r in mapped}) == 1:
+            chosen = mapped
+        # One IRM may be mapped in several lines of the invoice: use that IRM's lines together.
+        remittance = chosen[0][1] if chosen else None
+        lines = [a for a, r in chosen if remittance is not None and r.id == remittance.id]
+        mapped_amount = sum((a.amount for a in lines), Decimal(0)) if lines else None
+        ports = {a.port_code for a in lines if a.port_code}
+        port_conflict = len(ports) > 1
+        port_code = next(iter(ports)) if len(ports) == 1 else None
+        if port_code is None and not port_conflict and record.customs_declaration_id is not None:
+            bill = await self._bills.get(record.customs_declaration_id)
+            port_code = bill.port_code if bill is not None else None
         return RealisationFacts(
             invoice_ref=invoice.ref or "",
             invoice_date=invoice.issue_date,
@@ -512,6 +529,16 @@ class RealisationService:
             declaration_date=record.declaration_date,
             buyer_name=buyer.legal_name if buyer is not None else "",
             buyer_country=buyer.country if buyer is not None else None,
+            port_code=port_code,
+            port_code_conflict=port_conflict,
+            remittance_reference=remittance.reference if remittance else None,
+            remittance_issue_date=remittance.issue_date if remittance else None,
+            remittance_date=remittance.remittance_date if remittance else None,
+            remittance_currency=remittance.currency if remittance else None,
+            remittance_mapped_amount=mapped_amount,
+            remittance_bank_code=remittance.bank_code if remittance else None,
+            remittance_branch_code=remittance.branch_code if remittance else None,
+            remittance_purpose_code=remittance.purpose_code if remittance else None,
         )
 
     # ================================================================ read
