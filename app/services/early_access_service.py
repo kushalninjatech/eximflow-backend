@@ -104,6 +104,11 @@ class EarlyAccessService:
             return CycleResult(ZERO, ZERO, created_subscription=False, skipped="missing")
         if tenant.is_platform:
             return CycleResult(ZERO, ZERO, created_subscription=False, skipped="platform")
+        if tenant.platform_hold is not None:
+            # --- #713: a workspace on hold (pending approval included) gets no plan and no grant,
+            # and no subscription row is written, so the release's first `ensure_cycle` starts the
+            # plan and grants the month it runs in (never waits for the next period).
+            return CycleResult(ZERO, ZERO, created_subscription=False, skipped="held")
         period = period_of(at, tenant.timezone)
         start, end = period_bounds(period, tenant.timezone)
         subscription = await self._subscriptions.get_mine(lock=True)
