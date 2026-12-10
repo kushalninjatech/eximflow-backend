@@ -31,12 +31,9 @@ TABLE: dict[str, dict[str, int]] = {
     "list_shipments": dict.fromkeys(ALL, 1),
     "list_sales_orders": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 1),
     "list_purchase_orders": dict.fromkeys(("meridian", "nordhafen", "harbourline", "lakeshore"), 1),
-    # --- lc_bank (#263): four LCs and three bank submissions per exporter workspace. KNOWN GAP:
-    # the module declares harbourline and gulfgate too, but needs five open shipments with a sales
-    # order and those workspaces have three, so it returns 0 there without raising. Meridian only
-    # until the module is fixed (reported on #277; widen to EXPORTERS then). Same follow-up: #820.
-    "list_letters_of_credit": {"meridian": 4},
-    "list_bank_submissions": {"meridian": 3},
+    # --- lc_bank (#263): four LCs and three bank submissions per exporter workspace
+    "list_letters_of_credit": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 4),
+    "list_bank_submissions": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 3),
     # --- customs (#267): every workspace
     "list_customs_declarations": dict.fromkeys(ALL, 1),
     # --- buying_stock (#269): meridian, importers; harbourline only drop-ships (no receipts)
@@ -48,13 +45,11 @@ TABLE: dict[str, dict[str, int]] = {
     # --- masters_extras (#271): meridian and nordhafen
     "list_price_lists": dict.fromkeys(("meridian", "nordhafen"), 1),
     "list_registrations": dict.fromkeys(("meridian", "nordhafen"), 1),
-    # --- work_ai (#272). KNOWN GAP (follow-up #820): `work_ai` does not list gulfgate, so it has
-    # no tasks, and as an exporter it should also have screenings, skills and samples. Not the
-    # design: widen tasks to ALL and the other three to EXPORTERS once #820 seeds gulfgate.
-    "list_tasks": dict.fromkeys(("meridian", "nordhafen", "harbourline", "lakeshore"), 5),
-    "list_screenings": dict.fromkeys(("meridian", "harbourline"), 1),
-    "list_skills": dict.fromkeys(("meridian", "harbourline"), 1),
-    "list_samples": dict.fromkeys(("meridian", "harbourline"), 1),
+    # --- work_ai (#272): tasks everywhere, the rest in the exporter workspaces
+    "list_tasks": dict.fromkeys(ALL, 5),
+    "list_screenings": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 1),
+    "list_skills": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 1),
+    "list_samples": dict.fromkeys(("meridian", "harbourline", "gulfgate"), 1),
     # --- core flows (Meridian only)
     "list_approvals": {"meridian": 1},
     "list_threads": {"meridian": 1},
