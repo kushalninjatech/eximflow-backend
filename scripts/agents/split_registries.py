@@ -335,8 +335,15 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
                 break
         if source is None:
             later = [b for b in p.blocks[i + 1 :] if name in b.defined or name in b.imported]
-            if later:
-                forward.append(name)
+            if not later:
+                continue
+            first = later[0]
+            if name in first.imported:
+                header.append(first.imported[name])
+            else:
+                # Called at run time only (a function body): imported after this module's own
+                # definitions, so the later module can import from this one.
+                forward.append(f"from {p.package}.{first.slug} import {name}  # noqa: E402")
             continue
         header.append(source)
     body = [line for line in block.lines if not re.match(r"^# --- (#\d+|end #\d+)", line)]
@@ -344,7 +351,11 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
         text = "\n".join(body)
         if header:
             text = insert_imports(text, header)
-        return text.strip("\n") + "\n", forward
+        text = text.rstrip("\n") + "\n"
+        if forward:
+            text += "\n\n# Defined by later modules; called at run time only (#799).\n"
+            text += "\n".join(forward) + "\n"
+        return text, forward
     title = f"#{block.issue} {block.title}".replace('"""', "'''")
     origin = p.src.relative_to(ROOT)
     doc = f'"""{title}\n\nMoved from `{origin}` by #799; unchanged."""'
@@ -353,6 +364,9 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
         parts += ["from __future__ import annotations", ""]
     parts += header
     parts += ["", "", *body]
+    if forward:
+        parts = [*"\n".join(parts).rstrip("\n").split("\n"), "", ""]
+        parts += ["# Defined by later modules; called at run time only (#799).", *forward]
     return "\n".join(parts).rstrip("\n") + "\n", forward
 
 
@@ -386,7 +400,7 @@ def init_text(p: Plan, doc: str) -> str:
         module = f"{p.package}.{block.slug}"
         names = by_module.get(module, [])
         if not names:
-            lines.append(f"import {module}  # noqa: F401 - runs the block")
+            lines.append(f"from {p.package} import {block.slug}  # noqa: F401 - runs the block")
             continue
         lines.append(f"from {module} import (")
         lines += [f"    {n} as {n}," for n in names]
@@ -403,6 +417,26 @@ def as_reexport(src: str, name: str) -> str:
     return f"from {m.group(1)} import {m.group(2)} as {name}"
 
 
+LOCALIZE_TRAILER = """
+
+# copy.py wrapped every group defined before #338's block for localisation there; each of those
+# modules wraps its own groups, so later modules import the wrapped objects (#799).
+from app.core.localization import localize_groups  # noqa: E402
+
+localize_groups(globals())
+"""
+
+
+def localized_at(p: Plan) -> int:
+    """The index of the block that called `localize_groups(globals())` in the single file."""
+    (index,) = [
+        i
+        for i, b in enumerate(p.blocks)
+        if any(line.startswith("localize_groups(globals())") for line in b.lines)
+    ]
+    return index
+
+
 def split_main(package: str, doc: str) -> None:
     p = plan(package)
     p.dest.mkdir(exist_ok=True)
@@ -410,7 +444,9 @@ def split_main(package: str, doc: str) -> None:
     for i, block in enumerate(p.blocks):
         text, forward = module_text(p, i)
         if forward:
-            problems.append(f"{block.slug}: forward references {forward}")
+            problems.append(f"{block.slug}: imports at the end {forward}")
+        if package == "app.core.copy" and i < localized_at(p):
+            text += LOCALIZE_TRAILER
         (p.dest / f"{block.slug}.py").write_text(text)
     (p.dest / "__init__.py").write_text(init_text(p, doc))
     p.src.unlink()
