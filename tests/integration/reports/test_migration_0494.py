@@ -138,18 +138,19 @@ def insert_approval(dsn: str, action: str, *, policy: uuid.UUID | None = None) -
     return aid
 
 
-def insert_policy(dsn: str, action: str, level: str) -> uuid.UUID:
+def insert_policy(dsn: str, action: str, level: str, cls: str = "other") -> uuid.UUID:
     pid = uuid.uuid4()
     run(
         dsn,
         "INSERT INTO autonomy_policies (id, tenant_id, automation, action_type, recipient_class,"
         " level, conditions, consecutive_approved_as_is, approved_as_is_total, edited_total,"
-        " rejected_total, version) VALUES (:id, :t, 'purser', :action, 'other', :level,"
+        " rejected_total, version) VALUES (:id, :t, 'purser', :action, :cls, :level,"
         " CAST('{}' AS jsonb), 0, 0, 0, 0, 1)",
         id=pid,
         t=TENANT,
         action=action,
         level=level,
+        cls=cls,
     )
     return pid
 
@@ -205,20 +206,29 @@ def test_migration_0494_round_trip_never_automatic_and_refusal(db: tuple[Config,
 
     # The table CHECKs hold.
     schedule = insert_schedule(su)
-    for bad in ({"status": "running"}, {"format": "docx"}, {"name": "  "}):
-        with pytest.raises(IntegrityError):
+    for bad, constraint in (
+        ({"status": "running"}, "ck_report_schedules_status_valid"),
+        ({"format": "docx"}, "ck_report_schedules_format_valid"),
+        ({"name": "  "}, "ck_report_schedules_name_not_blank"),
+    ):
+        with pytest.raises(IntegrityError, match=constraint):
             insert_schedule(su, **bad)
     insert_run(su, schedule)
-    for bad_run in ({"status": "queued"}, {"trigger": "cron"}):
-        with pytest.raises(IntegrityError):
+    for bad_run, constraint in (
+        ({"status": "queued"}, "ck_report_schedule_runs_status_valid"),
+        ({"trigger": "cron"}, "ck_report_schedule_runs_trigger_valid"),
+    ):
+        with pytest.raises(IntegrityError, match=constraint):
             insert_run(su, schedule, **bad_run)
 
-    # AC9: the database refuses a policy above always_ask, and a policy-decided approval.
+    # AC9: the database refuses a policy above always_ask, and a policy-decided approval. Each
+    # refused row has a key of its own (another recipient class), so only the never-automatic
+    # CHECK can refuse it, never the (tenant, automation, action, class) unique constraint.
+    for level, cls in (("ask_if_unsure", "customer"), ("act_then_tell", "supplier")):
+        with pytest.raises(IntegrityError, match="ck_autonomy_policies_never_automatic"):
+            insert_policy(su, ACTION, level, cls)
     insert_policy(su, ACTION, "always_ask")
-    for level in ("ask_if_unsure", "act_then_tell"):
-        with pytest.raises(IntegrityError):
-            insert_policy(su, ACTION, level)
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError, match="ck_approvals_auto_only_when_allowed"):
         insert_approval(su, ACTION, policy=uuid.uuid4())
     # The same policy-decided approval for an action that may run on its own is accepted: the
     # refusal above is the never-automatic list, not the shape of the row.

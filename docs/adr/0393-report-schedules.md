@@ -47,7 +47,10 @@ here is a plain email address.
    equals `approved_fingerprint` sends with no new approval; the runs ticket checks it before
    each send. A change to any of those five sends the schedule back to `pending_approval` with a
    new approval (a pending one is cancelled first); a change to the name, cadence,
-   `skip_if_empty` or the member recipients doesn't. Removing every outside recipient makes it
+   `skip_if_empty` or the member recipients doesn't (while an approval is still pending, a new
+   cadence re-asks too, so the approval names the cadence approved). For a saved-view target the
+   fingerprint covers the `saved_view_id`, not the view's filters or columns: a later edit to the
+   saved view does not ask again. Removing every outside recipient makes it
    `active` with no approval. The applier refuses (409 `schedule_changed`, the approval stays
    pending) an approval the schedule no longer waits for or whose fingerprint differs.
 6. **Access.** Any member with `trade:read` reads the workspace's schedules; creating one needs

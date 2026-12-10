@@ -417,13 +417,23 @@ async def test_ac3_a_change_while_pending_supersedes_the_pending_approval() -> N
     made = await w.service().create(body(recipients=EXTERNAL))
     s = w.schedules.rows[made.id]
     first, first_fp = s.approval_id, schedule_fingerprint(s)
-    # Only the cadence: the same approval still stands for it.
+    # The name only: the same approval still stands for it.
     await w.service().update(
-        s.id,
-        ReportScheduleUpdate.model_validate({"cadence": {"frequency": "daily", "time": "08:00"}}),
-        expected_version=1,
+        s.id, ReportScheduleUpdate.model_validate({"name": "Renamed"}), expected_version=1
     )
     assert (s.status, s.approval_id) == (ScheduleStatus.PENDING_APPROVAL.value, first)
+    # The cadence: the pending approval is asked again so it names the cadence approved.
+    cadence = await w.service().update(
+        s.id,
+        ReportScheduleUpdate.model_validate({"cadence": {"frequency": "daily", "time": "08:00"}}),
+        expected_version=s.version,
+    )
+    second = cadence.approval_id
+    assert cadence.status is ScheduleStatus.PENDING_APPROVAL
+    assert second not in (None, first)
+    assert "daily at 08:00 (Asia/Kolkata)" in w.approvals.proposed[-1].summary
+    assert w.approvals.proposed[-1].payload["cadence"]["frequency"] == "daily"
+    assert schedule_fingerprint(s) == first_fp  # the cadence is not part of what stands
     # The outside recipients: the pending one is cancelled and a new one asked for.
     read = await w.service().update(
         s.id,
@@ -431,8 +441,8 @@ async def test_ac3_a_change_while_pending_supersedes_the_pending_approval() -> N
         expected_version=s.version,
     )
     assert read.status is ScheduleStatus.PENDING_APPROVAL
-    assert read.approval_id != first
-    assert w.approvals.closed == [(s.id, copy.REPORT_SCHEDULES["superseded"])]
+    assert read.approval_id not in (first, second)
+    assert w.approvals.closed == [(s.id, copy.REPORT_SCHEDULES["superseded"])] * 2
     # The older approval is refused when approved: the schedule stays with the new one.
     with pytest.raises(ConflictError) as refused:
         await w.applier().apply(decision(s, first, approved=True, fp=first_fp), approver())

@@ -13,6 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from app.core import copy
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
@@ -162,6 +163,7 @@ async def test_ac2_external_needs_approval(client: httpx.AsyncClient, ws: Worksp
         f"{APPROVALS}/{made['approval_id']}/approve", json={"allow_similar": True}, headers=owner
     )
     assert similar.status_code == 400, similar.text
+    assert similar.json()["detail"] == copy.APPROVAL_ERRORS["allow_similar_never"]
 
     r = await client.post(f"{APPROVALS}/{made['approval_id']}/approve", json={}, headers=owner)
     assert (await ok(r))["status"] == "approved"
@@ -224,6 +226,7 @@ async def test_ac3_changes_reapprove(client: httpx.AsyncClient, ws: Workspace) -
     assert old["status"] == "cancelled"
     refused = await client.post(f"{APPROVALS}/{second}/approve", json={}, headers=owner)
     assert refused.status_code == 409, refused.text
+    assert refused.json()["details"] == {"status": "cancelled"}
     still = await ok(await client.get(f"{URL}/{s['id']}", headers=owner))
     assert (still["status"], still["approval_id"]) == ("pending_approval", third)
 
@@ -351,6 +354,7 @@ async def test_ac6_pause_resume_archive_restore(client: httpx.AsyncClient, ws: W
     assert restored["next_run_at"] is not None
     twice = await client.post(f"{path}/restore", headers={**h, "If-Match": etag(5)})
     assert twice.status_code == 409
+    assert twice.json()["details"]["code"] == "not_archived"
 
     # A pending schedule comes back pending; a rejected one can't be resumed.
     pending = await make(client, h, [{"email": "rm@bank.example"}], name="Pending")

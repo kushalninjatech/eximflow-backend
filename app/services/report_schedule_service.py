@@ -386,6 +386,7 @@ class ReportScheduleService:
         sent = data.model_fields_set
         before, message_before = _fields(schedule), schedule.message
         before_fp = schedule_fingerprint(schedule)
+        before_cadence = dict(schedule.cadence)
         label: str | None = None
 
         if "name" in sent and data.name is not None:
@@ -407,7 +408,7 @@ class ReportScheduleService:
         if "skip_if_empty" in sent and data.skip_if_empty is not None:
             schedule.skip_if_empty = data.skip_if_empty
 
-        await self._settle_approval(schedule, before_fp, label)
+        await self._settle_approval(schedule, before_fp, before_cadence, label)
         _schedule_next(schedule)
         diff = _history(before, schedule, message_before)
         if diff:
@@ -519,9 +520,15 @@ class ReportScheduleService:
     # ---------------------------------------------------------------- approval (hard rule 2)
 
     async def _settle_approval(
-        self, schedule: ReportSchedule, before_fp: str, label: str | None
+        self,
+        schedule: ReportSchedule,
+        before_fp: str,
+        before_cadence: dict[str, Any],
+        label: str | None,
     ) -> None:
-        """After an edit: ask again, keep, or drop the approval for outside recipients."""
+        """After an edit: ask again, keep, or drop the approval for outside recipients. A
+        pending approval also follows a new cadence (its summary and payload name the cadence
+        the person approves), though the cadence is not part of what stands once approved."""
         status = ScheduleStatus(schedule.status)
         current = schedule_fingerprint(schedule)
         if not external_emails(schedule.recipients):
@@ -535,7 +542,9 @@ class ReportScheduleService:
             return
         if status in (ScheduleStatus.ACTIVE, ScheduleStatus.PAUSED):
             changed = current != schedule.approved_fingerprint
-        else:  # pending or rejected: what was asked for changed
+        elif status is ScheduleStatus.PENDING_APPROVAL:
+            changed = current != before_fp or schedule.cadence != before_cadence
+        else:  # rejected: what was asked for changed
             changed = current != before_fp
         if not changed:
             return
