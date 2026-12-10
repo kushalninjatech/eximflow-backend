@@ -42,6 +42,12 @@ class OpsAuditAction(StrEnum):
     CREDIT_REQUEST_GRANTED = "credit_request.granted"
     CREDIT_REQUEST_DECLINED = "credit_request.declined"
     # --- end #711
+    # --- #741 credit policy
+    CREDIT_POLICY_DEFAULTS_CHANGED = "credit_policy.defaults_changed"
+    CREDIT_POLICY_OVERRIDE_SET = "credit_policy.override_set"
+    CREDIT_POLICY_OVERRIDE_CLEARED = "credit_policy.override_cleared"
+    CREDIT_RATE_ADDED = "credit_rate.added"
+    # --- end #741
 
 
 class OpsAuditTarget(StrEnum):
@@ -49,6 +55,10 @@ class OpsAuditTarget(StrEnum):
     # --- #711 ops credits
     WORKSPACE = "workspace"
     # --- end #711
+    # --- #741 credit policy
+    PLATFORM_SETTING = "platform_setting"
+    CREDIT_RATE = "credit_rate"
+    # --- end #741
 
 
 class RegSourceKind(StrEnum):

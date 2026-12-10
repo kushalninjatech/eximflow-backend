@@ -18,7 +18,12 @@ from app.core.ai_usage import Meter
 from tests.integration.conftest import PrivateStack
 
 ROOT = Path(__file__).resolve().parents[3]
-TENANT_TABLES = ("ai_credit_accounts", "ai_credit_entries", "ai_credit_requests")
+TENANT_TABLES = (
+    "ai_credit_accounts",
+    "ai_credit_entries",
+    "ai_credit_requests",
+    "ai_credit_policy_overrides",  # 0791 (#741)
+)
 TABLES = (*TENANT_TABLES, "ai_credit_rates")
 
 
@@ -70,7 +75,7 @@ async def test_tables_rls_and_grants(owner_engine: AsyncEngine) -> None:
             text("SELECT relrowsecurity FROM pg_class WHERE relname = 'ai_credit_rates'")
         )
         assert rates_rls is False
-    assert await _privileges(owner_engine, "ai_credit_rates") == {"SELECT"}
+    assert await _privileges(owner_engine, "ai_credit_rates") == {"SELECT", "INSERT"}  # 0791 (#741)
     assert await _privileges(owner_engine, "ai_credit_entries") == {"SELECT", "INSERT", "DELETE"}
     for table in ("ai_credit_accounts", "ai_credit_requests"):
         assert await _privileges(owner_engine, table) == {"SELECT", "INSERT", "UPDATE", "DELETE"}

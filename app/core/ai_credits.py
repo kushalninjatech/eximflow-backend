@@ -88,12 +88,15 @@ def apply_debit(balance: Decimal, cost: Decimal) -> tuple[Decimal, Decimal, Deci
     return charged, cost - charged, available - charged
 
 
-def credit_state(balance: Decimal | None, cycle_credited: Decimal | None) -> CreditState:
+def credit_state(
+    balance: Decimal | None, cycle_credited: Decimal | None, low_ratio: Decimal = LOW_RATIO
+) -> CreditState:
+    """`low_ratio` is the workspace's effective low line (#741's credit policy)."""
     if balance is None or cycle_credited is None:
         return CreditState.NOT_METERED
     if balance <= ZERO:
         return CreditState.EXHAUSTED
-    if cycle_credited > ZERO and balance <= cycle_credited * LOW_RATIO:
+    if cycle_credited > ZERO and balance <= cycle_credited * low_ratio:
         return CreditState.LOW
     return CreditState.OK
 

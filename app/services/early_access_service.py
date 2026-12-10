@@ -5,7 +5,9 @@ as system code. It puts the workspace on `early_access` when it has no subscript
 per calendar month in the workspace's time zone (ADR 0214's usage period) lapses the unused
 credits (unless roll-over is on) and posts the month's grant. Workspace creation, provisioning
 and the hourly cycle job all call it; the source keys `grant:early_access:<YYYY-MM>` and
-`expiry:<YYYY-MM>` make every re-run post nothing twice.
+`expiry:<YYYY-MM>` make every re-run post nothing twice. The grant and roll-over come from the
+workspace's effective credit policy (#741); a grant raised from /ops during the month tops the
+month up once with the difference (`grant:early_access:<YYYY-MM>:topup`).
 
 `EarlyAccessCycle` is the job: `fan_out` enqueues one tenant task per active workspace (not the
 platform workspace); `cycle_tenant` runs `ensure_cycle` in that workspace's transaction.
@@ -24,11 +26,9 @@ from app.core.ai_credits import ZERO, CreditEntryKind
 from app.core.ai_usage import format_period, period_bounds, period_of
 from app.core.billing_constants import (
     EARLY_ACCESS_PLAN,
-    BillingEntitlementKey,
     BillingProviderKey,
     SubscriptionStatus,
 )
-from app.core.config import get_settings
 from app.core.constants import ActorType, AuditAction
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
@@ -40,6 +40,7 @@ from app.repositories.ai_credits import AICreditRepository
 from app.repositories.billing import BillingPlanRepository, WorkspaceSubscriptionRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.maintenance import MaintenanceRepository
+from app.services.ai_credit_policy_service import load_effective_policy
 from app.services.ai_credit_service import SYSTEM_LABEL, CreditLedger
 
 log = get_logger("early_access")
@@ -56,6 +57,11 @@ def grant_key(period: str) -> str:
 
 def expiry_key(period: str) -> str:
     return f"expiry:{period}"
+
+
+def top_up_key(period: str) -> str:
+    """The one mid-period raise of the monthly grant (#741)."""
+    return f"{grant_key(period)}:topup"
 
 
 @dataclass(frozen=True)
@@ -85,14 +91,11 @@ class EarlyAccessService:
         return cls(ctx, session)
 
     async def _policy(self) -> tuple[Decimal, bool]:
-        """(monthly grant, roll-over). The one place the credit policy is read: today the plan's
-        `monthly_credit_grant` entitlement and `Settings.ai_credits_rollover`; #741 replaces it
-        with the /ops platform default and the per-workspace override."""
-        grant = ZERO
-        for row in await self._plans.entitlements(EARLY_ACCESS_PLAN):
-            if row.key == BillingEntitlementKey.MONTHLY_CREDIT_GRANT.value:
-                grant = row.int_value if row.int_value is not None else ZERO
-        return grant, get_settings().ai_credits_rollover
+        """(monthly grant, roll-over). The one place the credit policy is read: the workspace's
+        effective policy (#741, ADR 0760), the /ops platform default with its override. The
+        plan's `monthly_credit_grant` entitlement is no longer read."""
+        policy = await load_effective_policy(self._credits.db)
+        return policy.monthly_grant, policy.rollover
 
     async def ensure_cycle(self, *, now: datetime | None = None) -> CycleResult:
         at = now or clock.now()
@@ -115,6 +118,8 @@ class EarlyAccessService:
         ):
             # Not after the period last granted: a time zone moved behind it (e.g. UTC to New
             # York near a month end) applies from the next period only, never re-runs one.
+            if start == subscription.current_period_start:
+                return await self._top_up(format_period(period), at)
             return CycleResult(ZERO, ZERO, created_subscription=False)
         grant, rollover = await self._policy()
         if grant <= ZERO:
@@ -142,6 +147,30 @@ class EarlyAccessService:
         await self._subscriptions.flush()
         log.info("early_access_granted", period=label, rollover=rollover)
         return CycleResult(grant, expired, created_subscription=created)
+
+    async def _top_up(self, label: str, at: datetime) -> CycleResult:
+        """The grant was raised from /ops during the current period (#741): post the difference
+        now, once per period (`grant:early_access:<YYYY-MM>:topup`). The month's grant entry is
+        never re-posted or changed; a lowered grant or a roll-over change waits for the next
+        cycle; a second raise in the same month waits too (an operator top-up, #711, covers it)."""
+        grant, _ = await self._policy()
+        key = top_up_key(label)
+        if grant <= ZERO or await self._credits.entry_by_key(key) is not None:
+            return CycleResult(ZERO, ZERO, created_subscription=False)
+        posted = await self._credits.entry_by_key(grant_key(label))
+        difference = grant - (posted.amount if posted is not None else ZERO)
+        if difference <= ZERO:
+            return CycleResult(ZERO, ZERO, created_subscription=False)
+        await self._ledger.credit(
+            CreditEntryKind.GRANT,
+            difference,
+            source_key=key,
+            reason=copy.AI_CREDIT_POLICY["grant_top_up_reason"],
+            actor_label=SYSTEM_LABEL,
+            at=at,
+        )
+        log.info("early_access_grant_topped_up", period=label)
+        return CycleResult(difference, ZERO, created_subscription=False)
 
     async def _start(self, tenant: Tenant, start: datetime, end: datetime) -> WorkspaceSubscription:
         subscription = await self._subscriptions.add(
