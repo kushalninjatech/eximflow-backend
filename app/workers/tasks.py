@@ -76,3 +76,8 @@ import_module("app.workers.ops_insights_tasks")
 import_module("app.workers.ops_digest_tasks")
 
 # --- end #712
+
+
+# --- #682 onboarding import (registers read_file and consolidate on import)
+import_module("app.workers.onboarding")
+# --- end #682

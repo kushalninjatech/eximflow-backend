@@ -120,3 +120,37 @@ target invoices; realisation records are optional references.
   extended one; E06 or a later ticket can apply the request's `extended_deadline` there.
 - The write-off notes reach the accounting sync like any credit note (Tally, ADR 0116) when it is
   on: they are the company's own books, not a message to the buyer.
+
+## Amendment: the letter to the bank and sending it (#291)
+
+- **The letter is a compose document.** `REALISATION_REQUEST` ("Letter to the bank: realisation
+  request") is generated from the request through the one document engine (only
+  through `POST /realisation-requests/{realisation_request_id}/letter`, which also stores
+  `letter_document_id`; the generic compose route refuses the type). Migration 0465 adds the nullable subject column
+  `generated_documents.realisation_request_id` (CASCADE, indexed), widens the `has_subject` CHECK
+  from its live definition, and adds the type to the shared `document_type_code` CHECK lists and
+  the `document_types` registry. The five existing subjects are untouched. The letter has its own
+  lineage (like a certificate of analysis): a redraft is a new version with the same number
+  (`RRL/{fy}/{seq:4}`). It prints our company on the letterhead, the shipping bills and invoices
+  (ref, date, currency, amount, outstanding), the reason, what is asked (new date, or the amount
+  exactly as the request holds it, formatted by the compose money formatter), and the pack rule's
+  `required_documents` as the enclosure list. The subject line names the kind and the bills. The
+  wording is the English catalog (`rrq`); the rule's `letter_template` key is recorded in the
+  snapshot.
+- **Drafting** needs a draft request (409 `request_not_draft`). The letter is finalised like any
+  generated document (Approvals or `POST /documents/{id}/finalize`).
+- **Sending.** `POST /realisation-requests/{realisation_request_id}/send` (If-Match, `finance:write`) with
+  `{bank_party_id, contact_ids, message}` calls `ApprovalService.propose` (`document_drafting`,
+  `send_document`, email) with the finalised letter attached and the request as the approval
+  subject (`realisation_request`); it answers 202 with `approval_id`. Nothing is in the outbox
+  until the approval is approved. Refused: 409 `letter_missing`, `letter_not_final`,
+  `request_not_draft`; 422 `bank_party_role` (the party lacks the `bank` role) and
+  `bank_party_not_found`. A request with a pending approval is not asked twice, and one whose approval is approved but not yet delivered answers 409 `send_in_progress`. `POST /documents/generate` refuses the type (422 `use_letter_endpoint`). A rejected or
+  expired approval leaves the request a draft and it can be sent again. The message payload is the
+  approvals `MessagePayload` (subject, body, attachments), not `{document_id, request_id}`: the
+  document is the attachment and the request is the approval's subject.
+- **`sent` on delivery.** `mark_request_sent` is registered in `default_sent_hooks()` for the
+  subject type `realisation_request` (ADR 0750): inside the delivery's transaction the draft
+  request becomes `sent`, with an audit row and the event `realisation_request.sent`. It is
+  idempotent and ignores an approval that is not the request's current one. A hand-made `PATCH
+  status=sent` (record only) is kept.

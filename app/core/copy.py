@@ -9165,6 +9165,19 @@ NOTIFICATION_PUSH_TEXT["alert_assigned"] = {
 # --- end #651
 
 
+# --- #669 alert feed text: quotations approved below the margin floor, documents not ready
+ALERT_FEED["quotation_below_margin_floor"] = {
+    "title": "Quotation {ref} was approved below the margin floor",
+    "message": "{customer} · {approver} approved {approved_pct}% (quoted margin {margin_pct}%)",
+}
+ALERT_FEED["documents_incomplete"] = {
+    "title": "{ref} {verb} {date} with {count} {noun} not ready",
+    "message": "{names}",
+}
+PURSER_TOOL_LABELS["list_alerts"] = "what needs attention"
+# --- end #669
+
+
 # --- #714 platform holds (ADR 0704): what members of a held workspace see, and the 403 detail
 WORKSPACE_HOLD: Final[dict[str, dict[str, str]]] = {
     "pending_approval": {
@@ -10418,3 +10431,267 @@ EVENT_LINES.update(
 )
 SUBJECT_LABELS.update({"report_schedule": "Report schedule"})
 # --- end #264
+
+
+# --- #652 owner dashboard pipeline
+PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
+    "quoted": "Quoted",
+    "ordered": "Ordered",
+    "in_production": "In production",
+    "ready_to_ship": "Ready to ship",
+    "on_the_water": "On the water",
+}
+# --- end #652
+
+
+# --- #668 alert kinds
+ALERT_FEED.update(
+    {
+        "ebrc_missing": {
+            "title": "Realisation certificate missing for {ref}",
+            "message": "{amount} realised on {date} · no certificate filed yet",
+        },
+        "lc_shipment_date_near": {
+            "title": "LC {lc} must ship by {date}",
+            "message": "Nothing shipped yet · {when}",
+        },
+        "lc_presentation_closing": {
+            "title": "Present documents under LC {lc} by {date}",
+            "message": "Shipped on board {shipped} · {period}-day window · {when}",
+        },
+        "lc_amendment_pending": {
+            "title": "LC {lc} amendment {number} needs your decision",
+            "message": "Received {arrived} · accept or reject it",
+        },
+        "forward_cover_maturing": {
+            "title": "Forward {ref} matures on {date}",
+            "message": "{amount} still unused · {when}",
+        },
+        "incentive_not_credited": {
+            "title": "{programme} for {shipment}: {amount} not credited",
+            "message": "{state}",
+        },
+    }
+)
+
+
+# --- #182 portal session (ADR 0410 §5)
+PORTAL: Final[dict[str, str]] = {
+    "sign_in_required": "Sign in to the portal to continue.",
+    # One neutral message for every refused portal sign-in (ADR 0410 §5).
+    "not_invited": "This sign-in has no portal access. Ask your contact for an invitation.",
+    "access_suspended": "Your portal access is paused. Ask your contact to restore it.",
+    "workspace_required": "Choose which company's portal to open.",
+    "workspace_suspended": "This workspace is suspended.",
+    "sign_in_unavailable": "We couldn't confirm your sign-in just now. Try again in a minute.",
+    "activated": "{name} signed in to the portal for the first time",
+}
+EVENT_LINES.update({"external_user.activated": "Outside person signed in to the portal"})
+# --- end #182
+
+
+# --- #179 AI twins base: compliance assistance, AI suggestions, the twins' document types
+AI_FEATURE_NAMES.update({"compliance_assist": "Compliance suggestions"})
+AI_FEATURE_DESCRIPTIONS.update(
+    {
+        "compliance_assist": (
+            "Suggests HS and export-control codes and explains possible screening matches, each "
+            "with its evidence. A person accepts or dismisses every suggestion: AI never clears a "
+            "match or decides a code."
+        ),
+    }
+)
+AI_FEATURE_MANUAL.update(
+    {
+        "compliance_assist": "Choose the code and review each screening match yourself.",
+    }
+)
+AI_SUGGESTIONS: Final[dict[str, str]] = {
+    "not_found": "We couldn't find that suggestion.",
+    "evidence_required": "A suggestion needs evidence: what it was read from.",
+    "evidence_invalid": (
+        "Each piece of evidence needs its source and a quote or a place in it (page, field...)."
+    ),
+    "subject_unknown": "We can't attach suggestions to a {subject_type}.",
+    "confidence_invalid": "Confidence must be between 0 and 1.",
+    "already_decided": "This suggestion was already {status}.",
+    "no_applier": (
+        "Suggestions on a {subject_type} can't be applied here yet. Make the change on the "
+        "record itself, then dismiss the suggestion."
+    ),
+    "accepted": "Accepted a suggestion on {subject_type} {field}",
+    "dismissed": "Dismissed a suggestion on {subject_type} {field}",
+}
+AI_SUGGESTION_STATUS_LABELS: Final[dict[str, str]] = {
+    "open": "Waiting for a person",
+    "accepted": "Accepted",
+    "dismissed": "Dismissed",
+    "superseded": "Replaced by a newer suggestion",
+}
+DOCUMENT_TYPES.update(
+    {
+        "SPEC": "Product specification",
+        "PRODUCT_CERT": "Product certificate",
+        "KYC_ID": "Identity document (KYC)",
+        "KYC_REGISTRATION": "Company registration document (KYC)",
+        "KYC_ADDRESS": "Proof of address (KYC)",
+        "SUPPLIER_BILL": "Supplier's bill for goods",
+        "VENDOR_BILL": "Service bill (forwarder, broker)",
+        "DEAL_CONFIRMATION": "FX deal confirmation",
+        "GUARANTEE": "Bank guarantee",
+        "INSURER_LIMIT": "Credit insurer's limit decision",
+        "BANK_DISCREPANCY": "Bank discrepancy notice",
+        "BOE_IN": "Bill of entry (India)",
+        "CUSTOMS_DRAFT_IN": "Draft shipping bill / checklist (India)",
+        "PROCEEDS_CERT_IN": "Export proceeds certificate (India: e-BRC / FIRA)",
+        "BOE_AE": "Bill of entry (UAE)",
+        "CUSTOMS_DRAFT_AE": "Draft customs declaration (UAE)",
+        "CUSTOMS_DRAFT_EU": "Draft customs declaration (EU)",
+    }
+)
+# --- end #179
+
+
+# --- #291 rrq letter (ADR 0375)
+DOCUMENT_TYPES.update({"REALISATION_REQUEST": "Letter to the bank: realisation request"})
+REALISATION_REQUESTS.update(
+    {
+        "letter_missing": "Draft the letter to the bank first.",
+        "letter_not_final": "Finalise the letter to the bank before sending it.",
+        "request_not_draft": "Only a draft request can be sent; this one is {status}.",
+        "bank_party_role": "{name} is not a bank. Pick a party with the bank role.",
+        "bank_party_not_found": "The bank isn't in this workspace.",
+        "send_summary": "Send the letter for request {ref} to {bank}",
+        "send_trigger": "A team member asked to send the letter for realisation request {ref} to the bank.",
+        "send_reasoning": "The letter was drafted from the request and finalised by a person.",
+        "send_if_approved": "The letter goes by email to the contacts you picked at {bank}; the request becomes sent.",
+        "send_subject": "{kind} request {ref}",
+        "send_body": (
+            "Please find attached our letter {number} regarding {kind} request {ref}."
+            " We look forward to your reply."
+        ),
+        "letter_wrong_subject": (
+            "The letter to the bank is drafted from a realisation request, and only from one."
+        ),
+        "letter_use_letter_route": (
+            "Draft the letter to the bank from the request: POST"
+            " /realisation-requests/{realisation_request_id}/letter."
+        ),
+        "send_in_progress": (
+            "The letter for this request is already approved and on its way to the bank."
+        ),
+        "letter_drafted": "Drafted the letter to the bank for request {ref}",
+        "letter_sent": "Letter to the bank for request {ref} was sent",
+        "letter_subject_extension": "Request for extension of the realisation period",
+        "letter_subject_write_off": "Request for write-off of unrealised export proceeds",
+        "letter_subject_reduction": "Request for reduction in value of export proceeds",
+    }
+)
+REALISATION_REQUEST_EVENTS.update(
+    {
+        "realisation_request.letter_drafted": "Letter to the bank drafted",
+        "realisation_request.send_proposed": "Letter to the bank proposed for sending",
+    }
+)
+# --- end #291 rrq letter
+
+
+# --- #647 checklist check (ADR 0720)
+CUSTOMS.update(
+    {
+        "checklist_reading": (
+            "This checklist is still being read. Compare it once the reading has finished."
+        ),
+        "finding_not_found": "That difference isn't part of this checklist version.",
+        "finding_not_decidable": (
+            "Only differences (blocking or worth a check) take a decision; this field agrees or "
+            "has nothing to compare."
+        ),
+        "checklist_blocking_differences": (
+            "{count} blocking difference(s) are still open. Decide each one (the broker is right, "
+            "or not important) or return the checklist to the broker."
+        ),
+        "checklist_compared": (
+            "{ref}: customs checklist version {version} compared with our records: "
+            "{blocking} blocking, {check} worth a check"
+        ),
+        "finding_decided": "{ref}: checklist version {version}, {field}: {decision}",
+        "line_item": "Item {n}",
+        "line_item_field": "Item {n}: {field}",
+        "checklist_row": "Checklist item {n} (not in our records)",
+    }
+)
+CUSTOMS_CHECK_DECISIONS: Final[dict[str, str]] = {
+    "ask_broker": "ask the broker to correct it",
+    "broker_right": "the broker is right",
+    "dismissed": "not important",
+}
+CUSTOMS_CHECK_FIELDS: Final[dict[str, str]] = {
+    "invoice.number": "Invoice number",
+    "invoice.date": "Invoice date",
+    "invoice.currency": "Invoice currency",
+    "invoice.amount": "Invoice value",
+    "incoterm": "Incoterm",
+    "buyer.name": "Buyer",
+    "transport.pol": "Port of loading",
+    "transport.pod": "Port of discharge",
+    "goods.destination_country": "Country of destination",
+    "goods.hs_code": "HS code",
+    "goods.packages_count": "Packages",
+    "goods.net_weight_kg": "Net weight (kg)",
+    "goods.gross_weight_kg": "Gross weight (kg)",
+    "goods.marks": "Marks and numbers",
+    "customs.exchange_rate": "Exchange rate",
+    "customs.value": "Declared value (FOB)",
+    "shipper.customs_id": "IEC",
+    "shipper.tax_id": "GSTIN",
+    "shipper.bank_code": "AD code",
+    "customs.export_tax_basis": "IGST basis (LUT)",
+    "customs.duty_remission_claimed": "RoDTEP declared",
+    "customs.exporter_declaration": "Exporter's declaration",
+    "line.hs_code": "HS code",
+    "line.quantity": "Quantity",
+    "line.amount": "Value",
+    "line": "Item",
+}
+# --- end #647
+
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
+
+
+# --- #682 onboarding import API: errors, audit lines and activity lines (IMX-05)
+ONBOARDING_IMPORT.update(
+    {
+        "closed": "This import is closed. Start a new import to add more files.",
+        "reading": "Some files are still being read. Close the import when they are done.",
+        "too_many_files": (
+            "An import holds at most {limit} files. This one has {existing}; start a new import "
+            "for the rest."
+        ),
+        "too_many_files_per_request": "Upload at most {limit} files at a time.",
+        "no_files": "Choose at least one file to upload.",
+        "empty_file": "These files are empty: {names}. Choose files with content.",
+        "file_not_found": "This file isn't part of the import.",
+        "file_not_stored": "This file wasn't kept, so it can't be downloaded.",
+        "audit.created": "Started an import from old documents: {name}",
+        "audit.files_added": "Added {count} files to the import ({queued} to read)",
+        "audit.file_read": "Read {filename}: {status}",
+        "audit.consolidated": "Prepared the proposals of the import for review",
+        "audit.closed": "Closed the import",
+        "default_name": "Import from old documents",
+    }
+)
+EVENT_LINES.update(
+    {
+        "onboarding_import.created": "Import from old documents started",
+        "onboarding_import.files_added": "Files added to the import: {queued} to read",
+        "onboarding_import.file_read": "File of the import read: {status}",
+        "onboarding_import.ready": "Import ready to review: {proposed} proposals",
+        "onboarding_import.closed": "Import from old documents closed",
+    }
+)
+SUBJECT_LABELS.setdefault("onboarding_import", "Import from old documents")
+# --- end #682

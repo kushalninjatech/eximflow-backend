@@ -77,3 +77,31 @@ class FieldKind(StrEnum):
     DATE = "date"
     DECIMAL = "decimal"
     CHOICE = "choice"
+
+
+# --- #647 checklist check (ADR 0720): the broker's checklist compared field by field
+
+
+class CheckResult(StrEnum):
+    MATCH = "match"
+    BLOCKING = "blocking"
+    CHECK = "check"  # worth a check
+    NOT_READ = "not_read"  # we have a value, the checklist has none
+    NO_REFERENCE = "no_reference"  # the checklist has a value, we have nothing to compare with
+
+
+DECIDABLE_RESULTS: Final = frozenset({CheckResult.BLOCKING, CheckResult.CHECK})
+
+
+class RoundStatus(StrEnum):
+    """A finding against the previous checklist version's finding on the same field."""
+
+    FIXED = "fixed"
+    STILL_OPEN = "still_open"
+    CHANGED_UNASKED = "changed_unasked"
+
+
+class FindingDecision(StrEnum):
+    ASK_BROKER = "ask_broker"
+    BROKER_RIGHT = "broker_right"
+    DISMISSED = "dismissed"
