@@ -47,6 +47,7 @@ from app.services.onboarding.handlers import (
     HandlerDeps,
     PageText,
 )
+from app.services.onboarding.validation import Validation, validate_proposals
 
 ROOT = Path(__file__).resolve().parents[2]
 TENANT = uuid.UUID("01890000-0000-7000-8000-000000000663")
