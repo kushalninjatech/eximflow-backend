@@ -333,6 +333,13 @@ def test_builtins_print_the_letter() -> None:
         language="en",
     )
     assert '<td class="num">12,500.00</td>' in ad
-    # Without a pack form (the built-in sample) the letter still renders.
+    # The built-in samples carry a synthetic letter (template preview, snapshot hashes).
     for doc_type in (ComposeDocType.CB_AUTH, ComposeDocType.AD_LETTER):
-        render(builtin(doc_type).source, build_view(sample_context(doc_type)), language="en")
+        form = sample_context(doc_type).master.pack_form
+        assert form is not None
+        assert form.title == "SAMPLE PACK LETTER"
+        assert bool(form.items) is (doc_type is ComposeDocType.AD_LETTER)
+        sample = render(
+            builtin(doc_type).source, build_view(sample_context(doc_type)), language="en"
+        )
+        assert "Synthetic Addressee Ltd" in sample

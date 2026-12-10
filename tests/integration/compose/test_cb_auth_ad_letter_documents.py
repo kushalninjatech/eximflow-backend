@@ -7,7 +7,7 @@ from __future__ import annotations
 import html as html_lib
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,11 +15,13 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from app.core.constants import Role
+from app.core import clock
+from app.core.constants import ActorType, Role
 from app.db.session import tenant_session
 from app.models.customs import CustomsDeclaration
 from app.models.payments import InwardRemittance, RemittanceAllocation
 from app.packs.compose_forms import pack_document
+from app.services.timer_dispatch_service import TimerDispatchService
 from tests.access_support import IEC, IN_ACCOUNT, IN_SWIFT
 from tests.integration.compose.support import (
     GEN,
@@ -154,6 +156,12 @@ async def india_world(client: httpx.AsyncClient, ws: Workspace) -> World:
     return w
 
 
+async def ci_number(client: httpx.AsyncClient, ws: Workspace, sid: str) -> str:
+    """The number of the shipment's commercial invoice (drafted by `india_world`)."""
+    listed = (await get(client, ws, f"{GENERATED}?shipment_id={sid}&type=CI"))["items"]
+    return str(listed[0]["doc_number"])
+
+
 async def generated(client: httpx.AsyncClient, ws: Workspace, sid: str) -> list[dict[str, Any]]:
     page = await get(client, ws, f"{GENERATED}?shipment_id={sid}&type=AD_LETTER")
     items: list[dict[str, Any]] = page["items"]
@@ -180,9 +188,7 @@ async def test_cb_auth_for_the_shipments_broker(client: httpx.AsyncClient, ws: W
     assert broker in row(html, "Customs broker (name and address)")
     assert IEC in row(html, "Importer-Exporter Code (IEC)")
     assert w.shipment["ref"] in row(html, "Shipment reference")
-    listed = (await get(client, ws, f"{GENERATED}?shipment_id={sid}"))["items"]
-    ci_number = next(g["doc_number"] for g in listed if g["document_type_code"] == "CI")
-    assert ci_number in row(html, "Invoice No. & Date")
+    assert await ci_number(client, ws, sid) in row(html, "Invoice No. & Date")
     assert "INNSA" in row(html, "Port of export")
     assert "this shipment only" in html
     data = (await get(client, ws, f"{DOCS}/{gen['document_id']}/data"))["data"]
@@ -231,7 +237,7 @@ async def test_ad_letter_per_purpose(
     assert "7654321" in row(html, "Shipping bill number")
     assert "2026-12-03" in row(html, "Shipping bill date")
     assert "INNSA1" in row(html, "Port code")
-    assert re.search(r"\d", row(html, "Invoice number"))
+    assert await ci_number(client, ws, sid) in row(html, "Invoice number")
     assert "USD" in row(html, "Invoice currency")
     for line in (form.declaration or "").splitlines():
         assert line in html
@@ -378,6 +384,42 @@ async def test_each_purpose_has_its_own_versions(client: httpx.AsyncClient, ws: 
     assert r.json()["data"]["master"]["pack_form"]["purpose"] == "irm_realisation"
     assert r.json()["data"]["master"]["pack_form"]["rows"][0]["value"] == "Synthetic Bank Ltd, Fort"
     assert r.json()["data"]["master"]["pack_form"]["items"][0]["reference"] == "IRM0012345678"
+
+
+async def test_the_out_of_date_check_reloads_the_same_purpose(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """The staleness check reloads an AD_LETTER with its stored purpose (no 422
+    `purpose_required`): a bank change flags the issued letter out of date."""
+    t0 = clock.now()
+    w = await india_world(client, ws)
+    sid = w.shipment["id"]
+    await shipping_bill(ws, sid, number="7654321")
+    gen = await generate(client, ws, "AD_LETTER", shipment_id=sid, purpose="bill_submission")
+    async with tenant_session(ctx_for(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE generated_documents SET status = 'issued' WHERE id = :i"),
+            {"i": uuid.UUID(gen["id"])},
+        )
+    accounts = (await get(client, ws, f"{API}/bank-accounts"))["items"]
+    account = next(a for a in accounts if a["ad_code"] == AD_CODE)
+    with clock.frozen_at(t0):
+        r = await client.patch(
+            f"{API}/bank-accounts/{account['id']}",
+            json={"bank_name": "Renamed Synthetic Bank"},
+            headers={**ws.headers(), "If-Match": f'W/"{account["version"]}"'},
+        )
+        assert r.status_code == 200, r.text
+    at = t0 + timedelta(minutes=3)
+    with clock.frozen_at(at):
+        report = await TimerDispatchService(ws.sessions).fire_due(
+            ctx_for(ws, ActorType.SYSTEM), now=at
+        )
+    assert report.failed == 0
+    flagged = await get(client, ws, f"{GENERATED}/{gen['id']}")
+    assert flagged["staleness_checked_at"] is not None
+    assert flagged["out_of_date"] is True  # it was reloaded, not refused
+    assert any(p.startswith("master.bank") for p in flagged["changed_fields"])
 
 
 # ------------------------------------------------------------------ AC5 not offered elsewhere
