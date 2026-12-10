@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from app.seed.modules.base import SeedModule
+from app.seed.modules.customs import CustomsSeed  # #267
 from app.seed.modules.lc_bank import LCBankModule
 
 MODULES: list[type[SeedModule]] = [
     LCBankModule,  # #263 lc_bank
+    CustomsSeed,  # #267
 ]
 
 __all__ = ["MODULES"]
