@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import date
 from typing import Any
 
 import httpx
@@ -107,7 +108,7 @@ async def _invoice(
         await rows(
             ws,
             "UPDATE invoices SET issue_date = :d WHERE id = :id RETURNING id",
-            d=issued,
+            d=date.fromisoformat(issued),
             id=inv["id"],
         )
     return inv
@@ -187,7 +188,7 @@ async def _deadline(ws: Workspace, record_id: str, day: str) -> None:
     await rows(
         ws,
         "UPDATE realisation_records SET deadline = :d WHERE id = :id RETURNING id",
-        d=day,
+        d=date.fromisoformat(day),
         id=record_id,
     )
 
@@ -257,7 +258,7 @@ async def test_drafts_cancelled_and_closed_bills_are_not_listed(
     live = await _bill(client, ws)
     # Draft: no number yet.
     made = await _shipment(client, ws)
-    draft = await _sb(client, ws, made["shipment"]["id"], number=None)
+    draft = await _sb(client, ws, made["shipment"]["id"], number=None, declaration_date=None)
     assert draft["status"] == "draft"
     # Cancelled.
     cancelled = await _bill(client, ws)
@@ -603,7 +604,7 @@ async def test_detail_links_every_step_record(client: httpx.AsyncClient, ws: Wor
 
 async def test_detail_404s(client: httpx.AsyncClient, ws: Workspace, make_workspace: Any) -> None:
     made = await _shipment(client, ws)
-    draft = await _sb(client, ws, made["shipment"]["id"], number=None)
+    draft = await _sb(client, ws, made["shipment"]["id"], number=None, declaration_date=None)
     cancelled = await _bill(client, ws)
     ok(
         await client.post(
