@@ -539,7 +539,7 @@ class OriginCertificateService:
         empty: builtins.list[int] = []
         for i, (line_id, origin, criterion) in enumerate(lines):
             if criterion is not None:
-                stored = by_case.get(criterion.strip().casefold())
+                stored = _known_criterion(by_case, criterion)
                 if stored is None:
                     line_no = rows[line_id].line_no
                     raise UnprocessableError(
@@ -711,3 +711,20 @@ async def _check_statement(
 
 
 # --- end #685
+
+
+# --- #686 a criterion code, optionally with a qualifier after it
+def _known_criterion(by_case: Mapping[str, str], criterion: str) -> str | None:
+    """The form's spelling of `criterion`, or None when its code isn't the form's. A code may
+    carry a qualifier after a space, kept as typed: GSP statements write "W" with the HS
+    heading ("W 6109", #685)."""
+    text = " ".join(criterion.split())
+    exact = by_case.get(text.casefold())
+    if exact is not None:
+        return exact
+    code, _, rest = text.partition(" ")
+    known = by_case.get(code.casefold())
+    return f"{known} {rest}" if known is not None and rest else None
+
+
+# --- end #686
