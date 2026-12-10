@@ -4809,3 +4809,21 @@ def get_customs_correction_note_service(
 
 
 # --- end #702
+
+
+# --- #216 shipment costs
+from app.repositories.shipment_costs import ShipmentCostsRepository  # noqa: E402
+from app.services.shipment_costs_service import ShipmentCostsService  # noqa: E402
+
+
+def get_shipment_costs_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> ShipmentCostsService:
+    """Costed against actual costs of a shipment; amounts follow the caller's field policy on
+    supplier bills (ADR 0371 §5, 0145)."""
+    return ShipmentCostsService(ctx.tenant_id, ShipmentCostsRepository(db), current.policy)
+
+
+# --- end #216
