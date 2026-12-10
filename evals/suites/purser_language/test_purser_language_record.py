@@ -7,7 +7,9 @@ Run by hand, once per model or prompt change, with a local key (never committed)
 
 Runs the 16 cases through the real router and `PurserPlanner` (prompt v2) on the sandbox toolbox
 and writes `recorded/purser_planner.json`, which `test_purser_language_replay.py` grades offline.
-Costs well under USD 2. Skipped unless `LLM_PROVIDER_MODE=live` and `ANTHROPIC_API_KEY` are set.
+Costs well under USD 2. Skipped unless `LLM_PROVIDER_MODE=live` and `ANTHROPIC_API_KEY` are set,
+and, like every `-m eval` test, unless a second model family also has a key (`evals/conftest.py`,
+`evals/families.py`): set e.g. `OPENAI_API_KEY` too, or the run skips silently.
 """
 
 from __future__ import annotations
