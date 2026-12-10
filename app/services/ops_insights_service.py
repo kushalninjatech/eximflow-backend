@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from app.clients.queue.base import TaskQueue
 from app.core import clock, copy
-from app.core.ai_credits import CreditState, credit_state
+from app.core.ai_credits import LOW_RATIO, CreditState, credit_state
 from app.core.ai_usage import Meter
 from app.core.constants import ActorType, TenantStatus
 from app.core.exceptions import NotFoundError, ValidationFailedError
@@ -224,10 +224,11 @@ class OpsInsightsService:
             }
             values["cost_usd_mtd"] = await reader.cost_usd(mstart, end)
             account = await reader.credit_account()
+            low_ratio = (await load_effective_policy(s)).low_ratio if account else LOW_RATIO
             values["credit_state"] = credit_state(
                 account.balance if account else None,
                 account.cycle_credited if account else None,
-                (await load_effective_policy(s)).low_ratio,
+                low_ratio,
             ).value
             values["credits_balance"] = account.balance if account else None
             values["credits_cycle_credited"] = account.cycle_credited if account else None
