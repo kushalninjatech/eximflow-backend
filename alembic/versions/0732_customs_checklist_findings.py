@@ -1,7 +1,7 @@
 """customs checklist findings: the broker's checklist compared field by field with our records
 
 Revision ID: 0732
-Revises: 0748
+Revises: 0465
 Create Date: 2026-12-10
 
 Ticket #647 (ADR 0720).
@@ -24,7 +24,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0732"
-down_revision: str | None = "0748"
+down_revision: str | None = "0465"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
