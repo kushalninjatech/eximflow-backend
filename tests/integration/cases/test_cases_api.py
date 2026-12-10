@@ -18,6 +18,7 @@ from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.case import CaseSettings
+from app.models.membership import Membership
 from app.models.message import MessageThread
 from app.models.notification import Notification
 from app.models.outbox import Timer
@@ -83,7 +84,14 @@ async def thread_for(ws: Workspace, party_id: str | None, **kw: Any) -> uuid.UUI
 
 async def member_id(ws: Workspace, name: str) -> str:
     async with tenant_session(ctx(ws), ws.sessions) as s:
-        return str((await s.execute(select(User.id).where(User.full_name == name))).scalar_one())
+        # Users are global (not tenant data): scope the name to this workspace's members, or a
+        # same-named member from another test file on the same worker database matches too.
+        stmt = (
+            select(User.id)
+            .join(Membership, Membership.user_id == User.id)
+            .where(User.full_name == name, Membership.tenant_id == ws.tenant_id)
+        )
+        return str((await s.execute(stmt)).scalar_one())
 
 
 async def timers_of(ws: Workspace, case_id: str) -> list[Timer]:
