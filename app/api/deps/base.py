@@ -13,7 +13,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from fastapi import Depends, Request
@@ -2972,7 +2972,32 @@ def get_owner_dashboard_service(
         lookups,
         amounts_visible=_amounts_visible(current),
         alerts=AlertFeedService(ctx, db, current),
+        # --- #661 money at risk
+        money_at_risk=_money_at_risk_service(db, ctx, current, repos),
     )
+
+
+# --- #661 money at risk
+if TYPE_CHECKING:
+    from app.services.money_at_risk import MoneyAtRiskService
+
+
+def _money_at_risk_service(
+    db: AsyncSession, ctx: TenantContext, current: CurrentUser, repos: PaymentRepositories
+) -> MoneyAtRiskService:
+    from app.services.money_at_risk import MoneyAtRiskService
+
+    return MoneyAtRiskService(
+        ctx,
+        db,
+        repos,
+        permissions=current.permissions,
+        policy=current.policy,
+        user_id=current.user_id,
+    )
+
+
+# --- end #661
 
 
 # ---------------------------------------------------------------- sell extras (ADRs 0136-0138)
