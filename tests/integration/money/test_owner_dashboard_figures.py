@@ -175,7 +175,13 @@ async def test_ac2_top_buyers_ranked_in_base(
     ]
     assert amounts(buyers[0]["turnover"]) == [("USD", "6000.0000", 1)]
     assert buyers[0]["turnover"]["base"] == "504000.0000"
-    assert [b["share_pct"] for b in buyers] == ["28.57", "23.81", "19.05", "14.29", "9.52"]
+    assert [b["share_pct"] for b in buyers] == [
+        "28.5700",
+        "23.8100",
+        "19.0500",
+        "14.2900",
+        "9.5200",
+    ]
     assert all(b["href"] == f"/parties/{b['party_id']}" and b["name"] for b in buyers)
     sixth = Decimal(100) * Decimal(1000) / Decimal(21000)
     total = sum(Decimal(b["share_pct"]) for b in buyers) + sixth.quantize(Decimal("0.01"))
