@@ -115,7 +115,7 @@ async def test_migration_0792_poll_scan(private_stack: PrivateStack) -> None:
 
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
-    await asyncio.to_thread(command.downgrade, cfg, "0707")
+    await asyncio.to_thread(command.downgrade, cfg, "0705")
     try:
         previous = await _poll_function(private_stack)
         # 0057's definition is back.
