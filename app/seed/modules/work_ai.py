@@ -34,7 +34,7 @@ from app.services.screening.ingestion import ScreeningListIngestion
 
 log = get_logger("seed.modules.work_ai")
 
-EXPORTERS = frozenset({"meridian", "harbourline"})
+EXPORTERS = frozenset({"meridian", "harbourline", "gulfgate"})
 PLANNER_TASK = "purser_planner"
 SAFETY_SUITE = "purser.safety.v1"
 TOOLS = ["get_shipment", "list_cutoffs", "search_messages"]
@@ -185,7 +185,13 @@ def _match(version: int) -> dict[str, str]:
 
 class WorkAiSeed:
     key: ClassVar[str] = "work_ai"
-    workspaces: ClassVar[tuple[str, ...]] = ("meridian", "nordhafen", "lakeshore", "harbourline")
+    workspaces: ClassVar[tuple[str, ...]] = (
+        "meridian",
+        "nordhafen",
+        "lakeshore",
+        "harbourline",
+        "gulfgate",
+    )
 
     async def run(self, ctx: SeedContext) -> int:
         self.ctx = ctx
