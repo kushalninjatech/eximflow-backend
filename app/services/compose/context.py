@@ -15,6 +15,7 @@ import base64
 import re
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from functools import cache
@@ -600,6 +601,30 @@ class DgDeclarationSnap(_Frozen):
 # --- end #220
 
 
+# --- #686 preferential CoO draft (ADR 0713 "Draft print and criteria"): the form's boxes
+class OriginBoxSnap(_Frozen):
+    no: str
+    label: str
+    # What the box carries (`ORIGIN_BOX_KEYS`); None prints the box empty.
+    key: str | None = None
+    value: list[str] = Field(default_factory=list)
+
+
+class OriginItemSnap(_Frozen):
+    item_no: int
+    # The shipment line it comes from, for the shared-field markers.
+    line_no: int
+    marks: str | None = None
+    packages_description: str
+    hs_code: str | None = None
+    origin_criterion: str | None = None
+    quantity_gross_weight: str | None = None
+    fob_value: str | None = None
+
+
+# --- end #686
+
+
 # --- #317 origin certificates (ADR 0359): what the CoO data sheet prints of the certificate
 class OriginCertificateLineSnap(_Frozen):
     line_no: int
@@ -623,6 +648,12 @@ class OriginCertificateSnap(_Frozen):
     certificate_no: str | None = None
     issued_on: date | None = None
     lines: list[OriginCertificateLineSnap] = Field(default_factory=list)
+    # --- #686 the form's own layout (empty unless the certificate is preferential on a form
+    # with boxes)
+    boxes: list[OriginBoxSnap] = Field(default_factory=list)
+    items: list[OriginItemSnap] = Field(default_factory=list)
+    declaration: str | None = None
+    # --- end #686
 
 
 # --- end #317
@@ -721,6 +752,17 @@ class PackFormSnap(_Frozen):
 
 
 # --- end #679
+
+
+# --- #685 REX statements on origin (ADR 0713): the statement the CI prints, placeholders filled
+class OriginStatementSnap(_Frozen):
+    form_code: str
+    agreement_code: str | None = None
+    rex_number: str
+    text: str
+
+
+# --- end #685
 
 
 class MasterSnapshot(_Frozen):
@@ -836,6 +878,8 @@ class MasterSnapshot(_Frozen):
     export_control: ExportControlSnap | None = None
     # --- #679 the pack document's form (EVD...); None on every other document
     pack_form: PackFormSnap | None = None
+    # --- #685 the CI's statement on origin (REX); None on every other document and without one
+    origin_statement: OriginStatementSnap | None = None
 
 
 class BuyerVariantRef(_Frozen):
@@ -1231,7 +1275,9 @@ def build_view(
         "si": _si_view(m.si, words),  # --- #233
         "dg_declaration": _dg_declaration_view(m.dg_declaration, words),  # --- #220
         "labels": labels_view(m.labels),  # --- #324
-        "origin_certificate": _origin_certificate_view(m.origin_certificate, words),  # --- #317
+        "origin_certificate": _origin_certificate_view(
+            m.origin_certificate, words, [line.line_no for line in m.lines]
+        ),  # --- #317 #686
         # --- #646 customs invoice and SLI: always present (the environment is StrictUndefined)
         "charges": _charges_view(m),
         "freight_payable_by": freight_payable_by(m.incoterm),
@@ -1248,6 +1294,7 @@ def build_view(
         "amount_words": _amount_words(ctx, total, cur, doc_lang),
         "pack_form": _pack_form_view(m.pack_form),  # --- #679 always present
         "insurance_declaration": _insurance_declaration_view(m.insurance_declaration, words),
+        "origin_statement": _origin_statement_view(m.origin_statement),  # --- #685 always present
     }
 
 
@@ -1818,7 +1865,7 @@ def labels_view(snap: LabelsSnap | None) -> dict[str, Any] | None:
 
 # --- #317 origin certificates (ADR 0359)
 def _origin_certificate_view(
-    c: OriginCertificateSnap | None, words: catalog.Labels
+    c: OriginCertificateSnap | None, words: catalog.Labels, line_nos: Sequence[int] = ()
 ) -> dict[str, Any] | None:
     """The certificate the CoO data sheet prints, pre-formatted; empty strings when unset."""
     if c is None:
@@ -1846,10 +1893,82 @@ def _origin_certificate_view(
             }
             for x in c.lines
         ],
+        **_origin_form_view(c, line_nos),  # --- #686
     }
 
 
 # --- end #317
+
+
+# --- #686 preferential CoO draft (ADR 0713 "Draft print and criteria")
+_ITEM_BOX_KEYS = frozenset(
+    {
+        "item_no",
+        "marks",
+        "packages_description",
+        "hs_code",
+        "origin_criterion",
+        "quantity_gross_weight",
+        "fob_value",
+        "invoice_number_date",
+    }
+)
+
+
+def _origin_form_view(c: OriginCertificateSnap, line_nos: Sequence[int]) -> dict[str, Any]:
+    """The form's own layout, pre-formatted: `boxes` in the form's order, the item table's
+    `columns` (the boxes that repeat per certificate line) and `rows`, and `layout`, the order the
+    template prints them in (the item table sits where the form's first item box is). All keys
+    are present; `boxes` is empty when the form has no boxes."""
+    index = {no: i for i, no in enumerate(line_nos)}
+    boxes: list[dict[str, Any]] = [
+        {
+            "no": b.no,
+            "label": b.label,
+            "key": b.key or "",
+            "value": list(b.value),
+            "column": b.key in _ITEM_BOX_KEYS,
+        }
+        for b in c.boxes
+    ]
+    columns = [b for b in boxes if b["column"]]
+    rows: list[dict[str, Any]] = []
+    for item in c.items:
+        values = {
+            "item_no": str(item.item_no),
+            "marks": item.marks or "",
+            "packages_description": item.packages_description,
+            "hs_code": item.hs_code or "",
+            "origin_criterion": item.origin_criterion or "",
+            "quantity_gross_weight": item.quantity_gross_weight or "",
+            "fob_value": item.fob_value or "",
+        }
+        cells = []
+        for col in columns:
+            key = str(col["key"])
+            text = values[key] if key in values else " ".join(col["value"])
+            marker = ""
+            if key == "hs_code" and text and item.line_no in index:
+                marker = f"lines.{index[item.line_no]}.hs_code"
+            cells.append({"text": text, "field": marker})
+        rows.append({"cells": cells})
+    layout: list[dict[str, Any]] = []
+    for b in boxes:
+        if not b["column"]:
+            layout.append({"kind": "box", "box": b})
+        elif not any(x["kind"] == "items" for x in layout):
+            layout.append({"kind": "items", "box": None})
+    return {
+        "boxes": boxes,
+        "columns": columns,
+        "rows": rows,
+        "layout": layout,
+        "declaration": c.declaration or "",
+        "declaration_in_box": any(b["key"] == "exporter_declaration" for b in boxes),
+    }
+
+
+# --- end #686
 
 
 # --- #252 insurance declarations (ADR 0354 "Declarations")
@@ -1977,3 +2096,14 @@ def export_control_view(snap: ExportControlSnap | None) -> dict[str, Any] | None
 
 
 # --- end #116
+
+
+# --- #685 REX statements on origin (ADR 0713)
+def _origin_statement_view(snap: OriginStatementSnap | None) -> dict[str, Any] | None:
+    """`origin_statement`: the statement's text and form; None prints nothing (byte for byte)."""
+    if snap is None:
+        return None
+    return {"form_code": snap.form_code, "agreement_code": snap.agreement_code, "text": snap.text}
+
+
+# --- end #685

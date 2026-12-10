@@ -327,6 +327,11 @@ class Settings(BaseSettings):
     support_inbox_address: str = "hello@eximflow.online"
     support_requests_per_hour: int = Field(default=10, ge=1)
     # --- end #55
+    # --- #712 operator emails
+    # Instant "new sign-up" notice and the Monday digest to active platform operators.
+    ops_digest_enabled: bool = True
+    ops_signup_notice_enabled: bool = True
+    # --- end #712
     export_max_rows: int = Field(default=100_000, ge=1)
     export_ttl_days: int = Field(default=7, ge=1)
     export_signed_url_ttl_s: int = Field(default=900, ge=60)

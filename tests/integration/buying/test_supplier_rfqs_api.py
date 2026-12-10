@@ -295,7 +295,9 @@ async def test_ac2_create_and_send_in_one_call(client: httpx.AsyncClient, ws: Wo
         events = (
             (
                 await s.execute(
-                    select(DomainEvent.type).where(DomainEvent.subject_id == uuid.UUID(made["id"]))
+                    select(DomainEvent.type)
+                    .where(DomainEvent.subject_id == uuid.UUID(made["id"]))
+                    .order_by(DomainEvent.id)  # UUIDv7: creation order (no ORDER BY was a flake)
                 )
             )
             .scalars()

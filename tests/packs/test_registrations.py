@@ -15,7 +15,7 @@ def codes(country: str) -> list[str]:
 
 
 def test_india_lists_its_registrations_then_tax_ids_then_other() -> None:
-    assert codes("IN") == ["AD_CODE", "LUT", "RCMC", "AEO", "GSTIN", "IEC", "PAN", "OTHER"]
+    assert codes("IN") == ["AD_CODE", "LUT", "RCMC", "AEO", "REX", "GSTIN", "IEC", "PAN", "OTHER"]
 
 
 def test_a_non_indian_pack_offers_its_tax_ids() -> None:

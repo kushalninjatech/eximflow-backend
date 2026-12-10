@@ -64,6 +64,7 @@ _NUMBERS: dict[tuple[str, str], str] = {
     ("IN", "IEC"): "ABCPD1234E",
     ("IN", "PAN"): "ABCPD1234E",
     ("IN", "LUT"): "AD2703260000301",
+    ("IN", "REX"): "INREXABCPD1234EEC001",  # --- #685: INREX + the IEC above + authority code
     ("DE", "AEO"): "DEAEOC00005827",
     ("DE", "REX"): "DEREX0123456789",
     ("DE", "VAT"): "DE100000008",

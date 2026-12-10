@@ -63,6 +63,7 @@ from app.services.clerk_sync_service import (
 )
 from app.services.idempotency_service import request_hash
 from app.services.numbering_service import NumberingService
+from app.services.operator_mail_service import OperatorMailService
 from app.services.screening_service import (
     ScreeningService,
     restricted_error,
@@ -356,7 +357,23 @@ class WorkspaceCreationService:
                 copy.WORKSPACE_CREATION["auth_provider_unavailable"],
                 details=_code("auth_provider_unavailable"),
             )
+        # --- #712 operator emails: the new-sign-up notice, after the claim is active
+        await self._notify_operators(claim.id)
+        # --- end #712
         return self._read(claim, claim.external_org_id)
+
+    # --- #712 operator emails
+    async def _notify_operators(self, tenant_id: uuid.UUID) -> None:
+        """Never fails a sign-up; keyed per operator, so a resumed or replayed request adds
+        nothing."""
+        if not self._settings.ops_signup_notice_enabled:
+            return
+        try:
+            await OperatorMailService(self._sessions, self._settings).notify_signup(tenant_id)
+        except Exception:
+            log.warning("operator_signup_notice_failed", tenant_id=str(tenant_id), exc_info=True)
+
+    # --- end #712
 
     async def _screen_claim(self, claim: Tenant) -> None:
         """Before the provider call, on the first request and on every resume: flag a review

@@ -34,6 +34,24 @@ def validate_lut_arn(raw: str) -> Result[str]:
     )
 
 
+# --- #685 REX statements: the registered exporter number an Indian exporter quotes on a statement
+# on origin (EU, Swiss and Norwegian GSP). The Export Inspection Council (a REX competent
+# authority) gives the shape as "INREX+10 digit IEC number+ Competent Authority code+ Local
+# Authority code", e.g. INREX0345679308EC001 (EIC, "Registered Exporter System" presentation,
+# https://www.eicindia.gov.in/WebApp1/resources/PDF/EUGSPPresentation.pdf, read 2026-12-10).
+# TODO(verify): IN-REX-NUMBER the Indian REX number's exact shape; we accept INREX + 1-30 letters
+# or digits (as the EU's own shape), not only the 20-character EIC example.
+IN_REX_RE: Final = re.compile(r"INREX[A-Z0-9]{1,30}")
+IN_REX_HINT: Final = "INREX + your IEC + the authority codes, e.g. INREX0345679308EC001"
+
+
+def validate_in_rex(raw: str) -> Result[str]:
+    return check_tax_id(raw, name="REX number", hint=IN_REX_HINT, pattern=IN_REX_RE)
+
+
+# --- end #685
+
+
 REGISTRATIONS: Final = (
     RegistrationType(
         "AD_CODE",
@@ -62,4 +80,9 @@ REGISTRATIONS: Final = (
         hint="certificate number as issued by CBIC",
         expires=True,
     ),
+    # --- #685 REX statements (a REX number has no expiry: the EU's REX guidance, ADR 0713)
+    RegistrationType(
+        "REX", "Registered exporter (REX) number", validate_in_rex, hint=IN_REX_HINT, expires=False
+    ),
+    # --- end #685
 )

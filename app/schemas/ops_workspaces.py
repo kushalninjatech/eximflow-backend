@@ -15,6 +15,7 @@ from app.core.ai_usage import Meter
 from app.core.constants import Role
 from app.core.platform_ops_constants import HOLD_REASON_MAX, NOTE_MAX, PlatformHold
 from app.schemas.common import StrictModel
+from app.schemas.ops_ai_override import OpsAIOverrideRead
 
 
 class OpsWorkspaceRow(BaseModel):
@@ -61,6 +62,8 @@ class OpsWorkspaceDetail(OpsWorkspaceRow):
     usage_period: str
     usage: list[OpsUsageLine]
     cost_usd_mtd: Decimal
+    # The platform AI override (#716, ADR 0706); mode `none` when there is none.
+    ai_override: OpsAIOverrideRead
 
 
 class OpsWorkspaceSuspend(StrictModel):

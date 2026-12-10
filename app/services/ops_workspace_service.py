@@ -36,6 +36,7 @@ from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.billing import WorkspaceSubscriptionRepository
 from app.repositories.ops_workspaces import OpsWorkspaceRepository
 from app.repositories.platform_ops import PlatformOpsRepository
+from app.schemas.ops_ai_override import OpsAIOverrideRead
 from app.schemas.ops_workspaces import (
     OpsMemberRead,
     OpsUsageLine,
@@ -49,6 +50,7 @@ from app.services.ai_credit_policy_service import (
     load_effective_policy,
     override_of,
 )
+from app.services.ops_ai_override_service import read_override
 from app.services.platform_ops_service import PlatformOpsService
 from app.services.workspace_hold_service import InTxn, WorkspaceHoldService, current_hold
 
@@ -113,7 +115,8 @@ class OpsWorkspaceService:
             tenant = await OpsWorkspaceRepository(s).tenant(tenant_id)
             if tenant is None or tenant.is_platform or tenant.id == PLATFORM_TENANT_ID:
                 raise workspace_not_found()
-        return await self._detail(tenant)
+            ai_override = await read_override(s, tenant.id)  # #716: global table
+        return await self._detail(tenant, ai_override)
 
     async def suspend(
         self, operator: Operator, tenant_id: uuid.UUID, reason: str
@@ -194,7 +197,7 @@ class OpsWorkspaceService:
                 )
             )
 
-    async def _detail(self, tenant: Tenant) -> OpsWorkspaceDetail:
+    async def _detail(self, tenant: Tenant, ai_override: OpsAIOverrideRead) -> OpsWorkspaceDetail:
         now = clock.now()
         period = period_of(now, tenant.timezone)
         base = _row(tenant, plan_code=None, members=0, state=CreditState.NOT_METERED, balance=None)
@@ -210,6 +213,7 @@ class OpsWorkspaceService:
             "usage_period": format_period(period),
             "usage": [],
             "cost_usd_mtd": Decimal(0),
+            "ai_override": ai_override,
         }
         if tenant.status == TenantStatus.DELETED.value:
             return OpsWorkspaceDetail(**base, **extra)

@@ -329,6 +329,10 @@ class IncentiveProgram:
     verify: str | None = field(default=None, kw_only=True)
     # --- #315 scrips: how the programme's duty-credit scrips live, when it pays in scrips.
     scrip: ScripTerms | None = field(default=None, kw_only=True)
+    # --- #703 claims from the declaration: a bool fact that, true on a live filed declaration,
+    # opens the claim; the fact holding the claimed amount in the declaration's base currency.
+    opened_by_fact: str | None = field(default=None, kw_only=True)
+    claimed_amount_fact: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:
