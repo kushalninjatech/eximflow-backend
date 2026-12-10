@@ -71,3 +71,7 @@ from app.workers import accounting_tasks  # noqa: E402, F401
 import_module("app.workers.ops_insights_tasks")
 
 # --- end #708
+
+# --- #682 onboarding import (registers read_file and consolidate on import)
+import_module("app.workers.onboarding")
+# --- end #682
