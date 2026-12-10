@@ -40,6 +40,7 @@ from app.services.lc_read_service import MAX_BYTES as LC_READ_MAX_BYTES
 from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
 from app.services.tally.hooks import install as install_tally_sync
+from app.services.tax_returns.service import MAX_BYTES as TAX_RETURN_MAX_BYTES  # --- #864
 from app.services.webhooks.fanout import install as install_webhooks
 
 log = get_logger("startup")
@@ -113,6 +114,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
             rf"{p}/onboarding-imports/[^/]+/files",
             settings.onboarding_max_files_per_request * (settings.document_max_bytes + extra),
         ),
+        # --- #864 a tax return read back for the refund pre-check: 5 MB
+        BodyLimit.of(rf"{p}/tax-returns/uploads", TAX_RETURN_MAX_BYTES + extra),
     ]
 
 
@@ -140,6 +143,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "claims/[^/]+/evidence",
         # --- #682 old files of an onboarding import
         "onboarding-imports/[^/]+/files",
+        # --- #864 a tax return read back for the refund pre-check
+        "tax-returns/uploads",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
