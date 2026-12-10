@@ -9785,7 +9785,6 @@ EARLY_ACCESS: Final[dict[str, str]] = {
 # --- end #707
 
 
-
 # --- #644 bill of materials
 BOM: Final[dict[str, str]] = {
     "bom_not_found": "This product has no bill of materials.",

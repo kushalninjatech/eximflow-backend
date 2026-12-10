@@ -856,7 +856,6 @@ __all__ += ["CourierDispatch"]
 # --- end #300
 
 
-
 # --- #644 bill of materials
 from app.models.bom import ProductBom, ProductBomLine  # noqa: E402
 
