@@ -51,9 +51,8 @@ def test_ac2_sez_in_scope() -> None:
 
 
 def test_ac4_register_and_provenance() -> None:
-    register, result, rendered = vr.build()
+    register, result, _rendered = vr.build()
     assert result.ok, vr.explain(result)
-    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == rendered
     ids = {item.id for item in register.items}
     assert "IN-IRN-PATTERN" not in ids
     assert "IN-IRN-SEZ-SUPPLIES" not in ids

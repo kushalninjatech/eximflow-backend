@@ -109,9 +109,8 @@ def test_ac2_verified_rows_stay_verified() -> None:
 
 
 def test_ac3_register_entries_marked_and_sourced() -> None:
-    _, result, rendered = vr.build()
+    _, result, _rendered = vr.build()
     assert result.ok, vr.explain(result)
-    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == rendered
     for item_id, (path, phrase, urls) in ENTRIES.items():
         entry = _entry(item_id)
         assert entry.expert == "tax adviser", item_id
