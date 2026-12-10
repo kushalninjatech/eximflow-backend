@@ -37,6 +37,7 @@ READS = {
     "get_tracking",
     "search_documents",
     "search_messages",
+    "list_alerts",
 }
 DRAFTS = {"draft_message", "draft_document", "draft_quotation"}
 

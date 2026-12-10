@@ -55,6 +55,9 @@ class ComposeDocType(StrEnum):
     # --- #679 pack documents: India's export value declaration (migration 0717, ADR 0710)
     EVD = "EVD"
     # --- end #679
+    # --- #291 rrq letter (migration 0465, ADR 0375)
+    REALISATION_REQUEST = "REALISATION_REQUEST"
+    # --- end #291 rrq letter
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
@@ -62,6 +65,9 @@ SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})
+# --- #291 rrq letter: drafted from a realisation request (ADR 0375)
+REALISATION_REQUEST_TYPES: Final = frozenset({ComposeDocType.REALISATION_REQUEST})
+# --- end #291 rrq letter
 # Documents drafted from an inspection (ADR 0135).
 INSPECTION_TYPES: Final = frozenset({ComposeDocType.COA})
 # Documents whose shared fields must agree with master data byte for byte (BUILD_PROMPT §16 M5).
