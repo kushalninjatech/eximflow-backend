@@ -586,3 +586,9 @@ from app.api.v1.endpoints import insurance_declarations  # noqa: E402
 
 api_router.include_router(insurance_declarations.router)
 # --- end #252
+
+# --- #35 holiday overrides
+from app.api.v1.endpoints import calendar_holidays  # noqa: E402
+
+api_router.include_router(calendar_holidays.router)
+# --- end #35
