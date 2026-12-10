@@ -627,3 +627,23 @@ from app.api.v1.endpoints import component_demand  # noqa: E402
 api_router.include_router(component_demand.router)
 api_router.include_router(component_demand.orders_router)
 # --- end #674
+
+# --- #690 onboarding review
+from app.api.v1.endpoints import onboarding_proposals  # noqa: E402
+
+api_router.include_router(onboarding_proposals.router)
+# --- end #690
+
+
+# --- #223 margin
+from app.api.v1.endpoints import margin  # noqa: E402
+
+api_router.include_router(margin.router)
+# --- end #223
+
+
+# --- #692 onboarding template candidates
+from app.api.v1.endpoints import onboarding_templates  # noqa: E402
+
+api_router.include_router(onboarding_templates.router)
+# --- end #692

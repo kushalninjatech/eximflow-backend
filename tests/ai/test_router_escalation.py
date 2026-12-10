@@ -179,7 +179,12 @@ def test_document_fields_vision_is_not_switched_yet() -> None:
 
 def test_untouched_tasks_have_no_escalation() -> None:
     c = get_router_config()
-    moved = {"hs_suggest", "form_draft_vision"}
+    moved = {
+        "hs_suggest",
+        "form_draft_vision",
+        "onboarding_read",
+        "onboarding_read_vision",
+    }  # + #687
     for name, t in c.tasks.items():
         if name not in moved:
             assert t.escalation is None, name

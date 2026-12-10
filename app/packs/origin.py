@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, Protocol
+from typing import Final, Protocol, cast
 
 GLOBAL_PACK: Final = "_global"
 _CODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-/ ]{0,29}$")
@@ -68,6 +68,7 @@ class OriginFormSpec:
         if self.kind is OriginKind.NON_PREFERENTIAL and self.agreement_code is not None:
             raise ValueError("a non-preferential origin form has no trade agreement")
         _check_layout(self)  # --- #645
+        _check_statement(self)  # --- #685
 
 
 class OriginForms(Protocol):
@@ -110,7 +111,7 @@ def origin_forms(
     if not _ISO2.match(exporting) or not _ISO2.match(importing):
         return ()
     pack = get_pack(exporting)
-    return tuple(provider_for(pack.code)(importing))
+    return tuple(_provided(provider_for(pack.code), exporting, importing))  # --- #685
 
 
 def find_form(
@@ -217,3 +218,96 @@ def _check_layout(spec: OriginFormSpec) -> None:
 
 
 # --- end #645
+
+
+# --- #685 statements: a statement on origin is a self-certified form (ADR 0713 "REX statements
+# on origin"). The exporter makes it on the commercial invoice with its REX number; the pack's
+# `declaration` is the scheme's official text with two placeholders, filled when the invoice is
+# composed: `{REX}` (the issuing entity's REX number) and `{CRITERION}` (the lines' criteria).
+STATEMENT_PLACEHOLDERS: Final = frozenset({"REX", "CRITERION"})
+_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+# Codes of every statement form (a self-certified form with `{REX}`) any pack has built, whatever
+# its dates: the loader tells a statement no longer offered from a certificate typed by hand.
+_STATEMENT_CODES: set[str] = set()
+
+
+def placeholders(text: str) -> frozenset[str]:
+    """The `{NAME}` placeholders a declaration text carries."""
+    return frozenset(_PLACEHOLDER.findall(text))
+
+
+def _check_statement(spec: OriginFormSpec) -> None:
+    """A self-certified form has a declaration with no placeholder other than
+    `STATEMENT_PLACEHOLDERS`, and lists its criteria when the declaration prints one
+    (`{CRITERION}`). A declaration without placeholders (#645's self-issued forms) needs none."""
+    if not spec.self_certified:
+        return
+    if spec.declaration is None:
+        raise ValueError(f"origin form {spec.code}: a self-certified form has a declaration")
+    found = placeholders(spec.declaration)
+    if "CRITERION" in found and not spec.criteria:
+        raise ValueError(f"origin form {spec.code}: a self-certified form lists its criteria")
+    unknown = found - STATEMENT_PLACEHOLDERS
+    if unknown:
+        raise ValueError(
+            f"origin form {spec.code}: placeholders {sorted(unknown)} are not one of "
+            f"{sorted(STATEMENT_PLACEHOLDERS)}"
+        )
+    if "REX" in found:
+        _STATEMENT_CODES.add(spec.code.casefold())
+
+
+def criterion_text(criteria: Sequence[tuple[int, str]]) -> str:
+    """`{CRITERION}` for the lines (line no, criterion) in line order: the one value when all
+    lines share it, else `item <line_no>: <criterion>` per line, joined by `; `."""
+    ordered = sorted(criteria, key=lambda c: c[0])
+    distinct = list(dict.fromkeys(c for _, c in ordered))
+    if len(distinct) == 1:
+        return distinct[0]
+    return "; ".join(f"item {no}: {c}" for no, c in ordered)
+
+
+def fill_statement(declaration: str, *, rex: str, criterion: str) -> str:
+    """The statement as printed: the placeholders replaced (plain text replacement, so braces in
+    a number can't be read as a format field)."""
+    return declaration.replace("{REX}", rex).replace("{CRITERION}", criterion)
+
+
+def is_statement_form(code: str) -> bool:
+    """True when `code` is a statement form some pack lists (on any date)."""
+    return code.strip().casefold() in _STATEMENT_CODES
+
+
+def open_form_list(
+    listed: Sequence[OriginFormSpec], code: str, kind: OriginKind, agreement_code: str | None
+) -> bool:
+    """A pack that lists only statements on origin doesn't close the pair's list: a form it
+    doesn't list (a chamber certificate, say) is still accepted as named, as before the
+    statements were added. A code the pack does list must match it (kind and agreement)."""
+    if not listed or not all(f.self_certified for f in listed):
+        return False
+    if find_form(listed, code, kind, agreement_code) is not None:
+        return False
+    wanted = code.strip().casefold()
+    return all(f.code.casefold() != wanted for f in listed)
+
+
+class ExportingOriginForms(Protocol):
+    """A provider that also takes the exporting country (a pack covering several exporting
+    territories with different origin, e.g. the EU pack and Northern Ireland)."""
+
+    def __call__(
+        self, destination_iso2: str, *, exporting_iso2: str | None = None
+    ) -> Sequence[OriginFormSpec]: ...
+
+
+def _provided(provider: OriginForms, exporting: str, importing: str) -> Sequence[OriginFormSpec]:
+    """The provider's forms; one with an `exporting_iso2` keyword also gets the exporting country."""
+    import inspect
+
+    if "exporting_iso2" in inspect.signature(provider).parameters:
+        return cast(ExportingOriginForms, provider)(importing, exporting_iso2=exporting)
+    return provider(importing)
+
+
+# --- end #685

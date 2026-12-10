@@ -10741,3 +10741,150 @@ DEMAND: Final[dict[str, str]] = {
 EVENT_LINES["purchase_order.demand_linked"] = "Purchase order linked to component demand"
 EVENT_LINES["component_demand.reviewed"] = "Component demand reviewed"
 # --- end #674
+
+# --- #687 onboarding reading
+AI_RUN_TASK_SUMMARIES["onboarding_read"] = "Read an old document into proposed records"
+AI_RUN_TASK_SUMMARIES["onboarding_read_vision"] = (
+    "Read a scanned old document into proposed records"
+)
+# --- end #687
+
+# --- #689 onboarding consolidation
+ONBOARDING_IMPORT.update(
+    {
+        "issue.required": "{label} is required.",
+        "issue.registration_invalid": (
+            "This number doesn't match any registration type of this country."
+        ),
+        "issue.registration_type_invalid": "This number isn't valid for the registration type.",
+        "issue.registration_type_unclear": (
+            "This number fits more than one registration type ({candidates}). Choose the type."
+        ),
+        "issue.registration_valid_to_required": (
+            "{name} lapses, so it needs the date it is valid until."
+        ),
+        "issue.date_invalid": "Enter the date as YYYY-MM-DD.",
+        "issue.duplicate_registration": "Already on file as {name}.",
+        "issue.duplicate_bank_account": "An account with the same number is already on file.",
+        "issue.template_invalid": "This number format isn't valid.",
+        "issue.reset_invalid": "Choose never, calendar year or fiscal year.",
+        "issue.next_value_invalid": "The next number must be 1 or more.",
+        "issue.sku_generated": "No SKU was printed, so one was made from the name. Check it.",
+        "issue.from_document_terms": "Taken from the terms printed on the documents. Check it.",
+        "issue.type_code_inferred": "The registration type was worked out from the number. Check it.",
+    }
+)
+# --- end #689
+
+# --- #690 onboarding review: proposals edited, accepted, linked or rejected (IMX-05)
+ONBOARDING_REVIEW: Final[dict[str, str]] = {
+    "proposal_not_found": "This proposed record isn't part of the import.",
+    "closed": "This import is closed. Its proposals can't be changed any more.",
+    "proposal_decided": "This proposed record was already {status}. It can't be changed.",
+    "kind_forbidden": "You don't have permission to add {kind}.",
+    "field_unknown": "{field} isn't a field of a proposed {kind}.",
+    "value_too_long": "{field} can be at most {limit} characters.",
+    "proposal_invalid_one": "Fix 1 field before accepting: {messages}",
+    "proposal_invalid_many": "Fix {count} fields before accepting: {messages}",
+    "field_missing": "{label} is missing.",
+    "field_invalid": "{label}: {detail}",
+    "series_unknown": "{value} isn't a numbering series.",
+    "ids_unique": "Each proposal can be listed only once.",
+    "duplicate_not_found": (
+        "The existing record this matches isn't available any more. Accept it as a new record "
+        "or reject it."
+    ),
+    "audit.edited": "Changed a proposed {kind}: {fields}",
+    "audit.accepted": "Accepted a proposed {kind}",
+    "audit.linked": "Linked a proposed {kind} to the existing record",
+    "audit.rejected": "Rejected a proposed {kind}",
+    "status.created": "accepted",
+    "status.linked": "linked to an existing record",
+    "status.rejected": "rejected",
+}
+ONBOARDING_PROPOSAL_KINDS: Final[dict[str, str]] = {
+    "party": "party",
+    "product": "product",
+    "company_registration": "registration",
+    "company_bank_account": "bank account",
+    "numbering_series": "numbering series",
+}
+# Proposal fields that aren't spreadsheet import fields (those use `IMPORT_FIELD_LABELS`).
+ONBOARDING_PROPOSAL_FIELD_LABELS: Final[dict[str, str]] = {
+    "default_incoterm": "Default Incoterm",
+    "default_incoterm_place": "Default Incoterm place",
+    "type_code": "Registration type",
+    "number": "Number",
+    "country": "Country",
+    "issuer": "Issued by",
+    "valid_to": "Valid until",
+    "label": "Account label",
+    "currency": "Currency",
+    "account_holder": "Account holder",
+    "bank_name": "Bank name",
+    "bank_address": "Bank address",
+    "account_number": "Account number",
+    "iban": "IBAN",
+    "swift_bic": "SWIFT/BIC",
+    "routing_code": "Routing code",
+    "routing_type": "Routing code type",
+    "ad_code": "AD code",
+    "key": "Series",
+    "template": "Number format",
+    "reset": "Restarts",
+    "next_value": "Next number",
+}
+EVENT_LINES.update(
+    {
+        "onboarding_proposal.edited": "Proposed record changed: {fields}",
+        "onboarding_proposal.accepted": "Proposed {kind} accepted",
+        "onboarding_proposal.linked": "Proposed {kind} linked to an existing record",
+        "onboarding_proposal.rejected": "Proposed {kind} rejected",
+    }
+)
+SUBJECT_LABELS.setdefault("onboarding_proposal", "Proposed record")
+# --- end #690
+
+
+# --- #223 margin (ADR 0371 "Profit")
+MARGIN_LINE_LABELS: Final[dict[str, str]] = {
+    "revenue": "Revenue",
+    "product_cost": "Goods",
+    "freight": "Freight",
+    "customs_broker": "Customs broker",
+    "inland": "Inland transport",
+    "insurance": "Insurance premium",
+    "inspection": "Inspection",
+    "bank_charges": "Bank charges",
+    "fx": "Exchange gain or loss",
+    "incentives": "Export incentives",
+    "other": "Other costs",
+}
+MARGIN_PROVISIONAL_REASONS: Final[dict[str, str]] = {
+    "money_track_open": "The money for this shipment is not fully received yet.",
+    "invoice_unpaid": "An invoice is unpaid or only partly paid.",
+    "incentive_not_credited": "An export incentive is claimed but not credited yet.",
+    "actual_missing": "A costed category has no bill yet.",
+}
+# --- end #223
+
+# --- #685 REX statements on origin (ADR 0713)
+ORIGIN_CERTIFICATES.update(
+    {
+        "rex_number_required": (
+            "Add the company's REX number (company setup) before making a statement on origin."
+        ),
+        "origin_criterion_required": (
+            "Line {line_no} needs its origin criterion: a statement on origin states one for"
+            " every line."
+        ),
+    }
+)
+# --- end #685
+
+# --- #686 origin criteria per line (ADR 0713 "Draft print and criteria")
+ORIGIN_CERTIFICATES["origin_criterion_unknown"] = (
+    "Line {line_no}: '{criterion}' isn't an origin criterion of this form. Choose one of:"
+    " {allowed}."
+)
+# --- end #686

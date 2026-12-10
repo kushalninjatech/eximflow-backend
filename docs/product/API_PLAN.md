@@ -355,7 +355,8 @@ Rules added by this plan:
 | `/vendor-bills` CRUD + `PUT /vendor-bills/{id}/lines/{id}/allocations` | Costs and vendor bills: goods and service bills, a service line charged to shipments and sales orders (ADR 0370) | CST-01/02 | P1 | main |
 | `GET /vendor-bills` · `POST /vendor-bills` · `PUT /vendor-bills/{id}/lines/{id}/allocations` | A shipment's cost bills: service bills charged to it (`?shipment_id=`), recorded and allocated from its money tab (ADR 0370) | SHP-03i | P1 | main |
 | `GET /shipments/{id}/costs` | Costed (cost sheet) vs actual (allocated bills) per cost category in base currency, hidden without cost visibility (ADR 0371) | SHP-03i, CST-01 | P1 | main |
-| `GET /shipments/{id}/margin` | Costed vs actual | MRG-01, RPT-12 | P1 | new |
+| `GET /shipments/{id}/margin` | Profit: revenue, costs, bank charges, realised FX and incentives, costed vs actual in base currency, provisional flag (ADR 0371) | MRG-01, SHP-03i | P1 | main |
+| `GET /orders/sales-orders/{sales_order_id}/margin` | Profit of a sales order: its shipments' margins plus order-level items (ADR 0371) | MRG-01, SO-02f | P1 | main |
 
 ## 12. Realisation, incentives and licences (M)
 
@@ -408,7 +409,9 @@ Rules added by this plan:
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
 | `GET/POST /onboarding-imports` · `GET /onboarding-imports/{id}` · `POST /onboarding-imports/{id}/close` | Import from old documents: start a batch (`Idempotency-Key`), list newest first, file and proposal counts with the AI switch, close it (`If-Match`; refused while files are read) (#682, ADR 0724) | IMX-05 | C0 | main |
 | `GET/POST /onboarding-imports/{id}/files` · `GET /onboarding-imports/{id}/files/{file_id}/content` | Upload old files (PDF, images, Excel/CSV, Tally XML; scanned, classified, queued for reading; a bad file fails alone), follow each file, download one as an attachment (#682, ADR 0724) | IMX-05 | C0 | main |
+| `GET /onboarding-imports/{id}/template-candidates` | Documents of the import that look like templates: per kind the customer issues (invoice, proforma, packing list, quotation, certificate of origin) found at least twice among read PDFs of 1-5 pages, the file with most proposals to hand to template from a sample; rules over stored metadata, no model (#692, ADR 0724) | IMX-05 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
+| `GET /onboarding-imports/{id}/proposals` · `GET/PATCH /onboarding-imports/{id}/proposals/{proposal_id}` · `POST /onboarding-imports/{id}/proposals/{proposal_id}/accept` · `POST /onboarding-imports/{id}/proposals/{proposal_id}/reject` · `POST /onboarding-imports/{id}/proposals/decide` | Review what an import from old documents proposes: by kind with evidence and duplicate warnings (bank numbers masked without `bank:reveal`), edit (`If-Match`), accept through the normal services (per-kind permission), link to the existing record, reject, or decide up to 200 at once (#690, ADR 0724) | IMX-05 | C0 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET/POST /integrations/drives` · `PATCH/DELETE /integrations/drives/{id}` | Cloud drives (Google Drive; OneDrive and Dropbox once verified): connect through Composio, choose the root folder, disconnect (#332, ADR 0418) | SET-13 | C3 | main |
 | `GET /integrations/drives/{id}/browse` | Browse a connected drive's folders and files (choose the root folder, pick a file to import; #332, ADR 0418) | SET-13, DOC-01 | C3 | main |

@@ -5285,3 +5285,82 @@ def get_component_demand_service(
 
 
 # --- end #674
+
+# --- #690 onboarding review
+from app.services.onboarding_review_service import (  # noqa: E402
+    OnboardingReviewService,
+    ReviewCreators,
+)
+
+
+def get_onboarding_review_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    parties: PartyService = Depends(get_party_service),
+    products: ProductService = Depends(get_product_service),
+    company: CompanyService = Depends(get_company_service),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> OnboardingReviewService:
+    """Reviewing an onboarding import (ADR 0724): accepted proposals are created by the services
+    manual entry uses, on the request's transaction; bank numbers show to `bank:reveal` only."""
+    return OnboardingReviewService(
+        ctx,
+        db,
+        OnboardingRepositories.on(db),
+        ReviewCreators(
+            lookup=MasterDataLookupRepository(db),
+            parties=parties,
+            products=products,
+            company=company,
+            banks=bank_account_service(db, ctx, reveal=False, permissions=current.permissions),
+            numbering=numbering,
+            series=NumberingRepository(db),
+        ),
+        permissions=current.permissions,
+        reveal_bank=field_visible(current.policy, FieldClass.BANK, SensitiveResource.BANK_ACCOUNT),
+    )
+
+
+# --- end #690
+
+
+# --- #223 margin
+from app.repositories.margin import MarginRepository  # noqa: E402
+from app.services.margin_service import MarginService  # noqa: E402
+from app.services.realised_fx_service import RealisedFxCalculator  # noqa: E402
+
+
+def get_margin_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> MarginService:
+    """Profit of a shipment or a sales order; amounts follow the caller's margin and cost
+    visibility (ADR 0371 "Profit", 0145)."""
+    repos = PaymentRepositories.on(db)
+    costs_repo = ShipmentCostsRepository(db)
+    return MarginService(
+        ctx.tenant_id,
+        MarginRepository(db),
+        ShipmentCostsService(ctx.tenant_id, costs_repo, current.policy),
+        costs_repo,
+        RealisedFxCalculator(repos.realised_fx, repos.fx_rates),
+        repos.realised_fx,
+        current.policy,
+    )
+
+
+# --- end #223
+
+
+# --- #692 onboarding template candidates
+from app.services.onboarding.templates import TemplateCandidateService  # noqa: E402
+
+
+def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateService:
+    """Template candidates of an onboarding import (IMX-05): read-only, rules over stored rows."""
+    return TemplateCandidateService(OnboardingRepositories.on(db))
+
+
+# --- end #692

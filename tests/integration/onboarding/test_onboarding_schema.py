@@ -304,7 +304,8 @@ async def test_counts(ws: Workspace) -> None:
         assert {p.kind for p in (*page, *rest)} == {"party", "company_bank_account"}
 
 
-async def test_stub_consolidate_proposes_raw_rows(ws: Workspace) -> None:
+async def test_consolidate_folds_raw_rows(ws: Workspace) -> None:
+    """Replaces the #663 stub test: raw rows become `merged` into new `proposed` rows (#689)."""
     batch_id, [file_id] = await _batch(ws)
     raw = [
         await _proposal(
@@ -320,12 +321,13 @@ async def test_stub_consolidate_proposes_raw_rows(ws: Workspace) -> None:
 
     summary = await consolidate(ctx_for(ws), ws.sessions, batch_id)
 
-    assert summary == ConsolidationSummary(proposed=2, merged=0, duplicates=0, invalid=0)
+    assert summary == ConsolidationSummary(proposed=2, merged=2, duplicates=0, invalid=0)
     async with onboarding_repositories(ctx_for(ws), ws.sessions) as repos:
         for pid in raw:
             row = await repos.proposals.get(pid)
             assert row is not None
-            assert row.status == ProposalStatus.PROPOSED
+            assert row.status == ProposalStatus.MERGED
+            assert row.merged_into_id is not None
         row = await repos.proposals.get(rejected)
         assert row is not None
         assert row.status == ProposalStatus.REJECTED
@@ -336,6 +338,6 @@ async def test_stub_consolidate_proposes_raw_rows(ws: Workspace) -> None:
         assert batch is not None
         assert batch.last_consolidated_at is not None
         assert await repos.proposals.raw_for_batch(batch_id) == []
-    # Nothing left to fold: a second run proposes nothing.
+    # Nothing left to fold: a second run merges nothing.
     again = await consolidate(ctx_for(ws), ws.sessions, batch_id)
-    assert again.proposed == 0
+    assert again.merged == 0

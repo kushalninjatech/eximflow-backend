@@ -50,6 +50,10 @@
 {# --- #128 destination requirements: statements the rules ask this document to print #}
 {% for s in doc.statements %}<p class="statement">{{ s }}</p>
 {% endfor %}
+{% if origin_statement %}
+{# --- #685 REX statements: the exporter's statement on origin, its REX number and criteria #}
+<div class="origin-statement"><h3>{{ t.origin_statement.heading }}</h3><p class="declaration">{{ origin_statement.text }}</p></div>
+{% endif %}
 {% if doc.tax %}
 {# --- #66 invoice legends: the tax treatment's legend and the e-invoice reference #}
 {{ m.tax_blocks(doc.tax) }}
