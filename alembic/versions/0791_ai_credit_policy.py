@@ -1,7 +1,7 @@
 """AI credit policy: platform settings, per-workspace overrides, operator rate rows
 
 Revision ID: 0791
-Revises: 0792
+Revises: 0745
 Create Date: 2026-12-10
 
 Written by hand (ticket #741, ADR 0760).
@@ -30,7 +30,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import APP_ROLE, global_table_sql, tenant_rls_sql
 
 revision: str = "0791"
-down_revision: str | None = "0792"
+down_revision: str | None = "0745"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

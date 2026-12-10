@@ -4305,6 +4305,74 @@ items:
   # --- end #335
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
+
+  # ------------------------------------------------------------------------- Courier tracking links (#300)
+
+  # --- #300 courier dispatches
+  - id: COURIER-TRACKING-DHL
+    country: global
+    topic: DHL Express public tracking page URL
+    assumed: The tracking link template for DHL Express in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "DHL Express's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): DHL Express tracking page"}
+  - id: COURIER-TRACKING-FEDEX
+    country: global
+    topic: FedEx public tracking page URL
+    assumed: The tracking link template for FedEx in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "FedEx's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): FedEx tracking page"}
+  - id: COURIER-TRACKING-UPS
+    country: global
+    topic: UPS public tracking page URL
+    assumed: The tracking link template for UPS in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "UPS's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): UPS tracking page"}
+  - id: COURIER-TRACKING-ARAMEX
+    country: global
+    topic: Aramex public tracking page URL
+    assumed: The tracking link template for Aramex in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "Aramex's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): Aramex tracking page"}
+  - id: COURIER-TRACKING-TNT
+    country: global
+    topic: TNT public tracking page URL
+    assumed: The tracking link template for TNT in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "TNT's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): TNT tracking page"}
+  - id: COURIER-TRACKING-BLUEDART
+    country: global
+    topic: Blue Dart public tracking page URL
+    assumed: The tracking link template for Blue Dart in `app/core/courier_constants.py` opens the courier's own public tracking page for an AWB.
+    used_in: The `tracking_url` of courier dispatches of original documents (DOC-11); never fetched by us.
+    why: A wrong template sends the person to an error page or someone else's tracking form instead of their parcel.
+    source: "Blue Dart's own public website tracking page: open it with a real AWB and copy the address and parameter names."
+    expert: engineer
+    anchors:
+      - {path: app/core/courier_constants.py, text: "TODO(verify): Blue Dart tracking page"}
+  # --- end #300
+
+# Lines that talk about the convention itself, or a note settled elsewhere.
+
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
   - {path: docs/AGENT_BRIEF.md, text: "look up the CURRENT docs", reason: "the rule that introduces the marker"}

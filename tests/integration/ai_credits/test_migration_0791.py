@@ -211,7 +211,7 @@ async def test_downgrade(private_stack: PrivateStack) -> None:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = private_stack.settings.postgres_migrate_dsn
     try:
-        await asyncio.to_thread(command.downgrade, cfg, "0792")
+        await asyncio.to_thread(command.downgrade, cfg, "0745")
         assert await _exists(engine) == (False, False, False)
         assert await _privileges(engine, "ai_credit_rates") == {"SELECT"}
         async with engine.connect() as conn:
