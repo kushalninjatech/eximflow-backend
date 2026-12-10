@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
+import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -10,9 +11,11 @@ import httpx
 from sqlalchemy import select
 
 from app.core import clock
+from app.core.ai_credits import CreditEntryKind
 from app.core.ai_usage import Meter, period_of
 from app.core.platform_ops_constants import PlatformHold
 from app.db.session import system_session, tenant_session
+from app.models.ai_credits import AICreditEntry
 from app.models.ai_usage import AIUsageMonthly
 from app.models.audit import AuditLog
 from app.models.platform_ops import OpsAudit
@@ -65,17 +68,40 @@ async def add_usage(ws: Workspace, meter: Meter, quantity: int, cost: str) -> st
     return period.strftime("%Y-%m")
 
 
-async def human_audit(ws: Workspace) -> None:
-    """A human action by the owner, as any write leaves."""
+async def human_audit(
+    ws: Workspace,
+    user_id: uuid.UUID | None = None,
+    *,
+    actor_type: str = "human",
+    age: timedelta = timedelta(0),
+) -> None:
+    """An audit row by `user_id` (default the owner), as any write leaves; `age` back-dates it."""
     async with tenant_session(sys_ctx(ws), ws.sessions) as s:
         s.add(
             AuditLog(
                 tenant_id=ws.tenant_id,
-                actor_type="human",
-                actor_id=ws.owner_id,
+                actor_type=actor_type,
+                actor_id=user_id or ws.owner_id,
                 action="update",
                 subject_type="party",
                 summary="Synthetic edit",
+                created_at=clock.now() - age,
+            )
+        )
+
+
+async def add_usage_credits(ws: Workspace, meter: Meter, amount: str, balance_after: str) -> None:
+    """A ledger usage entry (what a debit leaves) for `meter`, charged now."""
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        s.add(
+            AICreditEntry(
+                tenant_id=ws.tenant_id,
+                kind=CreditEntryKind.USAGE.value,
+                amount=-Decimal(amount),
+                balance_after=Decimal(balance_after),
+                meter=meter.value,
+                source_key=f"test:{uuid.uuid4()}",
+                actor_type="system",
             )
         )
 

@@ -14,6 +14,7 @@ row only, the tenant's audit says "EximFlow" acted, and neither is ever shown to
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -42,6 +43,8 @@ log = get_logger("workspace_holds")
 SUBJECT = "tenant"
 HELD_EVENT = "workspace.held"
 RELEASED_EVENT = "workspace.released"
+
+InTxn = Callable[[DbSession], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -74,9 +77,11 @@ class WorkspaceHoldService:
         *,
         reason: str | None,
         actor_label: str,
+        in_txn: InTxn | None = None,
     ) -> HoldState:
         """Put the workspace on `hold`. 404 `workspace_not_found` for an unknown, deleted or the
-        platform workspace; 409 `workspace_already_held` when any hold is already on."""
+        platform workspace; 409 `workspace_already_held` when any hold is already on. `in_txn`
+        runs in the same transaction after the change: if it raises, the hold is rolled back."""
         ctx = _system(tenant_id)
         async with tenant_session(ctx, self._sessions) as s:
             tenant = await _holdable(TenantRepository(s), tenant_id)
@@ -91,6 +96,8 @@ class WorkspaceHoldService:
             tenant.platform_hold_at = clock.now()
             await s.flush()
             await _record(s, ctx, tenant_id, HELD_EVENT, hold, None, hold)
+            if in_txn is not None:
+                await in_txn(s)
             state = _state(tenant)
         log.info("workspace_held", tenant_id=str(tenant_id), hold=hold.value, actor=actor_label)
         return state
@@ -102,9 +109,11 @@ class WorkspaceHoldService:
         expected: PlatformHold,
         note: str | None,
         actor_label: str,
+        in_txn: InTxn | None = None,
     ) -> HoldState:
         """Lift the workspace's hold. 409 `workspace_not_held` unless its current hold is
-        `expected`. `note` is internal (the caller's operator audit), like the hold's reason."""
+        `expected`. `note` is internal (the caller's operator audit), like the hold's reason.
+        `in_txn` runs in the same transaction after the change (see `hold`)."""
         del note  # internal: recorded by the caller in `ops_audit`, never in the tenant's audit
         ctx = _system(tenant_id)
         async with tenant_session(ctx, self._sessions) as s:
@@ -123,6 +132,8 @@ class WorkspaceHoldService:
             tenant.platform_hold_at = None
             await s.flush()
             await _record(s, ctx, tenant_id, RELEASED_EVENT, expected, expected, None)
+            if in_txn is not None:
+                await in_txn(s)
             state = _state(tenant)
         log.info(
             "workspace_released", tenant_id=str(tenant_id), hold=expected.value, actor=actor_label

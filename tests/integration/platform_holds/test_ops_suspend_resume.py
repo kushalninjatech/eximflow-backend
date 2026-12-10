@@ -4,8 +4,11 @@ members' access, conflicts and isolation between workspaces."""
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from app.core.platform_ops_constants import OperatorRole, PlatformHold
+from app.db.session import DbSession
+from app.services.workspace_hold_service import WorkspaceHoldService
 from tests.integration.conftest import Workspace
 from tests.integration.ops.conftest import PersonFactory
 from tests.integration.platform_holds.ops_workspaces_support import (
@@ -90,6 +93,33 @@ async def test_conflicts(
     assert await ops_rows(other_ws) == []
     bad = await client.post(f"{detail_url(ws)}/suspend", headers=headers, json={"reason": ""})
     assert bad.status_code == 422
+    blank = await client.post(
+        f"{detail_url(ws)}/suspend", headers=headers, json={"reason": "  \t "}
+    )
+    assert blank.status_code == 422
+
+
+async def test_audit_failure_rolls_back_the_hold(ws: Workspace) -> None:
+    holds = WorkspaceHoldService(ws.sessions)
+
+    async def boom(_db: DbSession) -> None:
+        raise RuntimeError("ops_audit write failed")
+
+    with pytest.raises(RuntimeError):
+        await holds.hold(
+            ws.tenant_id, PlatformHold.SUSPENDED, reason="x", actor_label="t", in_txn=boom
+        )
+    assert (await holds.state(ws.tenant_id)).hold is None
+    await hold(ws, PlatformHold.SUSPENDED)
+    with pytest.raises(RuntimeError):
+        await holds.release(
+            ws.tenant_id,
+            expected=PlatformHold.SUSPENDED,
+            note=None,
+            actor_label="t",
+            in_txn=boom,
+        )
+    assert (await holds.state(ws.tenant_id)).hold is PlatformHold.SUSPENDED
 
 
 async def test_suspend_a_leaves_b(

@@ -6,14 +6,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.ai_credits import CreditRequestStatus
+from app.core.ai_credits import CreditEntryKind, CreditRequestStatus
 from app.core.constants import ActorType, MembershipStatus, TenantStatus
 from app.core.platform_ops_constants import PLATFORM_TENANT_ID, PlatformHold
-from app.models.ai_credits import AICreditAccount, AICreditRequest
+from app.models.ai_credits import AICreditAccount, AICreditEntry, AICreditRequest
 from app.models.audit import AuditLog
 from app.models.membership import Membership
 from app.models.tenant import Tenant
@@ -97,3 +98,17 @@ class OpsWorkspaceRepository:
             .group_by(AuditLog.actor_id)
         )
         return {uid: at for uid, at in (await self.db.execute(stmt)).all() if uid is not None}
+
+    async def credits_by_meter(self, start: datetime, end: datetime) -> dict[str, Decimal]:
+        """Credits the ledger charged for usage in [start, end), per meter (positive)."""
+        stmt = (
+            select(AICreditEntry.meter, func.sum(-AICreditEntry.amount))
+            .where(
+                AICreditEntry.kind == CreditEntryKind.USAGE.value,
+                AICreditEntry.meter.is_not(None),
+                AICreditEntry.created_at >= start,
+                AICreditEntry.created_at < end,
+            )
+            .group_by(AICreditEntry.meter)
+        )
+        return {m: Decimal(t) for m, t in (await self.db.execute(stmt)).all() if m is not None}

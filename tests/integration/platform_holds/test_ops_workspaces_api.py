@@ -4,6 +4,7 @@ ones on request, members with role and last active, credits and usage, no busine
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 import httpx
@@ -22,6 +23,7 @@ from tests.integration.ops.conftest import PersonFactory
 from tests.integration.platform_holds.ops_workspaces_support import (
     OPS,
     add_usage,
+    add_usage_credits,
     code_of,
     detail_url,
     hold,
@@ -39,6 +41,7 @@ async def test_list_includes_held_and_filters(
     other_ws: Workspace,
     staff_org: str,
     make_person: PersonFactory,
+    make_workspace: WorkspaceFactory,
 ) -> None:
     operator = await make_person(OperatorRole.REVIEWER)
     headers = operator.headers(staff_org)
@@ -68,6 +71,16 @@ async def test_list_includes_held_and_filters(
     ]
     assert await listed(hold="declined") == []
     assert await listed(hold="none") == []
+    free = await make_workspace()
+    unheld = [str(free.tenant_id)]
+    none_ids = {
+        r["tenant_id"]
+        for r in await one(
+            await client.get(OPS, headers=headers, params={"hold": "none", "limit": 500})
+        )
+    }
+    assert set(unheld) <= none_ids
+    assert not none_ids & {str(ws.tenant_id), str(other_ws.tenant_id)}
     assert len(await listed(hold="any")) == 2
     by_slug = await one(await client.get(OPS, headers=headers, params={"q": mine["slug"].upper()}))
     assert [r["tenant_id"] for r in by_slug] == [str(ws.tenant_id)]
@@ -109,6 +122,8 @@ async def test_detail_members_credits_usage(
     await grant(ws, 1500)
     await human_audit(ws)
     period = await add_usage(ws, Meter.DOCUMENT_PAGES_READ, 12, "0.60000000")
+    await add_usage_credits(ws, Meter.DOCUMENT_PAGES_READ, "4.5", "1495.5")
+    await add_usage_credits(ws, Meter.DOCUMENT_PAGES_READ, "3", "1492.5")
     await hold(ws, PlatformHold.SUSPENDED, "Bulk sign-ups")
     d = await one(await client.get(detail_url(ws), headers=headers))
     assert (d["hold"], d["hold_reason"], d["members"]) == ("suspended", "Bulk sign-ups", 2)
@@ -121,13 +136,32 @@ async def test_detail_members_credits_usage(
     assert by_name["Vera Viewer"]["last_active_at"] is None
     assert "@" in by_name["Vera Viewer"]["email"]
     assert (D(d["credits_balance"]), D(d["credits_cycle_credited"])) == (D(1500), D(1500))
-    assert D(d["credits_used_cycle"]) == 0
+    assert D(d["credits_used_cycle"]) == D("7.5")
     assert d["credits_cycle_started_at"] is not None
     assert d["usage_period"] == period
     [line] = d["usage"]
     assert (line["meter"], D(line["quantity"])) == ("document_pages_read", D(12))
-    assert D(line["credits"]) >= 0
+    assert D(line["credits"]) == D("7.5")
     assert D(d["cost_usd_mtd"]) == D("0.6")
+
+
+async def test_last_active_ignores_old_and_non_human_rows(
+    client: httpx.AsyncClient, ws: Workspace, staff_org: str, make_person: PersonFactory
+) -> None:
+    headers = (await make_person(OperatorRole.REVIEWER)).headers(staff_org)
+    await ws.add_member(Role.VIEWER, name="Old Olga")
+    await ws.add_member(Role.VIEWER, name="Bot Bruno")
+    await ws.add_member(Role.VIEWER, name="Recent Rita")
+    first = await one(await client.get(detail_url(ws), headers=headers))
+    ids = {m["full_name"]: uuid.UUID(m["user_id"]) for m in first["members_list"]}
+    await human_audit(ws, ids["Old Olga"], age=timedelta(days=100))
+    await human_audit(ws, ids["Bot Bruno"], actor_type="system")
+    await human_audit(ws, ids["Recent Rita"], age=timedelta(days=10))
+    d = await one(await client.get(detail_url(ws), headers=headers))
+    seen = {m["full_name"]: m["last_active_at"] for m in d["members_list"]}
+    assert seen["Old Olga"] is None
+    assert seen["Bot Bruno"] is None
+    assert seen["Recent Rita"] is not None
 
 
 async def test_detail_has_no_business_records(
@@ -197,13 +231,12 @@ async def test_reviewer_cannot_suspend(
     ws: Workspace,
     staff_org: str,
     make_person: PersonFactory,
-    make_workspace: WorkspaceFactory,
 ) -> None:
     headers = (await make_person(OperatorRole.REVIEWER)).headers(staff_org)
     assert (await client.get(detail_url(ws), headers=headers)).status_code == 200
     r = await client.post(f"{detail_url(ws)}/suspend", headers=headers, json={"reason": "x"})
-    assert r.status_code == 403, r.text
+    code_of(r, 403, "operator_only")
     r = await client.post(f"{detail_url(ws)}/resume", headers=headers, json={})
-    assert r.status_code == 403, r.text
+    code_of(r, 403, "operator_only")
     d = await one(await client.get(detail_url(ws), headers=headers))
     assert d["hold"] is None

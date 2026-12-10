@@ -3,7 +3,8 @@ credits and this month's AI usage, plus suspend and resume.
 
 Reads fan out like `ai_cost_report`: one system read of `tenants` (so held and pending
 workspaces are listed too), then one short tenant transaction per workspace for members,
-credits and usage. The list is capped at `MAX_TENANTS` (5000): fine at early-access scale.
+credits and usage. The list takes the newest `limit` workspaces (the route caps `limit` at 500; there is no
+offset yet), fine at early-access scale.
 Nothing from inside a workspace but its members and AI usage is read: no parties, shipments,
 documents, messages or files. Suspend and resume go through `WorkspaceHoldService` (#714);
 this service writes the `ops_audit` row after it.
@@ -16,9 +17,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.core import clock
-from app.core.ai_credits import CreditState, credit_state, debit_for
-from app.core.ai_usage import Meter, format_period, period_of
-from app.core.constants import ActorType, Role, TenantStatus
+from app.core.ai_credits import CreditState, credit_state
+from app.core.ai_usage import Meter, format_period, period_bounds, period_of
+from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.platform_ops_constants import (
     PLATFORM_TENANT_ID,
     OpsAuditAction,
@@ -26,10 +27,9 @@ from app.core.platform_ops_constants import (
     PlatformHold,
 )
 from app.core.tenancy import TenantContext
-from app.db.session import SessionMaker, system_session, tenant_session
+from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.tenant import Tenant
 from app.repositories.ai_credit_ops import AICreditOpsRepository
-from app.repositories.ai_credits import AICreditRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.billing import WorkspaceSubscriptionRepository
 from app.repositories.ops_workspaces import OpsWorkspaceRepository
@@ -43,7 +43,7 @@ from app.schemas.ops_workspaces import (
 from app.schemas.platform_ops import Operator
 from app.services.ai_credit_ops_service import workspace_not_found
 from app.services.platform_ops_service import PlatformOpsService
-from app.services.workspace_hold_service import WorkspaceHoldService, current_hold
+from app.services.workspace_hold_service import InTxn, WorkspaceHoldService, current_hold
 
 MAX_TENANTS = 5000
 OPERATOR_LABEL = "operator"
@@ -111,10 +111,13 @@ class OpsWorkspaceService:
         self, operator: Operator, tenant_id: uuid.UUID, reason: str
     ) -> OpsWorkspaceDetail:
         await self._holds.hold(
-            tenant_id, PlatformHold.SUSPENDED, reason=reason, actor_label=OPERATOR_LABEL
-        )
-        await self._audit(
-            operator, tenant_id, OpsAuditAction.WORKSPACE_SUSPENDED, {"reason": reason}
+            tenant_id,
+            PlatformHold.SUSPENDED,
+            reason=reason,
+            actor_label=OPERATOR_LABEL,
+            in_txn=self._audit(
+                operator, tenant_id, OpsAuditAction.WORKSPACE_SUSPENDED, {"reason": reason}
+            ),
         )
         return await self.detail(tenant_id)
 
@@ -122,27 +125,36 @@ class OpsWorkspaceService:
         self, operator: Operator, tenant_id: uuid.UUID, note: str | None
     ) -> OpsWorkspaceDetail:
         await self._holds.release(
-            tenant_id, expected=PlatformHold.SUSPENDED, note=note, actor_label=OPERATOR_LABEL
+            tenant_id,
+            expected=PlatformHold.SUSPENDED,
+            note=note,
+            actor_label=OPERATOR_LABEL,
+            in_txn=self._audit(
+                operator, tenant_id, OpsAuditAction.WORKSPACE_RESUMED, {"note": note}
+            ),
         )
-        await self._audit(operator, tenant_id, OpsAuditAction.WORKSPACE_RESUMED, {"note": note})
         return await self.detail(tenant_id)
 
-    async def _audit(
-        self,
+    @staticmethod
+    def _audit(
         operator: Operator,
         tenant_id: uuid.UUID,
         action: OpsAuditAction,
         details: dict[str, object],
-    ) -> None:
-        async with system_session(self._sessions) as s:
+    ) -> InTxn:
+        """The `ops_audit` write, run inside the hold's own transaction (atomic with it)."""
+
+        async def write(db: DbSession) -> None:
             await PlatformOpsService.audit(
-                PlatformOpsRepository(s),
+                PlatformOpsRepository(db),
                 actor=operator,
                 action=action,
                 target_type=OpsAuditTarget.WORKSPACE,
                 target_id=str(tenant_id),
                 details=details,
             )
+
+        return write
 
     # ------------------------------------------------------------ reads
 
@@ -205,7 +217,9 @@ class OpsWorkspaceService:
             extra["open_credit_request_reference"] = await repo.open_request_reference()
             people = await repo.members()
             active = await repo.last_active(now - ACTIVE_WINDOW)
-            base["members"] = sum(1 for m, _u in people if m.status == "active")
+            base["members"] = sum(
+                1 for m, _u in people if m.status == MembershipStatus.ACTIVE.value
+            )
             extra["members_list"] = [
                 OpsMemberRead(
                     user_id=u.id,
@@ -218,16 +232,15 @@ class OpsWorkspaceService:
                 )
                 for m, u in people
             ]
-            rates = await AICreditRepository(db).rates_current()
+            start, end = period_bounds(period, tenant.timezone)
+            spent = await repo.credits_by_meter(start, end)
             usage = await AIUsageRepository(db).monthly(period)
             extra["cost_usd_mtd"] = sum((r.cost_usd for r in usage), Decimal(0))
             extra["usage"] = [
                 OpsUsageLine(
                     meter=Meter(r.meter),
                     quantity=r.quantity,
-                    credits=debit_for(r.quantity, rates[Meter(r.meter)].credits_per_unit)
-                    if Meter(r.meter) in rates
-                    else Decimal(0),
+                    credits=spent.get(r.meter, Decimal(0)),
                 )
                 for r in usage
                 if r.quantity > 0 or r.events > 0
