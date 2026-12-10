@@ -317,6 +317,13 @@ class WorkspaceCreationService:
             await NumberingService(
                 ctx, NumberingRepository(s), AuditRepository(s), fiscal_year_start_month=fy_start
             ).ensure_defaults()
+            # --- #707 early access plan: the plan and this month's AI credits, as the system.
+            from app.services.early_access_service import EarlyAccessService
+
+            await EarlyAccessService.on(
+                TenantContext(tenant_id=tenant_id, actor_type=ActorType.SYSTEM), s
+            ).ensure_cycle()
+            # --- end #707
 
     async def _finish(self, user: SignedInUser, claim: Tenant) -> WorkspaceCreated:
         """Resume a claim: (re)provision its rows, create the organization if it has none,
