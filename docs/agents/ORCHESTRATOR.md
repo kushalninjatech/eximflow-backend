@@ -522,3 +522,18 @@ Ran beside s13 (which owned #615/#625/#628 and FE #207/#218). One fresh Opus spe
 - **Tooling:** `scripts/agents/session-gate.sh` (per-session cap on gated Docker runs). The planning session is moving agent gates to GitHub runners (`scripts/agents/cloud-gate.sh`, FE #241).
 - **Cost:** ≈ 7–8M subagent tokens (8 spec agents, 15 builders incl. fix rounds, 14 blind reviews); `agent_usage.py` found no rows for this session's transcript path.
 - **Queue:** #631 (agent-ready, mig 0611 → down_revision = head); then the planning session's ~100 agent-ready V1 tickets.
+
+
+## 7-s15d. CI throughput (session s15d = eximflow-73, 2026-12-10 10:55 → ~16:00 IST)
+
+Goal from the owner: merge to `dev` ~4× faster without lowering safety. Plan and measurements: `eximflow-wt/s15a-handoff/CI_SPEEDUP_PLAN.md`.
+
+- **Merged:**
+  - **#797 (PR #801, e7db191c).** PRs no longer commit generated text: the API_PLAN totals are printed with `scripts/api_coverage.py --totals` (also in the dev job summary), and `docs/reference/VERIFY.md` is git-ignored and uploaded as the `verify-report` artifact. New required step "One Alembic head" (`scripts/ci/alembic_heads.py --check`, `make heads-check` / `make heads-fix`) and the bot `.github/workflows/alembic-heads.yml`, which re-chains open PRs after a dev push that adds a migration. Registry-append-aware test selection (see §3i).
+  - **#798 (PR #811, 4bca9b88).** Template DB `eximflow_tmpl` (one migration per container; the worker DB `eximflow_worker` and every `private_stack` DB are clones), tests-only Postgres settings on tmpfs, 8 shards, durations refreshed.
+- **Measured (full run, wall time):** before 20.8 min (6 shards, shard jobs 12.5–19.7 min); after 16.4 min (8 shards, shard jobs 10–15.5 min). 10 shards gave 14.4 min but takes 16 of the ~20 concurrent jobs.
+- **PR runs:** in a replay of 40 dev merges, full runs went from 27 to 25 with the (fail-closed) registry rule. The PR-side gain needs **#799** (split `copy.py`/`deps.py`/`router.py`/`models/__init__.py`). #799 is agent-ready but **held for a quiet window** agreed by every session.
+- **Biggest real gain:** PRs no longer go CONFLICTING on generated files. GitHub silently runs no CI on a conflicting PR; check `gh pr view <n> --json mergeable` when a push shows no run.
+- **Owner steps pending** (`eximflow-wt/s15d-handoff/OWNER_CHECKLIST.md`): free GitHub org, transfer both repos, Claude GitHub App on the org, ruleset on `dev` with the merge queue (squash; batches 1–5; backend requires `check`, **frontend requires `ci`**), optional `CI_BOT_TOKEN` for the heads bot. Both CI workflows already have `merge_group:`. After the move: replace `kushalninjatech/...` in scripts and docs, and change §2 step 7 from "merge when green" to "enqueue" (`gh pr merge <n> --squash` enqueues once the queue is required).
+- **Session rules used:** when the owner pauses CI for a priority run, every session holds pushes and merges and cancels its own runs. A session must not cancel another session's runs if that session's permissions refused it. Shard measurements compare the shards' own step times, which queueing barely changes.
+- **Next options (owner decisions):** 10–12 shards after the org move; larger or paid runners; a ticket to speed up the slowest test files (the acceptance journey alone takes 766–1,154 s).
