@@ -147,8 +147,9 @@ async def test_ac1_totals_equal_the_shipment_margins(
     assert first["href"] == f"/shipments/{first['shipment_id']}/money"
     assert first["provisional"] is (first["shipment_id"] == w.s2)
 
-    # The quarter and the year hold the same shipments here; an unknown period is a 422.
-    assert (await profit(client, ws.headers(), period="quarter"))["shipments"] == 3
+    # The fiscal quarter (Oct-Dec) and year (from April) also hold last month's shipment; an
+    # unknown period is a 422.
+    assert (await profit(client, ws.headers(), period="quarter"))["shipments"] == 4
     year = await profit(client, ws.headers(), period="year")
     assert year["period_label"] == "This financial year"
     assert year["shipments"] == 4
