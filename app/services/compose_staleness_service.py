@@ -143,6 +143,11 @@ class ComposeStalenessService:
                 else row.purchase_order_id
             ),
             inspection_id=row.inspection_id if row.document_type_code == "COA" else None,
+            realisation_request_id=(  # --- #291
+                row.realisation_request_id
+                if row.document_type_code == "REALISATION_REQUEST"
+                else None
+            ),
             template_id=None,
             language=row.locale,
         )

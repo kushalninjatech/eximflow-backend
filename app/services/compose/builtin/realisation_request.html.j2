@@ -1,0 +1,48 @@
+{# --- #291 letter to the bank about a realisation request (ADR 0375): the declarations and
+   invoices the request covers, the reason and what is asked. Words come from the label catalog
+   (section `rrq`, ADR 0124); every value is pre-formatted in `realisation_letter`. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ t.rrq.heading }}{% endblock %}
+{% block body %}
+{% set r = realisation_letter %}
+<table class="meta">
+  <tr><th>{{ t.rrq.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }} ({{ r.request_ref }})</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+  <tr><th>{{ t.rrq.to }}</th><td colspan="3">{{ t.rrq.to_default }}{% if r.authority %}, {{ r.authority }}{% endif %}</td></tr>
+  <tr><th>{{ t.rrq.subject }}</th><td colspan="3"><strong>{{ r.subject }}</strong></td></tr>
+</table>
+<p>{{ t.rrq.salutation }}</p>
+<p>{{ t.rrq["intro_" ~ r.kind] }}</p>
+{% if r.declarations %}
+<h3>{{ t.rrq.declarations }}</h3>
+<table class="grid">
+  <tr><th>{{ t.rrq.declaration_ref }}</th><th>{{ t.rrq.declaration_date }}</th></tr>
+  {% for d in r.declarations %}<tr><td>{{ d.ref }}</td><td>{{ d.date }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+<h3 style="margin-top: 4mm">{{ t.rrq.invoices }}</h3>
+<table class="grid">
+  <tr><th>{{ t.rrq.invoice_ref }}</th><th>{{ t.rrq.invoice_date }}</th><th>{{ t.rrq.currency }}</th><th class="num">{{ t.rrq.amount }}</th><th class="num">{{ t.rrq.outstanding }}</th></tr>
+  {% for i in r.invoices %}<tr><td>{{ i.ref }}</td><td>{{ i.date }}</td><td>{{ i.currency }}</td><td class="num">{{ i.total }}</td><td class="num">{{ i.outstanding }}</td></tr>{% endfor %}
+</table>
+<table class="totals grid">
+  <tr><th>{{ t.rrq.outstanding_total }}</th><td class="num">{{ r.outstanding }}</td></tr>
+</table>
+<h3 style="margin-top: 4mm">{{ t.rrq.reason }}</h3>
+<p>{{ r.reason }}</p>
+<h3>{{ t.rrq.request }}</h3>
+{% if r.kind == "extension" %}
+<p>{{ t.rrq.ask_extension | fill(date=r.requested_date) }}{% if r.current_deadline %} {{ t.rrq.ask_extension_from | fill(deadline=r.current_deadline) }}{% endif %}</p>
+{% elif r.kind == "write_off" %}
+<p>{{ t.rrq.ask_amount_write_off | fill(amount=r.amount) }}</p>
+{% else %}
+<p>{{ t.rrq.ask_amount_reduction | fill(amount=r.amount) }}</p>
+{% endif %}
+{% if r.enclosures %}
+<h3>{{ t.rrq.enclosures }}</h3>
+<ol>{% for e in r.enclosures %}<li>{{ e }}</li>{% endfor %}</ol>
+{% endif %}
+<p>{{ t.rrq.closing }}</p>
+<p>{{ t.rrq.regards }}</p>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

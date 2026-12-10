@@ -13,12 +13,29 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, Numeric, String, Text, text
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TradeDirection
-from app.core.customs_constants import ChecklistStatus, CustomsEffect, DeclarationStatus
+from app.core.customs_constants import (
+    ChecklistStatus,
+    CheckResult,
+    CustomsEffect,
+    DeclarationStatus,
+    FindingDecision,
+    RoundStatus,
+)
 from app.db.base import (
     AuditMixin,
     Base,
@@ -111,6 +128,8 @@ class CustomsChecklist(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMi
     decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     decided_at: Mapped[datetime | None] = mapped_column(default=None)
     decision_note: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #647 when the checklist was last compared with our records (None: never).
+    compared_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class CustomsDeclaration(
@@ -228,3 +247,46 @@ class CustomsDeclarationEvent(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, 
     occurred_on: Mapped[date] = mapped_column(Date)
     ref: Mapped[str | None] = mapped_column(String(64), default=None)
     note: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+# --- #647 checklist check (ADR 0720)
+class CustomsChecklistFinding(
+    UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, VersionMixin, Base
+):
+    """One field (or item line) of a checklist version compared with our records (CUS-03).
+
+    Written by the comparison; only a person's decision route writes `decision`."""
+
+    __tablename__ = "customs_checklist_findings"
+    __table_args__ = (
+        enum_check("result", CheckResult),
+        enum_check("round_status", RoundStatus, nullable=True),
+        enum_check("decision", FindingDecision, nullable=True),
+        CheckConstraint("(decision IS NULL) = (decided_at IS NULL)", name="decided_has_time"),
+        CheckConstraint(
+            "decision IS NULL OR result IN ('blocking', 'check')", name="decision_decidable"
+        ),
+        UniqueConstraint(
+            "checklist_id", "field_key", "row_ref", postgresql_nulls_not_distinct=True
+        ),
+    )
+
+    checklist_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("customs_checklists.id", ondelete="CASCADE"), index=True
+    )
+    field_key: Mapped[str] = mapped_column(String(80))
+    row_ref: Mapped[str | None] = mapped_column(String(64), default=None)
+    result: Mapped[str] = mapped_column(String(16))
+    rule: Mapped[str] = mapped_column(String(48))
+    checklist_value: Mapped[str | None] = mapped_column(Text, default=None)
+    our_value: Mapped[str | None] = mapped_column(Text, default=None)
+    our_source: Mapped[str | None] = mapped_column(String(48), default=None)
+    document_field_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_fields.id", ondelete="SET NULL"), default=None
+    )
+    checklist_confirmed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    round_status: Mapped[str | None] = mapped_column(String(24), default=None)
+    decision: Mapped[str | None] = mapped_column(String(16), default=None)
+    decision_note: Mapped[str | None] = mapped_column(Text, default=None)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)

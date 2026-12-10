@@ -26,6 +26,7 @@ from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
 from app.services.compose.finalize import handle_finalize
 from app.services.freight.selection import handle_select_freight_quote
+from app.services.realisation_request_sent import mark_request_sent  # --- #291
 
 ActionHandler = Callable[[TenantContext, ApprovalRepositories, OutboxItem], Awaitable[None]]
 
@@ -82,6 +83,9 @@ class SentHookRegistry:
 def default_sent_hooks() -> SentHookRegistry:
     registry = SentHookRegistry()
     # Features register their hooks below, each in its own append-only `# --- #<issue>` block.
+    # --- #291 rrq letter: the request becomes `sent` when its approved letter is delivered
+    registry.register("realisation_request", mark_request_sent)
+    # --- end #291 rrq letter
     return registry
 
 
