@@ -4953,3 +4953,33 @@ def get_bom_service(
 
 
 # --- end #644
+
+# --- #252 insurance declarations (ADR 0354)
+from app.repositories.insurance_declaration import (  # noqa: E402
+    InsuranceDeclarationRepository,
+)
+from app.services.insurance_declaration_service import (  # noqa: E402
+    DeclarationRepositories,
+    InsuranceDeclarationService,
+)
+
+
+def get_insurance_declaration_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> InsuranceDeclarationService:
+    """Insurance declarations (ADR 0354): finance data, so `finance:read` / `finance:write`."""
+    return InsuranceDeclarationService(
+        ctx,
+        DeclarationRepositories(
+            declarations=InsuranceDeclarationRepository(db),
+            tenants=TenantRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+        numbering,
+    )
+
+
+# --- end #252
