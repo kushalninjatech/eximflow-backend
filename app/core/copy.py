@@ -10744,3 +10744,10 @@ ORIGIN_CERTIFICATES.update(
     }
 )
 # --- end #685
+
+# --- #686 origin criteria per line (ADR 0713 "Draft print and criteria")
+ORIGIN_CERTIFICATES["origin_criterion_unknown"] = (
+    "Line {line_no}: '{criterion}' isn't an origin criterion of this form. Choose one of:"
+    " {allowed}."
+)
+# --- end #686

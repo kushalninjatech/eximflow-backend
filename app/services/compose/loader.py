@@ -29,6 +29,7 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
+from app.models.origin_certificate import OriginCertificate  # --- #686
 from app.models.party import Party, PartyAddress
 from app.models.product import Product
 from app.models.quality import Inspection
@@ -36,6 +37,7 @@ from app.models.realisation_request import RealisationRequest  # --- #291
 from app.models.shipment import Container, ContainerContent, Shipment, ShipmentLine
 from app.packs.base import DeclarationFacts, RealisationRequestKind, request_rule  # --- #291
 from app.packs.document_wording import declarations_for
+from app.packs.origin import OriginFormSpec, OriginKind, find_form, origin_forms  # --- #686
 from app.packs.registry import get_pack  # --- #291
 from app.repositories.compose import ComposeRepositories
 from app.repositories.realisation_request import RealisationRequestRepository  # --- #291
@@ -63,6 +65,7 @@ from app.services.compose.context import (
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
+    OriginCertificateSnap,  # --- #686
     PackageSnap,
     PackFormRowSnap,
     PackFormSnap,
@@ -1661,10 +1664,128 @@ class SnapshotLoader:
                 for x in lines
             ],
         )
+        # --- #686 the form's invoice box: the shipment's current commercial invoice
+        spec = self._origin_form_with_boxes(snap, cert)
+        if spec is not None:
+            number, on = await self._invoice(loaded.shipment.id)
+            with_invoice = loaded.master.model_copy(
+                update={"invoice_number": number, "invoice_date": on}
+            )
+            snap = self._origin_form_layout(snap, cert, with_invoice)
+        # --- end #686
         master = loaded.master.model_copy(update={"origin_certificate": snap})
         return replace(loaded, master=master)
 
     # --- end #317
+
+    # --- #686 preferential CoO draft (ADR 0713 "Draft print and criteria")
+    @staticmethod
+    def _origin_form_with_boxes(
+        snap: OriginCertificateSnap, cert: OriginCertificate
+    ) -> OriginFormSpec | None:
+        """The certificate's listed form when it prints as a layout: preferential, with boxes,
+        not self-certified."""
+        if snap.kind != "preferential":
+            return None
+        spec = find_form(
+            origin_forms(cert.exporting_country, cert.importing_country),
+            cert.form_code,
+            OriginKind.PREFERENTIAL,
+            cert.agreement_code,
+        )
+        if spec is None or spec.self_certified or not spec.boxes:
+            return None
+        return spec
+
+    @staticmethod
+    def _origin_form_layout(
+        snap: OriginCertificateSnap, cert: OriginCertificate, master: MasterSnapshot
+    ) -> OriginCertificateSnap:
+        """The certificate with its form's boxes and one item per certificate line, when it is
+        preferential and the form (from the exporting country's pack) lists boxes. Lines pair
+        with the shipment's by number, never by position. Otherwise the certificate as it is, and
+        the CoO prints as before."""
+        from app.services.compose.context import OriginBoxSnap, OriginItemSnap
+
+        spec = SnapshotLoader._origin_form_with_boxes(snap, cert)
+        if spec is None:
+            return snap
+
+        def joined(*parts: str) -> str:
+            return " ".join(p for p in parts if p)
+
+        shipment_lines = {x.line_no: x for x in master.lines}
+        fob = (master.incoterm or "").strip().upper() == "FOB" and bool(master.currency)
+        items: list[OriginItemSnap] = []
+        for n, x in enumerate(snap.lines, start=1):
+            sl = shipment_lines.get(x.line_no)
+            weight: str | None = None
+            packages = ""
+            if sl is not None:
+                if sl.gross_weight is not None:
+                    weight = joined(fmt.plain(sl.gross_weight), sl.weight_unit or "")
+                else:
+                    weight = joined(fmt.plain(sl.quantity), sl.unit)
+                packages = joined(
+                    str(sl.packages_count) if sl.packages_count is not None else "",
+                    sl.package_type or "",
+                )
+            items.append(
+                OriginItemSnap(
+                    item_no=n,
+                    line_no=x.line_no,
+                    marks=sl.marks if sl is not None else None,
+                    packages_description=joined(packages, x.description),
+                    hs_code=x.hs_code,
+                    origin_criterion=x.origin_criterion,
+                    quantity_gross_weight=weight,
+                    fob_value=(
+                        joined(master.currency, fmt.money(sl.amount, master.currency))
+                        if fob and sl is not None and sl.amount is not None and master.currency
+                        else None
+                    ),
+                )
+            )
+        invoice = joined(
+            master.invoice_number or "",
+            fmt.iso_date(master.invoice_date) if master.invoice_date else "",
+        )
+        booking = master.booking
+        transport = [
+            joined(
+                master.mode or "",
+                (booking.vessel_name or "") if booking else "",
+                (booking.voyage_no or "") if booking else "",
+            ),
+            " \u2192 ".join(p for p in (master.pol or "", master.pod or "") if p),
+        ]
+        declaration = spec.declaration
+        # What each box key resolves to. A key with no source here (the producer, the importer,
+        # third-party invoicing and the like) and a box without a key print empty.
+        values: dict[str, list[str]] = {
+            "exporter": master.seller.block() if master.seller is not None else [],
+            "consignee": list(master.consignee_lines),
+            # The importer of record is the consignee; the buyer when there is none. The exporter
+            # corrects the draft where they differ.
+            "importer": list(master.consignee_lines) or master.buyer.block(),
+            "transport": [line for line in transport if line],
+            "port_of_loading": [master.pol] if master.pol else [],
+            "port_of_discharge": [master.pod] if master.pod else [],
+            "departure_date": (
+                [fmt.iso_date(booking.etd)] if booking is not None and booking.etd else []
+            ),
+            "invoice_number_date": [invoice] if invoice else [],
+            "importing_country": [fmt.country_name(cert.importing_country)],
+            "origin_country": [fmt.country_name(cert.exporting_country)],
+            "exporter_declaration": declaration.splitlines() if declaration else [],
+        }
+        boxes = [
+            OriginBoxSnap(no=b.no, label=b.label, key=b.key, value=values.get(b.key or "", []))
+            for b in spec.boxes
+        ]
+        return snap.model_copy(update={"boxes": boxes, "items": items, "declaration": declaration})
+
+    # --- end #686
 
     # --- #252 insurance declarations (ADR 0354 "Declarations")
     async def insurance_declaration(self, doc_type: ComposeDocType, loaded: Loaded) -> Loaded:

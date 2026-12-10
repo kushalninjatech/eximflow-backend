@@ -583,6 +583,11 @@ origin_statement:
   heading: "Statement on origin"
 # --- end #685
 
+# --- #686 preferential certificate of origin draft (ADR 0713)
+coo_form:
+  draft_notice: "Draft – not valid until certified by the issuing authority"
+# --- end #686
+
 
 # --- #291 letter to the bank about a realisation request (ADR 0375)
 rrq:

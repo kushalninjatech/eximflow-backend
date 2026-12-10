@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from app.core import copy
+from app.core import clock, copy
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -46,6 +46,7 @@ from app.packs.origin import (  # --- #685 open_form_list
     placeholders,
 )
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.origin import OriginWorksheetRepository  # --- #686
 from app.repositories.origin_certificate import (
     CertificateLineView,
     OriginCertificateLineRepository,
@@ -303,7 +304,13 @@ class OriginCertificateService:
             form, lines = await self._validated(shipment, self._merged(cert, current, data, sent))
             for key, value in self._form_columns(form).items():
                 setattr(cert, key, value)
-            if "lines" in sent or "kind" in sent:
+            was = {v.shipment_line_id: v.origin_criterion for v in current}  # --- #686
+            if (
+                "lines" in sent
+                or "kind" in sent
+                # The criteria worked out for the new form (spelling, worksheet prefill) are kept.
+                or any(was.get(line_id) != criterion for line_id, _, criterion in lines)
+            ):
                 new_lines = self._line_rows(cert.id, lines)
         if "worksheet_ref" in sent:
             cert.worksheet_ref = data.worksheet_ref
@@ -477,6 +484,7 @@ class OriginCertificateService:
         if foreign is not None:
             raise _unprocessable("certificate_line_foreign", line=str(foreign))
         listed = self._forms_for(form.exporting_country, form.importing_country)
+        checked: OriginFormSpec | None = None  # --- #686
         # --- #685: a list of statements on origin only stays open (ADR 0713)
         if listed and not open_form_list(listed, form.form_code, form.kind, form.agreement_code):
             spec = find_form(listed, form.form_code, form.kind, form.agreement_code)
@@ -495,6 +503,7 @@ class OriginCertificateService:
                 agreement_code=spec.agreement_code,
             )
             await _check_statement(self, shipment, form, spec, rows)  # --- #685
+            checked = spec  # --- #686
         products = await self._r.lookups.product_origins(
             {r.product_id for r in rows.values() if r.product_id is not None}
         )
@@ -509,7 +518,62 @@ class OriginCertificateService:
             if not origin:
                 raise _unprocessable("origin_country_required", line=row.line_no)
             out.append((row.id, origin.upper(), line.origin_criterion))
+        if preferential and checked is not None and checked.criteria:  # --- #686
+            out = await self._criteria(checked, form, rows, out)
         return form, out
+
+    # --- #686 origin criteria (ADR 0713 "Draft print and criteria")
+    async def _criteria(
+        self,
+        spec: OriginFormSpec,
+        form: _Form,
+        rows: Mapping[uuid.UUID, Any],
+        lines: builtins.list[tuple[uuid.UUID, str, str | None]],
+    ) -> builtins.list[tuple[uuid.UUID, str, str | None]]:
+        """A listed form with criteria accepts only those (stored as the form spells them), and
+        a line without one gets it from the product's confirmed worksheet under the certificate's
+        agreement, when that worksheet is valid today and its rule maps to one of the form's
+        criteria; otherwise the line stays empty for the person to fill."""
+        by_case = {c.casefold(): c for c in spec.criteria}
+        out: builtins.list[tuple[uuid.UUID, str, str | None]] = []
+        empty: builtins.list[int] = []
+        for i, (line_id, origin, criterion) in enumerate(lines):
+            if criterion is not None:
+                stored = _known_criterion(by_case, criterion)
+                if stored is None:
+                    line_no = rows[line_id].line_no
+                    raise UnprocessableError(
+                        T["origin_criterion_unknown"].format(
+                            line_no=line_no,
+                            criterion=criterion,
+                            allowed=", ".join(spec.criteria),
+                        ),
+                        details={
+                            "code": "origin_criterion_unknown",
+                            "line_no": line_no,
+                            "criterion": criterion,
+                            "allowed": builtins.list(spec.criteria),
+                        },
+                    )
+                criterion = stored
+            else:
+                empty.append(i)
+            out.append((line_id, origin, criterion))
+        rules = dict(spec.criterion_for_rule)
+        if empty and rules and form.agreement_code:
+            products = {rows[out[i][0]].product_id for i in empty} - {None}
+            sheets = await OriginWorksheetRepository(self._r.lookups.db).confirmed_for(
+                products, form.agreement_code, clock.now().date()
+            )
+            for i in empty:
+                line_id, origin, _ = out[i]
+                sheet = sheets.get(rows[line_id].product_id)
+                mapped = rules.get(str(sheet.result.get("rule"))) if sheet is not None else None
+                if mapped is not None:
+                    out[i] = (line_id, origin, mapped)
+        return out
+
+    # --- end #686
 
     def _line_rows(
         self,
@@ -647,3 +711,20 @@ async def _check_statement(
 
 
 # --- end #685
+
+
+# --- #686 a criterion code, optionally with a qualifier after it
+def _known_criterion(by_case: Mapping[str, str], criterion: str) -> str | None:
+    """The form's spelling of `criterion`, or None when its code isn't the form's. A code may
+    carry a qualifier after a space, kept as typed: GSP statements write "W" with the HS
+    heading ("W 6109", #685)."""
+    text = " ".join(criterion.split())
+    exact = by_case.get(text.casefold())
+    if exact is not None:
+        return exact
+    code, _, rest = text.partition(" ")
+    known = by_case.get(code.casefold())
+    return f"{known} {rest}" if known is not None and rest else None
+
+
+# --- end #686
