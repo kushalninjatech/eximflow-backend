@@ -81,3 +81,8 @@ import_module("app.workers.ops_digest_tasks")
 # --- #682 onboarding import (registers read_file and consolidate on import)
 import_module("app.workers.onboarding")
 # --- end #682
+
+
+# --- #661 money at risk (registers its tasks and beat entry on import)
+import_module("app.workers.money_at_risk_tasks")
+# --- end #661

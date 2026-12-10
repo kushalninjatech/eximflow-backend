@@ -26,6 +26,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from enum import StrEnum
 
 from app.core import copy
 from app.core.tally_constants import (
@@ -86,6 +87,14 @@ class Ledgers:
     round_off: str | None = None
     tax: str | None = None
     tax_label: str = "Tax"
+    # --- #654 purchase vouchers
+    purchase: str | None = None
+    expense: str | None = None
+    input_tax: str | None = None
+    input_igst: str | None = None
+    input_cgst: str | None = None
+    input_sgst: str | None = None
+    # --- end #654
 
     def bank_for(self, account_id: uuid.UUID | None) -> str:
         if account_id is not None and str(account_id) in self.bank_by_account:
@@ -101,6 +110,10 @@ class VoucherTypes:
     receipt: str = "Receipt"
     credit_note: str = "Credit Note"
     debit_note: str = "Debit Note"
+    # --- #654 purchase vouchers
+    purchase: str = "Purchase"
+    payment: str = "Payment"
+    # --- end #654
 
 
 @dataclass(frozen=True)
@@ -536,3 +549,235 @@ def cancel_body(
         date=voucher_date,
         narration=_clean(narration, NARRATION_MAX),
     )
+
+
+# --- #654 purchase vouchers (ADR 0732)
+@dataclass(frozen=True)
+class BillFacts:
+    """A supplier bill as a voucher needs it (amounts in the bill's currency)."""
+
+    id: uuid.UUID
+    ref: str
+    supplier_ref: str  # the supplier's own bill number
+    currency: str
+    bill_date: date
+    service: bool
+    subtotal: Decimal
+    freight: Decimal
+    other_charges: Decimal
+    tax: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        return self.subtotal + self.freight + self.other_charges
+
+    @property
+    def total(self) -> Decimal:
+        return self.net + self.tax
+
+
+@dataclass(frozen=True)
+class SupplierPaymentFacts:
+    """A recorded supplier payment (amounts in the payment's currency)."""
+
+    id: uuid.UUID
+    ref: str
+    payment_date: date
+    currency: str
+    amount: Decimal
+    bank_charges: Decimal | None
+    converted_amount: Decimal | None
+    converted_currency: str | None
+    bank_account_id: uuid.UUID | None
+
+
+class TaxRoute(StrEnum):
+    INPUT_TAX = "input_tax"  # outside India: one input tax ledger
+    IGST = "igst"
+    CGST_SGST = "cgst_sgst"
+
+
+def gst_route(
+    *,
+    country: str,
+    supplier_country: str,
+    supplier_gstin: str | None,
+    our_state: str | None,
+    tax: Decimal,
+    supplier: str,
+    ref: str,
+) -> TaxRoute:
+    """Which input tax ledgers a bill's tax goes to.
+
+    TODO(verify): IN-TALLY-GST-SPLIT. Same state as the supplier (first two characters of its
+    GSTIN) is CGST + SGST, another state or an import is IGST (CGST Act s.9; IGST Act ss.5, 7-8,
+    10). A V1 default for a tax adviser to confirm (place of supply is not modelled)."""
+    if country != "IN":
+        return TaxRoute.INPUT_TAX
+    if supplier_country != "IN" or tax == ZERO:
+        return TaxRoute.IGST
+    if not supplier_gstin or not supplier_gstin[:2].isdigit():
+        raise BuildProblemError("supplier_gstin_missing", supplier=supplier)
+    if our_state is None:
+        raise BuildProblemError("gst_state_unknown", ref=ref)
+    return TaxRoute.CGST_SGST if supplier_gstin[:2] == our_state else TaxRoute.IGST
+
+
+def purchase_voucher(
+    bill: BillFacts,
+    *,
+    party_ledger: str,
+    booking: Booking,
+    route: TaxRoute,
+    ledgers: Ledgers,
+    types: VoucherTypes,
+) -> VoucherBody:
+    """Dr purchases (goods) or expenses (service), Dr input tax, Cr the supplier (a new bill named
+    after the supplier's bill number). The voucher totals `V(total)`."""
+    base = booking.base
+    if bill.service:
+        if ledgers.expense is None:
+            raise missing("expense_ledger")
+        cost_ledger = ledgers.expense
+    else:
+        if ledgers.purchase is None:
+            raise missing("purchase_ledger")
+        cost_ledger = ledgers.purchase
+    net = booking.value(bill.net)
+    tax = booking.step(bill.net, bill.tax)
+    entries = [_entry(cost_ledger, EntrySide.DEBIT, net)]
+    if tax > ZERO:
+        entries.extend(_tax_entries(tax, route, ledgers, base))
+    entries.append(
+        _entry(
+            party_ledger,
+            EntrySide.CREDIT,
+            net + tax,
+            bill=(_clean(bill.supplier_ref, TALLY_NAME_MAX), BillType.NEW_REF),
+        )
+    )
+    narration = _narration(
+        copy.TALLY_NARRATIONS["purchase"].format(
+            supplier_ref=bill.supplier_ref, bill_date=bill.bill_date.isoformat(), ref=bill.ref
+        ),
+        _foreign(booking, bill.total),
+    )
+    return VoucherBody(
+        type=types.purchase,
+        number=bill.ref[:VOUCHER_NUMBER_MAX],
+        date=bill.bill_date,
+        narration=narration,
+        entries=_balanced(entries),
+    )
+
+
+def _tax_entries(tax: Decimal, route: TaxRoute, ledgers: Ledgers, base: str) -> list[VoucherEntry]:
+    if route is TaxRoute.INPUT_TAX:
+        if ledgers.input_tax is None:
+            raise missing("input_tax_ledger")
+        return [_entry(ledgers.input_tax, EntrySide.DEBIT, tax)]
+    if route is TaxRoute.IGST:
+        if ledgers.input_igst is None:
+            raise missing("input_igst_ledger")
+        return [_entry(ledgers.input_igst, EntrySide.DEBIT, tax)]
+    cgst = round_money(tax / 2, base)
+    sgst = tax - cgst
+    if ledgers.input_cgst is None:
+        raise missing("input_cgst_ledger")
+    if sgst > ZERO and ledgers.input_sgst is None:
+        raise missing("input_sgst_ledger")
+    out = [_entry(ledgers.input_cgst, EntrySide.DEBIT, cgst)]
+    if ledgers.input_sgst is not None:
+        out.append(_entry(ledgers.input_sgst, EntrySide.DEBIT, sgst))
+    return out
+
+
+@dataclass(frozen=True)
+class PaymentBank:
+    """What left the bank for a supplier payment, in base: the payment and its charges."""
+
+    amount: Decimal
+    charges: Decimal
+
+
+def payment_bank(
+    payment: SupplierPaymentFacts, *, base: str, rate: Decimal | None, rate_age_days: int
+) -> PaymentBank:
+    """In base: the amount when it is base; the bank's converted amount when it converted into
+    base; else at `rate` (base per unit on the payment date; None means none was found)."""
+    charges = payment.bank_charges or ZERO
+    if payment.currency == base:
+        return PaymentBank(_amount(payment.amount, base), _amount(charges, base))
+    if payment.converted_currency == base and payment.converted_amount is not None:
+        total = payment.converted_amount
+        return PaymentBank(
+            _amount(total, base), round_money(charges * total / payment.amount, base)
+        )
+    if rate is None:
+        raise BuildProblemError(
+            "rate_missing",
+            currency=payment.currency,
+            base=base,
+            date=payment.payment_date.isoformat(),
+            days=str(rate_age_days),
+            ref=payment.ref,
+        )
+    return PaymentBank(round_money(payment.amount * rate, base), round_money(charges * rate, base))
+
+
+def payment_voucher(
+    payment: SupplierPaymentFacts,
+    *,
+    supplier: str,
+    party_ledger: str,
+    bank: PaymentBank,
+    bill: tuple[str, Booking, Decimal] | None,
+    base: str,
+    ledgers: Ledgers,
+    types: VoucherTypes,
+) -> VoucherBody:
+    """Dr the supplier (against the bill at its booking rate, or a new reference), Dr bank
+    charges, Cr the bank; the difference is forex gain or loss (round-off when all in base).
+
+    `bill` is (the supplier's bill number, how it was booked, what other payments settled
+    before this one, in the bill's currency)."""
+    bank_ledger = ledgers.bank_for(payment.bank_account_id)
+    if bill is None:
+        supplier_debit = bank.amount
+        allocation = (payment.ref, BillType.NEW_REF)
+        foreign = payment.currency != base
+    else:
+        name, booking, paid_before = bill
+        supplier_debit = booking.step(paid_before, payment.amount)
+        allocation = (_clean(name, TALLY_NAME_MAX), BillType.AGST_REF)
+        foreign = payment.currency != base or booking.currency != base
+    if bank.charges > ZERO and ledgers.bank_charges is None:
+        raise missing("bank_charges_ledger")
+    difference = supplier_debit - bank.amount
+    entries = [
+        _entry(party_ledger, EntrySide.DEBIT, supplier_debit, bill=allocation),
+        _entry(ledgers.bank_charges or "", EntrySide.DEBIT, bank.charges),
+    ]
+    if difference != ZERO:
+        ledger = ledgers.forex if foreign else ledgers.round_off
+        if ledger is None:
+            raise missing("forex_gain_loss_ledger" if foreign else "round_off_ledger")
+        entries.append(
+            _entry(
+                ledger, EntrySide.CREDIT if difference > ZERO else EntrySide.DEBIT, abs(difference)
+            )
+        )
+    entries.append(_entry(bank_ledger, EntrySide.CREDIT, bank.amount + bank.charges))
+    return VoucherBody(
+        type=types.payment,
+        number=payment.ref[:VOUCHER_NUMBER_MAX],
+        date=payment.payment_date,
+        narration=_narration(
+            copy.TALLY_NARRATIONS["payment"].format(ref=payment.ref, supplier=supplier),
+            _foreign(bill[1], payment.amount) if bill is not None else "",
+        ),
+        entries=_balanced(entries),
+    )
+
+
+# --- end #654

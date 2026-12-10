@@ -17,8 +17,8 @@ from app.core import clock, copy
 from app.core.constants import AuditAction, TradeDirection
 from app.core.customs_constants import (
     CLEARED_DECLARATION_STATUSES,
+    CustomsDeclarationStatus,
     CustomsEffect,
-    DeclarationStatus,
 )
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -173,7 +173,7 @@ class CustomsDeclarationService:
         self,
         *,
         type_code: str | None = None,
-        status: DeclarationStatus | None = None,
+        status: CustomsDeclarationStatus | None = None,
         shipment_id: uuid.UUID | None = None,
         country: str | None = None,
         cursor: str | None = None,
@@ -243,7 +243,7 @@ class CustomsDeclarationService:
             "customs_declaration.created",
             payload={"status": status.value},
         )
-        if status is DeclarationStatus.FILED:
+        if status is CustomsDeclarationStatus.FILED:
             await self._facts_changed(shipment.id)
         return await self._read_one(declaration, warnings)
 
@@ -336,7 +336,7 @@ class CustomsDeclarationService:
     ) -> DeclarationRead:
         declaration = await self._require(declaration_id, lock=True)
         self._ensure_open(declaration)
-        if declaration.status == DeclarationStatus.DRAFT.value:
+        if declaration.status == CustomsDeclarationStatus.DRAFT.value:
             raise ConflictError(
                 copy.CUSTOMS["declaration_not_filed"], details={"code": "declaration_not_filed"}
             )
@@ -385,10 +385,10 @@ class CustomsDeclarationService:
         )
         before = declaration.status
         if kind.effect is CustomsEffect.CLEARED:
-            declaration.status = DeclarationStatus.CLEARED.value
+            declaration.status = CustomsDeclarationStatus.CLEARED.value
             declaration.cleared_on = data.date
         elif kind.effect is CustomsEffect.EXITED:
-            declaration.status = DeclarationStatus.COMPLETED.value
+            declaration.status = CustomsDeclarationStatus.COMPLETED.value
             declaration.exited_on = data.date
             declaration.exit_ref = data.ref
         if declaration.status != before:
@@ -435,7 +435,7 @@ class CustomsDeclarationService:
                 details={"code": "declaration_cleared"},
             )
         before = declaration.status
-        declaration.status = DeclarationStatus.CANCELLED.value
+        declaration.status = CustomsDeclarationStatus.CANCELLED.value
         declaration.status_since = clock.now()
         declaration.cancel_reason = data.reason
         declaration.version += 1
@@ -479,7 +479,7 @@ class CustomsDeclarationService:
 
     @staticmethod
     def _ensure_open(declaration: CustomsDeclaration) -> None:
-        if declaration.status == DeclarationStatus.CANCELLED.value:
+        if declaration.status == CustomsDeclarationStatus.CANCELLED.value:
             raise ConflictError(
                 copy.CUSTOMS["declaration_cancelled_closed"],
                 details={"code": "declaration_cancelled"},
@@ -733,13 +733,13 @@ class CustomsDeclarationService:
         shipment_id: uuid.UUID,
         direction: TradeDirection,
         before: str | None,
-        after: DeclarationStatus,
+        after: CustomsDeclarationStatus,
     ) -> None:
         """The one filing transition (new or draft → filed) of an export declaration runs the
         export-control evaluation first; imports and edits of a filed one are not re-checked."""
-        filing = after is DeclarationStatus.FILED and before in (
+        filing = after is CustomsDeclarationStatus.FILED and before in (
             None,
-            DeclarationStatus.DRAFT.value,
+            CustomsDeclarationStatus.DRAFT.value,
         )
         if filing and direction is TradeDirection.EXPORT and self._export_control is not None:
             await self._export_control.ensure_shipment_clear(shipment_id)
@@ -747,9 +747,9 @@ class CustomsDeclarationService:
     # --- end #116
 
 
-def _status_for(values: dict[str, Any]) -> DeclarationStatus:
+def _status_for(values: dict[str, Any]) -> CustomsDeclarationStatus:
     filed = values.get("number") is not None and values.get("declaration_date") is not None
-    return DeclarationStatus.FILED if filed else DeclarationStatus.DRAFT
+    return CustomsDeclarationStatus.FILED if filed else CustomsDeclarationStatus.DRAFT
 
 
 def _numbered(lines: list[DeclarationLineIn]) -> list[DeclarationLineIn]:

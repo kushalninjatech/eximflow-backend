@@ -48,7 +48,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core import copy
 from app.core.bank_constants import DRAWN_STATUSES, LCLinkType
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.order_constants import SalesOrderStatus
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -117,9 +117,9 @@ type Source = Select[*tuple[Any, ...]]
 _OPEN_ORDERS: Final = ("confirmed", "partially_shipped")
 _SHIPPED: Final = (OpsState.SAILED.value, OpsState.ARRIVED.value, OpsState.DELIVERED.value)
 _LIVE_DECLARATION: Final = (
-    DeclarationStatus.FILED.value,
-    DeclarationStatus.CLEARED.value,
-    DeclarationStatus.COMPLETED.value,
+    CustomsDeclarationStatus.FILED.value,
+    CustomsDeclarationStatus.CLEARED.value,
+    CustomsDeclarationStatus.COMPLETED.value,
 )
 _PENDING_DOCS: Final = (
     RequiredDocStatus.MISSING.value,

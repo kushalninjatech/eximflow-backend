@@ -29,7 +29,7 @@ from typing import Literal
 
 from app.core import clock, copy
 from app.core.compose_constants import ComposeDocType
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.document_constants import OTHER_DOCUMENT_TYPE
 from app.core.exceptions import NotFoundError
 from app.core.rules_constants import DiscrepancyStatus, Severity
@@ -510,7 +510,8 @@ class ConsistencyService:
         rows = [
             d
             for d in await self._declarations.for_shipment(shipment.id)
-            if d.trade_direction == "export" and d.status != DeclarationStatus.CANCELLED.value
+            if d.trade_direction == "export"
+            and d.status != CustomsDeclarationStatus.CANCELLED.value
         ]
         if not rows:
             return
