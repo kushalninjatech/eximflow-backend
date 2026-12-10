@@ -170,7 +170,6 @@ def _deps() -> HandlerDeps:
 async def test_stubs() -> None:
     # No handler is a stub any more: spreadsheet and Tally (#684), documents (#687).
 
-
     expected = HandlerResult(status=FileStatus.NEEDS_MANUAL, reason=FileReason.NOT_SUPPORTED_YET)
     # The spreadsheet and Tally handlers are real since #684; their tests live beside them.
     assert await build_document_handler(_deps())(_job()) == expected
