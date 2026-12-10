@@ -33,6 +33,10 @@ class SyncKind(StrEnum):
     CREDIT_NOTE_VOUCHER = "credit_note_voucher"
     DEBIT_NOTE_VOUCHER = "debit_note_voucher"
     CANCEL_VOUCHER = "cancel_voucher"  # cancels a voucher an earlier item created
+    # --- #654 purchase vouchers
+    PURCHASE_VOUCHER = "purchase_voucher"  # an approved supplier bill
+    PAYMENT_VOUCHER = "payment_voucher"  # a recorded supplier payment
+    # --- end #654
     EXPORT_MASTERS = "export_masters"  # reads ledger/group/voucher type/stock item names
 
 
@@ -42,6 +46,10 @@ VOUCHER_KINDS: Final = frozenset(
         SyncKind.RECEIPT_VOUCHER,
         SyncKind.CREDIT_NOTE_VOUCHER,
         SyncKind.DEBIT_NOTE_VOUCHER,
+        # --- #654 purchase vouchers
+        SyncKind.PURCHASE_VOUCHER,
+        SyncKind.PAYMENT_VOUCHER,
+        # --- end #654
     }
 )
 
@@ -54,6 +62,10 @@ class SyncSource(StrEnum):
     INVOICE_NOTE = "invoice_note"
     PAYMENT_ALLOCATION = "payment_allocation"
     WORKSPACE = "workspace"  # masters exports
+    # --- #654 purchase vouchers
+    VENDOR_BILL = "vendor_bill"
+    OUTGOING_PAYMENT = "outgoing_payment"
+    # --- end #654
 
 
 class SyncStatus(StrEnum):

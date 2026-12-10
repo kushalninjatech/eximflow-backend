@@ -16,13 +16,18 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.buying_constants import VendorBillStatus
 from app.core.constants import TimerStatus
 from app.core.integration_constants import ImportedSubject
+from app.core.money_constants import OutgoingPaymentStatus
 from app.core.payment_constants import InvoiceKind, InvoiceNoteStatus
 from app.core.tally_constants import BridgeKeyStatus, JobStatus, SyncKind, SyncStatus
 from app.db.after_commit import after_commit
-from app.models.company import CompanyBankAccount
+from app.models.buying import VendorBill
+from app.models.company import CompanyBankAccount, CompanyRegistration
 from app.models.imports import ImportedRecord
+from app.models.money import OutgoingPayment
+from app.models.orders import PurchaseOrder
 from app.models.outbox import Timer
 from app.models.party import Contact, Party, PartyAddress
 from app.models.payments import (
@@ -54,6 +59,10 @@ _PRIORITY = case(
     (TallySyncItem.kind == SyncKind.EXPORT_MASTERS.value, 0),
     (TallySyncItem.kind == SyncKind.LEDGER.value, 0),
     (TallySyncItem.kind == SyncKind.SALES_VOUCHER.value, 1),
+    # --- #654 purchase vouchers: a bill before the payments against it
+    (TallySyncItem.kind == SyncKind.PURCHASE_VOUCHER.value, 1),
+    (TallySyncItem.kind == SyncKind.PAYMENT_VOUCHER.value, 4),
+    # --- end #654
     (TallySyncItem.kind == SyncKind.DEBIT_NOTE_VOUCHER.value, 2),
     (TallySyncItem.kind == SyncKind.CREDIT_NOTE_VOUCHER.value, 3),
     (TallySyncItem.kind == SyncKind.RECEIPT_VOUCHER.value, 4),
@@ -613,6 +622,9 @@ class TallyRepositories:
     # --- #29 sync now
     backfill: TallyBackfillRepository
     # --- end #29
+    # --- #654 purchase vouchers
+    purchase: TallyPurchaseRepository
+    # --- end #654
 
     @classmethod
     def on(cls, db: AsyncSession) -> TallyRepositories:
@@ -635,6 +647,9 @@ class TallyRepositories:
             # --- #29 sync now
             backfill=TallyBackfillRepository(db),
             # --- end #29
+            # --- #654 purchase vouchers
+            purchase=TallyPurchaseRepository(db),
+            # --- end #654
         )
 
 
@@ -1029,3 +1044,97 @@ class TallyBackfillRepository:
 
 
 # --- end #29
+
+
+# --- #654 purchase vouchers (ADR 0732)
+class TallyPurchaseRepository:
+    """Supplier bills and payments out as vouchers read them, and the "Sync now" candidates for
+    them. RLS keeps every query to the workspace; nothing depends on the caller's entity."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def bill(self, bill_id: uuid.UUID) -> VendorBill | None:
+        return await self.db.get(VendorBill, bill_id)
+
+    async def payment(self, payment_id: uuid.UUID) -> OutgoingPayment | None:
+        return await self.db.get(OutgoingPayment, payment_id)
+
+    async def recorded_payments_of_bill(self, bill_id: uuid.UUID) -> builtins.list[OutgoingPayment]:
+        """The bill's recorded payments, in the order they were recorded."""
+        stmt = (
+            select(OutgoingPayment)
+            .where(
+                OutgoingPayment.vendor_bill_id == bill_id,
+                OutgoingPayment.status == OutgoingPaymentStatus.RECORDED.value,
+            )
+            .order_by(OutgoingPayment.recorded_at, OutgoingPayment.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def ship_to_location(self, purchase_order_id: uuid.UUID | None) -> uuid.UUID | None:
+        if purchase_order_id is None:
+            return None
+        stmt = select(PurchaseOrder.ship_to_location_id).where(
+            PurchaseOrder.id == purchase_order_id
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def gstins(self, entity_id: uuid.UUID) -> builtins.list[tuple[str, uuid.UUID | None]]:
+        """The entity's live Indian GSTINs with the location each belongs to."""
+        stmt = (
+            select(CompanyRegistration.number, CompanyRegistration.location_id)
+            .where(
+                CompanyRegistration.entity_id == entity_id,
+                CompanyRegistration.country == "IN",
+                CompanyRegistration.type_code == "GSTIN",
+                CompanyRegistration.archived_at.is_(None),
+            )
+            .order_by(CompanyRegistration.number)
+        )
+        return [(str(n), loc) for n, loc in (await self.db.execute(stmt)).all()]
+
+    async def bill_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
+        """Approved, partly paid and paid bills with no purchase item yet."""
+        stmt = select(VendorBill.id).where(
+            VendorBill.status.in_(
+                [
+                    VendorBillStatus.APPROVED.value,
+                    VendorBillStatus.PARTIALLY_PAID.value,
+                    VendorBillStatus.PAID.value,
+                ]
+            ),
+            ~exists().where(
+                TallySyncItem.kind == SyncKind.PURCHASE_VOUCHER.value,
+                TallySyncItem.source_type == "vendor_bill",
+                TallySyncItem.source_id == VendorBill.id,
+            ),
+        )
+        if sync_from is not None:
+            stmt = stmt.where(VendorBill.bill_date >= sync_from)
+        return list(
+            (await self.db.execute(stmt.order_by(VendorBill.bill_date, VendorBill.id))).scalars()
+        )
+
+    async def payment_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
+        """Recorded payments with no payment item yet."""
+        stmt = select(OutgoingPayment.id).where(
+            OutgoingPayment.status == OutgoingPaymentStatus.RECORDED.value,
+            ~exists().where(
+                TallySyncItem.kind == SyncKind.PAYMENT_VOUCHER.value,
+                TallySyncItem.source_type == "outgoing_payment",
+                TallySyncItem.source_id == OutgoingPayment.id,
+            ),
+        )
+        if sync_from is not None:
+            stmt = stmt.where(OutgoingPayment.payment_date >= sync_from)
+        return list(
+            (
+                await self.db.execute(
+                    stmt.order_by(OutgoingPayment.payment_date, OutgoingPayment.id)
+                )
+            ).scalars()
+        )
+
+
+# --- end #654

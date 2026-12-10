@@ -833,6 +833,10 @@ async def _candidates(
         ),
         *(("invoice_note", i) for i in await found.note_ids(sync_from=sync_from)),
         *(("payment", i) for i in await found.payment_ids(sync_from=sync_from)),
+        # --- #654 purchase vouchers: bills before the payments against them
+        *(("vendor_bill", i) for i in await repos.purchase.bill_ids(sync_from=sync_from)),
+        *(("outgoing_payment", i) for i in await repos.purchase.payment_ids(sync_from=sync_from)),
+        # --- end #654
     ]
 
 
@@ -848,6 +852,10 @@ async def _reconcile_all(
                 await engine.reconcile_invoice(source_id, sync_from)
             case "invoice_note":
                 await engine.reconcile_note(source_id, sync_from)
+            # --- #654 purchase vouchers
+            case "vendor_bill" | "outgoing_payment":
+                await engine.reconcile(source_type, source_id)
+            # --- end #654
             case _:
                 await engine.reconcile_payment(source_id, sync_from)
     # The customers' ledgers go first, as a new customer's own event would have queued them.

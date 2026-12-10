@@ -47,6 +47,16 @@ EVENT_SOURCES: Final[dict[str, str]] = {
     "payment.auto_allocated": PAYMENT_SUBJECT,
     "payment.allocation_reversed": PAYMENT_SUBJECT,
 }
+# --- #654 purchase vouchers: kept apart because `app/services/accounting/hooks.py` copies
+# EVENT_SOURCES for Zoho/Xero/QuickBooks, which don't post bills yet (ADR 0732).
+PURCHASE_EVENT_SOURCES: Final[dict[str, str]] = {
+    "vendor_bill.approved": "vendor_bill",
+    "vendor_bill.draft": "vendor_bill",
+    "vendor_bill.cancelled": "vendor_bill",
+    "outgoing_payment.recorded": "outgoing_payment",
+    "outgoing_payment.cancelled": "outgoing_payment",
+}
+# --- end #654
 
 
 async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> None:
@@ -55,7 +65,7 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
     settings = await scope.repo(TallySettingsRepository).current()
     if settings is None or not settings.enabled:
         return
-    source = EVENT_SOURCES[event.type]
+    source = (EVENT_SOURCES | PURCHASE_EVENT_SOURCES)[event.type]
     await scope.repo(TimerRepository).schedule(
         tenant_id=ctx.tenant_id,
         kind=TallyTimer.RECONCILE.value,
@@ -69,7 +79,7 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
 
 def install() -> None:
     """Called at app and worker start-up (idempotent)."""
-    event_hooks.register(HOOK_NAME, frozenset(EVENT_SOURCES), _hook)
+    event_hooks.register(HOOK_NAME, frozenset(EVENT_SOURCES | PURCHASE_EVENT_SOURCES), _hook)
 
 
 async def handle_reconcile(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:

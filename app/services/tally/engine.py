@@ -51,7 +51,7 @@ from app.schemas.tally import (
     VoucherItem,
 )
 from app.services.payments.ageing import RateRow, ReportRate, report_rate
-from app.services.tally import readback
+from app.services.tally import purchase, readback
 from app.services.tally import vouchers as v
 from app.services.tally.outcomes import transition, what
 from app.services.tally.vouchers import BuildProblemError
@@ -122,6 +122,11 @@ def _sent_item(item: TallySyncItem) -> dict[str, Any] | None:
     return sent if isinstance(sent, dict) else None
 
 
+def basis_of(item: TallySyncItem) -> dict[str, Any]:
+    """The booking and party ledger a built voucher item stored (#654 reads it for payments)."""
+    return _basis(item)
+
+
 def _basis(item: TallySyncItem) -> dict[str, Any]:
     payload = item.payload or {}
     basis = payload.get("basis")
@@ -151,6 +156,14 @@ class Mapping:
             round_off=s.round_off_ledger,
             tax=s.tax_ledger,
             tax_label=self.tax_label,
+            # --- #654 purchase vouchers
+            purchase=s.purchase_ledger,
+            expense=s.expense_ledger,
+            input_tax=s.input_tax_ledger,
+            input_igst=s.input_igst_ledger,
+            input_cgst=s.input_cgst_ledger,
+            input_sgst=s.input_sgst_ledger,
+            # --- end #654
         )
 
     @property
@@ -161,6 +174,10 @@ class Mapping:
             receipt=s.receipt_voucher_type,
             credit_note=s.credit_note_voucher_type,
             debit_note=s.debit_note_voucher_type,
+            # --- #654 purchase vouchers
+            purchase=s.purchase_voucher_type,
+            payment=s.payment_voucher_type,
+            # --- end #654
         )
 
 
@@ -275,6 +292,12 @@ class TallySyncEngine:
                 await self.reconcile_note(source_id, sync_from)
             case "payment":
                 await self.reconcile_payment(source_id, sync_from)
+            # --- #654 purchase vouchers
+            case "vendor_bill":
+                await purchase.reconcile_vendor_bill(self, source_id, sync_from)
+            case "outgoing_payment":
+                await purchase.reconcile_outgoing_payment(self, source_id, sync_from)
+            # --- end #654
 
     async def reconcile_party(
         self, party_id: uuid.UUID, *, needed: bool = False
@@ -286,9 +309,15 @@ class TallySyncEngine:
         if row is None:
             return None
         party = row.party
-        if not needed and (party.archived_at is not None or "customer" not in party.roles):
-            return None
         link = await self._r.party_ledgers.for_party(party_id)
+        # --- #654 purchase vouchers: a supplier is skipped unless a voucher needs its ledger or
+        # EximFlow already created it (so a renamed supplier's ledger is altered like a customer's).
+        sync_created = link is not None and link.created_by_sync
+        if not needed and (
+            party.archived_at is not None or ("customer" not in party.roles and not sync_created)
+        ):
+            return None
+        # --- end #654
         if link is not None and (not link.created_by_sync or link.synced_version >= party.version):
             return None
         await self._r.items.supersede_ledgers(party_id, below=party.version)
@@ -419,6 +448,14 @@ class TallySyncEngine:
                 built, basis = await self._build_receipt(item, batch, mapping)
             case SyncKind.CANCEL_VOUCHER:
                 built = await self._build_cancel(item)
+            # --- #654 purchase vouchers
+            case SyncKind.PURCHASE_VOUCHER:
+                assert mapping is not None
+                built, basis = await purchase.build_purchase(self, item, batch, mapping)
+            case SyncKind.PAYMENT_VOUCHER:
+                assert mapping is not None
+                built, basis = await purchase.build_payment(self, item, batch, mapping)
+            # --- end #654
         item.payload = {"item": built.model_dump(mode="json"), "basis": basis}
         return built
 
@@ -483,7 +520,13 @@ class TallySyncEngine:
             self._party_facts(row, mapping),
             name=name,
             action=action,
-            group=settings.customer_group,
+            # --- #654 purchase vouchers: a supplier (not also a customer) sits under its own group
+            group=(
+                settings.supplier_group
+                if "supplier" in party.roles and "customer" not in party.roles
+                else settings.customer_group
+            ),
+            # --- end #654
         )
         if action is LedgerAction.ALTER and await self._ledger_unchanged(party.id, body):
             raise ResolvedError(
@@ -547,24 +590,28 @@ class TallySyncEngine:
     async def _booking(self, invoice: Invoice, mapping: Mapping) -> v.Booking:
         """The rate a foreign invoice is booked at: the most recent recorded rate on or before
         its date within the configured age (source preference as the ageing report)."""
+        return await self._booking_for(
+            invoice.currency, invoice.issue_date, invoice.ref or "", mapping
+        )
+
+    async def _booking_for(self, currency: str, on: date, ref: str, mapping: Mapping) -> v.Booking:
+        """`_booking` for any record: its currency, date and reference (#654)."""
         base = mapping.base
-        if invoice.currency == base:
+        if currency == base:
             return v.Booking(base, base)
         settings = mapping.settings
-        rate = await self._rate(
-            invoice.currency, base, invoice.issue_date, settings.rate_max_age_days, settings
-        )
+        rate = await self._rate(currency, base, on, settings.rate_max_age_days, settings)
         if rate is None:
             raise BuildProblemError(
                 "rate_missing",
-                currency=invoice.currency,
+                currency=currency,
                 base=base,
-                date=invoice.issue_date.isoformat(),
+                date=on.isoformat(),
                 days=str(settings.rate_max_age_days),
-                ref=invoice.ref or "",
+                ref=ref,
             )
         return v.Booking(
-            invoice.currency,
+            currency,
             base,
             rate.rate,
             rate.rate_date,
@@ -851,6 +898,14 @@ class TallySyncEngine:
             case "payment_allocation":
                 allocation = await self._r.sources.allocation(original.source_id)
                 return allocation.reversal_reason if allocation else None
+            # --- #654 purchase vouchers
+            case "vendor_bill":
+                bill = await self._r.purchase.bill(original.source_id)
+                return bill.status_reason if bill else None
+            case "outgoing_payment":
+                paid = await self._r.purchase.payment(original.source_id)
+                return paid.cancel_reason if paid else None
+            # --- end #654
         return None
 
     # ============================================================ results
