@@ -106,6 +106,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/ai/read-swift", LC_READ_MAX_BYTES + extra),
         # --- #339 a government portal's response file (ADR 0396): 5 MB
         BodyLimit.of(rf"{p}/gov-files/import", GOV_FILE_MAX_BYTES + extra),
+        # --- #322 a file attached to a claim as evidence
+        BodyLimit.of(rf"{p}/claims/[^/]+/evidence", settings.document_max_bytes + extra),
     ]
 
 
@@ -129,6 +131,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "ai/read-swift",
         # --- #339 a government portal's response file (ADR 0396)
         "gov-files/import",
+        # --- #322 a file attached to a claim as evidence
+        "claims/[^/]+/evidence",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 

@@ -190,6 +190,9 @@ class ActionType(StrEnum):
     # freight; confirming a party's AI system address decides who we exchange data with.
     SUBMIT_BOOKING_REQUEST = "submit_booking_request"
     VERIFY_AGENT_ENDPOINT = "verify_agent_endpoint"
+    # --- #264 report schedules: a person approves, once per target, format, outside recipients
+    # and content, a schedule that emails a report outside the company (standing approval).
+    APPROVE_REPORT_SCHEDULE = "approve_report_schedule"
 
 
 NEVER_AUTOMATIC: Final = frozenset(
@@ -209,6 +212,8 @@ NEVER_AUTOMATIC: Final = frozenset(
         # --- #138 AG4 wave base (ADR 0268)
         ActionType.SUBMIT_BOOKING_REQUEST,
         ActionType.VERIFY_AGENT_ENDPOINT,
+        # --- #264 report schedules
+        ActionType.APPROVE_REPORT_SCHEDULE,
     }
 )
 
@@ -314,6 +319,8 @@ ACTIONS: Final[dict[ActionType, ActionSpec]] = {
         # database by its `ApprovalApplier` (#156).
         _spec(ActionType.SUBMIT_BOOKING_REQUEST, sends=False, money=True, decision=True),
         _spec(ActionType.VERIFY_AGENT_ENDPOINT, sends=False, decision=True, internal=True),
+        # --- #264 report schedules: applied to the schedule when decided (ADR 0393).
+        _spec(ActionType.APPROVE_REPORT_SCHEDULE, sends=False, decision=True, internal=True),
     )
 }
 

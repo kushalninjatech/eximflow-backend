@@ -2,6 +2,9 @@
 
 Revision ID: 0794
 Revises: 0748
+
+
+Revises: 0494
 Create Date: 2026-12-10
 
 Written by hand (ticket #717, ADR 0763).
@@ -25,6 +28,9 @@ from app.db.rls import tenant_rls_sql
 
 revision: str = "0794"
 down_revision: str | None = "0748"
+
+
+down_revision: str | None = "0494"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
