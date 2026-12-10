@@ -269,6 +269,26 @@ async def test_set_and_clear_audited(
     assert sorted(e.payload["cleared"] for e in events) == [False, False, True]
 
 
+async def test_first_override_set_twice_at_once(
+    client: httpx.AsyncClient, ws: Workspace, staff_org: str, make_person: PersonFactory
+) -> None:
+    """Two operators set the first override at the same moment: no primary-key error, one row."""
+    h = await operator(make_person, staff_org)
+    results = await asyncio.gather(
+        put(client, ws, h, mode="all_off", reason="First"),
+        put(client, ws, h, mode="features_off", features=["purser"], reason="Second"),
+    )
+    assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+    async with system_session(ws.sessions) as s:
+        count = await s.scalar(
+            text(f"SELECT count(*) FROM {TABLE} WHERE workspace_id = :w"), {"w": ws.tenant_id}
+        )
+    assert count == 1
+    row = await stored(ws)
+    assert row is not None
+    assert row.reason in {"First", "Second"}
+
+
 async def test_validation_422(
     client: httpx.AsyncClient, ws: Workspace, staff_org: str, make_person: PersonFactory
 ) -> None:

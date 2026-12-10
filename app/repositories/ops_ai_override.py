@@ -11,6 +11,7 @@ import uuid
 from typing import Literal
 
 from sqlalchemy import Uuid, cast, delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
@@ -67,18 +68,23 @@ class OpsAIOverrideRepository:
         reason: str,
         set_by: uuid.UUID | None,
     ) -> Override:
-        row = await self.get(workspace_id, lock=True)
-        if row is None:
-            row = Override(workspace_id=workspace_id)
-            self.db.add(row)
-        row.all_off = all_off
-        row.features_off = features_off
-        row.reason = reason
-        row.set_by = set_by
-        row.set_at = clock.now()
-        await self.db.flush()
-        await self.db.refresh(row)
-        return row
+        """Insert or replace the workspace's row in one statement (`ON CONFLICT DO UPDATE`), so
+        two operators setting the first override at once never collide on the primary key."""
+        values = {
+            "all_off": all_off,
+            "features_off": features_off,
+            "reason": reason,
+            "set_by": set_by,
+            "set_at": clock.now(),
+        }
+        stmt = (
+            insert(Override)
+            .values(workspace_id=workspace_id, **values)
+            .on_conflict_do_update(index_elements=[Override.workspace_id], set_=values)
+            .returning(Override)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalar_one()
 
     async def delete(self, workspace_id: uuid.UUID) -> None:
         await self.db.execute(delete(Override).where(Override.workspace_id == workspace_id))
