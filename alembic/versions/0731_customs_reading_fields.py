@@ -1,7 +1,7 @@
 """customs reading fields: the broker's checklist and the filed export declaration are read in full
 
 Revision ID: 0731
-Revises: 0701
+Revises: 0707
 Create Date: 2026-12-09
 
 Ticket #701 (ADR 0720). Reference data only (`canonical_fields`, `document_types`: no tenant
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0731"
-down_revision: str | None = "0701"
+down_revision: str | None = "0707"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
