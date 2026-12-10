@@ -630,7 +630,13 @@ def get_ai_feature_service(
 def get_ai_usage_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> AIUsageService:
-    return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
+    return AIUsageService(
+        ctx,
+        AIUsageRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        UsageLimitRepository(db),
+    )
 
 
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
@@ -1109,6 +1115,7 @@ def get_access_service(
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
         redirect_url=settings.invitation_redirect_url,
         api_keys=ApiKeyRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -4983,3 +4990,7 @@ def get_insurance_declaration_service(
 
 
 # --- end #252
+
+# --- #717 usage limits
+from app.repositories.usage_limits import UsageLimitRepository  # noqa: E402
+# --- end #717
