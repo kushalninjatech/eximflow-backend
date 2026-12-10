@@ -401,3 +401,52 @@ def test_requested_date_is_after_every_current_deadline() -> None:
     (ext, _wo) = _drafts([soon, later], [rec], ProceedsBand.DUE_SOON)
     assert ext.body.requested_date is not None
     assert ext.body.requested_date > date(2027, 9, 1)
+
+
+def test_a_closed_row_keeps_its_latest_due_date() -> None:
+    scheme = _scheme()
+    early = _invoice(issued=date(2026, 1, 5), outstanding="0")
+    late = _invoice(issued=date(2026, 10, 20), outstanding="0")
+    done = [
+        _record(early, status="complete", deadline=None),
+        _record(late, status="complete", deadline=None),
+    ]
+    row, _ = rules.row_due_date(scheme, [early, late], done, [], closed=True)
+    assert row == rules.DueDate(date(2027, 7, 20), DueDateBasis.INVOICE_DATE)
+
+
+def test_money_fully_received_is_not_overdue_while_proof_is_pending() -> None:
+    scheme = _scheme()
+    # Issued 2025-06-10 (due 2026-03-10), paid in full, bank advice and e-BRC still pending.
+    paid = _invoice(issued=date(2025, 6, 10), outstanding="0", status="paid")
+    rec = _record(paid, deadline=date(2026, 3, 10))
+    due, per = rules.row_due_date(scheme, [paid], [rec], [], closed=False)
+    assert due is None
+    assert per[paid.id] == rules.DueDate(date(2026, 3, 10), DueDateBasis.REALISATION_RECORD)
+    assert rules.row_band(None, scheme.caution, [paid], closed=False) is ProceedsBand.OK
+    steps = {s.step: s.status for s in rules.steps_for(scheme, [paid], [rec], _reach([rec]))}
+    assert (steps["payment_received"], steps["bank_advice"]) == (
+        ProceedsStepStatus.DONE,
+        ProceedsStepStatus.MISSING,
+    )
+    # With another invoice still owed, the row's date and band come from that one only.
+    owed = _invoice(issued=date(2026, 10, 20))
+    due, _ = rules.row_due_date(scheme, [paid, owed], [rec], [], closed=False)
+    assert due == rules.DueDate(date(2027, 7, 20), DueDateBasis.INVOICE_DATE)
+    assert rules.row_band(232, scheme.caution, [paid, owed], closed=False) is ProceedsBand.OK
+    assert rules.row_band(-1, scheme.caution, [paid, owed], closed=False) is ProceedsBand.OVERDUE
+    # No drafts: nothing outstanding to extend or write off.
+    assert _drafts([paid], [rec], ProceedsBand.OK) == []
+
+
+def test_reason_copy_dates_and_invoice_plural() -> None:
+    from app.services.export_proceeds_service import _reason
+
+    one = _reason(
+        RealisationRequestKind.EXTENSION, "4410275", date(2025, 6, 12), ["A/1"], date(2026, 3, 10)
+    )
+    assert "shipping bill 4410275 dated 12 Jun 2025 (invoice A/1)" in one
+    assert "due on 10 Mar 2026" in one
+    two = _reason(RealisationRequestKind.WRITE_OFF, "4410275", None, ["A/1", "A/2"], None)
+    assert "(invoices A/1, A/2)" in two
+    assert "(date not recorded)" in two

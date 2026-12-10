@@ -354,11 +354,11 @@ async def test_received_without_irm_asks_for_bank_advice(
         "1200.0000",
         "1200.0000",
     )
-    # Invoice dated 2026-12-01 + 9 months (the record's deadline); 274 days left.
+    # Money fully received: only the proof is pending, so no due date and never overdue.
     assert (row["due_date"], row["due_date_basis"], row["days_left"], row["band"]) == (
-        "2027-09-01",
-        "realisation_record",
-        274,
+        None,
+        None,
+        None,
         "ok",
     )
     assert row["request_drafts"] == []
@@ -551,6 +551,50 @@ async def test_shared_shipment_counted_once_in_totals(
     (ok_total,) = [t for t in page["totals"] if t["band"] == "ok"]
     assert ok_total["count"] == 2
     assert ok_total["outstanding"] == [{"currency": "USD", "amount": "1000.0000"}]
+
+
+async def test_shared_shipment_counted_once_when_a_filter_hides_its_first_bill(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = await _shipment(client, ws)
+    first = await _sb(client, ws, made["shipment"]["id"], ad_code="63900050000093")
+    second = await _sb(client, ws, made["shipment"]["id"], ad_code="63900050000094")
+    await _invoice(client, ws, made, amount="1000.00")
+    for code, kept in (("63900050000094", second), ("63900050000093", first)):
+        page = await _list(client, ws, f"?bank_code={code}")
+        assert _ids(page) == [kept["id"]]
+        assert page["items"][0]["shared_shipment"] is True
+        assert page["totals"] == [
+            {
+                "band": "ok",
+                "count": 1,
+                "outstanding": [{"currency": "USD", "amount": "1000.0000"}],
+            }
+        ]
+
+
+async def test_fully_received_but_unproved_is_not_overdue(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    # Issued 2025-06-10 (due 2026-03-10), paid in full, no bank advice or e-BRC yet.
+    paid = await _bill(client, ws, amount="900.00", paid="900.00", issued="2025-06-10")
+    # A second bill of the same buyer still owes money and is overdue.
+    owed = await _bill(client, ws, amount="500.00", issued="2025-06-10")
+    page = await _list(client, ws)
+    row = _row(page, paid)
+    assert (row["band"], row["due_date"], row["days_left"]) == ("ok", None, None)
+    assert _steps(row)["payment_received"] == "done"
+    assert _steps(row)["bank_advice"] == "missing"
+    assert (row["next_action"], row["request_drafts"]) == ("get_bank_advice", [])
+    assert row["amounts"][0]["outstanding"] == "0.0000"
+    assert row["amounts"][0]["awaiting_proof"] == "900.0000"
+    assert _row(page, owed)["band"] == "overdue"
+    totals = {t["band"]: t for t in page["totals"]}
+    assert totals["ok"]["outstanding"] == [{"currency": "USD", "amount": "0.0000"}]
+    assert totals["overdue"]["outstanding"] == [{"currency": "USD", "amount": "500.0000"}]
+    # The detail still shows the invoice's own (past) due date.
+    detail = await get(client, f"{URL}/{paid['sb']['id']}", ws.headers())
+    assert detail["invoices"][0]["due_date"] == "2026-03-10"
 
 
 async def test_paging_and_bad_cursor(client: httpx.AsyncClient, ws: Workspace) -> None:

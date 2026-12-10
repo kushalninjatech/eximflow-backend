@@ -10,15 +10,17 @@ EXPORT_PROCEEDS: Final[dict[str, str]] = {
     "step_shipping_bill": "Shipping bill",
     "step_invoice": "Invoice",
     "reason_extension": (
-        "Proceeds of shipping bill {number} dated {date} (invoice {invoices}) were due on {due}"
+        "Proceeds of shipping bill {number} dated {date} ({invoice_label} {invoices}) were due on {due}"
         " and are not yet fully received. We request more time to realise them."
     ),
     "reason_write_off": (
-        "Proceeds of shipping bill {number} dated {date} (invoice {invoices}) were due on {due}"
+        "Proceeds of shipping bill {number} dated {date} ({invoice_label} {invoices}) were due on {due}"
         " and the balance outstanding is not expected to be received. We request that it be"
         " written off."
     ),
     "no_date": "(date not recorded)",
+    "invoice_one": "invoice",
+    "invoice_many": "invoices",
 }
 
 

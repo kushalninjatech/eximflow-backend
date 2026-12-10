@@ -195,18 +195,36 @@ def row_due_date(
     *,
     closed: bool,
 ) -> tuple[DueDate | None, dict[uuid.UUID, DueDate | None]]:
-    """The earliest due date of the invoices not yet fully realised (all of them for a closed
-    row: its last due date), and each invoice's own."""
+    """An open row's due date: the earliest due date of its invoices with money still to
+    receive. An invoice whose money is fully received isn't overdue while its proof (bank
+    advice, certificate) is pending: it leaves the row's date (orchestrator, 2026-12-11). A
+    closed row keeps its last due date: the latest of its invoices'. Also each invoice's own."""
     per_invoice: dict[uuid.UUID, DueDate | None] = {}
     candidates: list[DueDate] = []
     for invoice in invoices:
         own = [r for r in records if r.invoice_id == invoice.id]
         due = invoice_due_date(scheme, invoice, own, requests)
         per_invoice[invoice.id] = due
-        if due is not None and (closed or not fully_realised(invoice, own)):
+        if due is not None and (closed or invoice.outstanding_amount > _ZERO):
             candidates.append(due)
-    earliest = min(candidates, key=lambda d: d.on) if candidates else None
-    return earliest, per_invoice
+    if not candidates:
+        return None, per_invoice
+    pick = max if closed else min
+    return pick(candidates, key=lambda d: d.on), per_invoice
+
+
+def row_band(
+    days_left: int | None,
+    caution: CautionRule | None,
+    invoices: Sequence[InvoiceFact],
+    *,
+    closed: bool,
+) -> ProceedsBand:
+    """`band_for`, except that an open row whose money is fully received (only its proof is
+    pending) is `ok`, never overdue."""
+    if not closed and invoices and all(i.outstanding_amount == _ZERO for i in invoices):
+        return ProceedsBand.OK
+    return band_for(days_left, caution)
 
 
 def band_for(days_left: int | None, caution: CautionRule | None) -> ProceedsBand:

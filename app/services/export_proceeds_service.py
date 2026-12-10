@@ -18,6 +18,7 @@ from decimal import Decimal
 
 from app.core.constants import TradeDirection
 from app.core.copy.export_proceeds import EXPORT_PROCEEDS
+from app.core.copy.logistics_desk import DESK_LOGISTICS_MONTHS
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.export_proceeds_constants import EXPORT_PROCEEDS_SCAN, ProceedsBand
 from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
@@ -76,8 +77,9 @@ class _Loaded:
 @dataclass(frozen=True, slots=True)
 class _Built:
     row: ExportProceedsRow
-    # Whether this row's invoices count in totals (the first bill of a shared shipment).
-    counts_money: bool
+    # (invoice id, currency, outstanding) of the row's invoices: totals count each invoice once,
+    # so a shared shipment's money is counted once whichever of its bills a filter keeps.
+    money: tuple[tuple[uuid.UUID, str, Decimal], ...]
     sort_date: date | None
 
 
@@ -265,7 +267,7 @@ class ExportProceedsService:
         steps = rules.steps_for(scheme, invoices, records, reach)
         due, per_invoice = rules.row_due_date(scheme, invoices, records, requests, closed=closed)
         days_left = (due.on - today).days if due is not None else None
-        band = rules.band_for(days_left, scheme.caution)
+        band = rules.row_band(days_left, scheme.caution, invoices, closed=closed)
         live = rules.live_requests(requests, sorted(invoice_ids))
         action, next_stage = rules.next_action(
             scheme,
@@ -293,7 +295,6 @@ class ExportProceedsService:
             key=lambda s: (s.declaration_date or date.max, s.id),
         )
         shared = len(siblings) > 1
-        first = siblings[0].id if siblings else declaration.id
         labels = _step_labels(scheme)
         customer = invoices[0] if invoices else None
         row = ExportProceedsRow(
@@ -322,7 +323,9 @@ class ExportProceedsService:
             ],
         )
         return _Built(
-            row, counts_money=first == declaration.id, sort_date=declaration.declaration_date
+            row,
+            money=tuple((i.id, i.currency, i.outstanding_amount) for i in invoices),
+            sort_date=declaration.declaration_date,
         )
 
 
@@ -383,11 +386,14 @@ def _amounts(
 def _totals(rows: Sequence[_Built]) -> builtins.list[BandTotal]:
     counts: dict[ProceedsBand, int] = defaultdict(int)
     money: dict[ProceedsBand, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: _ZERO))
-    for b in rows:
+    seen: set[uuid.UUID] = set()
+    for b in sorted(rows, key=_order):
         counts[b.row.band] += 1
-        if b.counts_money:
-            for a in b.row.amounts:
-                money[b.row.band][a.currency] += a.outstanding
+        for invoice_id, currency, outstanding in b.money:
+            if invoice_id in seen:
+                continue
+            seen.add(invoice_id)
+            money[b.row.band][currency] += outstanding
     return [
         BandTotal(
             band=band,
@@ -457,7 +463,10 @@ def _request_ref(r: RequestFact) -> OpenRequestRef:
 
 
 def _day(d: date | None) -> str:
-    return f"{d.day} {d:%b %Y}" if d is not None else EXPORT_PROCEEDS["no_date"]
+    """ "12 Jun 2025", with the copy's month names (never the server's locale)."""
+    if d is None:
+        return EXPORT_PROCEEDS["no_date"]
+    return f"{d.day} {DESK_LOGISTICS_MONTHS[d.month - 1]} {d.year}"
 
 
 def _reason(
@@ -468,7 +477,11 @@ def _reason(
     due: date | None,
 ) -> str:
     text = EXPORT_PROCEEDS[_REASON_KEYS[kind]].format(
-        number=number, date=_day(on), invoices=", ".join(invoice_refs), due=_day(due)
+        number=number,
+        date=_day(on),
+        invoice_label=EXPORT_PROCEEDS["invoice_one" if len(invoice_refs) == 1 else "invoice_many"],
+        invoices=", ".join(invoice_refs),
+        due=_day(due),
     )
     return text[:_MAX_REASON]
 
