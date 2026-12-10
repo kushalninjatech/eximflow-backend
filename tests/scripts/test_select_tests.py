@@ -15,7 +15,7 @@ HANDOFF = "docs/HAND" + "OFF.md"
 FILES = {
     "app/__init__.py": "",
     "app/main.py": "from app.api import deps\n",
-    "app/api/deps.py": "from app.services.lc_service import LcService\n",
+    "app/api/deps/__init__.py": "from app.services.lc_service import LcService\n",
     "app/api/v1/endpoints/shipments.py": "from app.services import shipment_service\n",
     "app/services/lc_service.py": "from app.repositories.lc import LcRepository\n",
     "app/services/shipment_service.py": "from ..repositories import shipments\n",
@@ -40,7 +40,7 @@ FILES = {
     "tests/docs/test_handoff.py": f"TEXT = (ROOT / '{HANDOFF}').read_text()\n",
     "tests/unrelated/test_calculation.py": "",
     # Registries (#797) and the modules that use what they define.
-    "app/core/copy.py": "OTHER_TITLE = 'Other'\n",
+    "app/core/copy/__init__.py": "OTHER_TITLE = 'Other'\n",
     "app/core/permissions.py": "",
     "app/core/constants.py": "",
     "app/core/tenancy.py": "",
@@ -240,12 +240,12 @@ COPY_APPEND = [
 
 def test_an_append_to_copy_selects_the_users_of_the_new_names(index: sel.RepoIndex) -> None:
     plan = sel.plan(
-        ["app/core/copy.py", "app/services/amend_service.py"],
+        ["app/core/copy/__init__.py", "app/services/amend_service.py"],
         index,
-        added_lines={"app/core/copy.py": COPY_APPEND},
+        added_lines={"app/core/copy/__init__.py": COPY_APPEND},
     )
     assert plan.mode == "selective"
-    assert plan.registry == {"app/core/copy.py": ["LC_AMEND_TITLE", "LC_AMEND_BODY"]}
+    assert plan.registry == {"app/core/copy/__init__.py": ["LC_AMEND_TITLE", "LC_AMEND_BODY"]}
     assert "tests/services/test_amend_service.py" in plan.paths
     # Another user of copy.py, whose names didn't change, is not selected.
     assert "tests/services/test_other_copy_user.py" not in plan.paths
@@ -256,11 +256,13 @@ def test_an_append_to_copy_selects_the_users_of_the_new_names(index: sel.RepoInd
     }
     # A name nothing uses yet: the always set only.
     unused = sel.plan(
-        ["app/core/copy.py"], index, added_lines={"app/core/copy.py": ["UNUSED_ZQ = 'x'"]}
+        ["app/core/copy/__init__.py"],
+        index,
+        added_lines={"app/core/copy/__init__.py": ["UNUSED_ZQ = 'x'"]},
     )
     assert unused.mode == "selective"
     assert set(unused.paths) == {"tests/core/test_localization.py", *ALWAYS}
-    assert unused.as_json()["registry"] == {"app/core/copy.py": ["UNUSED_ZQ"]}
+    assert unused.as_json()["registry"] == {"app/core/copy/__init__.py": ["UNUSED_ZQ"]}
 
 
 def test_editing_a_registry_line_runs_the_full_suite(index: sel.RepoIndex) -> None:
@@ -269,15 +271,15 @@ def test_editing_a_registry_line_runs_the_full_suite(index: sel.RepoIndex) -> No
         plan = sel.plan([path, "app/services/lc_service.py"], index, added_lines={})
         assert plan.mode == "full"
         assert plan.reason == f"{path}: edits existing lines"
-    plan = sel.plan(["app/core/copy.py"], index)
-    assert (plan.mode, plan.reason) == ("full", "app/core/copy.py: edits existing lines")
+    plan = sel.plan(["app/core/copy/__init__.py"], index)
+    assert (plan.mode, plan.reason) == ("full", "app/core/copy/__init__.py: edits existing lines")
 
 
 @pytest.mark.parametrize(
     ("path", "lines", "names", "selected"),
     [
         (
-            "app/api/deps.py",
+            "app/api/deps/__init__.py",
             [
                 "from app.services.lc_service import LcService  # noqa: E402",
                 "",
@@ -363,24 +365,30 @@ def _commit(root: Path, files: dict[str, str], message: str) -> None:
 def test_registry_added_lines_reads_the_diff(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-q", "-b", "dev")
     copy = "A = 1\nB = 2\n"
-    _commit(tmp_path, {"app/core/copy.py": copy, "app/api/deps.py": "X = 1\n"}, "base")
+    _commit(
+        tmp_path, {"app/core/copy/__init__.py": copy, "app/api/deps/__init__.py": "X = 1\n"}, "base"
+    )
     _git(tmp_path, "checkout", "-qb", "append")
     _commit(
         tmp_path,
-        {"app/core/copy.py": copy + "C = 3\n", "app/api/deps.py": "X = 2\n", "app/z.py": ""},
+        {
+            "app/core/copy/__init__.py": copy + "C = 3\n",
+            "app/api/deps/__init__.py": "X = 2\n",
+            "app/z.py": "",
+        },
         "append and edit",
     )
     added = sel.registry_added_lines("dev", "append", tmp_path)
     # Each hunk's lines follow its header; deps.py changed a line: left out.
-    assert added == {"app/core/copy.py": ["@@ -2,0 +3 @@ B = 2", "C = 3"]}
+    assert added == {"app/core/copy/__init__.py": ["@@ -2,0 +3 @@ B = 2", "C = 3"]}
     assert sel.changed_files("dev", "append", tmp_path) == [
-        "app/api/deps.py",
-        "app/core/copy.py",
+        "app/api/deps/__init__.py",
+        "app/core/copy/__init__.py",
         "app/z.py",
     ]
     # Moving a block removes and re-adds lines: an edit.
     _git(tmp_path, "checkout", "-qb", "move", "dev")
-    _commit(tmp_path, {"app/core/copy.py": "B = 2\nA = 1\n"}, "move")
+    _commit(tmp_path, {"app/core/copy/__init__.py": "B = 2\nA = 1\n"}, "move")
     assert sel.registry_added_lines("dev", "move", tmp_path) == {}
 
 
@@ -448,7 +456,7 @@ INSIDE = [
         ],
     ),
     (
-        "app/api/deps.py",
+        "app/api/deps/__init__.py",
         [
             "@@ -291,0 +292 @@ from app.services.sales_order_service import SalesOrderService",
             "from app.services.lc_service import LcService",
@@ -460,7 +468,7 @@ INSIDE = [
         "app/api/v1/router.py",
         ["@@ -53,0 +54 @@ from app.api.v1.endpoints import (", "    screening,"],
     ),
-    ("app/core/copy.py", ["@@ -1,0 +2 @@", "if OTHER_TITLE:", "    OTHER_TITLE = 'x'"]),
+    ("app/core/copy/__init__.py", ["@@ -1,0 +2 @@", "if OTHER_TITLE:", "    OTHER_TITLE = 'x'"]),
 ]
 
 
@@ -485,9 +493,11 @@ def test_changing_an_existing_registry_name_selects_its_users(index: sel.RepoInd
         'OPS["insights_workspace_not_found"] = "No such workspace."',
         "# --- end #708",
     ]
-    plan = sel.plan(["app/core/copy.py"], index, added_lines={"app/core/copy.py": ops})
+    plan = sel.plan(
+        ["app/core/copy/__init__.py"], index, added_lines={"app/core/copy/__init__.py": ops}
+    )
     assert plan.mode == "selective"
-    assert plan.registry == {"app/core/copy.py": ["OPS"]}
+    assert plan.registry == {"app/core/copy/__init__.py": ["OPS"]}
     assert "tests/services/test_ops_service.py" in plan.paths
     assert "tests/services/test_other_copy_user.py" not in plan.paths
 
@@ -501,9 +511,13 @@ def test_changing_an_existing_registry_name_selects_its_users(index: sel.RepoInd
         'DOCUMENT_TYPES.update({"EVD": "Export value declaration"})',
         "# --- end #679",
     ]
-    plan = sel.plan(["app/core/copy.py"], index, added_lines={"app/core/copy.py": document_types})
+    plan = sel.plan(
+        ["app/core/copy/__init__.py"],
+        index,
+        added_lines={"app/core/copy/__init__.py": document_types},
+    )
     assert plan.mode == "selective"
-    assert plan.registry == {"app/core/copy.py": ["COMPOSE_PACK_FORMS", "DOCUMENT_TYPES"]}
+    assert plan.registry == {"app/core/copy/__init__.py": ["COMPOSE_PACK_FORMS", "DOCUMENT_TYPES"]}
     assert "tests/services/test_document_type_service.py" in plan.paths
     assert "tests/services/test_ops_service.py" not in plan.paths
 

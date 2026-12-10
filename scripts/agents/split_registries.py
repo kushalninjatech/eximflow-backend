@@ -12,6 +12,9 @@ module's other routers, each with its own position). `copy` / `deps` move the to
 `base.py` and each `# --- #<issue> <title>` block to `<slug>.py`, import what each block uses from
 the module that last bound it before the block, and write an `__init__.py` that runs the modules
 in the old order and re-exports every old name explicitly.
+
+After `deps`, one hand edit: `DB: Any = Depends(get_db, ...)` in app/api/deps/base.py (mypy can't
+infer an unannotated `DB` across the import cycle with the later modules; Depends returns Any).
 """
 
 from __future__ import annotations

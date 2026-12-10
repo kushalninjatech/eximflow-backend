@@ -55,7 +55,8 @@ Two to four sentences: what is true when this is done, who benefits, why it matt
 
 ### 3. Where to work
 - **Owns** (may create and edit): explicit paths or globs.
-- **Append-only** (may add a clearly delimited block, never change existing lines): e.g. `app/api/deps.py`, `app/core/copy.py`, `app/api/v1/router.py`, `messages/en/<ns>.json`.
+- **Append-only** (may add a clearly delimited block, never change existing lines): e.g. `app/core/permissions.py`, `app/core/constants.py`, `messages/en/<ns>.json`.
+- **New feature modules** (not append-only): a new feature adds its own modules and edits none of `app/core/copy/__init__.py`, `app/api/deps/__init__.py`, `app/api/v1/router.py`, `app/models/__init__.py` (#799): strings in `app/core/copy/<feature>.py`, providers in `app/api/deps/<feature>.py` (callers import from those modules), an endpoint module in `app/api/v1/endpoints/` with a module-level `router` and `ROUTER_ORDER` (found by discovery), a model module in `app/models/` (found by discovery). List them under *Owns*.
 - **Read-only**: files to read and copy patterns from.
 - **Do not touch**: everything else, and always the single-writer files in §5.
 - **Reserved ids**: migration `revision` + `down_revision`, ADR numbers, permission names, timer kinds, event types (the orchestrator reserves them so parallel tickets never collide).
@@ -71,7 +72,7 @@ Numbered `AC1…ACn`, each observable and binary, each mapped to a named test.
 What looks related but is out of scope (with the ticket number that owns it, if any). Always includes: no refactors outside *Owns*, no new dependencies unless listed, no docs or features beyond the ACs.
 
 ### 6. Step-by-step plan
-Ordered steps for the parts where order or approach matters, at the "senior engineer briefing a capable mid-level engineer" altitude: which pattern to copy, which service to extend, which trap to avoid. Not variable names. Example for a backend slice: model → migration (reserved id) → repository → schemas → service → `deps.py` block → endpoint → router line → tests → regenerate generated files.
+Ordered steps for the parts where order or approach matters, at the "senior engineer briefing a capable mid-level engineer" altitude: which pattern to copy, which service to extend, which trap to avoid. Not variable names. Example for a backend slice: model → migration (reserved id) → repository → schemas → service → `app/api/deps/<feature>.py` → endpoint module (`router` + `ROUTER_ORDER`) → tests → regenerate generated files.
 
 ### 7. Examples
 At least one concrete request/response pair (JSON) or UI walkthrough with synthetic data, and the edge cases that must behave a specific way (rounding, time zones, empty lists, archived records, other currency, AI off).
@@ -80,7 +81,7 @@ At least one concrete request/response pair (JSON) or UI walkthrough with synthe
 Scoped commands only (never the full 17k-test suite; the orchestrator runs that). See §6 for the standard commands per repo. Name the test files and test functions that must exist.
 
 ### 9. Dependencies
-- **Blocked by** `#n` (merged to `dev`), each with a **pre-flight check** command that proves it exists (e.g. `grep -n "def get_lot_service" app/api/deps.py`). If the check fails: stop, comment, label `status:blocked`.
+- **Blocked by** `#n` (merged to `dev`), each with a **pre-flight check** command that proves it exists (e.g. `grep -rn "def get_lot_service" app/api/deps/`). If the check fails: stop, comment, label `status:blocked`.
 - **Blocks** `#m`, and the contract they rely on (which must not change without the orchestrator).
 - **Conflict risk**: tickets in flight touching neighbouring files.
 
@@ -98,7 +99,8 @@ Parallel agents collide on shared files. These belong to the orchestrator; ticke
 |---|---|---|
 | backend | `pyproject.toml`, `uv.lock` | New dependency only if the ticket lists it (name and version); otherwise stop |
 | backend | `alembic/versions/*` (existing), `alembic/env.py` | Create only the reserved migration file; never edit existing ones; the orchestrator re-chains at merge |
-| backend | `app/api/deps.py`, `app/core/copy.py`, `app/api/v1/router.py`, `app/core/permissions.py`, `app/core/constants.py` | Append-only blocks marked `# --- #<issue> <title>`; the orchestrator resolves adjacent-append conflicts at merge |
+| backend | `app/core/copy/__init__.py`, `app/api/deps/__init__.py`, `app/api/v1/router.py`, `app/models/__init__.py` | Never edited by tickets (#799): the re-export lists are frozen (`tests/scripts/registry_frozen.json`), routes and models are found by discovery. A new feature adds its own modules: strings in `app/core/copy/<feature>.py`, providers in `app/api/deps/<feature>.py` (callers import from those modules), an endpoint module in `app/api/v1/endpoints/` with a module-level `router` and `ROUTER_ORDER` (found by discovery), a model module in `app/models/` (found by discovery) |
+| backend | `app/core/permissions.py`, `app/core/constants.py` | Append-only blocks marked `# --- #<issue> <title>`; the orchestrator resolves adjacent-append conflicts at merge |
 | backend | `openapi.json`, `docs/product/API_PLAN.md` | Generated: run `make openapi api-coverage` at the end (API_PLAN.md: row statuses only, no totals block; #797); on conflict the orchestrator regenerates on `dev` |
 | backend | `docs/reference/VERIFY.md` | Not committed (git-ignored, #797): `make verify-report` writes it locally; the latest copy is the `verify-report` artifact of the latest `ci` run on `dev`. `make verify-report-check` checks the register |
 | backend | `Makefile`, `.github/*`, `tests/conftest.py`, `tests/integration/conftest.py`, `CLAUDE.md`, `docs/AGENT_BRIEF.md`, `docs/product/*` (except where a docs ticket owns it) | Orchestrator only |
@@ -135,7 +137,7 @@ Frontend gate on GitHub's runners: `scripts/agents/cloud-gate.sh "<vitest paths>
 
 ## 8. Review checklist (orchestrator, before merging to `dev`)
 
-1. **Scope**: `git diff --stat dev...` touches only *Owns* + append-only blocks; no drive-by refactors, docs or dependencies.
+1. **Scope**: `git diff --stat dev...` touches only *Owns* (new feature modules included) + append-only blocks; no drive-by refactors, docs or dependencies.
 2. **Test integrity**: no existing test modified, deleted, skipped or xfailed; new tests assert behaviour (not mocks of themselves, not values copied from the implementation). Spot check: revert the production change and confirm the new tests fail.
 3. **AC coverage**: each AC has its test; tenant-isolation, permission and error-path tests exist.
 4. **Evidence**: rerun the ticket's commands; don't trust pasted output alone.

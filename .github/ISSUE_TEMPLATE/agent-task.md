@@ -25,7 +25,7 @@ labels: ["type:task", "status:agent-ready"]
 ## 3. Where to work
 - **Worktree / branch:** `<worktree path>` on `t/<issue#>-<slug>` from `dev`
 - **Owns:**
-- **Append-only (delimited block `# --- #<issue> <title>`):**
+- **Append-only (delimited block `# --- #<issue> <title>`):** (not copy/deps/router/models: a new feature adds its own `app/core/copy/<feature>.py`, `app/api/deps/<feature>.py`, endpoint and model modules, #799)
 - **Read-only:**
 - **Do not touch:** everything else, and the single-writer files in TICKET_STANDARD §5
 - **Reserved ids:** migration `<rev>` (down_revision `<head>`), ADR `<nnnn>`, permissions/events/timer kinds:
