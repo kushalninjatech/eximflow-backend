@@ -48,6 +48,8 @@ MissingReason = Literal[
     "no_list_price",
     "tax_id_invalid",
     "unsupported_fact",
+    "supplier_required",
+    "no_cost_price",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6

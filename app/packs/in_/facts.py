@@ -61,6 +61,13 @@ EXPORT_INVOICE_FIELDS: Final = (
     "destination_country",
 )
 
+# CGST Rules r.96A and r.96 (CBIC tax information portal), read 2026-12-05.
+CGST_RULE_96A: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html"
+CGST_RULE_96: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96_v1.00.html"
+IGST_ACT_S16: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chaptervii/section16_v1.00.html"
+# CGST Act s.54(1) as consolidated on 28-09-2022; later amendments not confirmed.
+CGST_ACT_S54_2022: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html"
+
 _LUT_EXPORT_WINDOW = EvidenceRule(
     documents=("CUSTOMS_DEC",),
     deadline=Deadline(
@@ -68,12 +75,43 @@ _LUT_EXPORT_WINDOW = EvidenceRule(
         months=3,
         rule="Goods exported under LUT leave India within three months of the invoice date",
     ),
+    consequence=(
+        "Pay the tax with interest (CGST Act s.50(1)) within 15 days after the three months, or "
+        "the longer period the Commissioner allowed; if unpaid, the LUT is withdrawn and the "
+        "amount recovered (CGST Rules r.96A(1)(a), (3))."
+    ),
     provenance=to_verify(
-        "CGST Rules r.96A(1)(a)",
-        "docs/product/GLOBAL_PLAN.md §5.4",
+        f"{CGST_RULE_96A} (read 2026-12-05)",
         what=(
-            "GLOBAL_PLAN §5.4 marks the Rule 96A wording unverified: confirm the period, what it "
-            "is counted from and the evidence document."
+            "Confirm the consequence of Rule 96A(1)(a) and (3) (tax plus s.50(1) interest within 15 "
+            "days after the three months, or the longer period the Commissioner allowed; the LUT "
+            "is withdrawn and the amount recovered) and that the shipping bill, with its export "
+            "confirmation under r.96A(2), is the evidence. Services exports (r.96A(1)(b)) are "
+            "not covered."
+        ),
+    ),
+)
+
+# On payment of IGST there is no evidence deadline: the shipping bill is a deemed refund
+# application (r.96(1)). The 2-year refund limit (CGST Act s.54(1)) runs from the vessel's
+# departure; read from the 28-09-2022 consolidated copy, later amendments not confirmed.
+_IGST_PAID_EVIDENCE = EvidenceRule(
+    documents=("CUSTOMS_DEC", "EXIT_CONFIRMATION"),
+    consequence=(
+        "The shipping bill is not treated as a refund claim for the IGST paid until the export "
+        "manifest or report covering it is filed and a valid GSTR-3B is furnished (CGST Rules "
+        "r.96(1))."
+    ),
+    provenance=to_verify(
+        f"{CGST_RULE_96} (read 2026-12-05)",
+        f"{IGST_ACT_S16} (read 2026-12-05)",
+        f"{CGST_ACT_S54_2022} (read 2026-12-05)",
+        what=(
+            "Confirm r.96(1): the shipping bill is the refund application once the carrier files "
+            "the departure manifest, export manifest or export report covering it and a valid "
+            "GSTR-3B is furnished. Also confirm the refund limit of two years from the relevant "
+            "date, the day the ship or aircraft leaves India (CGST Act s.54(1), read from the "
+            "28-09-2022 consolidated copy; later amendments not confirmed)."
         ),
     ),
 )
@@ -116,6 +154,7 @@ TAX_TREATMENTS: Final = (
         legend_verbatim=True,
         invoice_fields=EXPORT_INVOICE_FIELDS,
         e_invoice="IRN",
+        evidence=_IGST_PAID_EVIDENCE,
         notes=("The IGST paid on exported goods is claimed back under the IGST refund programme.",),
         provenance=verified(RULE_46),
     ),

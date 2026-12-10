@@ -70,7 +70,7 @@ def offer(path: str, value: str) -> Offer:
 
 
 def test_kinds_and_paths() -> None:
-    assert set(KINDS) == {
+    assert set(KINDS) >= {
         DraftKind.QUOTATION,
         DraftKind.PARTY,
         DraftKind.CONTACT,

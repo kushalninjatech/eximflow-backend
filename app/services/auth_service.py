@@ -27,7 +27,7 @@ from app.core.constants import ActorType, MembershipStatus, Role, TenantStatus
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.localization import use_member_language
 from app.core.logging import get_logger
-from app.core.platform_ops_constants import STAFF_ORG_NOT_A_WORKSPACE_CODE
+from app.core.platform_ops_constants import STAFF_ORG_NOT_A_WORKSPACE_CODE, PlatformHold
 from app.core.tenancy import TenantContext
 from app.db.entities import EntityForbiddenError
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
@@ -40,6 +40,7 @@ from app.repositories.screening import SignupScreeningRepository
 from app.schemas.auth import CurrentUser
 from app.services.clerk_sync_service import ensure_membership, ensure_user, full_name
 from app.services.platform_ops_service import staff_org_id
+from app.services.workspace_hold_service import current_hold
 
 log = get_logger("auth")
 
@@ -144,6 +145,9 @@ class _Account:
     tenant_id: uuid.UUID
     require_two_factor: bool
     locale: str | None = None  # --- #338 languages: the member's profile language
+    # --- #714 platform holds (ADR 0704): the member stays signed in; `get_current_user` refuses
+    # every route but the two that explain the hold.
+    hold: PlatformHold | None = None
 
 
 @dataclass(frozen=True)
@@ -240,6 +244,7 @@ class AuthService:
             custom_role_id=access.custom_role_id,
             custom_role_name=access.custom_name,
             hidden_fields=access.policy.hidden,
+            workspace_hold=account.hold,  # --- #714 platform holds
         )
 
     async def _account(self, s: DbSession, principal: Principal, user_id: uuid.UUID) -> _Account:
@@ -260,7 +265,14 @@ class AuthService:
             raise PermissionDeniedError(copy.DATA_RIGHTS["workspace_deleted"])
         if tenant.status != TenantStatus.ACTIVE:
             raise PermissionDeniedError("This workspace is suspended.")
-        return _Account(user.id, user.email, tenant.id, tenant.require_two_factor, user.locale)
+        return _Account(
+            user.id,
+            user.email,
+            tenant.id,
+            tenant.require_two_factor,
+            user.locale,
+            current_hold(tenant),  # --- #714 platform holds
+        )
 
     async def _access(
         self, s: DbSession, membership: Membership, entity_id: uuid.UUID | None
