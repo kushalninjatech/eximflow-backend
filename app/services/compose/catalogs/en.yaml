@@ -434,6 +434,8 @@ document_types:
   NWPD: "Wood packaging declaration"
   # --- #679
   EVD: "Export value declaration"
+  # --- #291
+  REALISATION_REQUEST: "Letter to the bank: realisation request"
 
 # --- #324 package labels (ADR 0360)
 labels:
@@ -585,3 +587,39 @@ origin_statement:
 coo_form:
   draft_notice: "Draft – not valid until certified by the issuing authority"
 # --- end #686
+
+
+# --- #291 letter to the bank about a realisation request (ADR 0375)
+rrq:
+  heading: "REALISATION REQUEST"
+  subject_extension: "Request for extension of the realisation period"
+  subject_write_off: "Request for write-off of unrealised export proceeds"
+  subject_reduction: "Request for reduction in value of export proceeds"
+  to: "To"
+  to_default: "The Manager"
+  our_reference: "Our reference"
+  subject: "Subject"
+  salutation: "Dear Sir or Madam,"
+  intro_extension: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the realisation period to be extended."
+  intro_write_off: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the amount stated below to be written off."
+  intro_reduction: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the value of the exports to be reduced by the amount stated below."
+  declarations: "Shipping bills / export declarations"
+  declaration_ref: "Reference"
+  declaration_date: "Date"
+  invoices: "Invoices"
+  invoice_ref: "Invoice"
+  invoice_date: "Date"
+  currency: "Currency"
+  amount: "Amount"
+  outstanding: "Outstanding"
+  outstanding_total: "Total outstanding"
+  reason: "Reason"
+  request: "What we ask"
+  ask_extension: "We request that the realisation period be extended to {date}."
+  ask_extension_from: "The period now ends on {deadline}."
+  ask_amount_write_off: "We request that {amount} be written off."
+  ask_amount_reduction: "We request that the value be reduced by {amount}."
+  enclosures: "Enclosures"
+  closing: "We shall be grateful for your early reply."
+  regards: "Yours faithfully,"
+# --- end #291 rrq letter

@@ -177,6 +177,8 @@ class Settings(BaseSettings):
     onboarding_max_files_per_batch: int = Field(default=200, ge=1)
     onboarding_max_files_per_request: int = Field(default=20, ge=1)
     # --- end #663
+    # --- #179 compliance assistance (ADR 0080 amendment): suggestions only, a person decides.
+    ai_compliance_assist_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.
@@ -325,6 +327,11 @@ class Settings(BaseSettings):
     support_inbox_address: str = "hello@eximflow.online"
     support_requests_per_hour: int = Field(default=10, ge=1)
     # --- end #55
+    # --- #712 operator emails
+    # Instant "new sign-up" notice and the Monday digest to active platform operators.
+    ops_digest_enabled: bool = True
+    ops_signup_notice_enabled: bool = True
+    # --- end #712
     export_max_rows: int = Field(default=100_000, ge=1)
     export_ttl_days: int = Field(default=7, ge=1)
     export_signed_url_ttl_s: int = Field(default=900, ge=60)
