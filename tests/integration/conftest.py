@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -103,8 +104,41 @@ def _apply_roles(pg: PostgresContainer) -> None:
         raise RuntimeError(output.decode())
 
 
+@dataclass
+class StackTiming:
+    """How long this worker's integration stack took to start (seconds), printed once per worker."""
+
+    containers: float = 0.0
+    migrate: float = 0.0
+    clone: float = 0.0
+
+    def line(self) -> str:
+        total = self.containers + self.migrate + self.clone
+        return (
+            f"stack ready in {total:.1f}s (containers {self.containers:.1f}, "
+            f"migrate {self.migrate:.1f}, clone {self.clone:.1f})"
+        )
+
+
+STACK_TIMING = StackTiming()
+
+
+def _report(config: pytest.Config, line: str) -> None:
+    """One line in the job log, past pytest's output capture (and from an xdist worker, whose
+    stderr is the controller's)."""
+    worker = getattr(config, "workerinput", {}).get("workerid", "main")
+    capture = config.pluginmanager.getplugin("capturemanager")
+    if capture is None:
+        sys.stderr.write(f"[{worker}] {line}\n")
+        return
+    with capture.global_and_fixture_disabled():
+        sys.stderr.write(f"[{worker}] {line}\n")
+        sys.stderr.flush()
+
+
 @pytest.fixture(scope="session")
-def stack_settings() -> Iterator[Settings]:
+def stack_settings(request: pytest.FixtureRequest) -> Iterator[Settings]:
+    started = time.monotonic()
     with (
         PostgresContainer(
             PG_IMAGE, username="postgres", password="postgres", dbname="eximflow"
@@ -138,9 +172,13 @@ def stack_settings() -> Iterator[Settings]:
             s3_bucket="eximflow-it",
         )
 
+        STACK_TIMING.containers = time.monotonic() - started
+        migrating = time.monotonic()
         cfg = Config(str(ROOT / "alembic.ini"))
         cfg.attributes["dsn"] = settings.postgres_migrate_dsn
         command.upgrade(cfg, "head")
+        STACK_TIMING.migrate = time.monotonic() - migrating
+        _report(request.config, STACK_TIMING.line())
         yield settings
 
 
