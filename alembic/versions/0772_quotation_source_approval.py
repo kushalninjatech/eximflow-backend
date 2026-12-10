@@ -1,7 +1,7 @@
 """quotation source approval: a quotation created from an approved Purser draft links back to it
 
 Revision ID: 0772
-Revises: 0708
+Revises: 0721
 Create Date: 2026-12-10
 
 Written by hand (ticket #632, ADR 0063 amendment).
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0772"
-down_revision: str | None = "0708"
+down_revision: str | None = "0721"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
