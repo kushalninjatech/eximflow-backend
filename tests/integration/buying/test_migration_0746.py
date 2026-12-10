@@ -58,6 +58,16 @@ def _constraints(url: str, table: str) -> dict[str, str]:
     return {r[0]: r[1] for r in rows}
 
 
+def _foreign_keys(url: str, table: str) -> dict[str, str]:
+    """Each foreign key's definition by its (single) column."""
+    out: dict[str, str] = {}
+    for definition in _constraints(url, table).values():
+        if definition.startswith("FOREIGN KEY ("):
+            column = definition[len("FOREIGN KEY (") :].split(")", 1)[0]
+            out[column] = definition
+    return out
+
+
 def test_round_trip(empty_db: Config) -> None:
     cfg = empty_db
     dsn = cfg.attributes["dsn"]
@@ -95,19 +105,22 @@ def test_round_trip(empty_db: Config) -> None:
     )
     for reason in ("bom_revised", "bom_retired", "order_changed"):
         assert reason in demand["ck_component_demands_review_reason_valid"]
-    assert "ON DELETE CASCADE" in demand["fk_component_demands_sales_order_id_sales_orders"]
-    assert (
-        "ON DELETE SET NULL" in demand["fk_component_demands_sales_order_line_id_sales_order_lines"]
-    )
+    # Foreign keys by column (long names are cut at 63 characters by PostgreSQL).
+    demand_fks = _foreign_keys(url, "component_demands")
+    assert "ON DELETE CASCADE" in demand_fks["sales_order_id"]
+    assert "ON DELETE SET NULL" in demand_fks["sales_order_line_id"]
+    for column in ("product_id", "component_product_id", "bom_id"):
+        assert "CASCADE" not in demand_fks[column]
     shares = _constraints(url, "purchase_order_line_demands")
     assert "quantity > " in shares["ck_purchase_order_line_demands_quantity_positive"]
-    for fk in (
-        "fk_purchase_order_line_demands_purchase_order_id_purchase_orders",
-        "fk_purchase_order_line_demands_purchase_order_line_id_purchase_order_lines",
-        "fk_purchase_order_line_demands_component_demand_id_component_demands",
-        "fk_purchase_order_line_demands_sales_order_id_sales_orders",
+    share_fks = _foreign_keys(url, "purchase_order_line_demands")
+    for column in (
+        "purchase_order_id",
+        "purchase_order_line_id",
+        "component_demand_id",
+        "sales_order_id",
     ):
-        assert "ON DELETE CASCADE" in shares[fk]
+        assert "ON DELETE CASCADE" in share_fks[column]
     triggers = run(
         url,
         "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'trg_component_demands_entity'",
