@@ -18,7 +18,7 @@ from typing import Any
 
 from app.core import copy
 from app.core.delivery import backoff_delay
-from app.core.tally_constants import ItemOutcome, SyncKind, SyncStatus
+from app.core.tally_constants import ItemOutcome, SyncKind, TallySyncStatus
 
 MAX_ATTEMPTS = 8
 BACKOFF_BASE_S = 30.0
@@ -83,7 +83,7 @@ def read_rejection(line_errors: list[str], message: str | None) -> Reading:
 class Transition:
     """The item's next state after one reported outcome."""
 
-    status: SyncStatus
+    status: TallySyncStatus
     error_code: str | None = None
     error_message: str | None = None
     next_attempt_at: datetime | None = None
@@ -119,15 +119,15 @@ def transition(
         detail["counters"] = counters
     match outcome:
         case ItemOutcome.CREATED | ItemOutcome.ALTERED | ItemOutcome.CANCELLED:
-            return Transition(SyncStatus.SUCCEEDED, detail=detail)
+            return Transition(TallySyncStatus.SUCCEEDED, detail=detail)
         case ItemOutcome.EXPORTED:
-            return Transition(SyncStatus.SUCCEEDED, detail=detail)
+            return Transition(TallySyncStatus.SUCCEEDED, detail=detail)
         case ItemOutcome.REJECTED:
             reading = read_rejection(line_errors, message)
-            return Transition(SyncStatus.FAILED, reading.code, reading.message, detail=detail)
+            return Transition(TallySyncStatus.FAILED, reading.code, reading.message, detail=detail)
         case ItemOutcome.IN_DOUBT:
             return Transition(
-                SyncStatus.NEEDS_ATTENTION,
+                TallySyncStatus.NEEDS_ATTENTION,
                 "in_doubt",
                 copy.TALLY_SYNC_ERRORS["in_doubt"].format(what=what(kind, ref)),
                 detail=detail,
@@ -135,7 +135,7 @@ def transition(
         case ItemOutcome.UNREACHABLE:
             if attempts >= MAX_ATTEMPTS:
                 return Transition(
-                    SyncStatus.FAILED,
+                    TallySyncStatus.FAILED,
                     "tally_unreachable",
                     copy.TALLY_SYNC_ERRORS["tally_unreachable"].format(attempts=attempts),
                     detail=detail,
@@ -144,7 +144,7 @@ def transition(
                 max(attempts, 1), base_s=BACKOFF_BASE_S, cap_s=BACKOFF_CAP_S, rand=rand
             )
             return Transition(
-                SyncStatus.PENDING,
+                TallySyncStatus.PENDING,
                 "tally_unreachable",
                 None,
                 next_attempt_at=now + delay,
@@ -157,8 +157,8 @@ def lease_expired(attempts: int, now: datetime) -> Transition:
     re-leased item without posting it twice), or failed after every attempt."""
     if attempts >= MAX_ATTEMPTS:
         return Transition(
-            SyncStatus.FAILED,
+            TallySyncStatus.FAILED,
             "lease_expired",
             copy.TALLY_SYNC_ERRORS["lease_expired"].format(attempts=attempts),
         )
-    return Transition(SyncStatus.PENDING, next_attempt_at=now)
+    return Transition(TallySyncStatus.PENDING, next_attempt_at=now)

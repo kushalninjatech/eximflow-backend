@@ -19,7 +19,7 @@ from app.core.customs_constants import (
     CHECKLIST_DOCUMENT_TYPE,
     ChecklistDecision,
     ChecklistStatus,
-    DeclarationStatus,
+    CustomsDeclarationStatus,
 )
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -374,7 +374,7 @@ class CustomsJobService:
                 type_name=_type_name(d.country, d.type_code),
                 number=d.number,
                 declaration_date=d.declaration_date,
-                status=DeclarationStatus(d.status),
+                status=CustomsDeclarationStatus(d.status),
                 cleared_on=d.cleared_on,
                 exited_on=d.exited_on,
             )

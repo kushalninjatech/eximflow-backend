@@ -24,7 +24,7 @@ from app.core.exceptions import (
 )
 from app.core.tenancy import TenantContext
 from app.models.insurance import InsurancePolicy
-from app.models.insurance_declaration import DeclarationStatus, InsuranceDeclaration
+from app.models.insurance_declaration import InsuranceDeclaration, InsuranceDeclarationStatus
 from app.repositories.insurance_declaration import ShipmentFacts
 from app.schemas.insurance_declaration import (
     InsuranceDeclarationCreate,
@@ -250,7 +250,7 @@ async def test_ac1_fob_values() -> None:
     assert read.invoice_value.model_dump(mode="json") == money("100000.00")
     assert read.freight is not None
     assert read.freight.model_dump(mode="json") == money("4000.00")
-    assert (read.status, read.late, read.version) == (DeclarationStatus.DRAFT, False, 1)
+    assert (read.status, read.late, read.version) == (InsuranceDeclarationStatus.DRAFT, False, 1)
     assert read.ref == "INSD/26-27/0001"
     assert (read.policy_no, read.shipment_ref) == ("MOC-2026-001", "EXP-0001")
     dumped = read.model_dump(mode="json")
@@ -342,7 +342,7 @@ async def test_ac2_guards() -> None:
     first = await w.create()
     assert await code_of(w.create(), ConflictError) == "declaration_exists"
     await w.move(first, to="cancelled", reason="Sailing moved")
-    assert (await w.create()).status is DeclarationStatus.DRAFT
+    assert (await w.create()).status is InsuranceDeclarationStatus.DRAFT
 
 
 async def test_ac3_transitions_and_late() -> None:
@@ -350,7 +350,7 @@ async def test_ac3_transitions_and_late() -> None:
     read = await w.create(departure_date="2026-12-12")
     assert not read.late
     declared = await w.move(read, to="declared")
-    assert declared.status is DeclarationStatus.DECLARED
+    assert declared.status is InsuranceDeclarationStatus.DECLARED
     assert declared.declared_at == NOW
     assert declared.declared_by_name == "Asha Synthetic"
     assert declared.late is False  # declared on 2026-12-10, before sailing on the 12th
@@ -365,7 +365,7 @@ async def test_ac3_transitions_and_late() -> None:
     )
     certified = await w.move(declared, to="certified", certificate_no="CERT-7781")
     assert (certified.status, certified.certificate_no) == (
-        DeclarationStatus.CERTIFIED,
+        InsuranceDeclarationStatus.CERTIFIED,
         "CERT-7781",
     )
     # Final: nothing leaves certified; no way back; cancelled is final too.
@@ -387,7 +387,7 @@ async def test_ac3_transitions_and_late() -> None:
     )
     cancelled = await other.move(one, to="cancelled", reason="Sailing moved")
     assert (cancelled.status, cancelled.cancel_reason) == (
-        DeclarationStatus.CANCELLED,
+        InsuranceDeclarationStatus.CANCELLED,
         "Sailing moved",
     )
     assert (

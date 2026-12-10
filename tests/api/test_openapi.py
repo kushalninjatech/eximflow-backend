@@ -171,3 +171,102 @@ def test_export_is_byte_stable_across_processes(tmp_path: Path) -> None:
         outputs.append(out.read_bytes())
     assert outputs[0] == outputs[1]
     assert json.loads(outputs[0])["paths"]
+
+
+# Schema names FastAPI qualified by module path (`app__core__x__Name`) because two classes share
+# a name; the frontend's typed client loses the plain name. Frozen on dev at #875: it may only
+# shrink, never grow (ORCHESTRATOR §3c).
+MODULE_QUALIFIED_ALLOWLIST = frozenset(
+    {
+        "app__core__buying_constants__MatchStatus",
+        "app__core__buying_constants__MatchType",
+        "app__core__compose_constants__ExportFormat",
+        "app__core__desk_constants__CandidateOutcome",
+        "app__core__document_constants__EvidenceSource",
+        "app__core__document_constants__FieldStatus",
+        "app__core__order_constants__EvidenceSource",
+        "app__core__order_constants__FieldStatus",
+        "app__core__order_constants__IncotermCode",
+        "app__core__order_constants__PaymentMethod",
+        "app__core__payment_constants__CertificateStatus",
+        "app__core__pricing_constants__CandidateOutcome",
+        "app__core__quality_constants__CertificateStatus",
+        "app__core__record_constants__ExportFormat",
+        "app__core__rules_constants__IncotermCode",
+        "app__core__rules_constants__PackingMaterial",
+        "app__core__rules_constants__PaymentMethod",
+        "app__core__rules_constants__TransportMode",
+        "app__core__screening_constants__MatchStatus",
+        "app__core__screening_constants__MatchType",
+        "app__core__shipment_constants__IncotermCode",
+        "app__core__shipment_constants__PackingMaterial",
+        "app__core__shipment_constants__PaymentMethod",
+        "app__core__shipment_constants__TransportMode",
+        "app__packs__facts__TransportMode",
+        "app__rules__checks__model__EvidenceSource",
+        "app__schemas__bank_facility__DrawdownCreate",
+        "app__schemas__bank_submission__DiscrepancyRead",
+        "app__schemas__buyer_po__EvidenceRead",
+        "app__schemas__check__DiscrepancyRead",
+        "app__schemas__country_pack__DeadlineRead",
+        "app__schemas__country_pack__EvidenceRead",
+        "app__schemas__customs__ChecklistRead",
+        "app__schemas__customs__IssueRead",
+        "app__schemas__customs__MoneyTotal",
+        "app__schemas__document__EvidenceRead",
+        "app__schemas__export_controls__DrawdownCreate",
+        "app__schemas__intake__RequiredDocumentRead",
+        "app__schemas__onboarding__ChecklistItemRead",
+        "app__schemas__onboarding__ChecklistRead",
+        "app__schemas__operations__DocumentsSummary",
+        "app__schemas__orders__RequirementCreate",
+        "app__schemas__orders__RequirementUpdate",
+        "app__schemas__party__MoneyTotal",
+        "app__schemas__payments__CertificateRead",
+        "app__schemas__payments__CurrencyAmount",
+        "app__schemas__product_catalog__IssueRead",
+        "app__schemas__quality__CertificateRead",
+        "app__schemas__records__ChecklistItemRead",
+        "app__schemas__records__TaskRead",
+        "app__schemas__sales__CurrencyAmount",
+        "app__schemas__shipment__MoneyTotal",
+        "app__schemas__shipment__TaskRead",
+        "app__schemas__shipment_execution__DeadlineRead",
+        "app__schemas__shipment_execution__DocumentsSummary",
+        "app__schemas__shipment_execution__RequirementCreate",
+        "app__schemas__shipment_execution__RequirementUpdate",
+        "app__schemas__shipment_requirement__RequiredDocumentRead",
+    }
+)
+
+RENAMED_SCHEMAS = (
+    "SalesPipelineStage",
+    "DashboardPipelineStage",
+    "AccountingSyncStatus",
+    "TallySyncStatus",
+    "CustomsDeclarationStatus",
+    "InsuranceDeclarationStatus",
+    "OriginCertificateToCancelled",
+    "InsuranceDeclarationToCancelled",
+    "OnboardingImportEvidenceRead",
+)
+
+
+def test_no_new_module_qualified_schema_names(spec: dict[str, Any]) -> None:
+    schemas = spec["components"]["schemas"]
+    new = sorted(
+        n for n in schemas if n.startswith("app__") and n not in MODULE_QUALIFIED_ALLOWLIST
+    )
+    assert new == [], (
+        f"{new} are module-qualified OpenAPI schema names: two classes share a name. "
+        "Rename the class so its schema name is explicit and unique, ORCHESTRATOR §3c."
+    )
+    assert [n for n in RENAMED_SCHEMAS if n not in schemas] == []
+    assert [
+        n
+        for n in schemas
+        if n.startswith("app__") and any(n.endswith("__" + r) for r in RENAMED_SCHEMAS)
+    ] == []
+    assert sorted(MODULE_QUALIFIED_ALLOWLIST - set(schemas)) == [], (
+        "an allowlisted name is gone: delete it from MODULE_QUALIFIED_ALLOWLIST (the list only shrinks)"
+    )

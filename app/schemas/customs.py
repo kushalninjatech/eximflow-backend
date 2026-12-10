@@ -22,8 +22,8 @@ from app.core.constants import Channel, TradeDirection
 from app.core.customs_constants import (
     ChecklistDecision,
     ChecklistStatus,
+    CustomsDeclarationStatus,
     CustomsEffect,
-    DeclarationStatus,
     DeclarationTransition,
     DocumentSentVia,
     FieldKind,
@@ -167,7 +167,7 @@ class DeclarationSummary(BaseModel):
     type_name: str
     number: str | None
     declaration_date: date | None
-    status: DeclarationStatus
+    status: CustomsDeclarationStatus
     cleared_on: date | None
     exited_on: date | None
 
@@ -314,7 +314,7 @@ class DeclarationRead(BaseModel):
     type_code: str
     type_name: str = ""
     trade_direction: TradeDirection
-    status: DeclarationStatus
+    status: CustomsDeclarationStatus
     status_since: datetime
     number: str | None
     declaration_date: date | None

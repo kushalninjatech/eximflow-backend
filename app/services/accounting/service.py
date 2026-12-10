@@ -31,12 +31,12 @@ from app.core.accounting_constants import (
     DEFAULT_KEY,
     ITEM_REQUIRED,
     AccountingProviderKey,
+    AccountingSyncStatus,
     AccountKey,
     ConnectionStatus,
     ItemKey,
     MappingKind,
     SyncErrorCode,
-    SyncStatus,
 )
 from app.core.constants import ActorType, AuditAction
 from app.core.exceptions import (
@@ -87,7 +87,7 @@ STATE_INVALID = "oauth_state_invalid"
 ITEM_SUBJECT = "accounting_sync_item"
 CONNECTION_SUBJECT = "accounting_connection"
 # A person's retry sends these again; done and cancelled are final, sending is in flight.
-RETRYABLE = frozenset({SyncStatus.FAILED.value, SyncStatus.WAITING.value})
+RETRYABLE = frozenset({AccountingSyncStatus.FAILED.value, AccountingSyncStatus.WAITING.value})
 _MAPPING_SECTIONS: tuple[tuple[str, MappingKind], ...] = (
     ("accounts", MappingKind.ACCOUNT),
     ("taxes", MappingKind.TAX),
@@ -118,7 +118,9 @@ def item_read(item: AccountingSyncItem, ref: str | None) -> AccountingSyncItemRe
         external_id=item.external_id,
         error_code=item.error_code,
         error_message=item.error_message,
-        next_attempt_at=item.next_attempt_at if item.status == SyncStatus.PENDING.value else None,
+        next_attempt_at=item.next_attempt_at
+        if item.status == AccountingSyncStatus.PENDING.value
+        else None,
         done_at=item.done_at,
         created_at=item.created_at,
         updated_at=item.updated_at,
@@ -189,10 +191,10 @@ class AccountingService:
             external_org_name=conn.external_org_name if conn is not None else None,
             connected_at=conn.connected_at if conn is not None else None,
             counts=AccountingCounts(
-                pending=counts.get(SyncStatus.PENDING.value, 0)
-                + counts.get(SyncStatus.SENDING.value, 0),
-                waiting=counts.get(SyncStatus.WAITING.value, 0),
-                failed=counts.get(SyncStatus.FAILED.value, 0),
+                pending=counts.get(AccountingSyncStatus.PENDING.value, 0)
+                + counts.get(AccountingSyncStatus.SENDING.value, 0),
+                waiting=counts.get(AccountingSyncStatus.WAITING.value, 0),
+                failed=counts.get(AccountingSyncStatus.FAILED.value, 0),
                 done_today=counts.get("done_today", 0),
             ),
             last_success_at=await self._log.last_success_at(provider.value),
@@ -436,7 +438,7 @@ class AccountingService:
         self,
         provider: AccountingProviderKey,
         *,
-        status: SyncStatus | None,
+        status: AccountingSyncStatus | None,
         cursor: str | None,
         limit: int | None,
     ) -> AccountingSyncLogPage:
@@ -461,17 +463,20 @@ class AccountingService:
             raise NotFoundError(
                 copy.ACCOUNTING_API["item_not_found"], details={"code": "item_not_found"}
             )
-        if item.status == SyncStatus.PENDING.value:
+        if item.status == AccountingSyncStatus.PENDING.value:
             refs = await self._log.record_refs([item])
             return item_read(item, refs.get(item.record_id))
-        stuck = item.status == SyncStatus.SENDING.value and not await self._log.has_live_push(item)
+        stuck = (
+            item.status == AccountingSyncStatus.SENDING.value
+            and not await self._log.has_live_push(item)
+        )
         if item.status not in RETRYABLE and not stuck:
             raise ConflictError(
                 copy.ACCOUNTING_API["item_not_retryable"].format(status=item.status),
                 details={"code": NOT_RETRYABLE, "status": item.status},
             )
         previous = item.status
-        item.status = SyncStatus.PENDING.value
+        item.status = AccountingSyncStatus.PENDING.value
         item.next_attempt_at = clock.now()
         item.error_code = None
         item.error_message = None

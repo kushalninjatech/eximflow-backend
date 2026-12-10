@@ -58,10 +58,10 @@ from app.schemas.origin_certificate import (
     OriginCertificateLineIn,
     OriginCertificateLineRead,
     OriginCertificateRead,
+    OriginCertificateToCancelled,
     OriginCertificateTransition,
     OriginCertificateUpdate,
     ToApplied,
-    ToCancelled,
     ToIssued,
     ToRejected,
 )
@@ -369,7 +369,7 @@ class OriginCertificateService:
                 cert.certificate_no = data.certificate_no
                 cert.issued_on = data.issued_on
                 cert.issued_document_id = data.issued_document_id
-            case ToRejected() | ToCancelled():
+            case ToRejected() | OriginCertificateToCancelled():
                 cert.reason = data.reason
         cert.status = to.value
         cert.version += 1
