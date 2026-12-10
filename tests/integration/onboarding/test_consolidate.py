@@ -484,7 +484,7 @@ async def test_existing_workspace_series_is_not_proposed(ws: Workspace) -> None:
             )
         ).scalar_one()
         series.template = "EXP/{fy}/{seq:3}"
-    for number in ("EXP/25-26/1", "EXP/25-26/2", "EXP/25-26/3"):
+    for number in ("EXP/25-26/001", "EXP/25-26/002", "EXP/25-26/003"):
         await _file(ws, batch, doc_type="CI", facts={"number": number})
     await _run(ws, batch)
     assert not _only(await _snap(ws, batch), ProposalStatus.PROPOSED)
