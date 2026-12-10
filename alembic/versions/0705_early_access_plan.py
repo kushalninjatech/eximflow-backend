@@ -1,7 +1,7 @@
 """early access plan: the free plan with a monthly AI credit grant
 
 Revision ID: 0705
-Revises: 0707
+Revises: 0790
 Create Date: 2026-12-10
 
 Written by hand (ticket #707, ADR 0435 / ADR 0702).
@@ -31,7 +31,7 @@ from alembic import op
 from app.core.ids import new_id
 
 revision: str = "0705"
-down_revision: str | None = "0707"
+down_revision: str | None = "0790"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
