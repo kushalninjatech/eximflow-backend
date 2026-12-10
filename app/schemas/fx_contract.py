@@ -81,6 +81,29 @@ class FxContractCancel(StrictModel):
     cancelled_on: date | None = None
 
 
+class FxContractUtilise(StrictModel):
+    """A receipt converted under the contract (#240)."""
+
+    # In the contract's base currency.
+    amount: AmountIn
+    # Quote per 1 base on the day.
+    spot_rate: RateIn
+    # Defaults to today.
+    utilised_on: date | None = None
+    # The receipt the money came from: a receipt in the contract's base currency.
+    payment_id: uuid.UUID | None = None
+    reference: BankRef | None = None
+
+
+class FxContractRollover(StrictModel):
+    """Move the balance to a later maturity at a new rate (#240)."""
+
+    to_maturity: date
+    to_rate: RateIn
+    # Defaults to today.
+    rolled_on: date | None = None
+
+
 class FxContractUtilisationRead(BaseModel):
     id: uuid.UUID
     payment_id: uuid.UUID | None

@@ -183,6 +183,9 @@ class RealisedFxGroup(BaseModel):
     key: str
     label: str
     totals: RealisedFxTotals
+    # Forward-contract gain or loss on the receipts in this group (#240): a separate figure, never
+    # part of `totals`. Receipts split over several groups share it pro rata to what they cover.
+    forward_gain_loss: Decimal4 = Decimal(0)
 
 
 class RealisedFxReport(BaseModel):
@@ -197,6 +200,11 @@ class RealisedFxReport(BaseModel):
     missing_rates: list[MissingRate]
     # Only with `lines=true`.
     lines: list[RealisedFxLine] = Field(default_factory=list)
+    # Every forward gain or loss in the period (#240), in the base currency: utilisations on
+    # receipts by the receipt's value date and those without a receipt by their own date,
+    # whatever the allocations or filters; contracts quoted in another currency are left out.
+    # The groups' figures are allocation-based and need not add up to it.
+    forward_gain_loss: Decimal4 = Decimal(0)
 
 
 # ---------------------------------------------------------------- statement (ADR 0121 §8)
