@@ -262,6 +262,59 @@ async def test_month_boundary_uses_workspace_time_zone(ws: Workspace, other_ws: 
     assert row.cycle_started_at == datetime(2027, 2, 1, tzinfo=NY)
 
 
+async def test_zone_moved_behind_utc_applies_from_the_next_period(ws: Workspace) -> None:
+    # Created early on 1 February UTC: February's grant in the UTC month.
+    await set_zone(ws, "UTC")
+    first = await cycle(ws, datetime(2027, 2, 1, 1, 0, tzinfo=UTC))
+    assert first.granted == D("1500")
+    await credit(ws, CreditEntryKind.ADJUSTMENT, "-100", reason="Synthetic usage")
+    # The owner moves the workspace to New York, where it is still 31 January.
+    await set_zone(ws, "America/New_York")
+    behind = await cycle(ws, datetime(2027, 2, 1, 2, 7, tzinfo=UTC))
+    assert (behind.granted, behind.expired, behind.skipped) == (ZERO, ZERO, None)
+    # February starts in New York: already granted, nothing new.
+    same = await cycle(ws, datetime(2027, 2, 1, 5, 7, tzinfo=UTC))
+    assert (same.granted, same.expired) == (ZERO, ZERO)
+    assert await balance(ws) == D("1400")
+    assert await entries(ws, CreditEntryKind.EXPIRY) == []
+    # March in New York: the normal reset.
+    march = await cycle(ws, datetime(2027, 3, 1, 5, 7, tzinfo=UTC))
+    assert (march.granted, march.expired) == (D("1500"), D("1400"))
+    assert [g.source_key for g in await entries(ws, CreditEntryKind.GRANT)] == [
+        "grant:early_access:2027-02",
+        "grant:early_access:2027-03",
+    ]
+    assert [e.source_key for e in await entries(ws, CreditEntryKind.EXPIRY)] == ["expiry:2027-03"]
+    sub = await subscription(ws)
+    assert sub is not None
+    assert sub.current_period_start == datetime(2027, 3, 1, tzinfo=NY)
+    assert sub.current_period_end == datetime(2027, 4, 1, tzinfo=NY)
+
+
+async def test_joining_the_plan_keeps_an_existing_balance(ws: Workspace) -> None:
+    await grant(ws, 200, reason="Credits added before the plan")
+    result = await cycle(ws)
+    assert (result.granted, result.expired, result.created_subscription) == (
+        D("1500"),
+        ZERO,
+        True,
+    )
+    assert await entries(ws, CreditEntryKind.EXPIRY) == []
+    row = await account(ws)
+    assert row is not None
+    assert row.balance == D("1700")
+    assert row.cycle_credited == D("1700")
+
+
+async def test_missing_workspace_is_skipped(ws: Workspace) -> None:
+    result = await EarlyAccessCycle(ws.sessions).cycle_tenant(uuid.uuid4())
+    assert (result.skipped, result.granted, result.created_subscription) == (
+        "missing",
+        ZERO,
+        False,
+    )
+
+
 async def test_zero_grant_posts_nothing(ws: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
     async def no_grant(self: EarlyAccessService) -> tuple[Decimal, bool]:
         return ZERO, False

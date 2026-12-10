@@ -9707,6 +9707,7 @@ DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
 
 # --- #707 early access plan
 EARLY_ACCESS: Final[dict[str, str]] = {
+    "plan_name": "Early access",
     "grant_reason": "Early access monthly credits",
     "audit_subscription_started": "Plan started: {plan}",
 }

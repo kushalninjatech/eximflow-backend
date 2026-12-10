@@ -97,7 +97,9 @@ class EarlyAccessService:
     async def ensure_cycle(self, *, now: datetime | None = None) -> CycleResult:
         at = now or clock.now()
         tenant = await self._tenants.get(self._ctx.tenant_id)
-        if tenant is None or tenant.is_platform:
+        if tenant is None:
+            return CycleResult(ZERO, ZERO, created_subscription=False, skipped="missing")
+        if tenant.is_platform:
             return CycleResult(ZERO, ZERO, created_subscription=False, skipped="platform")
         period = period_of(at, tenant.timezone)
         start, end = period_bounds(period, tenant.timezone)
@@ -107,6 +109,13 @@ class EarlyAccessService:
             subscription = await self._start(tenant, start, end)
         elif subscription.plan_code != EARLY_ACCESS_PLAN:
             return CycleResult(ZERO, ZERO, created_subscription=False, skipped="other_plan")
+        elif (
+            subscription.current_period_start is not None
+            and start <= subscription.current_period_start
+        ):
+            # Not after the period last granted: a time zone moved behind it (e.g. UTC to New
+            # York near a month end) applies from the next period only, never re-runs one.
+            return CycleResult(ZERO, ZERO, created_subscription=False)
         grant, rollover = await self._policy()
         if grant <= ZERO:
             return CycleResult(ZERO, ZERO, created_subscription=created, skipped="no_grant")
@@ -151,7 +160,9 @@ class EarlyAccessService:
             action=AuditAction.CREATE,
             subject_type=SUBJECT,
             subject_id=subscription.id,
-            summary=copy.EARLY_ACCESS["audit_subscription_started"].format(plan="Early access"),
+            summary=copy.EARLY_ACCESS["audit_subscription_started"].format(
+                plan=copy.EARLY_ACCESS["plan_name"]
+            ),
             changes={"plan_code": EARLY_ACCESS_PLAN, "status": SubscriptionStatus.ACTIVE.value},
         )
         await self._events.append(
