@@ -9783,6 +9783,10 @@ EARLY_ACCESS: Final[dict[str, str]] = {
     "audit_subscription_started": "Plan started: {plan}",
 }
 # --- end #707
+# --- #747 tally bridge holds
+TIMER_KIND_LABELS.update({"tally.parked_result": "a Tally result saved during a hold"})
+# --- end #747
+
 
 # --- #741 credit policy
 AI_CREDIT_POLICY: Final[dict[str, str]] = {
