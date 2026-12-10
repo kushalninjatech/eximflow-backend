@@ -120,7 +120,9 @@ async def test_ac1_totals_equal_the_shipment_margins(
     old_order = await sales_order(client, ws, old_customer, price="100.0000")
     await invoiced_shipment(client, ws, old_customer, old_order["id"], "900.00", "2026-11-20")
 
-    m1, m2, m_eu = (await margin(client, ws, s) for s in (w.s1, w.s2, eu["id"]))
+    m1 = await margin(client, ws, w.s1)
+    m2 = await margin(client, ws, w.s2)
+    m_eu = await margin(client, ws, eu["id"])
     assert m1["provisional"] is False
     assert m2["provisional"] is True
     assert m_eu["unconverted"] is True or m_eu["actual_margin"] is None
@@ -213,6 +215,7 @@ async def test_ac2_best_worst_and_cap(client: httpx.AsyncClient, ws: Workspace) 
                 .all()
             )
             keep = ", ".join(c for c in cols if c not in skip)
+            qualified = ", ".join(f"{table}.{c}" for c in cols if c not in skip)
             if table == "shipments":
                 await s.execute(
                     text(
@@ -226,7 +229,7 @@ async def test_ac2_best_worst_and_cap(client: httpx.AsyncClient, ws: Workspace) 
                 await s.execute(
                     text(
                         f"INSERT INTO invoices (id, ref, shipment_id, {keep})"
-                        f" SELECT gen_random_uuid(), 'CLI-' || substr(sh.ref, 5), sh.id, {keep}"
+                        f" SELECT gen_random_uuid(), 'CLI-' || substr(sh.ref, 5), sh.id, {qualified}"
                         f" FROM invoices JOIN shipments sh ON sh.ref LIKE 'CLN-%'"
                         f" WHERE invoices.shipment_id = :id"
                     ),
