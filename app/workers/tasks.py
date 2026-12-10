@@ -40,6 +40,7 @@ def fire_due_timers() -> int:
 # Task modules beyond this file register themselves on import (Celery autodiscovery only loads
 # `tasks`): documents rendering, approval/outbox dispatch (+ beat schedule), inbound ingest.
 from app.workers import (  # noqa: E402
+    ai_credit_tasks,  # noqa: F401  # --- #707 early access plan (isort keeps the list sorted)
     ai_usage_tasks,  # noqa: F401
     approval_tasks,  # noqa: F401
     data_rights,  # noqa: F401
@@ -56,6 +57,14 @@ from app.workers import (  # noqa: E402
     shadow,  # noqa: F401
     tracking_tasks,  # noqa: F401
 )
+
+# --- #329 accounting pushes (ADR 0395)
+# isort: off
+from app.workers import accounting_tasks  # noqa: E402, F401
+
+# isort: on
+
+# --- end #329
 
 # --- #708 platform insights (registers its tasks and beat entry on import)
 import_module("app.workers.ops_insights_tasks")

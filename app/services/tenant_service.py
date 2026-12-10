@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core import copy
 from app.core.access_policy import HiddenField
+from app.core.billing_constants import EARLY_ACCESS_PLAN
 from app.core.constants import AuditAction, MembershipStatus, Role
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -22,6 +23,7 @@ from app.models.membership import Membership
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.billing import WorkspaceSubscriptionRepository
 from app.repositories.entity import LegalEntityRepository
 from app.repositories.identity import TenantRepository, UserRepository
 from app.repositories.membership import MembershipRepository
@@ -75,6 +77,9 @@ class TenantService:
         if user is None:
             raise NotFoundError("User not found.")
         membership = await self._memberships.get(current.membership_id)
+        # --- #707 early access plan: the workspace's subscription (RLS: its own row only).
+        subscription = await WorkspaceSubscriptionRepository(self._tenants.db).get_mine()
+        plan_code = subscription.plan_code if subscription is not None else None
         return MeRead(
             user_id=user.id,
             email=user.email,
@@ -93,6 +98,8 @@ class TenantService:
             language=user.locale,
             has_signature=membership is not None and membership.signature_key is not None,
             workspace_hold=current.workspace_hold,  # --- #714 platform holds
+            plan_code=plan_code,  # --- #707
+            early_access=plan_code == EARLY_ACCESS_PLAN,  # --- #707
         )
 
     async def get(self) -> TenantRead:
