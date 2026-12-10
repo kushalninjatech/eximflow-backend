@@ -11,6 +11,8 @@ paths = [
   '''(^|/)\.scratch/''',
   # #340: synthetic IRP signed responses (JWS over invented invoices, signed with a throwaway test key).
   '''(^|/)tests/fixtures/in_einvoice/''',
+  # #680: rendered-template sha256 snapshots; "CB_AUTH": "<hex>" trips generic-api-key on "AUTH".
+  '''(^|/)tests/services/compose/test_rtl_view\.py$''',
 ]
 # Rule-pack keys look like `global.ispm15`, not credentials.
 regexTarget = "match"
