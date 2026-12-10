@@ -174,6 +174,14 @@ class FindingSummary(BaseModel):
     suggested_fix: str | None
 
 
+class GeneratedDocumentMeta(BaseModel):
+    """--- #311 Which buyer variant a document applied (ADR 0358); empty when none."""
+
+    buyer_variant_id: uuid.UUID | None = None
+    buyer_variant_version: int | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
 class GeneratedDocumentRead(BaseModel):
     id: uuid.UUID
     document_id: uuid.UUID
@@ -210,6 +218,8 @@ class GeneratedDocumentRead(BaseModel):
     changed_fields: list[str] = []
     staleness_checked_at: datetime | None = None
     # --- end #649
+
+    meta: GeneratedDocumentMeta = Field(default_factory=GeneratedDocumentMeta)  # --- #311
 
 
 class GeneratedDocumentPage(Page[GeneratedDocumentRead]):
