@@ -198,7 +198,7 @@ Cost ≈ turns × context re-read per turn. In order of payoff:
 
 ## 7. Current state (update before every restart)
 
-**CI (#719, 2026-12-09):** PRs run the affected tests (or the full suite when `plan` says so, or with the `ci:full` label); every push to `dev` runs the full suite once, in 6 shards × 4 xdist workers. Watch `check`, not a check count. Details in §3i.
+**CI (#719, 2026-12-09):** PRs run the affected tests (or the full suite when `plan` says so, or with the `ci:full` label); every push to `dev` runs the full suite once, in 8 shards × 4 xdist workers (#798). Watch `check`, not a check count. Details in §3i.
 
 *As of 2026-12-05 01:15 IST (end of orchestrator session 4). Three orchestrator sessions ran in parallel from ~18:40: this one (trains 5–7 + singles), eximflow-b5 (country packs) and eximflow-de (E08/E10/E11/E12 backend batch). Each owns its tickets; see #351 for theirs.*
 
