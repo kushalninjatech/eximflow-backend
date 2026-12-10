@@ -375,6 +375,7 @@ def test_member_permissions_never_come_from_the_fixed_role_table_directly() -> N
     assert offenders == []
 
 
+DEPS = ROOT / "app" / "api" / "deps"
 POLICY_CALLS = {"field_visible", "cost_documents_visible", "payables_visible"}
 
 
@@ -383,7 +384,11 @@ def test_every_visibility_flag_a_service_gets_comes_from_the_policy() -> None:
     `reveal_sensitive=` handed to a service is a policy call (or a fixed boolean for internal,
     caller-less work), so the paths other modules add (supplier bills, stock and receipts,
     payments out, samples, the consistency view, import of open orders) can't skip it."""
-    tree = ast.parse((ROOT / "app" / "api" / "deps.py").read_text())
+    # app/api/deps is a package since #799: every module of it, as one tree.
+    tree = ast.Module(
+        body=[n for f in sorted(DEPS.glob("*.py")) for n in ast.parse(f.read_text()).body],
+        type_ignores=[],
+    )
     flags = {"costs_visible", "suppliers_visible", "reveal", "reveal_sensitive"}
     offenders: list[str] = []
     for node in ast.walk(tree):
@@ -400,7 +405,7 @@ def test_every_visibility_flag_a_service_gets_comes_from_the_policy() -> None:
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
             if name in POLICY_CALLS:
                 continue
-        offenders.append(f"app/api/deps.py:{node.lineno} {node.arg}")
+        offenders.append(f"app/api/deps:{node.lineno} {node.arg}")
     assert offenders == []
 
 
@@ -452,7 +457,7 @@ def test_report_export_and_order_services_always_get_the_callers_policy() -> Non
     fixed-role rule and skip custom roles (ADR 0145). Workers, timers and intake build them on
     purpose without a caller; only `api/deps.py` and the export job are checked here."""
     offenders: list[str] = []
-    for path in (ROOT / "app" / "api" / "deps.py", ROOT / "app" / "services" / "export_service.py"):
+    for path in (*sorted(DEPS.glob("*.py")), ROOT / "app" / "services" / "export_service.py"):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):

@@ -317,6 +317,20 @@ def plan(package: str) -> Plan:
 BUILTINS = set(dir(builtins)) | {"__name__", "__file__", "__doc__", "annotations"}
 
 
+def forward_imports(forward: list[str]) -> list[str]:
+    by_module: dict[str, list[str]] = {}
+    for ref in forward:
+        module, name = ref.split(":")
+        by_module.setdefault(module, []).append(name)
+    lines: list[str] = []
+    for module, names in sorted(by_module.items()):
+        if len(names) == 1:
+            lines.append(f"from {module} import {names[0]}  # noqa: E402")
+        else:
+            lines += [f"from {module} import (  # noqa: E402", *[f"    {n}," for n in names], ")"]
+    return lines
+
+
 def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
     """The module for block i, and the forward references it needed (names bound only later)."""
     block = p.blocks[i]
@@ -343,7 +357,7 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
             else:
                 # Called at run time only (a function body): imported after this module's own
                 # definitions, so the later module can import from this one.
-                forward.append(f"from {p.package}.{first.slug} import {name}  # noqa: E402")
+                forward.append(f"{p.package}.{first.slug}:{name}")
             continue
         header.append(source)
     body = [line for line in block.lines if not re.match(r"^# --- (#\d+|end #\d+)", line)]
@@ -354,7 +368,7 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
         text = text.rstrip("\n") + "\n"
         if forward:
             text += "\n\n# Defined by later modules; called at run time only (#799).\n"
-            text += "\n".join(forward) + "\n"
+            text += "\n".join(forward_imports(forward)) + "\n"
         return text, forward
     title = f"#{block.issue} {block.title}".replace('"""', "'''")
     origin = p.src.relative_to(ROOT)
@@ -366,7 +380,8 @@ def module_text(p: Plan, i: int) -> tuple[str, list[str]]:
     parts += ["", "", *body]
     if forward:
         parts = [*"\n".join(parts).rstrip("\n").split("\n"), "", ""]
-        parts += ["# Defined by later modules; called at run time only (#799).", *forward]
+        parts += ["# Defined by later modules; called at run time only (#799)."]
+        parts += forward_imports(forward)
     return "\n".join(parts).rstrip("\n") + "\n", forward
 
 
@@ -414,7 +429,9 @@ def as_reexport(src: str, name: str) -> str:
         return f"import {target} as {name}"
     m = re.match(r"from (\S+) import (\S+)", src)
     assert m, src
-    return f"from {m.group(1)} import {m.group(2)} as {name}"
+    line = f"from {m.group(1)} import {m.group(2)} as {name}"
+    # A private alias (`get_x as _x`) is not a redundant-alias re-export to ruff.
+    return line + ("  # noqa: F401" if m.group(2) != name else "")
 
 
 LOCALIZE_TRAILER = """
