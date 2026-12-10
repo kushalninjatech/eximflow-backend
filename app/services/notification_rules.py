@@ -820,6 +820,10 @@ async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     state = _AI_CREDIT_STATES.get(event.type)
     if state is None:
         return []
+    # #707 (owner, #709): in the default mode (AI carries on at 0) customers see no low or
+    # used-up warning; the events stay on record. #709 turns them back on for `pause` mode.
+    if state in ("low", "exhausted"):
+        return []
     payload = event.payload
     balance = _credits(payload.get("balance"))
     credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
@@ -938,3 +942,31 @@ async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
 
 RULES["alert.assigned"] = alert_assigned
 # --- end #651
+
+
+# --- #329 accounting: the provider refused our sign-in (ADR 0395)
+async def accounting_needs_reconnect(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """The workspace's books stopped accepting EximFlow's sign-in: the people who manage
+    integrations are told (entries wait until someone reconnects)."""
+    if event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.INTEGRATIONS_MANAGE)
+    label = str(event.payload.get("provider_label") or event.payload.get("provider") or "")
+    return [
+        Draft(
+            NotificationKind.INTEGRATION_FAILED,
+            [m.user_id for m in managers],
+            "accounting_connection",
+            event.subject_id,
+            key=f"accounting_needs_reconnect:{event.id}",
+            params={
+                "integration": label,
+                "detail": copy.ACCOUNTING_NEEDS_RECONNECT_DETAIL.format(provider=label),
+            },
+            requires=Permission.INTEGRATIONS_MANAGE,
+        )
+    ]
+
+
+RULES["accounting.needs_reconnect"] = accounting_needs_reconnect
+# --- end #329

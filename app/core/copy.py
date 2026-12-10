@@ -9661,6 +9661,34 @@ TIMER_KIND_LABELS.update(
 )
 # --- end #306
 
+# --- #329 accounting integrations API (ADR 0395)
+ACCOUNTING_API: Final[dict[str, str]] = {
+    "unknown_provider": "Choose Zoho Books, Xero or QuickBooks Online.",
+    "provider_not_connected": "{provider} isn't connected to this workspace.",
+    "provider_needs_reconnect": (
+        "{provider} needs you to sign in again before its accounts can be listed."
+    ),
+    "provider_unreachable": "{provider} could not be reached. Try again in a minute.",
+    "item_not_found": "That sync entry doesn't exist.",
+    "item_not_retryable": "This entry is {status}: there is nothing to send again.",
+    "mapping_key_invalid": "'{key}' isn't a tax treatment or a bank account of this workspace.",
+    "mappings_updated": "{provider} mapping updated",
+    "retried": "{what} queued to send to {provider} again",
+    "push_summary": "Send {what} to {provider}",
+}
+ACCOUNTING_EVENTS.update(
+    {
+        "accounting.mappings_updated": "Accounting mapping updated",
+        "accounting.sync_retried": "Accounting entry queued again",
+    }
+)
+OUTBOX_KIND_LABELS.update({"accounting.push": "Send a document to your accounting books"})
+ACCOUNTING_NEEDS_RECONNECT_DETAIL: Final = (
+    "{provider} refused EximFlow's sign-in. Entries wait until someone reconnects it under "
+    "Integrations."
+)
+# --- end #329
+
 
 # --- #710 AI credits for the workspace
 AI_CREDIT_ENTRY_KIND_LABELS: Final[dict[str, str]] = {
@@ -9704,3 +9732,11 @@ COMPOSE_PACK_FORMS: Final[dict[str, str]] = {
 }
 DOCUMENT_TYPES.update({"EVD": "Export value declaration"})
 # --- end #679
+
+# --- #707 early access plan
+EARLY_ACCESS: Final[dict[str, str]] = {
+    "plan_name": "Early access",
+    "grant_reason": "Early access monthly credits",
+    "audit_subscription_started": "Plan started: {plan}",
+}
+# --- end #707
