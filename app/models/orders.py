@@ -293,6 +293,14 @@ class Quotation(EntityScopedMixin, _PricedHeader, Base):
             name="margin_approval_has_pct",
         ),
         *_priced_checks("quotations"),
+        # One quotation per approved Purser draft (#632): the outbox handler is idempotent.
+        Index(
+            "uq_quotations_source_approval",
+            "tenant_id",
+            "source_approval_id",
+            unique=True,
+            postgresql_where=text("source_approval_id IS NOT NULL"),
+        ),
     )
 
     revision: Mapped[int] = mapped_column(default=1)
@@ -325,6 +333,10 @@ class Quotation(EntityScopedMixin, _PricedHeader, Base):
     margin_approval_note: Mapped[str | None] = mapped_column(String(500), default=None)
     margin_approval_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     margin_approval_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The approval this quotation was created from (Purser's drafted quotation, #632).
+    source_approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("approvals.id", ondelete="SET NULL"), default=None
+    )
 
 
 class QuotationLine(_PricedLine, Base):

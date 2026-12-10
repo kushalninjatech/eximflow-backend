@@ -26,6 +26,7 @@ from app.models.outbox import OutboxItem
 from app.repositories.approval import ApprovalRepositories
 from app.services.compose.finalize import handle_finalize
 from app.services.freight.selection import handle_select_freight_quote
+from app.services.purser.quotation_handler import handle_purser_quotation  # --- #632
 from app.services.realisation_request_sent import mark_request_sent  # --- #291
 
 ActionHandler = Callable[[TenantContext, ApprovalRepositories, OutboxItem], Awaitable[None]]
@@ -52,6 +53,9 @@ def default_action_registry() -> ActionHandlerRegistry:
     registry.register(action_spec(ActionType.FINALIZE_DOCUMENT).outbox_kind, handle_finalize)
     registry.register(
         action_spec(ActionType.SELECT_FREIGHT_QUOTE).outbox_kind, handle_select_freight_quote
+    )
+    registry.register(  # --- #632 Purser's drafted quotation
+        action_spec(ActionType.CHANGE_BUYER_COMMITMENT).outbox_kind, handle_purser_quotation
     )
     return registry
 
