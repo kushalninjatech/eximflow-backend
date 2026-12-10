@@ -39,6 +39,7 @@ from app.schemas.ai_credits_workspace import (
     CreditStatusRead,
 )
 from app.schemas.pagination import Page
+from app.services.ai_credit_policy_service import load_effective_policy
 
 REQUEST_SUBJECT = "ai_credit_request"
 REQUEST_CREATED_EVENT = "ai_credit_request.created"
@@ -109,7 +110,11 @@ class CreditAccountService:
             return CreditState.NOT_METERED, None
         open_request = await self._reads.open_request()
         return (
-            credit_state(account.balance, account.cycle_credited),
+            credit_state(
+                account.balance,
+                account.cycle_credited,
+                (await load_effective_policy(self._ledger.db)).low_ratio,
+            ),
             _summary(open_request) if open_request is not None else None,
         )
 
