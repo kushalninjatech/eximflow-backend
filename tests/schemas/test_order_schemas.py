@@ -67,7 +67,7 @@ def test_quotation_normalises_codes_and_keeps_decimals_exact() -> None:
         {"insurance_cover_pct": "201"},
         {"discount_pct": "100.5"},
         {"lines": [{"description": "x", "quantity": "0", "unit": "KGM"}]},
-        {"lines": [{"description": "x", "quantity": "1", "unit": "kilogram"}]},
+        {"lines": [{"description": "x", "quantity": "1", "unit": "kilograms"}]},
         {"lines": [{"description": "", "quantity": "1", "unit": "KGM"}]},
         {"lines": [{"description": "x", "quantity": "1", "unit": "KGM", "unit_cost": 0.5}]},
         {"lines": [{"description": "x", "quantity": "1", "unit": "KGM", "colour": "red"}]},

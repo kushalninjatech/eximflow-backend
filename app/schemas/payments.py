@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
@@ -340,7 +340,7 @@ class DeclarationLockRead(BaseModel):
     declaration_id: uuid.UUID
     number: str | None
     type_code: str
-    status: DeclarationStatus
+    status: CustomsDeclarationStatus
     href: str  # the shipment's customs screen
 
 
@@ -461,6 +461,8 @@ class ForwardUtilisationRead(BaseModel):
     amount: Decimal4
     # The spot rate recorded for the utilisation (quote per 1 unit of the receipt's currency).
     rate: Annotated[Decimal, PlainSerializer(_rate6, return_type=str, when_used="json")]
+    # The contract's quote currency (ISO 4217); `gain_loss` is in it.
+    quote: str
     # In the contract's quote currency; positive is a gain.
     gain_loss: Decimal4
 

@@ -31,7 +31,7 @@ from app.core.customs_constants import (
     DECIDABLE_RESULTS,
     ChecklistStatus,
     CheckResult,
-    DeclarationStatus,
+    CustomsDeclarationStatus,
     FindingDecision,
     RoundStatus,
 )
@@ -363,7 +363,8 @@ class CustomsChecklistCheckService:
         live = [
             d
             for d in await self._declarations.for_shipment(shipment.id)
-            if d.trade_direction == "export" and d.status != DeclarationStatus.CANCELLED.value
+            if d.trade_direction == "export"
+            and d.status != CustomsDeclarationStatus.CANCELLED.value
         ]
         return live[-1].exchange_rate if live else None
 

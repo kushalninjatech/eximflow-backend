@@ -13,7 +13,8 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 
-from app.api import deps, ratelimits
+from app.api import ratelimits
+from app.api.deps import base as deps_base  # #799: patch where the provider reads it
 from app.clients.auth.fake import FakeOrganizationDirectory
 from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.core import clock
@@ -250,7 +251,7 @@ async def test_ac5_invitation_redirect_url_carries_the_id(
     base = "https://app.eximflow.example/invite"
     real = get_settings()
     monkeypatch.setattr(
-        deps,
+        deps_base,
         "get_settings",
         lambda: real.model_copy(update={"invitation_redirect_url": base}),
     )

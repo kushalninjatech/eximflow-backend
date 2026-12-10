@@ -35,7 +35,7 @@ from app.api.screens import screens
 from app.api.uploads import read_capped
 from app.core.config import get_settings
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.common import CountryCode
@@ -288,7 +288,7 @@ async def list_customs_declaration_types(
 async def list_customs_declarations(
     service: Declarations,
     type_: Annotated[str | None, Query(alias="type", max_length=32)] = None,
-    status_: Annotated[DeclarationStatus | None, Query(alias="status")] = None,
+    status_: Annotated[CustomsDeclarationStatus | None, Query(alias="status")] = None,
     shipment_id: uuid.UUID | None = None,
     country: CountryCode | None = None,
     cursor: str | None = None,

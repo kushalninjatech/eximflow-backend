@@ -103,13 +103,13 @@ class ToRejected(StrictModel):
     reason: Reason
 
 
-class ToCancelled(StrictModel):
+class OriginCertificateToCancelled(StrictModel):
     to: Literal["cancelled"]
     reason: Reason
 
 
 OriginCertificateTransition = Annotated[
-    ToApplied | ToIssued | ToRejected | ToCancelled, Field(discriminator="to")
+    ToApplied | ToIssued | ToRejected | OriginCertificateToCancelled, Field(discriminator="to")
 ]
 
 
