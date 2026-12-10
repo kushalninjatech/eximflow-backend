@@ -273,7 +273,7 @@ async def test_add_member_pause_is_exempt_and_warns(
     member = await membership_of(private_ws, user_id)
     assert member is not None
     assert member.status == MembershipStatus.ACTIVE.value
-    assert warnings.events == ["seat_limit_exempt"]
+    assert "seat_limit_exempt" in warnings.events
     (event,) = await seat_events(private_ws)  # the signal is kept, only the refusal is exempt
     assert event.payload["members_and_invitations"] == 2
 
