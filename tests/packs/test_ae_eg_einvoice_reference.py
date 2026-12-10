@@ -94,7 +94,6 @@ def test_ac3_labels_reach_the_check(
 def test_ac4_register_clean() -> None:
     register, result, rendered = vr.build()
     assert result.ok, vr.explain(result)
-    assert (vr.ROOT / vr.REPORT).read_text(encoding="utf-8") == rendered
     ids = {item.id for item in register.items}
     for gone in ("AE-E-INVOICE-REFERENCE", "EG-E-INVOICE-REFERENCE"):
         assert gone not in ids

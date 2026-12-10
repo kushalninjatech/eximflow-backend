@@ -99,7 +99,8 @@ Parallel agents collide on shared files. These belong to the orchestrator; ticke
 | backend | `pyproject.toml`, `uv.lock` | New dependency only if the ticket lists it (name and version); otherwise stop |
 | backend | `alembic/versions/*` (existing), `alembic/env.py` | Create only the reserved migration file; never edit existing ones; the orchestrator re-chains at merge |
 | backend | `app/api/deps.py`, `app/core/copy.py`, `app/api/v1/router.py`, `app/core/permissions.py`, `app/core/constants.py` | Append-only blocks marked `# --- #<issue> <title>`; the orchestrator resolves adjacent-append conflicts at merge |
-| backend | `openapi.json`, `docs/product/API_PLAN.md`, `docs/reference/VERIFY.md` | Generated: run `make openapi api-coverage verify-report` at the end; on conflict the orchestrator regenerates on `dev` |
+| backend | `openapi.json`, `docs/product/API_PLAN.md` | Generated: run `make openapi api-coverage` at the end (API_PLAN.md: row statuses only, no totals block; #797); on conflict the orchestrator regenerates on `dev` |
+| backend | `docs/reference/VERIFY.md` | Not committed (git-ignored, #797): `make verify-report` writes it locally; the latest copy is the `verify-report` artifact of the latest `ci` run on `dev`. `make verify-report-check` checks the register |
 | backend | `Makefile`, `.github/*`, `tests/conftest.py`, `tests/integration/conftest.py`, `CLAUDE.md`, `docs/AGENT_BRIEF.md`, `docs/product/*` (except where a docs ticket owns it) | Orchestrator only |
 | frontend | `package.json`, `pnpm-lock.yaml`, `next.config.ts`, `eslint.config.mjs`, `playwright.config.ts`, `vitest.config.mts`, `.github/*`, `CLAUDE.md`, `AGENTS.md` | Orchestrator only |
 | frontend | `lib/api/schema.d.ts`, `lib/api/operations.gen.ts` | Generated from the backend's `openapi.json` on `dev` (`pnpm api:types`); a ticket regenerates only when it says so |
@@ -115,12 +116,12 @@ uv run mypy                    # strict, whole package
 uv run lint-imports            # layer boundaries
 EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib timeout 1800 \
   uv run pytest -q -p no:cacheprovider <the ticket's test paths> tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
-make openapi api-coverage verify-report && make api-coverage-check verify-report-check
+make openapi api-coverage && make api-coverage-check verify-report-check heads-check   # commit no totals, no VERIFY.md (#797)
 uv run pytest -q -p no:cacheprovider tests/scripts   # plan/verify/coverage checks: every ticket (a new route needs its API_PLAN row)
 ```
 Agents run the gate on GitHub's runners, not the Mac: commit, then `scripts/agents/cloud-gate.sh <pytest args>` (it runs every command above plus the ticket's tests, on 4 pytest-xdist workers; #664, #719). Tests must stay xdist-safe: no random values in parametrised test ids (a UUID is shown as `<uuid>`; random bytes are not), no reliance on row order without `ORDER BY`, and never downgrade the shared test database (use the `private_stack` fixture; tests/integration/conftest.py). The PR's CI runs the tests `scripts/ci/select_tests.py` picks for the diff; add the `ci:full` label for the full suite. Local Docker runs are a fallback only, through `scripts/agents/docker-gate.sh` (at most 3 at once).
 
-Migrations: keep the ticket's reserved `revision`, but set `down_revision` to the head on your branch at the time you start (`uv run alembic heads`), not the head the ticket was written against.
+Migrations: keep the ticket's reserved `revision`, but set `down_revision` to the head on your branch at the time you start (`uv run alembic heads`), not the head the ticket was written against. If another merge to `dev` splits the head, `make heads-fix` (or the `alembic-heads` bot on the open PR, #797) re-chains your first new migration onto `dev`'s head; CI's `static` job fails while there are two heads.
 Frontend:
 ```
 pnpm typecheck && pnpm lint && pnpm check:wording

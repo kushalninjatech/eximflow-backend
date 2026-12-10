@@ -3,6 +3,7 @@
     uv run python scripts/api_coverage.py           # rewrite docs/product/API_PLAN.md in place
     uv run python scripts/api_coverage.py --check   # CI: fail if the plan claims a missing route
     uv run python scripts/api_coverage.py --screens # JSON: route -> screen ids the plan maps
+    uv run python scripts/api_coverage.py --totals  # print the totals (markdown); writes nothing
 
 The plan's endpoint tables (`| Endpoint | Purpose | Screens | Phase | Status |`) use shorthand.
 Each Endpoint cell is expanded into concrete (method, path pattern) pairs:
@@ -23,9 +24,11 @@ Status of a row, recomputed on every run (the note in brackets is a person's and
 - `change`: the row was marked `change` by a person (exists, needs work) and every endpoint
   exists, or only some exist (the missing ones are listed after `— missing:`);
 - `new`: none exists.
-Rows without parseable endpoints (`—`, prose) keep their status. The totals section between the
-`api-coverage` markers is regenerated. `--check` fails when a row says `main` or `change` for an
-endpoint that doesn't exist, which is what CI runs.
+Rows without parseable endpoints (`—`, prose) keep their status. The totals are not kept in the
+plan (#797: every pull request rewrote them, so every merge made the open ones conflict): the
+rewrite deletes a block between the `api-coverage:totals` markers if one is still there, and
+`--totals` prints them (CI adds them to the job summary of every push to `dev`). `--check` fails
+when a row says `main` or `change` for an endpoint that doesn't exist, which is what CI runs.
 """
 
 # The plan writes ranges with en dashes (`PTY-01–03`) and paths with `…`; matching them is the
@@ -550,14 +553,17 @@ def rewrite(text: str, routes: Sequence[Route]) -> str:
         cells[4] = status_cell(row, result)
         lines[row.line] = "| " + " | ".join(cells) + " |"
     out = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-    block = totals(rows, routes)
-    if TOTALS_START in out and TOTALS_END in out:
-        head, rest = out.split(TOTALS_START, 1)
-        _, tail = rest.split(TOTALS_END, 1)
-        out = head + block + tail
-    else:
-        out = out.rstrip("\n") + "\n\n" + block + "\n"
-    return out
+    return strip_totals(out)
+
+
+def strip_totals(text: str) -> str:
+    """The plan without a generated totals block (markers included) and its surrounding blank
+    lines collapsed to one."""
+    if TOTALS_START not in text or TOTALS_END not in text:
+        return text
+    head, rest = text.split(TOTALS_START, 1)
+    _, tail = rest.split(TOTALS_END, 1)
+    return head.rstrip("\n") + "\n\n" + tail.lstrip("\n")
 
 
 # ================================================================ CLI
@@ -568,12 +574,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--plan", type=Path, default=PLAN)
     parser.add_argument("--check", action="store_true", help="fail on false main/change claims")
     parser.add_argument("--screens", action="store_true", help="print route -> screens as JSON")
+    parser.add_argument(
+        "--totals", action="store_true", help="print the totals (markdown); change no file"
+    )
     args = parser.parse_args(argv)
     text = args.plan.read_text("utf-8")
     routes = live_routes(build_spec())
     rows = parse_plan(text)
     if args.screens:
         print(json.dumps(route_screens(rows, routes), indent=2))
+        return 0
+    if args.totals:
+        print(totals(rows, routes))
         return 0
     if args.check:
         problems = false_claims(rows, routes)

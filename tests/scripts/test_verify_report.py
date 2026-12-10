@@ -1,9 +1,11 @@
 """`scripts/verify_report.py` (ADR 0127): every `TODO(verify)` note and every pack datum marked
 unverified has an entry in `docs/reference/verify_register.yaml`, no entry points at something
-that is gone, and `docs/reference/VERIFY.md` is what the register generates."""
+that is gone, and `--check` judges the register only (`docs/reference/VERIFY.md` is generated and
+not committed, #797)."""
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -46,12 +48,6 @@ def test_entries_are_complete(built: tuple[vr.Register, vr.Result, str]) -> None
     assert result.problems == []
     assert {i.expert for i in register.items} == set(vr.EXPERTS)
     assert len(register.items) >= 50
-
-
-def test_verify_md_is_up_to_date(built: tuple[vr.Register, vr.Result, str]) -> None:
-    _, _, text = built
-    current = (ROOT / vr.REPORT).read_text(encoding="utf-8")
-    assert current == text, "docs/reference/VERIFY.md is stale: run `make verify-report`"
 
 
 def test_the_scan_finds_code_notes_and_skips_tests(
@@ -178,14 +174,42 @@ def test_render_escapes_cells_and_counts() -> None:
     assert "1 pack data points" in text
 
 
-def test_check_mode_fails_on_a_stale_report(
+def test_check_mode_ignores_the_report_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     report = tmp_path / "VERIFY.md"
-    report.write_text("old\n", encoding="utf-8")
     monkeypatch.setattr(vr, "REPORT", report)
     monkeypatch.setattr(vr, "build", lambda: (vr.Register((), ()), vr.Result(), "new\n"))
-    assert vr.main(["--check"]) == 1
-    assert vr.main([]) == 0
+    assert vr.main(["--check"]) == 0  # missing
+    assert not report.exists()
+    report.write_text("old\n", encoding="utf-8")
+    assert vr.main(["--check"]) == 0  # different
+    assert report.read_text(encoding="utf-8") == "old\n"
+    assert vr.main([]) == 0  # `make verify-report` writes it
     assert report.read_text(encoding="utf-8") == "new\n"
-    assert vr.main(["--check"]) == 0
+
+
+def test_check_mode_fails_on_an_unregistered_note(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(vr, "REPORT", tmp_path / "VERIFY.md")
+    result = vr.match(vr.Register((), ()), [_occ("app/y/b.py", "unregistered")], [], COUNTRIES)
+    monkeypatch.setattr(vr, "build", lambda: (vr.Register((), ()), result, "text\n"))
+    assert vr.main(["--check"]) == 1
+    assert not (tmp_path / "VERIFY.md").exists()
+
+
+def test_the_report_is_not_tracked_and_is_ignored() -> None:
+    tracked = subprocess.run(  # noqa: S603
+        ["git", "ls-files", "--error-unmatch", str(vr.REPORT)],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+    assert tracked.returncode != 0
+    ignored = subprocess.run(  # noqa: S603
+        ["git", "check-ignore", "-q", "--no-index", str(vr.REPORT)],  # noqa: S607
+        cwd=ROOT,
+        check=False,
+    )
+    assert ignored.returncode == 0

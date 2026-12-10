@@ -6,7 +6,7 @@ Usage (inside the worktree, with the merge stopped on conflicts):
 - Python/YAML/other text files: every conflict hunk becomes ours + theirs (both blocks kept).
 - docs/product/API_PLAN.md: take ours, then re-insert each plan row that exists on origin/dev
   but not on our side, right after the row that precedes it on dev (rows are never dropped).
-- docs/reference/VERIFY.md: take ours (regenerate with `make verify-report` afterwards).
+  (The plan has no generated totals since #797, and docs/reference/VERIFY.md isn't committed.)
 Prints what it did; exits 1 if a conflict marker remains anywhere.
 """
 
@@ -47,8 +47,8 @@ def fix_api_plan(path: Path) -> None:
     dev = git("show", f"{other}:{path}").split("\n")
 
     def key(line: str) -> str | None:
-        # A plan row's identity is its route cell; status/totals cells are generated. Rows whose
-        # first cell has no route (the totals table: `main`, `change`, ...) are never restored.
+        # A plan row's identity is its route cell; status cells are generated. Rows whose first
+        # cell has no route are never restored.
         if not line.startswith("| `"):
             return None
         first = line.split("|")[1].strip()
@@ -77,9 +77,6 @@ def main() -> int:
         p = Path(f)
         if p.name == "API_PLAN.md":
             fix_api_plan(p)
-        elif p.name == "VERIFY.md":
-            git("checkout", "--ours", f)
-            print(f"{f}: ours (regenerate)")
         else:
             text = p.read_text()
             n = len(HUNK.findall(text))
