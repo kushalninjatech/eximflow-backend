@@ -9915,3 +9915,26 @@ INSURANCE_DECLARATION_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"insurance_declaration": "Insurance declaration"})
 # --- end #252
+
+# --- #709 credits pause: the at-zero pause, the runaway cap and the support alert (ADR 0760)
+AI_FEATURE_ERRORS["credits_exhausted"] = (
+    "{name} is paused: this month's AI credits are used up. {manual}"
+)
+AI_FEATURE_ERRORS["credits_cap_reached"] = (
+    "{name} is paused: this month's AI use reached the safety limit for this workspace. {manual}"
+)
+AI_FEATURE_REASONS["credits_exhausted"] = "Paused: AI credits used up"
+AI_FEATURE_REASONS["credits_cap_reached"] = "Paused: AI use reached the monthly safety limit"
+AI_CREDIT_ALERTS: Final[dict[str, str]] = {
+    "exhausted_subject": "AI credits used up: {workspace}",
+    "exhausted_summary": "AI credits used up: {workspace}",
+    "exhausted_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "Credits this cycle: {cycle_credited} (since {cycle_started_at})\n"
+        "Used up at: {armed_at}\n"
+        "\nIts credit policy keeps AI working at 0 credits, so its members see no change. "
+        "Usage from now on is recorded as unfunded until credits are added.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+}
+# --- end #709
