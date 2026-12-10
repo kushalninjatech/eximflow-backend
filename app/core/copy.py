@@ -9691,3 +9691,9 @@ AI_CREDIT_REQUESTS: Final[dict[str, str]] = {
     "audit_summary": "Asked for more AI credits ({reference})",
 }
 # --- end #710
+
+
+# --- #708 platform insights (ADR 0703)
+OPS["insights_range"] = "Choose a date range of at most {days} days, with the start before the end."
+OPS["insights_workspace_not_found"] = "No such workspace."
+# --- end #708

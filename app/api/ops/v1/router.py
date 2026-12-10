@@ -17,3 +17,10 @@ from app.api.ops.v1 import credits  # noqa: E402
 
 ops_router.include_router(credits.router)
 # --- end #711
+
+
+# --- #708 platform insights
+from app.api.ops.v1 import insights  # noqa: E402
+
+ops_router.include_router(insights.router)
+# --- end #708
