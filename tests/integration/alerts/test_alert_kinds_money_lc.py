@@ -33,9 +33,11 @@ from tests.integration.alerts.test_alerts_api import (
     ALERTS,
     ENTITIES,
     NOW,
+    TODAY,
     _ctx,
     _in,
     _limited_admin,
+    _lut,
     codes,
     days,
     feed,
@@ -576,3 +578,135 @@ async def test_ac7_fixed_queries(
     assert len(_by_kind(page, "incentive_not_credited")) == 5
     assert len(_by_kind(page, "lc_presentation_closing")) == 5
     assert len(many) == len(few), (len(few), len(many))
+
+
+# ---------------------------------------------------------------- boundaries (review)
+
+
+def _by_subject(page: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {i["subject"]["id"]: i for i in page["items"]}
+
+
+async def test_money_boundaries_in_and_out_by_one_day(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    inv = await _invoice(client, ws)
+    in_15 = await _realisation(ws, inv, realised_ago=15, deadline=days(180))
+    out_14 = await _realisation(ws, inv, realised_ago=14, deadline=days(180))
+    out_d30 = await _realisation(ws, inv, realised_ago=20, deadline=days(30))
+    in_d31 = await _realisation(ws, inv, realised_ago=20, deadline=days(31))
+    seen = _by_subject(await feed(client, ws.headers(), kind="ebrc_missing"))
+    assert set(seen) == {in_15, in_d31}
+    assert out_14 not in seen
+    assert out_d30 not in seen
+    assert seen[in_15]["due_on"] == TODAY.isoformat()
+
+    f15 = await _forward(client, ws, maturity_in=15)
+    f16 = await _forward(client, ws, maturity_in=16)
+    f3 = await _forward(client, ws, maturity_in=3)
+    f4 = await _forward(client, ws, maturity_in=4)
+    seen = _by_subject(await feed(client, ws.headers(), kind="forward_cover_maturing"))
+    assert set(seen) == {f15, f3, f4}
+    assert f16 not in seen
+    assert [seen[f]["severity"] for f in (f3, f4, f15)] == ["critical", "warning", "warning"]
+
+
+async def test_lc_boundaries_in_and_out_by_one_day(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    ship: dict[int, str] = {}
+    for n in (3, 4, 14, 15):
+        ship[n] = (await _accepted_lc(client, ws, latest_shipment_date=days(n)))["id"]
+    seen = _by_subject(await feed(client, ws.headers(), kind="lc_shipment_date_near"))
+    assert set(seen) == {ship[3], ship[4], ship[14]}
+    assert [seen[ship[n]]["severity"] for n in (3, 4, 14)] == ["critical", "warning", "warning"]
+
+    # Presentation deadline = on board + 21 days (expiry is far off).
+    present: dict[int, str] = {}
+    for left in (2, 3, 7, 8):
+        lc = await _accepted_lc(client, ws, latest_shipment_date=days(-30))
+        await _ship(client, ws, lc["id"], days(left - 21))
+        present[left] = lc["id"]
+    seen = _by_subject(await feed(client, ws.headers(), kind="lc_presentation_closing"))
+    assert set(seen) == {present[2], present[3], present[7]}
+    assert [seen[present[n]]["severity"] for n in (2, 3, 7)] == ["critical", "warning", "warning"]
+    assert seen[present[7]]["due_on"] == days(7).isoformat()
+
+    lc = await _accepted_lc(client, ws, latest_shipment_date=days(60))
+    seven = await _amendment(ws, lc["id"], pending_for=7)
+    eight = await _amendment(ws, lc["id"], pending_for=8, number=2)
+    seen = _by_subject(await feed(client, ws.headers(), kind="lc_amendment_pending"))
+    assert (seen[seven]["severity"], seen[eight]["severity"]) == ("warning", "critical")
+
+
+async def test_the_tenants_calendar_decides_the_day(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    r = await client.patch(
+        f"{API}/workspace", json={"timezone": "Asia/Kolkata"}, headers=ws.headers()
+    )
+    assert r.status_code == 200, r.text
+    lc = await _accepted_lc(client, ws, latest_shipment_date=days(60))
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        row = LCAmendment(
+            tenant_id=ws.tenant_id,
+            lc_id=uuid.UUID(lc["id"]),
+            amendment_no=1,
+            raw_text=":20:SYN",
+            changes={},
+            status="pending",
+            created_at=at(days(-5), 20),  # 01:30 the next day in Kolkata
+        )
+        s.add(row)
+        await s.flush()
+        amendment = str(row.id)
+    [item] = (await feed(client, ws.headers(), kind="lc_amendment_pending"))["items"]
+    assert item["subject"]["id"] == amendment
+    assert item["due_on"] == days(-1).isoformat()  # arrived on day -4 in Kolkata, not -5
+
+    # Late evening in UTC is already the next day in Kolkata: 16 days out is 15 there.
+    f16 = await _forward(client, ws, maturity_in=16)
+    assert f16 not in {i["subject"]["id"] for i in (await feed(client, ws.headers()))["items"]}
+    with clock.frozen_at(at(TODAY, 20)):
+        [item] = (await feed(client, ws.headers(), kind="forward_cover_maturing"))["items"]
+    assert (item["subject"]["id"], item["days_left"]) == (f16, 15)
+
+
+async def test_restricted_member_misses_other_entities_money_and_lc_items(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    entities = ok(await client.get(ENTITIES, headers=ws.headers()))["items"]
+    a = next(e for e in entities if e["is_default"])["id"]
+    b = ok(
+        await client.post(
+            ENTITIES,
+            json={
+                "code": "GUJ",
+                "legal_name": f"Synthetic Gujarat Exports {uuid.uuid4().hex[:6]}",
+                "country": "IN",
+                "base_currency": "INR",
+                "timezone": "Asia/Kolkata",
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )["id"]
+    await _lut(ws, b)
+    in_b = _in(ws, b)
+    inv = await _invoice(client, in_b)
+    record = await _realisation(ws, inv, realised_ago=20, deadline=days(180))
+    lc = await _accepted_lc(client, in_b, latest_shipment_date=days(-30))
+    await _ship(client, in_b, lc["id"], days(-16))
+    amendment = await _amendment(ws, lc["id"], pending_for=9)
+    wanted = {
+        key("ebrc_missing", "realisation", record),
+        key("lc_presentation_closing", "letter_of_credit", lc["id"]),
+        key("lc_amendment_pending", "lc_amendment", amendment),
+    }
+    kinds = ["ebrc_missing", "lc_presentation_closing", "lc_amendment_pending"]
+    owner = {i["key"] for i in (await feed(client, ws.headers(), kind=kinds))["items"]}
+    assert wanted <= owner
+    member_a = await _limited_admin(client, ws, a)
+    assert not wanted & {i["key"] for i in (await feed(client, member_a, kind=kinds))["items"]}
+    member_b = await _limited_admin(client, ws, b)
+    assert wanted <= {i["key"] for i in (await feed(client, member_b, kind=kinds))["items"]}
