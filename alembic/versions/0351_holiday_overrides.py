@@ -1,7 +1,7 @@
 """holiday overrides: a workspace adds or removes a holiday per country
 
 Revision ID: 0351
-Revises: 0700
+Revises: 0748
 Create Date: 2026-12-10
 
 Written by hand (ticket #35). The reserved parent in the ticket was "0075"; the chain on `dev` now
@@ -21,7 +21,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0351"
-down_revision: str | None = "0700"
+down_revision: str | None = "0748"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
