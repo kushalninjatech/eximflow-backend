@@ -10855,3 +10855,8 @@ ORIGIN_CERTIFICATES["origin_criterion_unknown"] = (
     " {allowed}."
 )
 # --- end #686
+
+
+# --- #700 Purser answer language
+PURSER["answer_language_unsupported"] = "Purser can't answer in that language yet."
+# --- end #700

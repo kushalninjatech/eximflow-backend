@@ -443,7 +443,7 @@ Rules added by this plan:
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
-| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser | AI-01 | AI | main |
+| `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser (the message body takes an optional `answer_language`: Purser answers in the language asked in, ASCII digits, figures untouched; 422 `answer_language_unsupported`) | AI-01 | AI | main |
 | `POST /ai/drafts {kind, subject}` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `POST /ai/drafts` · `GET /ai/drafts/kinds` · `POST /ai/drafts/{draft_id}/outcome` | "Draft with AI": returns a filled form payload, saves nothing | AI-09 | AI | main |
 | `GET /ai/suggestions` · `POST /ai/suggestions/{ai_suggestion_id}/accept` · `POST /ai/suggestions/{ai_suggestion_id}/dismiss` | AI twins' suggestions on a record (evidence, confidence); a person accepts or dismisses, nothing is ever "cleared" by AI (#179, ADR 0080 amendment) | AI-09 | AI | main |
