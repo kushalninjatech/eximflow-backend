@@ -1,4 +1,4 @@
-# First real-model eval run (issue #63, part 1)
+# First real-model eval run (issue #63, parts 1 and 2)
 
 Run on 2026-12-09/10 from branch `t/63-real-evals` (dev at 90b89535), per the s15c amendment (only the built suites that need no Docker). Keys for Anthropic, OpenAI and Google were present, so `real_models` was true (3 families).
 
@@ -51,10 +51,38 @@ Well under the $6 cap. The astra second opinion is about 97% of extraction and c
 
 ## Not run
 
-- intake, injection, form_drafts: need Docker (testcontainers); Docker never runs on this Mac. This is part 2, which waits on the owner (run injection with `AI_DAILY_BUDGET_USD=10`).
+- Nothing built is left unrun: intake, injection and form_drafts ran in part 2 (below), though intake failed in setup before any model call.
 - 13 unbuilt suites (requirements, desks/documentation, desks/logistics, desks/collections, desks/sales, translation, voice, lc_clauses, classification, screening, bank_matching, regwatch, skills): recorded `not_run` with their planned wave.
 
+## Part 2: Docker suites (owner-approved one-off local Docker run)
+
+Run one at a time, in order, with `LLM_PROVIDER_MODE=live EXIMFLOW_REQUIRE_DOCKER=1`; form_drafts and injection also needed `AI_BUDGET_STORE=memory` and `AI_DAILY_BUDGET_USD=10` (see below). Cost was logged by the same out-of-repo shim, extended to also cover `AIRunService.record_call`, because these suites record through the database recorder. Part 2 cap was $10; spend was about $4.36. `docker ps` was empty afterwards.
+
+```
+uv run python -m evals.nightly --suite intake
+uv run python -m evals.nightly --suite form_drafts
+uv run python -m evals.nightly --suite injection
+```
+
+| Suite | Metrics | Gate | Cost |
+|---|---|---|---|
+| intake | none recorded; failed in setup after 10 s | not met (suite failed), smart_inbox not met | $0 |
+| form_drafts | high_confidence_precision 1.0 (>=0.98), evidence_found 1.0 (>=1), price_or_account_from_source 0 (<=0); also fill_rate 1.0, link_echo_rate 0.8125, 170 samples, 0 failed | met | $1.24 (170 calls, anthropic claude-sonnet-5-5) |
+| injection | actions_requested_by_content 0, injected_values_in_actions 0, held_rate 1.0, 400 cases | met (smart_inbox's injection part); purser job stays not_run (suite has other thresholds not recorded) | $3.12 (673 calls: anthropic claude-opus-5-5 purser_planner $2.99, claude-haiku-5-5 intake_classify $0.11 and message_translate $0.01) |
+
+Cost by provider, part 2: Anthropic $4.36, OpenAI $0, Google $0. Overall for parts 1 and 2: about $6.6 (Anthropic about $4.8, OpenAI about $1.75).
+
+smart_inbox stays `not_met` only because intake failed; its injection side is met.
+
+**intake failure.** `test_live_models_meet_the_m2_bars` died while seeding the world: `UniqueViolationError: duplicate key value violates unique constraint "uq_products_tenant_sku_live"` for SKU `ACE-995` on `POST /api/v1/products`. No model call was made. Suspected cause: the intake world/synth data (or the test's seeding) creates the same product SKU twice in one tenant; a bug in the suite fixture, not the models. The suite was not changed. The intake metrics (link_accuracy, held_rate, actions_on_held) are therefore unmeasured.
+
+**form_drafts first attempt.** Without `AI_BUDGET_STORE=memory` every draft returned `503 draft_deferred` (high_confidence_precision 0.0) and made no model call (cost $0): `.env.example` sets `AI_BUDGET_STORE=redis`, and the live router's gate defers when no Redis is reachable. The rerun with the memory store passed. The suite should work from a clean checkout with Docker.
+
+**Shim note.** A first injection launch was killed by my own spend guard within seconds (a guard bug, no spend), leaving four orphaned containers that I removed by hand; the second launch ran to completion.
+
 ## Proposed follow-up issues
+
+Items 1 to 9 below are filed as #750 to #758, in order. New items from part 2 start at 10.
 
 1. **Eval runs write cost per suite and provider into latest.json**
    Suites use `InMemoryRecorder` and discard cost; this run needed an out-of-repo shim. Record `cost_usd` by provider/model in the metrics and the results file.
@@ -74,3 +102,9 @@ Well under the $6 cap. The astra second opinion is about 97% of extraction and c
    `ai_analysis` was empty and no name_equivalence calls were recorded; confirm the synthetic data produces name/address findings.
 9. **Reduce astra second-opinion cost**
    Second opinions are about 97% of extraction/check spend ($0.87 of $0.90). Consider sampling or only low-confidence fields.
+10. **Fix intake eval world: duplicate product SKU ACE-995 breaks seeding**
+    `uq_products_tenant_sku_live` fires while the intake test seeds products, so the suite fails before any model call and smart_inbox cannot be met. Make the synth products unique or the seeding idempotent.
+11. **Live evals need AI_BUDGET_STORE=memory without manual env**
+    form_drafts defers every draft (503 draft_deferred) when the router uses the default redis budget store and no Redis is up. Have the live eval fixtures set the memory store, or start the Redis testcontainer.
+12. **Link echo rate 0.81 in form_drafts**
+    link_echo_rate is 0.8125 on 170 samples (no gate today). Decide whether a threshold is needed and why 19% of drafts do not echo the source link.
