@@ -162,10 +162,7 @@ async def test_parked_result_applied_after_release(
     assert await scalar(ws, "SELECT status FROM tally_jobs WHERE id = :id", id=job["id"]) == (
         "completed"
     )
-    assert (
-        await scalar(ws, "SELECT count(*) FROM domain_events WHERE type = 'tally.job_reported'")
-        == 1
-    )
+    assert await scalar(ws, EVENTS) == reported + 1
     after = await client.get(f"{BRIDGE}/jobs", headers=bridge(token))
     assert after.json()["poll_after_s"] != 10
 
