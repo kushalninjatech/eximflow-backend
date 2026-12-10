@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from app.core import copy
 from app.core.buying_constants import VendorBillKind, VendorBillStatus
 from app.core.money_constants import OutgoingPaymentStatus
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallySyncStatus
 from app.models.buying import VendorBill
 from app.models.tally import TallySyncItem
 from app.schemas.tally import VoucherItem
@@ -49,7 +49,7 @@ def _cancelled_before_sent() -> Exception:
     from app.services.tally.engine import ResolvedError
 
     return ResolvedError(
-        SyncStatus.CANCELLED,
+        TallySyncStatus.CANCELLED,
         "cancelled_before_sent",
         copy.TALLY_SYNC_ERRORS["cancelled_before_sent"],
     )
@@ -217,8 +217,8 @@ async def _wait_for_older_cancellations(engine: TallySyncEngine, bill: VendorBil
             continue
         cancel = await engine._r.items.by_key(cancel_key(older.id))
         if cancel is None or cancel.status in (
-            SyncStatus.SUCCEEDED.value,
-            SyncStatus.CANCELLED.value,
+            TallySyncStatus.SUCCEEDED.value,
+            TallySyncStatus.CANCELLED.value,
         ):
             continue
         engine._wait_or_fail(cancel)
@@ -246,7 +246,7 @@ async def _bill_basis(
         if purchase is None:
             raise BuildProblemError("source_missing")
         raise WaitForError(purchase)
-    if purchase.status != SyncStatus.SUCCEEDED.value and purchase.id not in batch:
+    if purchase.status != TallySyncStatus.SUCCEEDED.value and purchase.id not in batch:
         engine._wait_or_fail(purchase)
         raise WaitForError(purchase)
     basis = basis_of(purchase)
