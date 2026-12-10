@@ -756,6 +756,12 @@ The train-7 stacker ran `uv run pytest -n 4` as "the full hermetic suite". Docke
 ### reinsert_api_rows.py only re-adds rows it can anchor (2026-12-10, s15a)
 It reapplies table rows (`| \``) only. When dev removed or rewrote the hunk's context row, it appends after the last context row it still finds, which can be the wrong section, and it never touches totals. After it runs: `grep` the ticket's routes in API_PLAN.md, check each sits under its resource heading, then `make openapi api-coverage`.
 
+### A new foreign key can make the FK sort cyclic and break the workspace purge (2026-12-10, s15a, #632)
+- **Symptom:** #632's PR CI failed in `tests/integration/data_rights/test_workspace_delete.py`: `legal_entities` could not be deleted, still referenced from `sales_orders`. #632 never touches either table; its own gate was green.
+- **Cause:** #632 added `quotations.source_approval_id → approvals`, which closed a cycle (approvals, quotations, sales_orders, shipments, …). `Base.metadata.sorted_tables` then only warns ("Cannot correctly sort tables") and returns a broken order, and the purge deletes in reverse of that order (`app/repositories/data_rights.py::tenant_tables`).
+- **Rule:** an FK that points "back up" the graph (to approvals, documents, shipments) gets `use_alter=True` plus an explicit `name=` equal to the migration's constraint name (see `supplier_rfqs.awarded_quote_id`). Check (raises on a cycle): `uv run python -c 'import warnings, sqlalchemy.exc as e; warnings.simplefilter("error", e.SAWarning); import app.models; from app.repositories.data_rights import tenant_tables; tenant_tables()'`.
+- Similarly #681: a hermetic service test's fake repository lacked `.db` because the service called a module function with `self._r.sets.db`. Put queries behind repository methods so fakes can stub them, and gate on the module's existing hermetic tests.
+
 ### Already recorded, confirmed again by s15a
 - zsh doesn't word-split `$var` (§ "zsh doesn't word-split $var", 2026-12-04): a zsh `for spec in …; set -- $spec` loop ran train commands in the wrong worktree (t-35). Put loops in bash scripts.
 - `ruff format` after every keep-both merge (s15c, train 9): keep-both on the onboarding train revived a stale stub assert in `test_onboarding_contract` (#851) and duplicate imports (#852); both stopped the chain on ruff.
