@@ -441,6 +441,12 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_lc_presentation_timers(registry)
     # --- end #350
+
+    # --- #649 out-of-date documents: recheck issued documents against their source data.
+    from app.services.compose_staleness_hooks import register_compose_staleness_timers
+
+    register_compose_staleness_timers(registry)
+    # --- end #649
     return registry
 
 

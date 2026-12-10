@@ -15,12 +15,14 @@ import httpx
 from sqlalchemy import select
 
 from app.core import clock
+from app.core.ai_features import AIFeature
 from app.core.constants import Role
 from app.db.entities import set_entity_scope
 from app.db.session import tenant_session
 from app.models.desk import DeskCase, DeskCaseLink
 from app.repositories.desk import DeskRepositories
 from app.services.desk_events import open_case
+from tests.ai_switches import turn_off
 from tests.desk_support import ProbeDesk
 from tests.integration.conftest import Workspace
 from tests.integration.desks.support import case_of, system, wakes
@@ -153,6 +155,8 @@ async def test_open_case_takes_the_records_entity_without_a_chosen_entity(
     """No desk registered, so creating the shipment opens nothing; the case is then opened from
     a system session with no chosen entity, where the trigger alone would store the default."""
     setup = await _setup(client, ws)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.DOCUMENTATION_DESK)
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.LOGISTICS_DESK)
     shipment_id = uuid.UUID(await _shipment(client, ws, setup.b))
     assert await case_of(ws, shipment_id) is None
     async with tenant_session(system(ws), ws.sessions) as s:

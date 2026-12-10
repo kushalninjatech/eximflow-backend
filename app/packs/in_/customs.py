@@ -292,6 +292,7 @@ SHIPPING_BILL: Final = DeclarationSchema(
     ),
     rules=(_igst, _schemes, _sb_type),
     facts=_sb_facts,
+    locks_invoice=True,  # #650: the invoice must match the filed shipping bill
     notes=(
         "Your customs broker (CHA) files the shipping bill on ICEGATE; record its number, date "
         "and port here, then the LEO and EGM when they happen.",

@@ -58,6 +58,8 @@ class MaintenanceRepository:
         stmt = (
             select(Tenant.id)
             .where(Tenant.status == TenantStatus.ACTIVE.value)
+            # --- #714 platform holds (ADR 0704): a held workspace's fan-outs wait for release.
+            .where(Tenant.platform_hold.is_(None))
             .order_by(Tenant.id)
             .limit(limit)
         )

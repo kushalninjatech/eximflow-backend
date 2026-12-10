@@ -109,12 +109,15 @@ Rules added by this plan:
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
 | `GET /workspace/residency` · `GET /country-packs/{code}/residency` | Data-residency notes: each entity's country rules and suggested hosting cells next to the workspace cell; a country's notes before sign-up (read-only, ADR 0230) | ONB-02, SET-01 | C6 | main |
 | `GET /billing` · `GET /billing/invoices` | Plan, seats, invoices | SET-16 | C0 | new (billing provider not chosen) |
+| `GET /billing/credits` · `GET /billing/credits/status` · `GET /billing/credits/ledger` | AI credits (ADR 0702): balance and state, usage this month by feature and meter, the rate card, the ledger; status for every member | SET-16 | V1 | main |
+| `POST /billing/credits/requests` · `GET /billing/credits/requests/{id}` | Ask the EximFlow team for more AI credits (one open request at a time; email to the support inbox) | SET-16 | V1 | main |
 | `POST/GET/DELETE /workspace/deletion-request` | Delete the workspace, keeping statutory records (request, read, cancel during the grace period) | SET-17 | P1 | main |
 | `GET/PUT /workspace/security` | Require two-factor sign-in for every member (owners/admins), enforced on every request from the session's claims (403 `two_factor_required`); 2FA enrolment, sessions and SSO (Clerk enterprise connections) stay in the sign-in provider (ADR 0119) | SET-15 | C0 | main |
 | `GET /onboarding` | Onboarding progress: each step done when its data exists (company, registrations, bank, team, data import, channels, trade lanes), skipped, or pending; where the wizard resumes (ADR 0119) | ONB-01–07 | C0 | main |
 | `POST /onboarding/steps/{step}/complete` · `POST /onboarding/steps/{step}/skip` | Confirm a step (its data must exist) or skip an optional one | ONB-01–06 | C0 | main |
 | `POST /onboarding/checklist/dismiss` · `POST /onboarding/checklist/restore` | Hide or show the getting-started checklist for the signed-in person only (the checklist itself is on `GET /onboarding`, computed from real data) | ONB-08 | C0 | main |
 | `POST /dev/workspaces` | Development and test only (404 elsewhere): a fresh workspace with a member and fake tokens for every role, optional demo seed, so parallel end-to-end suites never collide (ADR 0120) | — | C0 | main |
+| `GET /workspace/access` | Whether EximFlow has put the workspace on hold (sign-up under review, paused, not approved), what happens next and whom to contact; works while every other route answers 403 `workspace_<hold>` (ADR 0704) | ST-04 | V1 | main |
 
 ## 3. Parties (D)
 
@@ -263,6 +266,7 @@ Rules added by this plan:
 | `GET/PUT /shipments/{id}/customs-job` | CHA, documents sent, charges | CUS-02 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists` | Upload a CHA checklist version (a document) | CUS-03 | C4 | main |
 | `POST /shipments/{id}/customs-job/checklists/{v}/decision {approve or return, corrections}` | Approve or return the checklist | CUS-03 | C4 | main |
+| `POST /shipments/{id}/customs-job/checklists/{v}/correction-note {note?}` | Draft the correction note to the broker from a returned checklist's corrections, into Approvals (nothing is sent until approved; again returns the same approval) | CUS-03 | C4 | main |
 | `GET /customs-declarations?type=&status=&shipment=` | Register (shipping bills; later BoE and others) | CUS-01 | C4 | main |
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
@@ -442,6 +446,9 @@ Rules added by this plan:
 | `GET /shipments/{id}/next-steps` · `GET /invoices/{id}/next-steps` · `GET /orders/requirements/{id}/next-steps` | Next steps on a record: the desks' deterministic open items (no model call; the manual twin with AI off) | AI-10 | AI | main |
 | `POST /inspections/{id}/read-coa` | A supplier's certificate of analysis read by AI into the quality check, evidence on every value, results wait for a person (manual twin: results typed in `PATCH /inspections/{id}`) | QC-01, QC-02 | AI | main |
 | `GET /ops/v1/me` | Platform operators (EximFlow staff, #168, ADR 0269): the signed-in operator and how recent their second factor is; `/ops/v1` sits at the app root, tenant tokens and API keys get 403 `operator_only` | — | AI | main |
+| `GET /ops/v1/credits/requests` · `POST /ops/v1/workspaces/{id}/credit-requests/{id}/grant` · `…/decline` | Operators: the AI credits top-up queue across workspaces; grant with an amount or decline with a note (ADR 0702) | — | V1 | main |
+| `GET/POST /ops/v1/workspaces/{id}/credits` · `GET /ops/v1/credits/rates` | Operators: a workspace's credit account and ledger, add or deduct credits with a reason, the rate card | — | V1 | main |
+| `GET /ops/v1/insights/workspaces` · `GET /ops/v1/insights/workspaces/{id}` · `POST /ops/v1/insights/refresh` | Operators: daily insights per workspace (activity, adoption funnel, feature and AI usage, credits, internal cost), aggregates only, never customer content (ADR 0703) | — | V1 | main |
 
 ---
 
@@ -449,14 +456,14 @@ Rules added by this plan:
 
 <!-- api-coverage:totals -->
 
-Generated by `make api-coverage` from the live OpenAPI: **918 routes**. Counts are per method + path; `CRUD` counts as 5.
+Generated by `make api-coverage` from the live OpenAPI: **934 routes**. Counts are per method + path; `CRUD` counts as 5.
 
 | Status | Endpoints |
 |---|---|
-| `main` (exists, serves the screen) | 860 |
+| `main` (exists, serves the screen) | 876 |
 | `change` (exists in part, or needs work) | 49 |
 | `new` | 33 |
-| **Total the screens need** | **942** |
+| **Total the screens need** | **958** |
 
 New endpoints by phase:
 

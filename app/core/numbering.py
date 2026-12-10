@@ -245,6 +245,13 @@ DEFAULT_SERIES["customs_invoice"] = ("CUI/{fy}/{seq:4}", NumberingReset.FISCAL_Y
 DEFAULT_SERIES["shipper_letter_of_instruction"] = ("SLI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #646
 
+
+# --- #678 shipper declarations (ADR 0710)
+DEFAULT_SERIES["non_hazardous_declaration"] = ("NHD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["wood_packaging_declaration"] = ("WPD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #678 shipper declarations
+
+
 # --- #679 pack documents: export value declaration (ADR 0710)
 DEFAULT_SERIES["export_value_declaration"] = ("EVD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #679

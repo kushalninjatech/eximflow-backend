@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TenantStatus, TradeRole
+from app.core.platform_ops_constants import PlatformHold
 from app.core.setup_constants import ScreeningStatus
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_array_check, enum_check
 
@@ -39,6 +40,14 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "uq_tenants_platform", "is_platform", unique=True, postgresql_where=text("is_platform")
         ),
         # --- end #168
+        # --- #714 platform holds (ADR 0704): null = no hold.
+        enum_check("platform_hold", PlatformHold, nullable=True),
+        Index(
+            "ix_tenants_platform_hold",
+            "platform_hold",
+            postgresql_where=text("platform_hold IS NOT NULL"),
+        ),
+        # --- end #714
     )
 
     name: Mapped[str] = mapped_column(String(200))
@@ -89,6 +98,13 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # runs (regulatory watch) run under it. No token ever reaches it.
     is_platform: Mapped[bool] = mapped_column(default=False, server_default=false())
     # --- end #168
+    # --- #714 platform holds (ADR 0704): EximFlow has put the workspace on hold (sign-up under
+    # review, paused, not approved). Separate from `status` (a claim without an organisation is
+    # `suspended` there, ADR 0457). The reason is internal: members never see it.
+    platform_hold: Mapped[str | None] = mapped_column(String(20), default=None)
+    platform_hold_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    platform_hold_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- end #714
 
     @property
     def has_logo(self) -> bool:

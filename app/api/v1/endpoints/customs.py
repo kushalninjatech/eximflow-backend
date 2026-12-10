@@ -25,6 +25,7 @@ from fastapi import (
 )
 
 from app.api.deps import (
+    get_customs_correction_note_service,
     get_customs_declaration_service,
     get_customs_job_service,
     get_idempotency_service,
@@ -41,6 +42,8 @@ from app.schemas.common import CountryCode
 from app.schemas.customs import (
     ChecklistDecisionIn,
     ChecklistRead,
+    CorrectionNoteIn,
+    CorrectionNoteRead,
     CustomsJobRead,
     CustomsJobUpdate,
     DeclarationCreate,
@@ -52,6 +55,7 @@ from app.schemas.customs import (
 )
 from app.schemas.document import UploadedFile
 from app.schemas.pagination import Page
+from app.services.customs_correction_note_service import CustomsCorrectionNoteService
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_job_service import CustomsJobService
 from app.services.idempotency_service import IdempotencyService
@@ -61,6 +65,9 @@ router = APIRouter(tags=["customs"])
 READ = [Depends(require(Permission.TRADE_READ))]
 WRITE = [Depends(require(Permission.TRADE_WRITE))]
 Jobs = Annotated[CustomsJobService, Depends(get_customs_job_service)]
+CorrectionNotes = Annotated[
+    CustomsCorrectionNoteService, Depends(get_customs_correction_note_service)
+]
 Declarations = Annotated[CustomsDeclarationService, Depends(get_customs_declaration_service)]
 Limit = Annotated[int | None, Query(ge=1, le=200)]
 JOB = "/shipments/{shipment_id}/customs-job"
@@ -148,6 +155,28 @@ async def decide_customs_checklist(
 ) -> ChecklistRead:
     """Only the latest version, once. A return lists the corrections for the broker."""
     return await service.decide(shipment_id, version_no, body)
+
+
+# --- #702 checklist correction note
+@router.post(
+    f"{JOB}/checklists/{{version_no}}/correction-note",
+    response_model=CorrectionNoteRead,
+    dependencies=WRITE,
+    openapi_extra=screens("CUS-03"),
+    summary="Draft the correction note to the customs broker",
+)
+async def draft_checklist_correction_note(
+    shipment_id: uuid.UUID,
+    version_no: Annotated[int, Path(ge=1, le=9999)],
+    service: CorrectionNotes,
+    body: CorrectionNoteIn | None = None,
+) -> CorrectionNoteRead:
+    """Puts the note to the broker, listing the returned checklist's corrections, in Approvals.
+    Nothing is sent until a person approves it. Calling again returns the same approval."""
+    return await service.draft(shipment_id, version_no, body or CorrectionNoteIn())
+
+
+# --- end #702
 
 
 # ---------------------------------------------------------------- declarations (CUS-01/04/05)

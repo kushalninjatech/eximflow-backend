@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from importlib import import_module
+
 from app.clients.queue.factory import get_task_queue
 from app.core import clock, tenancy
 from app.db.session import SessionFactory, SessionMaker
@@ -54,3 +56,8 @@ from app.workers import (  # noqa: E402
     shadow,  # noqa: F401
     tracking_tasks,  # noqa: F401
 )
+
+# --- #708 platform insights (registers its tasks and beat entry on import)
+import_module("app.workers.ops_insights_tasks")
+
+# --- end #708

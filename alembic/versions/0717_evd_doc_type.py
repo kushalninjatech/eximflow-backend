@@ -1,7 +1,7 @@
 """export value declaration: the EVD document type (an India pack document)
 
 Revision ID: 0717
-Revises: 0715
+Revises: 0706
 Create Date: 2026-12-10
 
 ADR 0710 ("Pack documents and the EVD"). `EVD`, the exporter's declaration of the value of export
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0717"
-down_revision: str | None = "0715"
+down_revision: str | None = "0706"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

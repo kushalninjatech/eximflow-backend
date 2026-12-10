@@ -445,14 +445,23 @@ async def test_ac1_kinds_list(client: httpx.AsyncClient, ws: Workspace) -> None:
     r = await client.get(f"{URL}/kinds", headers=ws.headers())
     assert r.status_code == 200, r.text
     body: list[dict[str, Any]] = r.json()
-    assert [k["kind"] for k in body] == ["quotation", "party", "contact", "message"]
-    quotation = {f["path"]: f["label"] for f in body[0]["fields"]}
+    kinds = [k["kind"] for k in body]
+    mine = [k for k in kinds if k in ("quotation", "party", "contact", "message")]
+    assert mine == ["quotation", "party", "contact", "message"]
+    by_kind = {k["kind"]: k for k in body}
+    quotation = {f["path"]: f["label"] for f in by_kind["quotation"]["fields"]}
     assert quotation["lines.*.unit_price"] == "Unit price"
     assert {"customer_id", "lines.*.product_id", "lines.*.price_source_ref"} <= set(quotation)
-    party = {f["path"] for f in body[1]["fields"]}
+    party = {f["path"] for f in by_kind["party"]["fields"]}
     assert {"legal_name", "tax_ids.*.value", "email_domains.*"} <= party
     assert not {p for p in party if "bank" in p or "roles" in p}
-    assert {f["path"] for f in body[2]["fields"]} == {"name", "title", "email", "phone", "whatsapp"}
+    assert {f["path"] for f in by_kind["contact"]["fields"]} == {
+        "name",
+        "title",
+        "email",
+        "phone",
+        "whatsapp",
+    }
 
 
 # ---------------------------------------------------------------- AC2

@@ -497,6 +497,20 @@ async def get_current_user(
         await record_auth_failure(request, limiter)
         raise
     request.state.current_user = current
+    # --- #714 platform holds (ADR 0704): a held workspace's members reach only the routes that
+    # explain the hold; checked before any permission check.
+    if current.workspace_hold is not None:
+        from app.core.platform_ops_constants import HOLD_ALLOWED_ROUTES
+        from app.services.workspace_hold_service import hold_refusal
+
+        template = getattr(request.scope.get("route"), "path_format", None)
+        path = (
+            template.removeprefix(get_settings().api_v1_prefix)
+            if isinstance(template, str)
+            else None
+        )
+        if (request.method, path) not in HOLD_ALLOWED_ROUTES:
+            raise hold_refusal(current.workspace_hold)
     return current
 
 
@@ -4753,3 +4767,71 @@ def get_alert_feed_service(
 
 
 # --- end #651
+
+
+# --- #714 platform holds (ADR 0704)
+from app.services.workspace_hold_service import WorkspaceHoldService  # noqa: E402
+
+
+def get_workspace_hold_service(
+    sessions: SessionMaker = Depends(get_session_factory),
+) -> WorkspaceHoldService:
+    return WorkspaceHoldService(sessions)
+
+
+# --- end #714
+
+
+# --- #702 checklist correction note
+from app.services.customs_correction_note_service import (  # noqa: E402
+    CustomsCorrectionNoteService,
+)
+
+
+def get_customs_correction_note_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    approvals: ApprovalService = Depends(get_approval_service),
+) -> CustomsCorrectionNoteService:
+    return CustomsCorrectionNoteService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsLookupRepository(db),
+        ContactRepository(db),
+        TenantRepository(db),
+        LegalEntityRepository(db),
+        ApprovalRepository(db),
+        approvals,
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #702
+
+
+# --- #710 AI credits for the workspace
+from app.repositories.ai_credit_reads import AICreditReadRepository  # noqa: E402
+from app.repositories.ai_credits import AICreditRepository  # noqa: E402
+from app.services.ai_credit_account_service import CreditAccountService  # noqa: E402
+
+
+def get_credit_account_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CreditAccountService:
+    return CreditAccountService(
+        ctx,
+        AICreditReadRepository(db),
+        AICreditRepository(db),
+        TenantRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        member_email=current.email,
+    )
+
+
+# --- end #710

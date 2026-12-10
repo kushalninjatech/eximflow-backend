@@ -853,6 +853,66 @@ RULES["ai_credits.topped_up"] = ai_credits
 # --- end #706
 
 
+# --- #711 ops credits: an operator answered a credit request
+async def ai_credit_request_resolved(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An operator granted or declined a workspace's request for AI credits → the person who
+    asked and the members who manage settings (once each, by request). A grant tells the requester only: the
+    top-up it posts already sends #706's notice to the settings managers."""
+    payload = event.payload
+    status = payload.get("status")
+    if status not in ("granted", "declined") or event.subject_id is None:
+        return []
+    balance = _credits(payload.get("balance"))
+    credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
+    sentence = copy.OPS_CREDITS[f"request_{status}"].format(
+        amount=_credits(payload.get("granted_amount")),
+        balance=balance,
+        reference=str(payload.get("reference") or ""),
+    )
+    params = {
+        "meter": copy.AI_CREDITS["name"],
+        "state": copy.OPS_CREDITS[f"state_{status}"],
+        "used": balance,
+        "included": credited,
+        "unit": copy.AI_CREDITS["unit"],
+        "next": sentence,
+    }
+    key = f"ai_credit_request:{event.subject_id}:{status}"
+    requester = _uuid(payload.get("requested_by"))
+    admins = [m.user_id for m in await rc.roles_with(Permission.SETTINGS_MANAGE)]
+    drafts = []
+    if requester is not None:
+        drafts.append(
+            Draft(
+                NotificationKind.AI_ALLOWANCE,
+                [requester],
+                "ai_credits",
+                event.subject_id,
+                key=f"{key}:requester",
+                params=params,
+            )
+        )
+    if status == "granted":
+        # #706's "credits added" notice already tells the settings managers.
+        return drafts
+    drafts.append(
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [u for u in admins if u != requester],
+            "ai_credits",
+            event.subject_id,
+            key=f"{key}:admins",
+            params=params,
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    )
+    return drafts
+
+
+RULES["ai_credit_request.resolved"] = ai_credit_request_resolved
+# --- end #711
+
+
 # --- #651 alerts feed
 async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """An alert was handed to a member: they are told in the app (the producer drops the actor),

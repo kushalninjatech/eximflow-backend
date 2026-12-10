@@ -542,3 +542,17 @@ from app.api.v1.endpoints import alerts  # noqa: E402
 
 api_router.include_router(alerts.router)
 # --- end #651
+
+
+# --- #714 platform holds
+from app.api.v1.endpoints import workspace_access  # noqa: E402
+
+api_router.include_router(workspace_access.router)
+# --- end #714
+
+
+# --- #710 AI credits for the workspace
+from app.api.v1.endpoints import ai_credits  # noqa: E402
+
+api_router.include_router(ai_credits.router)
+# --- end #710

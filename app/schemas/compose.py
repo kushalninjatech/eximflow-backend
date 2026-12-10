@@ -205,6 +205,11 @@ class GeneratedDocumentRead(BaseModel):
     ai_explanation: str | None
     issued_at: datetime | None
     created_at: datetime
+    # --- #649 out-of-date documents (ADR 0711): the data it was built from changed since.
+    out_of_date: bool = False
+    changed_fields: list[str] = []
+    staleness_checked_at: datetime | None = None
+    # --- end #649
 
 
 class GeneratedDocumentPage(Page[GeneratedDocumentRead]):

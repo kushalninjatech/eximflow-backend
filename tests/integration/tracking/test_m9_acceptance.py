@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
 from app.core import clock
 from app.core.ai_features import AIFeature
 from app.core.shipment_constants import MilestoneCode
@@ -31,6 +33,14 @@ from tests.integration.tracking.support import (
 T = datetime(2031, 3, 3, 8, 0, tzinfo=UTC)
 D, X = LocationRole.DESTINATION, LocationRole.TRANSSHIPMENT
 EST = EventClassifier.EST
+
+
+@pytest.fixture(autouse=True)
+async def _desks_off(ws: Workspace) -> None:
+    """The desks are on by default (ADR 0456) and add their own wake timers; these tests count
+    the timers that fire, so they run with the documentation and logistics desks off."""
+    for feature in (AIFeature.DOCUMENTATION_DESK, AIFeature.LOGISTICS_DESK):
+        await turn_off(ws.sessions, ws.tenant_id, feature)
 
 
 async def _shipment(ws: Workspace, sid: object) -> dict[str, object]:

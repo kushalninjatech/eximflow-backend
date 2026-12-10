@@ -48,6 +48,10 @@ class ComposeDocType(StrEnum):
     CUSTOMS_INV = "CUSTOMS_INV"
     SLI = "SLI"
     # --- end #646
+    # --- #678 shipper declarations (migration 0716, ADR 0710)
+    NON_HAZ = "NON_HAZ"
+    NWPD = "NWPD"
+    # --- end #678 shipper declarations
     # --- #679 pack documents: India's export value declaration (migration 0717, ADR 0710)
     EVD = "EVD"
     # --- end #679
@@ -164,3 +168,13 @@ class FollowUpTimer(StrEnum):
     STEP = "follow_up.step"
     COMMITMENT_DUE = "follow_up.commitment_due"
     MISSING_DOCUMENTS = "follow_up.missing_documents"
+
+
+# --- #649 out-of-date documents (ADR 0711)
+# Timer kind: recompute whether issued documents still match master data.
+COMPOSE_STALENESS_TIMER: Final = "compose.staleness_check"
+# Top-level `master` keys that change without the source data changing: never compared.
+STALENESS_IGNORED: Final = ("letterhead_lines", "declarations", "labels")
+# The most paths kept in `generated_documents.changed_fields`.
+MAX_CHANGED_FIELDS: Final = 50
+# --- end #649

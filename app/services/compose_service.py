@@ -118,6 +118,10 @@ SERIES: dict[ComposeDocType, str] = {
     ComposeDocType.CUSTOMS_INV: "customs_invoice",
     ComposeDocType.SLI: "shipper_letter_of_instruction",
     # --- end #646
+    # --- #678 shipper declarations
+    ComposeDocType.NON_HAZ: "non_hazardous_declaration",
+    ComposeDocType.NWPD: "wood_packaging_declaration",
+    # --- end #678 shipper declarations
     ComposeDocType.EVD: "export_value_declaration",  # --- #679
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
@@ -483,6 +487,7 @@ class ComposeService:
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
         inspection_id: uuid.UUID | None = None,
+        out_of_date: bool | None = None,  # --- #649
     ) -> GeneratedDocumentPage:
         if document_type_code is not None:
             self._ensure_cost_access(document_type_code)
@@ -495,6 +500,7 @@ class ComposeService:
             quotation_id=quotation_id,
             purchase_order_id=purchase_order_id,
             inspection_id=inspection_id,
+            out_of_date=out_of_date,  # --- #649
             exclude_types=(
                 () if self._settings.costs_visible else tuple(t.value for t in COST_DOC_TYPES)
             ),
@@ -967,6 +973,11 @@ class ComposeService:
             ai_explanation=gen.ai_explanation,
             issued_at=gen.issued_at,
             created_at=gen.created_at,
+            # --- #649 out-of-date documents
+            out_of_date=gen.out_of_date,
+            changed_fields=list(gen.changed_fields),
+            staleness_checked_at=gen.staleness_checked_at,
+            # --- end #649
         )
 
 

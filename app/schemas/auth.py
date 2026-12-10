@@ -18,6 +18,7 @@ from app.core.access_policy import (
 )
 from app.core.constants import MembershipStatus, Role, TradeRole
 from app.core.permissions import Permission
+from app.core.platform_ops_constants import PlatformHold
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -55,6 +56,9 @@ class CurrentUser(BaseModel):
     # Set when the request authenticated with a workspace API key acting for this member
     # (ADR 0146); `permissions` are then already narrowed to the key's scopes.
     api_key_id: uuid.UUID | None = None
+    # --- #714 platform holds (ADR 0704): EximFlow has put the workspace on hold; every route but
+    # `GET /me` and `GET /workspace/access` answers 403 `workspace_<hold>`.
+    workspace_hold: PlatformHold | None = None
 
     @property
     def policy(self) -> AccessPolicy:
@@ -145,6 +149,8 @@ class MeRead(BaseModel):
     timezone: str | None = None
     language: str | None = None
     has_signature: bool = False
+    # --- #714 platform holds (ADR 0704): the app renders the hold screen when set.
+    workspace_hold: PlatformHold | None = None
 
 
 class MemberRead(BaseModel):
