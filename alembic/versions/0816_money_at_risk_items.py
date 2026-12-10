@@ -1,7 +1,7 @@
 """money at risk items: what the nightly snapshot saw, and how each item ended
 
 Revision ID: 0816
-Revises: 0718
+Revises: 0810
 Create Date: 2026-12-11
 
 Written by hand (ticket #661, ADR 0701).
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0816"
-down_revision: str | None = "0718"
+down_revision: str | None = "0810"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
