@@ -447,6 +447,12 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_compose_staleness_timers(registry)
     # --- end #649
+
+    # --- #306 licence obligations: reminders before a duty-relief licence's dates, and expiry.
+    from app.services.licence_timers import register_licence_timers
+
+    register_licence_timers(registry)
+    # --- end #306
     return registry
 
 
