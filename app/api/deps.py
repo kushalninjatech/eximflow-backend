@@ -4912,3 +4912,44 @@ def get_credit_account_service(
 
 
 # --- end #710
+
+# --- #300 courier dispatches
+from app.repositories.courier_dispatch import CourierDispatchRepository  # noqa: E402
+from app.services.courier_dispatch_service import (  # noqa: E402
+    CourierDispatchRepositories,
+    CourierDispatchService,
+)
+
+
+def get_courier_dispatch_service(
+    db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
+) -> CourierDispatchService:
+    """Courier dispatches of original documents (ADR 0357)."""
+    return CourierDispatchService(
+        ctx,
+        CourierDispatchRepositories(
+            dispatches=CourierDispatchRepository(db),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        ),
+    )
+
+
+# --- end #300
+
+# --- #644 bill of materials
+from app.repositories.bom import BomRepository  # noqa: E402
+from app.services.bom_service import BomService  # noqa: E402
+
+
+def get_bom_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+) -> BomService:
+    """Bills of materials on products (ADR 0730)."""
+    return BomService(
+        ctx, BomRepository(db), ProductRepository(db), AuditRepository(db), EventRepository(db)
+    )
+
+
+# --- end #644

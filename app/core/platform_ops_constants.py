@@ -42,6 +42,12 @@ class OpsAuditAction(StrEnum):
     CREDIT_REQUEST_GRANTED = "credit_request.granted"
     CREDIT_REQUEST_DECLINED = "credit_request.declined"
     # --- end #711
+    # --- #741 credit policy
+    CREDIT_POLICY_DEFAULTS_CHANGED = "credit_policy.defaults_changed"
+    CREDIT_POLICY_OVERRIDE_SET = "credit_policy.override_set"
+    CREDIT_POLICY_OVERRIDE_CLEARED = "credit_policy.override_cleared"
+    CREDIT_RATE_ADDED = "credit_rate.added"
+    # --- end #741
 
 
 class OpsAuditTarget(StrEnum):
@@ -49,6 +55,10 @@ class OpsAuditTarget(StrEnum):
     # --- #711 ops credits
     WORKSPACE = "workspace"
     # --- end #711
+    # --- #741 credit policy
+    PLATFORM_SETTING = "platform_setting"
+    CREDIT_RATE = "credit_rate"
+    # --- end #741
 
 
 class RegSourceKind(StrEnum):
@@ -136,3 +146,42 @@ class ParkedInboundTimer(StrEnum):
 PARKED_MESSAGE_SUBJECT: Final = "integration_connection"
 PARKED_LEAD_SUBJECT: Final = "lead_source"
 # --- end #730
+
+
+# --- #713 sign-up approval (ADR 0705)
+SIGNUP_APPROVAL_REQUIRED: Final = "signup_approval_required"
+SIGNUP_NOT_PENDING_CODE: Final = "signup_not_pending"
+SIGNUP_NOTE_MAX: Final = 500
+SIGNUP_LIST_MAX: Final = 500
+SIGNUP_LIST_DEFAULT: Final = 200
+
+
+class SignupStatus(StrEnum):
+    """A self-service sign-up as operators see it, from the workspace's hold."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    DECLINED = "declined"
+
+
+class SignupFilter(StrEnum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    DECLINED = "declined"
+    ALL = "all"
+
+
+class SignupOpsAction(StrEnum):
+    SETTING_CHANGED = "settings.signup_approval_changed"
+    APPROVED = "signup.approved"
+    DECLINED = "signup.declined"
+
+
+SIGNUP_SETTING_TARGET: Final = "setting"
+SIGNUP_DECISION_ACTIONS: Final = (SignupOpsAction.APPROVED.value, SignupOpsAction.DECLINED.value)
+SIGNUP_APPROVED_EVENT: Final = "workspace.signup_approved"
+SIGNUP_DECLINED_EVENT: Final = "workspace.signup_declined"
+# The outbox kind of a plain-text email to a person who is not a member of the workspace whose
+# outbox carries it (the decline notice rides the platform workspace's outbox).
+OPERATOR_EMAIL_KIND: Final = "operator.email"
+# --- end #713

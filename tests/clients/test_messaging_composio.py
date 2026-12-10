@@ -336,6 +336,7 @@ def test_factory_adds_the_notification_email_sender_when_a_mailer_is_set() -> No
     assert set(build_action_senders(settings)) == {
         "notification.email",
         "support.email",
+        "operator.email",
         *ALWAYS_KINDS,
     }
 

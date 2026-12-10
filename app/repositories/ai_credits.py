@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.core.ai_credits import CreditState, credit_state
+from app.core.ai_credits import LOW_RATIO, CreditState, credit_state
 from app.core.ai_usage import Meter
 from app.core.ids import new_id
 from app.models.ai_credits import AICreditAccount, AICreditEntry, AICreditRate
@@ -55,11 +55,14 @@ class AICreditRepository:
         balance = await self.db.scalar(select(AICreditAccount.balance).limit(1))
         return balance is not None and balance <= 0
 
-    async def state(self) -> tuple[CreditState, AICreditAccount | None]:
+    async def state(
+        self, low_ratio: Decimal = LOW_RATIO
+    ) -> tuple[CreditState, AICreditAccount | None]:
+        """`low_ratio`: the workspace's effective low line (`load_effective_policy`, #741)."""
         row = await self.account()
         if row is None:
             return CreditState.NOT_METERED, None
-        return credit_state(row.balance, row.cycle_credited), row
+        return credit_state(row.balance, row.cycle_credited, low_ratio), row
 
     # ------------------------------------------------------------ the rate card
 

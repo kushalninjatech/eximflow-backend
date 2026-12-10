@@ -24,3 +24,16 @@ from app.api.ops.v1 import insights  # noqa: E402
 
 ops_router.include_router(insights.router)
 # --- end #708
+
+
+# --- #741 credit policy
+from app.api.ops.v1 import credit_policy  # noqa: E402
+
+ops_router.include_router(credit_policy.router)
+# --- end #741
+
+# --- #713 sign-up approval
+from app.api.ops.v1 import signups  # noqa: E402
+
+ops_router.include_router(signups.router)
+# --- end #713
