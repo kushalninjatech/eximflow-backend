@@ -178,3 +178,35 @@ class OwnerDashboard(BaseModel):
     pipeline: list[PipelineStage]
     attention: AttentionBlock
     # --- end #652
+
+
+# --- #670 owner dashboard: profit of the shipments invoiced in the period
+class ShipmentProfitRow(BaseModel):
+    shipment_id: uuid.UUID
+    ref: str
+    actual_margin: Decimal4 | None
+    actual_margin_pct: Decimal4 | None
+    provisional: bool
+    href: str
+
+
+class OwnerProfit(BaseModel):
+    period: DashboardPeriod
+    period_label: str
+    date_from: date
+    date_to: date
+    # The workspace's base currency; every amount is in it.
+    currency: str
+    amounts_visible: bool
+    shipments: int
+    provisional: int
+    excluded: int
+    truncated: bool
+    revenue: Decimal4 | None
+    actual_margin: Decimal4 | None
+    margin_pct: Decimal4 | None
+    best: list[ShipmentProfitRow]
+    worst: list[ShipmentProfitRow]
+
+
+# --- end #670

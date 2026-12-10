@@ -551,3 +551,42 @@ class DashboardDefinitionRepository:
         if len(rows) <= size:
             return page, None
         return page, encode_cursor((rows[size - 1][1], rows[size - 1][0].id))
+
+
+# --- #670 owner dashboard profit
+@dataclass(frozen=True)
+class InvoicedShipment:
+    shipment_id: uuid.UUID
+    ref: str
+    first_issue_date: date
+
+
+class OwnerProfitRepository(DashboardRepository):
+    async def shipments_invoiced_between(
+        self, date_from: date, date_to: date, limit: int
+    ) -> builtins.list[InvoicedShipment]:
+        """Live shipments whose first issued export commercial invoice (the #652 turnover set)
+        was issued in the range, most recent first; one statement, `limit` rows at most."""
+        first = func.min(Invoice.issue_date)
+        stmt = (
+            select(Invoice.shipment_id, Shipment.ref, first)
+            .join(Shipment, Shipment.id == Invoice.shipment_id)
+            .where(
+                *self._export_invoices(),
+                Invoice.shipment_id.is_not(None),
+                Shipment.archived_at.is_(None),
+                *self._in_scope(Shipment),
+            )
+            .group_by(Invoice.shipment_id, Shipment.ref)
+            .having(first >= date_from, first <= date_to)
+            .order_by(first.desc(), Shipment.ref, Invoice.shipment_id)
+            .limit(limit)
+        )
+        return [
+            InvoicedShipment(r[0], r[1], r[2])
+            for r in (await self.db.execute(stmt)).all()
+            if r[0] is not None
+        ]
+
+
+# --- end #670

@@ -5334,3 +5334,29 @@ def get_template_candidate_service(db: AsyncSession = DB) -> TemplateCandidateSe
 
 
 # --- end #692
+
+# --- #670 owner dashboard profit
+from app.repositories.dashboard import OwnerProfitRepository  # noqa: E402
+from app.services.owner_profit_service import OwnerProfitService  # noqa: E402
+
+
+def get_owner_profit_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    margins: MarginService = Depends(get_margin_service),
+) -> OwnerProfitService:
+    """Profit of the shipments invoiced in the period: the sum of the per-shipment margins."""
+    _, lookups, _ = _payment_parts(db, ctx)
+    return OwnerProfitService(
+        ctx,
+        OwnerProfitRepository(db),
+        lookups,
+        margins,
+        amounts_visible=field_visible(
+            current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER
+        ),
+    )
+
+
+# --- end #670
