@@ -1,7 +1,7 @@
 """actor type `external`: outside people act through the portal (ADR 0410 §5, #182)
 
 Revision ID: 0801
-Revises: 0611
+Revises: 0494
 Create Date: 2026-12-10
 
 Written by hand.
@@ -32,7 +32,7 @@ from alembic import op
 from app.db.rls import APP_ROLE, SCHEDULER_ROLE
 
 revision: str = "0801"
-down_revision: str | None = "0611"
+down_revision: str | None = "0494"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
