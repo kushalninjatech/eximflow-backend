@@ -4073,6 +4073,24 @@ items:
       - {data: "pack:IN:tax_treatment:EXPORT_IGST_PAID:evidence"}
   # --- end #520
 
+  # --- #335 Zoho Books adapter (ADR 0395)
+  - id: ENG-ZOHO-BOOKS
+    country: global
+    topic: Zoho Books API details the reference leaves open
+    assumed: Read on 2026-12-10 against the v3 OpenAPI documents. Open - the invoice line schema lists no account_id (we send it anyway), payments with bank charges are refused until Zoho's gross/net amount, charge currency and charge account are known, a missing record may come as HTTP 400 code 1002, the China accounts server is assumed to be accounts.zoho.com.cn, the refresh call is sent as a form body, and credit-note reason values outside the UAE edition.
+    used_in: Zoho Books sync of invoices, credit notes and payments.
+    why: A wrong account or bank-charge posting books money to the wrong place in the customer's books.
+    source: Zoho Books API v3 reference (zoho.com/books/api/v3) and a sandbox organisation.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/zoho_books.py, text: "accounts server for the China data centre"}
+      - {path: app/clients/accounting/zoho_books.py, text: "the invoice line schema lists no"}
+      - {path: app/clients/accounting/zoho_books.py, text: "whether Zoho's `amount` is gross or net"}
+      - {path: app/clients/accounting/zoho_books.py, text: "that a missing record is always HTTP 404"}
+      - {path: app/clients/accounting/zoho_books.py, text: "refresh as a form body"}
+      - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
+  # --- end #335
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 ignore:
   - {path: CLAUDE.md, text: "Verify library APIs before using them", reason: "the rule that introduces the marker"}
