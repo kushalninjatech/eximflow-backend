@@ -100,8 +100,11 @@ def follow_up_at(snapshot: Snapshot, valid_until: date) -> datetime:
     return datetime.combine(day, time(0, 0), tzinfo=zone(snapshot)).astimezone(UTC)
 
 
-def local_today(snapshot: Snapshot, now: datetime) -> date:
-    return now.astimezone(zone(snapshot)).date()
+def validity_today(now: datetime) -> date:
+    """The day a validity is compared with: the UTC date, as `Mark as sent` and the quotation
+    expiry timer use (`order_support.today()`), so the desk never calls a quotation sendable
+    that the send would refuse."""
+    return now.astimezone(UTC).date()
 
 
 def quotation_keys(snapshot: Snapshot) -> dict[int, str]:
@@ -127,7 +130,7 @@ def sendable(snapshot: Snapshot, n: int, now: datetime) -> bool:
     valid = snapshot.value(f"q.{n}.valid_until")
     return (
         isinstance(valid, date)
-        and valid >= local_today(snapshot, now)
+        and valid >= validity_today(now)
         and snapshot.value(f"q.{n}.margin_blocked") is False
         and snapshot.value(f"q.{n}.place_ok") is True
     )
@@ -225,12 +228,28 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
                     deadline=respond_by,
                     waiting_on="person",
                 )
+            elif snapshot.value(f"q.{n}.emailed") is True:
+                # Emailed already (or approved and on its way): a person marks it sent.
+                item(
+                    "quotation_unsent",
+                    keys[n],
+                    names["quotation_emailed"].format(quotation=q, buyer=buyer_name(snapshot)),
+                    [*base, f"q.{n}.emailed"],
+                    deadline=respond_by,
+                    waiting_on="person",
+                )
             elif sendable(snapshot, n, now):
                 item(
                     "quotation_unsent",
                     keys[n],
                     names["quotation_unsent"].format(quotation=q, buyer=buyer_name(snapshot)),
-                    [*base, f"q.{n}.valid_until", f"q.{n}.total", f"q.{n}.document"],
+                    [
+                        *base,
+                        f"q.{n}.valid_until",
+                        f"q.{n}.total",
+                        f"q.{n}.document",
+                        f"q.{n}.document_stale",
+                    ],
                     deadline=respond_by,
                     waiting_on="person",
                 )
@@ -259,7 +278,7 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
             elif (
                 count(snapshot, f"q.{n}.responses") == 0
                 and isinstance(valid, date)
-                and valid >= local_today(snapshot, now)
+                and valid >= validity_today(now)
             ):
                 # Raised from sending (not only inside the window), so the case has a time to
                 # wake at: the follow-up waits until the window opens (ADR 0456 "Sales desk").

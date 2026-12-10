@@ -223,8 +223,8 @@ quotation of the enquiry (all revisions) and its sales order. Done when the enqu
 | `quotation_to_draft` | enquiry `new`/`analysing`/`quoted`, analysed or typed in with lines, no live quotation | created + 2 days | ask a person (Draft with AI, the cost sheet) |
 | `quotation_to_draft:<ref>` | a draft without lines or with prices missing | created + 2 days | ask a person to finish it |
 | `quotation_draft_ready:<ref>` | a priced draft that can't go out yet: no or past validity, Incoterm without its named place, margin below the floor without sign-off | created + 2 days | ask a person (review) |
-| `quotation_unsent:<ref>` | a priced draft that can go out | created + 2 days | `send_document`: the newest generated quotation document to the buyer's contact, money = the quotation's `total_amount` and currency; a person when the document, the total or a contact is missing |
-| `quotation_expiring:<ref>` | sent, no buyer response, validity not passed | `valid_until − 3 days` at 00:00 in the workspace time zone | `wait` until the deadline, then `send_reminder` (a person without a contact) |
+| `quotation_unsent:<ref>` | a priced draft that can go out, or one whose document was already emailed ("mark it sent") | created + 2 days | `send_document`: the newest generated quotation document to the buyer's contact, money = the quotation's `total_amount` and currency; a person when the document, the total or a contact is missing; regenerate (a person) when that document is `out_of_date`; mark it sent (a person) once a send is approved |
+| `quotation_expiring:<ref>` | sent, no buyer response, validity not passed (UTC date) | `valid_until − 3 days` at 00:00 in the workspace time zone | `wait` until the deadline and at least a day after the send, then `send_reminder` (a person without a contact) |
 | `counter_offer_open:<ref>` | sent, the newest response is `countered`/`mixed` (a revision supersedes it) | response + 2 days | ask a person (revise) |
 | `po_received_to_compare:r<n>` | the sales order's current buyer PO is not reviewed (order `draft`/`pi_issued`) | captured + 1 day | ask a person |
 | `po_differences_open:r<n>` | open blocking/warning differences pending or rejected | none | ask a person; `send_message` to the buyer listing the rejected difference codes (when any) |
@@ -235,7 +235,9 @@ Decisions:
    and `wait` times, so an item raised only inside the 3-day window would never be seen without
    another event. `quotation_expiring` is raised once the quotation is sent and unanswered; its
    candidate waits until `valid_until − 3 days` (`QUOTE_FOLLOW_UP_DAYS`, a module constant) and
-   then proposes the reminder, before the validity ends. The clarifying reminder works the same.
+   then proposes the reminder, before the validity ends, and never sooner than a day after the
+   send (a quotation sent with under 3 days left gets no reminder on the turn of the send). The
+   clarifying reminder works the same.
 2. **"Ready to send" is the send gates.** A draft is `quotation_unsent` when `Mark as sent` would
    accept it (lines, every price, a validity not passed, the named place, no margin sign-off
    outstanding: `margin_gate` with the workspace floor), else `quotation_draft_ready`. A draft with
@@ -244,19 +246,30 @@ Decisions:
    quotations yet: follow-up).
 3. **No response-by date on dev.** Requirements have no response-by field, so every pre-send
    deadline is created + 2 days.
-4. **Clarifying question sent** = a message from the enquiry whose outbox item is `sent`, whose
-   approval is the analysis' (`clarifying_approval_id`) or this desk's (`rfq_gaps` in its dedupe
-   key); the newest of the last 10 counts. Replied = an inbound message on that message's
-   conversation (else the enquiry's source conversation) after it was sent. Gaps are read by the
-   analysis from an outside enquiry: `ai_untrusted_input`, so the clarifying question is flagged
-   `untrusted_context` and a person approves it. A buyer PO read by AI makes its differences
-   untrusted too.
+4. **Clarifying question.** Messages a desk or the analysis proposes are approvals with an outbox
+   item (`outbound_messages` holds only the composer's sends). The question is the analysis'
+   approval (`clarifying_approval_id`) or one this case proposed for `rfq_gaps` (found through
+   the case's last 30 turns' results, read by dedupe key). Sent = its outbox item is `sent`;
+   still on its way = pending, or approved and queued, retrying or sending: the desk waits and
+   never asks again, even when the gaps change. Rejected (or an automatic send undone) = a task
+   for a person, never a new question to the buyer. Replied = an inbound message on the
+   enquiry's source conversation after the send. Gaps are read by the analysis from an outside
+   enquiry: `ai_untrusted_input`, so the clarifying question is flagged `untrusted_context` and
+   a person approves it. A buyer PO read by AI makes its differences untrusted too.
 5. **Quotations** are the latest revision per number (superseded ones never count), live ones
-   only (`draft`, `sent`, `accepted`), at most 5, oldest first: at most 9 items and 11 candidates a
-   turn. Item keys use the lowercased number (the id when two numbers collide).
+   only (`draft`, `sent`, `accepted`), the 5 newest: at most 9 items and 11 candidates a turn. Item keys use the lowercased number (the id when two numbers collide).
 6. **PI.** No item proposes a PI; a `send_document` of any record by `sales_desk` has no gate and
    is never automatic (proven over every policy level).
 7. **Versions:** the requirement, each quotation read and the sales order.
+8. **One send per quotation.** While a `send_document` of a quotation is approved and on its way
+   or sent (this case's proposal, or a person's composer send with attachments), no further
+   `send_document` is proposed for it, even when a new document changes the candidate; the item
+   asks a person to mark the quotation sent. Only a generated document that isn't `out_of_date`
+   (#649) is ever attached; a stale newest one is a task to regenerate it.
+9. **"Today" for a validity** is the UTC date, as `Mark as sent` and the expiry timer use
+   (`order_support.today()`), so the desk never calls sendable a quotation the send would refuse
+   (in a zone ahead of UTC the workspace date would run a day early). Only the follow-up's
+   deadline is counted in the workspace's zone.
 
 ## Draft with AI
 

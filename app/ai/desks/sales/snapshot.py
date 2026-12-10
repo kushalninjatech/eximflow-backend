@@ -3,21 +3,22 @@
 
 Sources, each through its repository on the turn's (or the Next steps request's) transaction:
 the requirement (enquiry) and its lines; the workspace's time zone; the requirement's analysis
-(gaps); messages sent from the requirement and whether the buyer replied on that conversation;
-the requirement's quotations (the latest revision of each, oldest first), their lines, buyer
+(gaps); the clarifying question (an approval and its outbox item) and whether the buyer replied;
+the requirement's quotations (the latest revision of each, the newest 5), their lines, buyer
 responses, generated quotation documents and the margin floor; the sales order once accepted and
 the buyer's current PO with its comparison; the buyer's master-data contact.
 
 Facts are flat keys (`q.<n>.status`, `po.diffs` ...). Gaps come from a reader over an outside
 enquiry, so they are `ai_untrusted_input` (codes only); a buyer PO read by AI is too. Our records
 are `person`; parties and contacts `master_data`; derived flags `deterministic`. Quotation
-lists are capped here, oldest first, so the plan stays inside the selector's limits.
+lists are capped here (the newest), so the plan stays inside the selector's limits.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -38,11 +39,13 @@ from app.core.sell_constants import (
     DifferenceStatus,
 )
 from app.core.subjects import SubjectType
+from app.models.approval import Approval
 from app.models.orders import Quotation, Requirement, SalesOrder
 from app.repositories.approval import ApprovalRepository
 from app.repositories.buyer_po import BuyerPoDifferenceRepository, BuyerPoRepository
 from app.repositories.company import ApprovalLimitSettingsRepository
 from app.repositories.compose import GeneratedDocumentRepository
+from app.repositories.desk import DeskTurnRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.intake import RequirementAnalysisRepository
 from app.repositories.message import MessageRepository
@@ -57,15 +60,18 @@ from app.repositories.orders import (
     SalesOrderRepository,
 )
 from app.repositories.party import ContactRepository
+from app.repositories.reliability import OutboxRepository
 from app.repositories.sales import QuotationResponseRepository
 from app.services.order_support import margin_gate
 from app.validators.incoterms import validate_incoterm
 
-# At most this many quotations (distinct refs, latest revision each), oldest first: a turn then
+# At most this many quotations (distinct refs, latest revision each), the newest: a turn then
 # has at most 5 quotation items + 5 others (ADR 0456 "Sales desk (#83)").
 MAX_QUOTATIONS = 5
-# The newest messages sent from the requirement that are looked at for the clarifying question.
+# Messages sent from a quotation (composer) looked at; this case's turns and proposals read.
 MAX_SENT = 10
+MAX_TURNS = 30
+MAX_PROPOSALS = 20
 # The analysis is done when it completed; a gap list from a run that needs review still counts.
 ANALYSED = frozenset({"completed", "needs_review"})
 # Quotation statuses that are a live offer (draft, out with the buyer, or taken).
@@ -75,6 +81,14 @@ LIVE = frozenset(
 # Gap codes the clarifying question can ask about (the analysis reports these fields).
 GAP_CODES = frozenset(f.value for f in RequirementField)
 GENERATED_QUOTATION = "QUOTATION"
+# Approval outcomes of the analysis' clarifying question: a person said no (rejected, or undid an
+# automatic send), or it lapsed without a decision.
+TURNED_DOWN = frozenset({"rejected", "cancelled"})
+APPROVED = frozenset({"approved", "edited_and_approved"})
+# Outbox states of a message that is out or on its way (approved: queued, retrying or sent).
+ON_ITS_WAY = frozenset(
+    {OutboxStatus.PENDING.value, OutboxStatus.DISPATCHING.value, OutboxStatus.SENT.value}
+)
 
 P = Provenance
 
@@ -115,9 +129,10 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
         f"tenant:{scope.ctx.tenant_id}",
     )
     await _analysis(scope, req, facts)
-    await _clarifying(scope, req, facts)
+    proposals = await desk_proposals(scope, case)
+    await _clarifying(scope, req, facts, proposals)
     await _buyer(scope, req, facts)
-    quotations = await _quotations(scope, req, facts, versions, now)
+    quotations = await _quotations(scope, req, facts, versions, proposals)
     await _order(scope, req, quotations, facts, versions)
     return Snapshot(
         desk=DeskKey.SALES,
@@ -146,47 +161,104 @@ async def _analysis(scope: DeskScope, req: Requirement, facts: dict[str, Fact]) 
     )
 
 
-def _clarify_approval(dedupe_key: str | None) -> bool:
+def _clarify_key(dedupe_key: str | None) -> bool:
     """A desk's own clarifying question (`desk:<case>:rfq_gaps:<kind>:<hash>`)."""
     return bool(dedupe_key) and ":rfq_gaps:" in str(dedupe_key)
 
 
-async def _clarifying(scope: DeskScope, req: Requirement, facts: dict[str, Fact]) -> None:
-    """The newest clarifying question sent from the requirement (the analysis' or this desk's)
-    and whether an inbound message arrived on its conversation after it."""
-    src = f"requirement:{req.id}"
-    analysis = facts.get("analysis.clarify_approval")
-    smart = analysis.value if analysis is not None else None
-    rows = await scope.repo(OutboundMessageRepository).sent_for(
-        sent_filter(SubjectType.REQUIREMENT, req.id), after=None, limit=MAX_SENT
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """Where an approval's message is: decided, and its outbox item's state."""
+
+    approval: Approval
+    outbox_status: str | None
+    sent_at: datetime | None
+
+    @property
+    def sent(self) -> bool:
+        return self.outbox_status == OutboxStatus.SENT.value and self.sent_at is not None
+
+    @property
+    def on_its_way(self) -> bool:
+        """Pending a decision, or approved and queued, retrying or sent."""
+        if self.approval.status == "pending":
+            return True
+        return self.approval.status in APPROVED and self.outbox_status in ON_ITS_WAY
+
+
+async def _delivery(scope: DeskScope, approval: Approval) -> Delivery:
+    item = (
+        await scope.repo(OutboxRepository).get(approval.outbox_item_id)
+        if approval.outbox_item_id
+        else None
     )
+    return Delivery(approval, item.status if item else None, item.sent_at if item else None)
+
+
+async def desk_proposals(scope: DeskScope, case: CaseRef) -> list[Delivery]:
+    """The approvals this case's recent turns proposed (newest turns first), with where each
+    message is. Read by dedupe key (`desk:<case>:<candidate>`): a fresh row, whatever the
+    request loaded before."""
+    if case.id.int == 0:
+        return []
+    turns, _ = await scope.repo(DeskTurnRepository).page_for_case(
+        case.id, cursor=None, limit=MAX_TURNS
+    )
+    seen: set[str] = set()
     approvals = scope.repo(ApprovalRepository)
-    sent_at: datetime | None = None
-    thread: uuid.UUID | None = None
-    for row in rows:  # newest first
-        if row.outbox_status != OutboxStatus.SENT.value or row.sent_at is None:
-            continue
-        approval_id = row.message.approval_id
-        if str(approval_id) != smart:
-            approval = await approvals.get(approval_id)
-            if approval is None or not _clarify_approval(approval.dedupe_key):
+    out: list[Delivery] = []
+    for turn in turns:
+        for r in turn.results or []:
+            cid = r.get("candidate_id")
+            if r.get("kind") != "propose_approval" or not isinstance(cid, str) or cid in seen:
                 continue
-        sent_at, thread = row.sent_at, row.message.thread_id
-        break
-    if sent_at is not None and thread is None and req.source_message_id is not None:
-        source = await scope.repo(MessageRepository).get_by_id(req.source_message_id)
-        thread = source.thread_id if source else None
+            seen.add(cid)
+            if len(seen) > MAX_PROPOSALS:
+                return out
+            approval = await approvals.by_dedupe_key(f"desk:{case.id}:{cid}"[:200])
+            if approval is not None:
+                out.append(await _delivery(scope, approval))
+    return out
+
+
+async def _clarifying(
+    scope: DeskScope,
+    req: Requirement,
+    facts: dict[str, Fact],
+    proposals: Sequence[Delivery],
+) -> None:
+    """The clarifying question (the analysis' or this desk's): when it was sent, whether the
+    buyer replied on the enquiry's conversation since, whether one is still on its way (pending,
+    or approved and queued or retrying) and whether a person turned one down."""
+    src = f"requirement:{req.id}"
+    smart = facts.get("analysis.clarify_approval")
+    questions = [d for d in proposals if _clarify_key(d.approval.dedupe_key)]
+    if smart is not None and isinstance(smart.value, str):
+        approval = await scope.repo(ApprovalRepository).get(uuid.UUID(smart.value))
+        if approval is not None:
+            questions.append(await _delivery(scope, approval))
+    sent = [d.sent_at for d in questions if d.sent and d.sent_at is not None]
+    sent_at = max(sent) if sent else None
     replied = False
-    if sent_at is not None and thread is not None:
-        newest = await scope.repo(OutboundMessageRepository).inbound_texts(thread, limit=1)
-        replied = any((m.sent_at or m.created_at) > sent_at for m in newest)
+    if sent_at is not None and req.source_message_id is not None:
+        source = await scope.repo(MessageRepository).get_by_id(req.source_message_id)
+        if source is not None:
+            newest = await scope.repo(OutboundMessageRepository).inbound_texts(
+                source.thread_id, limit=1
+            )
+            replied = any((m.sent_at or m.created_at) > sent_at for m in newest)
     facts["clarify.sent_at"] = fact(sent_at, P.DETERMINISTIC, src)
     facts["clarify.replied"] = fact(replied, P.DETERMINISTIC, src)
-    pending = False
-    if sent_at is None and isinstance(smart, str):
-        approval = await approvals.get(uuid.UUID(smart))
-        pending = approval is not None and approval.status == "pending"
-    facts["clarify.pending"] = fact(pending, P.DETERMINISTIC, src)
+    facts["clarify.pending"] = fact(
+        sent_at is None and any(d.on_its_way and not d.sent for d in questions),
+        P.DETERMINISTIC,
+        src,
+    )
+    facts["clarify.rejected"] = fact(
+        sent_at is None and any(d.approval.status in TURNED_DOWN for d in questions),
+        P.DETERMINISTIC,
+        src,
+    )
 
 
 async def _buyer(scope: DeskScope, req: Requirement, facts: dict[str, Fact]) -> None:
@@ -227,12 +299,13 @@ async def _quotations(
     req: Requirement,
     facts: dict[str, Fact],
     versions: list[RecordVersion],
-    now: datetime,
+    proposals: Sequence[Delivery],
 ) -> list[Quotation]:
     rows = latest_revisions(await scope.repo(QuotationRepository).for_requirement(req.id))
     live = [q for q in rows if q.status in LIVE]
     facts["q.live"] = fact(len(live), P.DETERMINISTIC, f"requirement:{req.id}")
-    shown = live[:MAX_QUOTATIONS]
+    # The newest ones (still listed oldest first): an old quotation drops out before a new one.
+    shown = live[-MAX_QUOTATIONS:]
     facts["q.count"] = fact(len(shown), P.DETERMINISTIC, f"requirement:{req.id}")
     if not shown:
         return []
@@ -241,6 +314,7 @@ async def _quotations(
     floor = limits.margin_floor_pct if limits is not None else None
     responses = scope.repo(QuotationResponseRepository)
     generated = scope.repo(GeneratedDocumentRepository)
+    outbound = scope.repo(OutboundMessageRepository)
     for n, q in enumerate(shown):
         src = f"quotation:{q.id}"
         versions.append(RecordVersion(subject_type="quotation", subject_id=q.id, version=q.version))
@@ -253,6 +327,22 @@ async def _quotations(
             cursor=None,
             limit=1,
             quotation_id=q.id,
+        )
+        # A quotation document already emailed, or approved and on its way, from the quotation
+        # (by a person in the composer, or this desk's approved proposal): it is not proposed
+        # again, whatever changed since (a person marks the quotation sent).
+        mailed = await outbound.sent_for(
+            sent_filter(SubjectType.QUOTATION, q.id), after=None, limit=MAX_SENT
+        )
+        emailed = any(
+            r.outbox_status in ON_ITS_WAY and r.message.attachments for r in mailed
+        ) or any(
+            d.approval.action_type == "send_document"
+            and d.approval.subject_type == "quotation"
+            and d.approval.subject_id == q.id
+            and d.approval.status in APPROVED
+            and d.outbox_status in ON_ITS_WAY
+            for d in proposals
         )
         place_ok = q.incoterm is None or not validate_incoterm(q.incoterm, q.incoterm_place).errors
         facts[f"q.{n}.id"] = fact(str(q.id), P.PERSON, src)
@@ -274,6 +364,11 @@ async def _quotations(
         facts[f"q.{n}.document"] = fact(
             str(docs[0].document_id) if docs else None, P.DETERMINISTIC, src
         )
+        # The newest generated document no longer matches the quotation (#649): regenerate it.
+        facts[f"q.{n}.document_stale"] = fact(
+            bool(docs) and docs[0].out_of_date, P.DETERMINISTIC, src
+        )
+        facts[f"q.{n}.emailed"] = fact(emailed, P.DETERMINISTIC, src)
         facts[f"q.{n}.responses"] = fact(len(answered), P.PERSON, src)
         facts[f"q.{n}.response"] = fact(last.outcome if last else None, P.PERSON, src)
         facts[f"q.{n}.response_at"] = fact(last.received_at if last else None, P.PERSON, src)

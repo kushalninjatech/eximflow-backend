@@ -9925,6 +9925,7 @@ DESK_SALES_ITEMS: Final[dict[str, str]] = {
     "quotation_to_finish": "{quotation}: add the missing lines or prices",
     "quotation_draft_ready": "{quotation}: review it before it can be sent",
     "quotation_unsent": "{quotation}: ready to send to {buyer}",
+    "quotation_emailed": "{quotation}: emailed to {buyer}; mark it sent",
     "quotation_expiring": "{quotation} valid until {date}; no reply from {buyer}",
     "counter_offer_open": "{quotation}: {buyer} sent a counter-offer",
     "po_received_to_compare": "Buyer PO for {order}: compare it with the quotation",
@@ -10018,6 +10019,10 @@ DESK_SALES: Final[dict[str, str]] = {
         "Check its validity date, the Incoterm's named place and the margin sign-off."
     ),
     "send_quotation": "Send {quotation} to {buyer}",
+    "ask_mark_sent": "Ask a person to mark {quotation} sent",
+    "task_mark_sent": "Mark {quotation} sent: its document was emailed to the buyer",
+    "ask_regenerate": "Ask a person to regenerate {quotation}'s document",
+    "task_regenerate": "Regenerate the document of {quotation}: it no longer matches the quotation",
     "ask_send": "Ask a person to send {quotation}",
     "task_send": "Send {quotation} to {buyer}",
     "task_send_detail": (

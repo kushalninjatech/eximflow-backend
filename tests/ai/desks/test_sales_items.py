@@ -14,10 +14,12 @@ import pytest
 from app.ai.desks.candidates import OpenItem
 from app.ai.desks.sales import SalesDesk
 from app.ai.desks.sales.items import QUOTE_FOLLOW_UP_DAYS
-from app.ai.desks.sales.snapshot import latest_revisions
+from app.ai.desks.sales.snapshot import _clarifying, latest_revisions
 from app.ai.desks.snapshot import FactValue, Snapshot, fact
 from app.core.desk_constants import DeskKey, Provenance
-from app.models.orders import Quotation
+from app.models.orders import Quotation, Requirement
+from app.repositories.approval import ApprovalRepository
+from app.repositories.reliability import OutboxRepository
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 CREATED = datetime(2026, 12, 9, 8, 0, tzinfo=UTC)
@@ -52,6 +54,7 @@ BASE: dict[str, FactValue] = {
     "clarify.sent_at": None,
     "clarify.replied": False,
     "clarify.pending": False,
+    "clarify.rejected": False,
     "q.live": 0,
     "q.count": 0,
     "so.present": False,
@@ -95,6 +98,8 @@ def quotation(**kw: FactValue) -> dict[str, Any]:
         "q0__margin_blocked": False,
         "q0__place_ok": True,
         "q0__document": DOCUMENT,
+        "q0__document_stale": False,
+        "q0__emailed": False,
         "q0__responses": 0,
         "q0__response": None,
         "q0__response_at": None,
@@ -106,12 +111,12 @@ def quotation(**kw: FactValue) -> dict[str, Any]:
 
 
 def sent(**kw: FactValue) -> dict[str, Any]:
-    return quotation(
-        q0__status="sent",
-        q0__sent_at=datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
-        req__status="quoted",
-        **kw,
-    )
+    base: dict[str, Any] = {
+        "q0__status": "sent",
+        "q0__sent_at": datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
+        "req__status": "quoted",
+    }
+    return quotation(**{**base, **kw})
 
 
 def order(**kw: FactValue) -> dict[str, Any]:
@@ -356,3 +361,56 @@ def test_colliding_numbers_fall_back_to_ids() -> None:
     snapshot = snap(**{k.replace(".", "__"): v for k, v in facts.items()})
     keys = sorted(items(snapshot))
     assert len(keys) == len(set(keys)) == 2
+
+
+# ------------------------------------------------------------------ the clarifying question's state
+
+
+class _Repo:
+    def __init__(self, **methods: Any) -> None:
+        for name, value in methods.items():
+            setattr(self, name, value)
+
+
+def _scope(approval: Any, outbox: Any) -> Any:
+    async def get_approval(_: uuid.UUID) -> Any:
+        return approval
+
+    async def get_outbox(_: uuid.UUID) -> Any:
+        return outbox
+
+    repos = {
+        ApprovalRepository: _Repo(get=get_approval),
+        OutboxRepository: _Repo(get=get_outbox),
+    }
+    return SimpleNamespace(ctx=None, repo=lambda factory: repos[factory])
+
+
+@pytest.mark.parametrize(
+    ("status", "outbox", "pending", "rejected", "sent"),
+    [
+        ("pending", None, True, False, False),
+        # Approved but queued or retrying in the outbox: still on its way, never asked again.
+        ("approved", "pending", True, False, False),
+        ("edited_and_approved", "dispatching", True, False, False),
+        ("approved", "sent", False, False, True),
+        # A person turned it down: the desk makes it a task, never a new question.
+        ("rejected", None, False, True, False),
+        ("cancelled", None, False, True, False),
+        ("expired", None, False, False, False),
+    ],
+)
+async def test_d1_the_analysis_question_state(
+    status: str, outbox: str | None, pending: bool, rejected: bool, sent: bool
+) -> None:
+    at = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
+    approval = SimpleNamespace(
+        status=status, outbox_item_id=uuid.uuid4() if outbox else None, dedupe_key=None
+    )
+    item = SimpleNamespace(status=outbox, sent_at=at if outbox == "sent" else None)
+    req = cast(Requirement, SimpleNamespace(id=REQUIREMENT, source_message_id=None))
+    facts = {"analysis.clarify_approval": fact(str(uuid.uuid4()), Provenance.DETERMINISTIC)}
+    await _clarifying(_scope(approval, item), req, facts, [])
+    assert facts["clarify.pending"].value is pending
+    assert facts["clarify.rejected"].value is rejected
+    assert facts["clarify.sent_at"].value == (at if sent else None)

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from pydantic import JsonValue
 
@@ -43,6 +43,8 @@ from app.schemas.approval import MoneyIn, Reasoning
 
 C = copy.DESK_SALES
 # What this desk may propose (ADR 0456 §2, `AUTOMATION_ACTIONS[sales_desk]`).
+# A follow-up on a quotation goes at least this long after the quotation was sent.
+SENT_GRACE = timedelta(days=1)
 ACTIONS = frozenset({ActionType.SEND_MESSAGE, ActionType.SEND_REMINDER, ActionType.SEND_DOCUMENT})
 
 
@@ -115,10 +117,14 @@ def _ask(
     )
 
 
-def _waiting(item: OpenItem, now: datetime, label: str) -> CandidateType | None:
-    """Wait for the buyer until the item's deadline (the case wakes then)."""
-    if item.deadline is not None and now < item.deadline:
-        return wait(item, reason="waiting_on_buyer", label=label[:200], until=item.deadline)
+def _waiting(
+    item: OpenItem, now: datetime, label: str, *, not_before: datetime | None = None
+) -> CandidateType | None:
+    """Wait for the buyer until the item's deadline, and not before `not_before` (the case
+    wakes then)."""
+    until = max((t for t in (item.deadline, not_before) if t is not None), default=None)
+    if until is not None and now < until:
+        return wait(item, reason="waiting_on_buyer", label=label[:200], until=until)
     return None
 
 
@@ -190,7 +196,8 @@ def _clarify(snapshot: Snapshot, item: OpenItem) -> CandidateType:
         # The enquiry's analysis already proposed the question: it waits for a person.
         return wait(item, reason="already_requested", label=C["wait_clarify_pending"])
     to = _recipient(snapshot)
-    if to is None or not labels:
+    # A person turned the analysis' question down: never ask the buyer again on our own.
+    if snapshot.value("clarify.rejected") is True or to is None or not labels:
         return _ask(
             snapshot,
             item,
@@ -272,6 +279,22 @@ def _send_quotation(snapshot: Snapshot, item: OpenItem, part: str) -> CandidateT
     n = quotation_index(snapshot, part)
     q = quote_name(snapshot, n) if n is not None else part
     buyer = buyer_name(snapshot)
+    if n is not None and snapshot.value(f"q.{n}.emailed") is True:
+        # Emailed already: never proposed again (a new document changes the id, not the fact).
+        return _ask(
+            snapshot,
+            item,
+            title=C["task_mark_sent"].format(quotation=q),
+            label=C["ask_mark_sent"].format(quotation=q),
+        )
+    if n is not None and snapshot.value(f"q.{n}.document_stale") is True:
+        # The newest document no longer matches the quotation: regenerate before anything goes.
+        return _ask(
+            snapshot,
+            item,
+            title=C["task_regenerate"].format(quotation=q),
+            label=C["ask_regenerate"].format(quotation=q),
+        )
     to = _recipient(snapshot)
     amount = total(snapshot, n) if n is not None else None
     currency = s(snapshot.value(f"q.{n}.currency")) if n is not None else None
@@ -312,7 +335,12 @@ def _quotation_reminder(
     n = quotation_index(snapshot, part)
     q = quote_name(snapshot, n) if n is not None else part
     buyer = buyer_name(snapshot)
-    waiting = _waiting(item, now, C["wait_quotation"].format(quotation=q, buyer=buyer))
+    sent = snapshot.value(f"q.{n}.sent_at") if n is not None else None
+    # Never on the turn of the send: at least a day after it, even when the validity is short.
+    not_before = sent + SENT_GRACE if isinstance(sent, datetime) else None
+    waiting = _waiting(
+        item, now, C["wait_quotation"].format(quotation=q, buyer=buyer), not_before=not_before
+    )
     if waiting is not None:
         return waiting
     to = _recipient(snapshot)

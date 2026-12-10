@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.desks.base import CaseRef
@@ -64,6 +64,7 @@ from tests.integration.desks.support import (
 from tests.integration.orders_support import (
     QT,
     create_quotation,
+    if_match,
     line,
     party,
     product,
@@ -213,6 +214,25 @@ async def approvals(ws: Workspace, case_id: uuid.UUID, action: str) -> list[Appr
         return list((await s.execute(stmt)).scalars())
 
 
+async def stale(ws: Workspace, document_id: str, value: bool) -> None:
+    """What the staleness check (#649) records on a generated document."""
+    async with tenant_session(system(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE generated_documents SET out_of_date = :v WHERE document_id = :d"),
+            {"v": value, "d": uuid.UUID(document_id)},
+        )
+
+
+async def enquiry_tasks(ws: Workspace, rid: str) -> list[Task]:
+    async with tenant_session(system(ws), ws.sessions) as s:
+        stmt = (
+            select(Task)
+            .where(Task.record_type == "requirement", Task.record_id == uuid.UUID(rid))
+            .order_by(Task.created_at)
+        )
+        return list((await s.execute(stmt)).scalars())
+
+
 async def open_case(ws: Workspace, rid: str) -> uuid.UUID:
     case = await case_of(ws, uuid.UUID(rid))
     assert case is not None
@@ -289,6 +309,40 @@ async def test_ac4_rfq_to_follow_up(
     assert send.money_amount == Decimal(q["total_amount"])
     assert send.money_currency == q["currency"]
     assert send.payload["attachments"] == [doc["document_id"]]
+
+    # 2b. (D2) The document goes out of date: nothing new is proposed; regenerating is a task.
+    await stale(ws, doc["document_id"], True)
+    await sales_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.EVENT)
+    assert len(await approvals(ws, case_id, "send_document")) == 1
+    assert any("Regenerate" in t.title for t in await enquiry_tasks(ws, rid))
+    await stale(ws, doc["document_id"], False)
+
+    # 2c. (D3) A person approves the send (queued in the outbox), then changes the quotation
+    #     and regenerates its document: no second send, only "mark it sent".
+    await ok(await client.post(f"{API}/approvals/{send.id}/approve", json={}, headers=ws.headers()))
+    fresh = await ok(await client.get(f"{QT}/{q['id']}", headers=ws.headers()))
+    await ok(
+        await client.patch(
+            f"{QT}/{q['id']}",
+            json={"valid_until": (valid + timedelta(days=1)).isoformat()},
+            headers=if_match(ws, fresh["version"]),
+        )
+    )
+    again = await ok(
+        await client.post(
+            f"{API}/documents/generate",
+            json={"type": "QUOTATION", "quotation_id": q["id"]},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    assert again["document_id"] != doc["document_id"]
+    valid += timedelta(days=1)
+    await sales_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.EVENT)
+    assert [a.id for a in await approvals(ws, case_id, "send_document")] == [send.id]
+    assert any("Mark" in t.title for t in await enquiry_tasks(ws, rid))
+    shown = {i["key"]: i for i in (await steps(client, ws, rid))["items"]}
+    assert "mark it sent" in shown[f"quotation_unsent:{q['ref'].lower()}"]["title"]
 
     # 3. The person sends it; the buyer stays silent. The desk waits, and the case wakes when
     #    the follow-up window opens (validity - 3 days, workspace time zone: UTC here).
@@ -404,3 +458,65 @@ async def test_ac7_no_trade_read_403(
     r = await client.get(f"{REQ}/{rid}/next-steps", headers=nobody)
     assert r.status_code == 403, r.text
     assert (await steps(client, ws, rid))["items"]
+
+
+async def regaps(ws: Workspace, rid: str, gaps: list[str]) -> None:
+    async with tenant_session(system(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE requirement_analyses SET gaps = :g WHERE requirement_id = :r"),
+            {"g": gaps, "r": uuid.UUID(rid)},
+        )
+
+
+async def test_d1_the_clarifying_question_is_never_asked_twice(
+    client: httpx.AsyncClient, ws: Workspace, sales_runtime: DeskRuntime
+) -> None:
+    pid, _ = await buyer(client, ws)
+
+    # Approved and queued in the outbox, then the gaps change: the desk waits, no new question.
+    rid = await enquiry(client, ws, pid)
+    case_id = await open_case(ws, rid)
+    await analysed(ws, rid, ["packing"])
+    await sales_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.EVENT)
+    [first] = await approvals(ws, case_id, "send_message")
+    await ok(
+        await client.post(f"{API}/approvals/{first.id}/approve", json={}, headers=ws.headers())
+    )
+    await regaps(ws, rid, ["packing", "payment_terms"])
+    turn = await sales_runtime.run_turn(system(ws), case_id, trigger=TurnTrigger.EVENT)
+    assert [a.id for a in await approvals(ws, case_id, "send_message")] == [first.id]
+    assert any(r["item_key"] == "rfq_gaps" and r["outcome"] == "waiting" for r in turn.results), (
+        turn.results
+    )
+
+    # A person rejects it, then the gaps change: a task for a person, never a new question.
+    other = await enquiry(client, ws, pid)
+    other_case = await open_case(ws, other)
+    await analysed(ws, other, ["packing"])
+    await sales_runtime.run_turn(system(ws), other_case, trigger=TurnTrigger.EVENT)
+    [asked] = await approvals(ws, other_case, "send_message")
+    await ok(
+        await client.post(
+            f"{API}/approvals/{asked.id}/reject",
+            json={"reason": "We'll call the buyer instead"},
+            headers=ws.headers(),
+        )
+    )
+    await regaps(ws, other, ["packing", "payment_terms"])
+    await sales_runtime.run_turn(system(ws), other_case, trigger=TurnTrigger.EVENT)
+    assert [a.id for a in await approvals(ws, other_case, "send_message")] == [asked.id]
+    assert any("about enquiry" in t.title for t in await enquiry_tasks(ws, other))
+
+
+async def test_the_newest_quotations_are_kept(
+    client: httpx.AsyncClient, ws: Workspace, sales: SalesDesk
+) -> None:
+    """At most 5 quotations a turn: the newest, so an old one drops out before a new one."""
+    pid, _ = await buyer(client, ws)
+    rid = await enquiry(client, ws, pid)
+    refs = []
+    for _ in range(6):
+        q = await create_quotation(client, ws, pid, [line(None, price=None)], requirement_id=rid)
+        refs.append(q["ref"].lower())
+    keys = {i["key"] for i in (await steps(client, ws, rid))["items"]}
+    assert keys == {f"quotation_to_draft:{r}" for r in refs[1:]}

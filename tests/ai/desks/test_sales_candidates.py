@@ -324,3 +324,52 @@ def test_ac3_a_pi_send_document_is_never_automatic_either() -> None:
             action, policy, Decimal("1"), [], RecipientView(RecipientClass.CUSTOMER)
         )
         assert route.route is ApprovalRoute.REQUIRE_APPROVAL
+
+
+# ------------------------------------------------------------------ fix round (review D1-D6)
+
+
+def test_d1_a_rejected_clarifying_question_is_a_task_not_a_new_question() -> None:
+    [c] = by_item(
+        plan(snap(analysis__done=True, analysis__gaps=["quantity"], clarify__rejected=True))
+    )["rfq_gaps"]
+    assert isinstance(c, AskPerson)
+
+
+def test_d2_a_stale_document_is_regenerated_not_sent() -> None:
+    [c] = plan(snap(**quotation(q0__document_stale=True)))
+    assert isinstance(c, AskPerson)
+    assert "Regenerate" in c.title
+
+
+def test_d3_an_emailed_quotation_is_never_proposed_again() -> None:
+    snapshot = snap(**quotation(q0__emailed=True, q0__document=DOCUMENT))
+    [item] = DESK.open_items(snapshot, now=NOW)
+    assert item.key == "quotation_unsent:qt-26-114"
+    assert "mark it sent" in item.title
+    [c] = plan(snapshot)
+    assert isinstance(c, AskPerson)
+    assert "Mark QT-26-114 sent" in c.title
+
+
+def test_d6_no_reminder_on_the_turn_of_the_send() -> None:
+    """Validity under 3 days at send time: the follow-up waits a day after the send."""
+    sent_at = NOW - timedelta(hours=1)
+    snapshot = snap(**sent(q0__valid_until=NOW.date() + timedelta(days=2), q0__sent_at=sent_at))
+    [c] = plan(snapshot)
+    assert isinstance(c, Wait)
+    assert c.until == sent_at + timedelta(days=1)
+    [due] = plan(snapshot, now=sent_at + timedelta(days=1, minutes=1))
+    assert isinstance(due, ProposeApproval)
+    assert due.proposal.action_type is ActionType.SEND_REMINDER
+
+
+def test_d4_validity_is_compared_with_the_utc_date() -> None:
+    """Valid until 10 Dec; at 23:30 UTC on 10 Dec it is already 11 Dec in Kolkata, but Mark as
+    sent (UTC date) still accepts it, so the desk does too."""
+    late = datetime(2026, 12, 10, 23, 30, tzinfo=UTC)
+    snapshot = snap(
+        **quotation(q0__valid_until=date(2026, 12, 10)), workspace__time_zone="Asia/Kolkata"
+    )
+    keys = {i.key for i in DESK.open_items(snapshot, now=late)}
+    assert "quotation_unsent:qt-26-114" in keys
