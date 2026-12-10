@@ -51,13 +51,20 @@ jobs:
             --jq '.[] | select((.isDraft | not) and (.isCrossRepository | not)) | "\(.number) \(.headRefName)"')
           while read -r number branch; do
             [ -n "${number:-}" ] || continue
+            # Never push to a shared branch: skip such a PR and fail the run so a person looks.
             case "$branch" in
-              dev|stage|main) echo "refusing to push to $branch (PR #$number)"; exit 1 ;;
+              dev|stage|main) echo "refusing to push to $branch: skipping PR #$number"; failed=1; continue ;;
             esac
             added=$(git diff --name-only --diff-filter=A "origin/dev...origin/$branch" -- 'alembic/versions/*.py')
             [ -n "$added" ] || continue
             echo "::group::PR #$number ($branch)"
-            git checkout -q -B "$branch" "origin/$branch"
+            if ! git checkout -q -B "$branch" "origin/$branch"; then
+              echo "checkout of $branch failed: skipping PR #$number"
+              failed=1
+              git reset -q --hard && git clean -qfd && git checkout -q --detach origin/dev
+              echo "::endgroup::"
+              continue
+            fi
             out=$(python3 "$tool" --fix --base origin/dev 2>&1); rc=$?
             echo "$out"
             if [ "$rc" = 2 ]; then
@@ -89,6 +96,8 @@ jobs:
                 failed=1
               fi
             fi
+            # Leave nothing behind for the next PR.
+            git reset -q --hard && git clean -qfd
             git checkout -q --detach origin/dev
             echo "::endgroup::"
           done <<< "$prs"

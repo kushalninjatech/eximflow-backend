@@ -21,9 +21,12 @@ Rules, in order:
    named after the changed module's domain (`domain_tokens`); tests that name a changed non-Python
    file; the OpenAPI contract tests when the API surface changed; the migration round trips only
    when alembic/ or app/models/ changed; and always `ALWAYS`.
-4. A registry file whose diff only adds lines counts as the names it defines (`defined_names`):
-   the app modules that mention one of them, and the modules its added imports name, are selected
-   like changed modules (rule 3); the registry file itself is not followed (everything imports it).
+4. A registry file whose diff only adds lines counts as the names it defines or changes
+   (`registry_change`): the app modules that mention one of them, and the modules its added imports
+   name, are selected like changed modules (rule 3), plus the tests that import the registry
+   directly; the registry file itself is not followed (everything imports it). An added line inside
+   an existing definition (an enum member, a set entry, a line in an existing function) means the
+   full suite, as do non-Python files under app/core/.
 """
 
 from __future__ import annotations
@@ -281,8 +284,14 @@ def _imports(text: str, module: str, is_package: bool) -> set[str]:
 
 _DEF = re.compile(r"^(?:async\s+def|def|class)\s+([A-Za-z_]\w*)")
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)")
+# A statement that changes an existing name: `X[k] = v`, `X.update(...)`, `X |= ...`, `X += ...`,
+# `X.attr = v`, `api_router.include_router(...)`.
+_MUTATE = re.compile(r"^([A-Za-z_]\w*)\s*(?:\[|\.\s*\w+\s*[(=]|(?:\|\||[-+|&*/]|<<|>>)=)")
 _FROM = re.compile(r"^from\s+(\.*[\w.]*)\s+import\s+(.*)$")
 _IMPORT = re.compile(r"^import\s+(.*)$")
+_CLOSE = re.compile(r"^[)\]}]")
+# registry_added_lines starts each hunk's lines with its `@@ ... @@` header.
+HUNK = "@@"
 
 
 def _code(line: str) -> str:
@@ -302,22 +311,59 @@ def _import_targets(spec: str) -> list[tuple[str, str]]:
     return out
 
 
-def defined_names(lines: Sequence[str], index: RepoIndex) -> tuple[list[str], set[str]]:
-    """What an append to a registry file adds: the top-level names its lines define
-    (`NAME =`, `NAME: T =`, `def`, `class`, and the targets of first-party imports), and the
-    first-party modules those imports name (`from app.models.x import X` -> `app.models.x`,
-    `from app.api.v1.endpoints import x` -> `app.api.v1.endpoints.x`). Third-party and standard
-    library imports (`from typing import Final`) name nothing: every module mentions those."""
+def _dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
+
+
+@dataclass(frozen=True)
+class RegistryChange:
+    """What the added lines of a registry file do (`registry_change`)."""
+
+    names: tuple[str, ...]  # names defined or changed, in order
+    modules: frozenset[str]  # first-party modules its imports name
+    inside: str | None = None  # an added line inside an existing definition (the full suite)
+
+
+def registry_change(lines: Sequence[str], index: RepoIndex) -> RegistryChange:
+    """The names an addition to a registry file defines or changes, read line by line. Each hunk
+    (a line starting with `@@` begins one) is a run of new top-level statements, each with its own
+    indented body and continuation lines:
+
+    - `NAME =`, `NAME: T =`, `def NAME`, `class NAME`: defines NAME;
+    - first-party imports (`from app.models.x import X`): define their targets and name their
+      modules (`app.models.x`; `from app.api.v1.endpoints import x` names `app.api.v1.endpoints.x`).
+      Standard library and third-party imports name nothing: every module mentions `Final`;
+    - `NAME[k] = v`, `NAME.update(...)`, `NAME += ...`, `NAME |= ...`, `NAME.method(...)`: changes
+      NAME, whose users are selected like a defined name's (dunder names such as `__all__` aside);
+    - blank and comment lines change nothing.
+
+    Any other added line (an indented line that isn't the body of a new top-level statement: a new
+    enum member, a set entry, a line in an existing function; or an unrecognised top-level
+    statement) changes an existing definition: `inside` is set and the plan is the full suite."""
     names: list[str] = []
     modules: set[str] = set()
+    open_block = False  # the previous top-level statement was added in this hunk
     i = 0
     while i < len(lines):
         line = lines[i]
         i += 1
-        if m := _DEF.match(line):
+        if line.startswith(HUNK):
+            open_block = False
+            continue
+        code = _code(line)
+        if not code.strip():
+            continue
+        if code[0].isspace() or _CLOSE.match(code):
+            if not open_block:
+                return RegistryChange(tuple(names), frozenset(modules), line.strip())
+            continue
+        open_block = True
+        if m := _DEF.match(code):
             names.append(m[1])
-        elif m := _FROM.match(line):
-            source, spec = m[1], _code(m[2])
+        elif code.startswith("@"):
+            continue  # a decorator: the def or class follows
+        elif m := _FROM.match(code):
+            source, spec = m[1], m[2]
             if "(" in spec:  # a parenthesised import continues until its `)`
                 while ")" not in spec and i < len(lines):
                     spec += " " + _code(lines[i])
@@ -331,14 +377,17 @@ def defined_names(lines: Sequence[str], index: RepoIndex) -> tuple[list[str], se
                 if module in index.files_of:
                     names.append(bound)
                     modules.add(module)
-        elif m := _IMPORT.match(line):
+        elif m := _IMPORT.match(code):
             for imported, bound in _import_targets(m[1]):
                 if imported in index.files_of:
                     names.append(bound)
                     modules.add(imported)
-        elif m := _ASSIGN.match(line):
+        elif (m := _ASSIGN.match(code)) or (m := _MUTATE.match(code)):
             names.append(m[1])
-    return list(dict.fromkeys(n for n in names if n != "*")), modules
+        else:
+            return RegistryChange(tuple(names), frozenset(modules), line.strip())
+    kept = (n for n in names if n != "*" and not _dunder(n))
+    return RegistryChange(tuple(dict.fromkeys(kept)), frozenset(modules))
 
 
 @dataclass(frozen=True)
@@ -364,6 +413,8 @@ def _full_trigger(path: str) -> bool:
         path in FULL_FILES
         or path.startswith(FULL_PREFIXES)
         or path.rsplit("/", 1)[-1] == "conftest.py"
+        # Data under app/core/ (the copy catalogs, ...) is read by the foundations (#797).
+        or (path.startswith("app/core/") and not path.endswith(".py"))
     )
 
 
@@ -420,13 +471,20 @@ def plan(
     if not code and not selected:
         return Plan("none", "docs only")
 
-    # Registry appends: the modules that use the names they add, and the modules they import.
+    # Registry appends: the modules that use the names they add or change, the modules they
+    # import, and the tests that import the registry itself (they read it whole: catalogs, labels).
     registry: dict[str, list[str]] = {}
     users: set[str] = set()
     for path in registries:
-        names, imported = defined_names(added_lines[path], index)
-        registry[path] = names
-        users |= imported | index.mentioning(names, skip=REGISTRY_FILES)
+        change = registry_change(added_lines[path], index)
+        if change.inside is not None:
+            reason = f"{path}: changes inside an existing definition ({change.inside[:60]})"
+            return Plan("full", reason, shards=full_shards)
+        registry[path] = list(change.names)
+        users |= change.modules | index.mentioning(change.names, skip=REGISTRY_FILES)
+        for importer in index.importers.get(module_of(path) or "", ()):
+            if index.files_of.get(importer) in tests:
+                selected.add(index.files_of[importer])
 
     # Changed Python modules; a data file under app/ stands for the modules next to it.
     modules: set[str] = set(users)
@@ -500,9 +558,10 @@ def changed_files(base: str, head: str = "HEAD", root: Path = ROOT) -> list[str]
 def registry_added_lines(
     base: str, head: str = "HEAD", root: Path = ROOT, files: Iterable[str] = REGISTRY_FILES
 ) -> dict[str, list[str]]:
-    """Registry file -> the lines `git diff -U0 base...head` adds to it, for each registry file
-    whose diff adds lines only. A file whose diff removes or changes a line (a `-` line, so a moved
-    block too) is left out: `plan` runs the full suite for it."""
+    """Registry file -> the lines `git diff -U0 base...head` adds to it, each hunk's lines after
+    its `@@ ... @@` header line, for each registry file whose diff adds lines only. A file whose
+    diff removes or changes a line (a `-` line, so a moved block too) is left out: `plan` runs the
+    full suite for it."""
     out = _git(
         root, "diff", "-U0", "--no-color", "--no-ext-diff", f"{base}...{head}", "--", *sorted(files)
     )
@@ -514,8 +573,9 @@ def registry_added_lines(
         if line.startswith("diff --git "):
             path, in_hunk = line.rsplit(" b/", 1)[-1], False
             added.setdefault(path, [])
-        elif line.startswith("@@"):
+        elif line.startswith(HUNK):
             in_hunk = True
+            added.setdefault(path, []).append(line)
         elif not in_hunk:
             continue
         elif line.startswith("+"):

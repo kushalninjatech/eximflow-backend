@@ -62,6 +62,15 @@ FILES = {
     "tests/services/test_berth_service.py": "from app.services.berth_service import x\n",
     "tests/api/test_vessels_endpoints.py": "",
     "tests/repositories/test_hold_repository.py": "from app.repositories.holds import x\n",
+    "app/services/ops_service.py": "from app.core.copy import OPS\n",
+    "app/services/document_type_service.py": "from app.core import copy\nT = copy.DOCUMENT_TYPES\n",
+    "tests/services/test_ops_service.py": "from app.services.ops_service import x\n",
+    "tests/services/test_document_type_service.py": (
+        "from app.services.document_type_service import x\n"
+    ),
+    # Tests that read a registry whole import it directly.
+    "tests/core/test_localization.py": "from app.core.copy import OTHER_TITLE\n",
+    "tests/core/test_permission_labels.py": "from app.core.permissions import Permission\n",
 }
 
 
@@ -79,7 +88,7 @@ ALWAYS = {"tests/scripts/test_plan.py", "tests/integration/test_rls_all_tables.p
 
 @pytest.fixture(autouse=True)
 def whole_repo_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The synthetic repository has 20 test files: any real selection is > 40% of them."""
+    """The synthetic repository has 24 test files: any real selection is > 40% of them."""
     monkeypatch.setattr(sel, "FULL_SHARE", 1.0)
 
 
@@ -240,13 +249,17 @@ def test_an_append_to_copy_selects_the_users_of_the_new_names(index: sel.RepoInd
     assert "tests/services/test_amend_service.py" in plan.paths
     # Another user of copy.py, whose names didn't change, is not selected.
     assert "tests/services/test_other_copy_user.py" not in plan.paths
-    assert set(plan.paths) == {"tests/services/test_amend_service.py", *ALWAYS}
+    assert set(plan.paths) == {
+        "tests/services/test_amend_service.py",
+        "tests/core/test_localization.py",  # imports copy.py itself
+        *ALWAYS,
+    }
     # A name nothing uses yet: the always set only.
     unused = sel.plan(
         ["app/core/copy.py"], index, added_lines={"app/core/copy.py": ["UNUSED_ZQ = 'x'"]}
     )
     assert unused.mode == "selective"
-    assert set(unused.paths) == ALWAYS
+    assert set(unused.paths) == {"tests/core/test_localization.py", *ALWAYS}
     assert unused.as_json()["registry"] == {"app/core/copy.py": ["UNUSED_ZQ"]}
 
 
@@ -289,7 +302,7 @@ def test_editing_a_registry_line_runs_the_full_suite(index: sel.RepoIndex) -> No
                 "api_router.include_router(vessels.router)",
                 "# --- end #901",
             ],
-            ["vessels"],
+            ["vessels", "api_router"],
             {"tests/api/test_vessels_endpoints.py", "tests/api/test_openapi.py"},
         ),
         (
@@ -308,7 +321,7 @@ def test_editing_a_registry_line_runs_the_full_suite(index: sel.RepoIndex) -> No
             "app/core/permissions.py",
             ["def can_approve_quotes(permissions: frozenset[Permission]) -> bool:", "    return 1"],
             ["can_approve_quotes"],
-            {"tests/services/test_quote_service.py"},
+            {"tests/services/test_quote_service.py", "tests/core/test_permission_labels.py"},
         ),
         (
             "app/core/constants.py",
@@ -358,7 +371,8 @@ def test_registry_added_lines_reads_the_diff(tmp_path: Path) -> None:
         "append and edit",
     )
     added = sel.registry_added_lines("dev", "append", tmp_path)
-    assert added == {"app/core/copy.py": ["C = 3"]}  # deps.py changed a line: left out
+    # Each hunk's lines follow its header; deps.py changed a line: left out.
+    assert added == {"app/core/copy.py": ["@@ -2,0 +3 @@ B = 2", "C = 3"]}
     assert sel.changed_files("dev", "append", tmp_path) == [
         "app/api/deps.py",
         "app/core/copy.py",
@@ -399,9 +413,114 @@ def test_ci_workflow_contract() -> None:
     assert bot["permissions"] == {"contents": "write", "pull-requests": "write"}
     assert bot["concurrency"] == {"group": "alembic-heads", "cancel-in-progress": False}
     script = "\n".join(s.get("run", "") for job in bot["jobs"].values() for s in job["steps"])
-    assert "dev|stage|main)" in script  # refuses the shared branches
-    assert "exit 1" in script
+    # A PR whose head is a shared branch is skipped (and fails the run), the loop goes on.
+    (guard,) = [line for line in script.splitlines() if "dev|stage|main)" in line]
+    assert "skipping PR" in guard
+    assert "failed=1; continue" in guard
+    assert "exit" not in guard
+    # A failed checkout skips the PR; every PR leaves a clean tree for the next.
+    assert 'if ! git checkout -q -B "$branch" "origin/$branch"; then' in script
+    assert script.count("git reset -q --hard && git clean -qfd") == 2
+    assert script.rstrip().endswith('exit "$failed"')
     assert "--fix --base origin/dev" in script
     assert "CI_BOT_TOKEN" in yaml.safe_dump(bot)
     assert "Pushes by the workflow token start no CI: add the" in script
     assert "ci:full" in script
+
+
+# Real shapes from dev: b4d983d0 / 29e4cbbe (permissions, deps, router), 19e66fde and fef087c0
+# (copy.py).
+INSIDE = [
+    (
+        "app/core/permissions.py",
+        [
+            "@@ -45,0 +46,3 @@ class Permission(StrEnum):",
+            "    # Authorise a trade with a confirmed listed party (a licence or other legal basis):",
+            "    # owners only.",
+            '    SCREENING_AUTHORISE = "screening:authorise"',
+        ],
+    ),
+    (
+        "app/core/permissions.py",
+        [
+            "@@ -94,0 +98 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {",
+            "        Permission.SCREENING_AUTHORISE,",
+        ],
+    ),
+    (
+        "app/api/deps.py",
+        [
+            "@@ -291,0 +292 @@ from app.services.sales_order_service import SalesOrderService",
+            "from app.services.lc_service import LcService",
+            "@@ -1340,0 +1349 @@ async def get_sales_order_service(",
+            "    screening: ScreeningService = Depends(get_screening_service),",
+        ],
+    ),
+    (
+        "app/api/v1/router.py",
+        ["@@ -53,0 +54 @@ from app.api.v1.endpoints import (", "    screening,"],
+    ),
+    ("app/core/copy.py", ["@@ -1,0 +2 @@", "if OTHER_TITLE:", "    OTHER_TITLE = 'x'"]),
+]
+
+
+@pytest.mark.parametrize(
+    ("path", "lines"), INSIDE, ids=["enum", "role-set", "deps", "router", "if"]
+)
+def test_a_line_inside_an_existing_definition_runs_the_full_suite(
+    index: sel.RepoIndex, path: str, lines: list[str]
+) -> None:
+    plan = sel.plan([path], index, added_lines={path: lines})
+    assert plan.mode == "full"
+    assert plan.reason.startswith(f"{path}: changes inside an existing definition")
+
+
+def test_changing_an_existing_registry_name_selects_its_users(index: sel.RepoIndex) -> None:
+    ops = [
+        "@@ -9693,0 +9694,6 @@ AI_CREDIT_REQUESTS: Final[dict[str, str]] = {",
+        "",
+        "",
+        "# --- #708 platform insights (ADR 0703)",
+        'OPS["insights_range"] = "Choose a date range of at most {days} days."',
+        'OPS["insights_workspace_not_found"] = "No such workspace."',
+        "# --- end #708",
+    ]
+    plan = sel.plan(["app/core/copy.py"], index, added_lines={"app/core/copy.py": ops})
+    assert plan.mode == "selective"
+    assert plan.registry == {"app/core/copy.py": ["OPS"]}
+    assert "tests/services/test_ops_service.py" in plan.paths
+    assert "tests/services/test_other_copy_user.py" not in plan.paths
+
+    document_types = [
+        "@@ -9699,0 +9700,7 @@ OPS[...] = ...",
+        "",
+        "# --- #679 pack documents (ADR 0710)",
+        "COMPOSE_PACK_FORMS: Final[dict[str, str]] = {",
+        '    "doc_type_not_offered": "This document is only drafted for companies in {c}.",',
+        "}",
+        'DOCUMENT_TYPES.update({"EVD": "Export value declaration"})',
+        "# --- end #679",
+    ]
+    plan = sel.plan(["app/core/copy.py"], index, added_lines={"app/core/copy.py": document_types})
+    assert plan.mode == "selective"
+    assert plan.registry == {"app/core/copy.py": ["COMPOSE_PACK_FORMS", "DOCUMENT_TYPES"]}
+    assert "tests/services/test_document_type_service.py" in plan.paths
+    assert "tests/services/test_ops_service.py" not in plan.paths
+
+
+def test_a_registry_change_selects_the_tests_that_import_the_registry(
+    index: sel.RepoIndex,
+) -> None:
+    plan = sel.plan(
+        ["app/core/permissions.py"],
+        index,
+        added_lines={"app/core/permissions.py": ["UNUSED_PERMISSION_ZQ = 'x'"]},
+    )
+    assert plan.mode == "selective"
+    assert set(plan.paths) == {"tests/core/test_permission_labels.py", *ALWAYS}
+
+
+def test_data_under_core_runs_the_full_suite(index: sel.RepoIndex) -> None:
+    plan = sel.plan(["app/core/copy_catalogs/ar/ops.yaml"], index)
+    assert plan.mode == "full"
+    assert "app/core/copy_catalogs/ar/ops.yaml" in plan.reason
