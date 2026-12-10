@@ -319,8 +319,8 @@ async def test_decline_is_retryable_after_the_deletion_fails(
 
     monkeypatch.setattr(DataRightsService, "schedule_delete_by_platform", flaky)
     url = f"{SIGNUPS}/{signup.tenant_id}/decline"
-    with pytest.raises(RuntimeError):
-        await client.post(url, headers=op.headers(), json={"reason": SECRET})
+    failed = await client.post(url, headers=op.headers(), json={"reason": SECRET})
+    assert failed.status_code == 500
     # The hold changed, nothing else did.
     assert (await tenant_row(api_sessions, signup.tenant_id)).platform_hold == "declined"
     assert await delete_requests(ws) == []
