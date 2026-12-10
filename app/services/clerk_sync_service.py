@@ -342,9 +342,11 @@ async def ensure_membership(
             role, status, invitation = await accept_invitation(
                 ctx, invitations, email=email or "", now=now
             )
-            if is_creator and await memberships.count_owners() == 0:
+            first_owner = is_creator and await memberships.count_owners() == 0
+            if first_owner:
                 role, status, invitation = Role.OWNER, MembershipStatus.ACTIVE, None
-            if status is MembershipStatus.ACTIVE:  # seat limit (#809)
+            # Seat limit (#809); the first owner of an empty new organisation is never checked.
+            if status is MembershipStatus.ACTIVE and not first_owner:
                 await check_seat_for_join(
                     ctx,
                     memberships=memberships,

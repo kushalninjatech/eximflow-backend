@@ -38,20 +38,20 @@ async def check_seat_available(
     exempt: bool = False,
 ) -> None:
     """`taken` = active members plus live invitations. Raises only in `pause` mode, and never for
-    an `exempt` caller (staff provisioning), which logs a warning instead."""
+    an `exempt` caller (staff provisioning), which logs a warning and appends the event instead."""
     effective = (await limits.effective())[SEATS]
     cap = effective.limit.limit
     if cap is None or taken + 1 <= cap:
         return
     text = number_text(cap)
     if effective.limit.mode is LimitMode.PAUSE:
-        if exempt:
-            log.warning("seat_limit_exempt", limit=text, taken=taken + 1)
-            return
-        raise ConflictError(
-            copy.USAGE_LIMITS["seat_limit_reached"].format(limit=text),
-            details={"code": SEAT_LIMIT_CODE, "limit": text},
-        )
+        if not exempt:
+            raise ConflictError(
+                copy.USAGE_LIMITS["seat_limit_reached"].format(limit=text),
+                details={"code": SEAT_LIMIT_CODE, "limit": text},
+            )
+        # Staff provisioning goes through, but the owner and the operator still get the signal.
+        log.warning("seat_limit_exempt", limit=text, taken=taken + 1)
     await events.append(
         ctx,
         type=SEAT_EXCEEDED_EVENT,
