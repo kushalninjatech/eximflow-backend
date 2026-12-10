@@ -102,6 +102,29 @@ def registry() -> FieldRegistry:
         TypeSpec(code=code, name=name, expected_fields=tuple(dict.fromkeys(expected)))
         for code, name, _cat, _issuer, _gen, _dirs, expected, _desc in m.DOCUMENT_TYPES
     ]
+    # Later migrations that widen what a type reads (0731: broker checklist, shipping bill).
+    spec = importlib.util.spec_from_file_location(
+        "eximflow_migration_0731", MIGRATION.parent / "0731_customs_reading_fields.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    later = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(later)
+    fields += [
+        FieldSpec(
+            key=key,
+            label=label,
+            data_type=FieldDataType(data_type),
+            normalizer=FieldNormalizer(normalizer) if normalizer else None,
+            is_row_field=row,
+            is_high_stakes=high,
+        )
+        for key, label, data_type, normalizer, _grp, row, high, _order in later.CANONICAL_FIELDS
+    ]
+    types += [
+        TypeSpec(code=code, name=code, expected_fields=later.EXPECTED_FIELDS)
+        for code in later.PREVIOUS
+    ]
     return FieldRegistry.build(fields, types)
 
 

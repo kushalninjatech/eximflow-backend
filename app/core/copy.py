@@ -9521,6 +9521,24 @@ DOCUMENT_RECORDS["document_locked_by_declaration"] = (
 # --- end #650
 
 
+# --- #216 shipment costs (ADR 0371)
+SHIPMENT_COST_LABELS: Final[dict[str, str]] = {
+    "product_cost": "Goods",
+    "freight": "Freight",
+    "customs_broker": "Customs broker",
+    "transport": "Inland transport",
+    "inspection": "Inspection",
+    "bank_charges": "Bank charges",
+    "insurance": "Insurance premium",
+    "port": "Port charges",
+    "other": "Other",
+}
+SHIPMENT_COSTS: Final[dict[str, str]] = {
+    "goods": "Goods ({po_ref})",
+    "costed": "Costed in {quotation_ref}",
+}
+# --- end #216
+
 # --- #649 out-of-date documents
 EVENT_LINES["document.out_of_date_changed"] = (
     "Document {document_type_code} checked against its source data: out of date is {out_of_date}"
