@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -27,6 +28,7 @@ T2 = datetime(2026, 2, 1, tzinfo=UTC)
 @dataclass(frozen=True)
 class Row:
     code: str
+    name: str = ""
     unit_kind: str | None = "weight"
     base_code: str | None = "KGM"
     factor_to_base: Decimal | None = FIFTY
@@ -104,3 +106,52 @@ def test_unit_code_pattern(raw: str, expected: str) -> None:
 def test_unit_code_pattern_refuses(raw: str) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(UnitCode).validate_python(raw)
+
+
+def test_keep_lets_an_archived_unit_in_use_stay_valid() -> None:
+    from app.services.product_units import check_conversions
+
+    ref = {**REF, "XBG": UnitFacts("XBG", "packaging", None)}
+    archived = Row("BAG25", unit_kind="packaging", base_code="XBG", archived_at=T1)
+    # Keeping an archived unit the product already uses (no fixed factor, typed 25): valid.
+    kept = with_custom_units(ref, [archived], live_only=True, keep={"BAG25"})
+    out, issues = check_conversions("KGM", [("BAG25", D(25))], kept)
+    assert issues == []
+    assert out == {"BAG25": D(25)}
+    # Adding it newly: unit_unknown.
+    fresh = with_custom_units(ref, [archived], live_only=True)
+    _, issues = check_conversions("KGM", [("BAG25", D(25))], fresh)
+    assert [(i.unit, i.code) for i in issues] == [("BAG25", "unit_unknown")]
+
+
+def test_units_read_names_come_from_the_live_row() -> None:
+    from types import SimpleNamespace
+
+    from app.services.product_catalog_service import ProductCatalogService
+
+    kgm = SimpleNamespace(code="KGM", name="Kilogram", kind="weight", factor_to_base=D(1))
+
+    def entry(name: str, archived_at: datetime | None) -> SimpleNamespace:
+        return SimpleNamespace(
+            code="BAG50",
+            name=name,
+            unit_kind="weight",
+            base_code="KGM",
+            factor_to_base=D(50),
+            archived_at=archived_at,
+        )
+
+    product = SimpleNamespace(id=uuid4(), unit="KGM", version=3)
+    rows = [SimpleNamespace(unit="BAG50", factor=D(50))]
+    for custom in (
+        [entry("Old bag", T1), entry("New bag", None)],
+        [entry("New bag", None), entry("Old bag", T1)],
+    ):
+        read = ProductCatalogService._units_read(
+            None,
+            product,
+            rows,
+            [kgm],
+            custom,  # type: ignore[arg-type]
+        )
+        assert read.conversions[0].name == "New bag"

@@ -14,7 +14,7 @@ Arithmetic is exact `Decimal` at 40 digits; callers quantize what they print.
 from __future__ import annotations
 
 import decimal
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -153,10 +153,36 @@ class CustomUnitRow(Protocol):
     """A workspace's own unit (a `master_list_entries` row of kind `unit`)."""
 
     code: str
+    name: str
     unit_kind: str | None
     base_code: str | None
     factor_to_base: Decimal | None
     archived_at: datetime | None
+
+
+def chosen_custom_units(
+    reference: Mapping[str, UnitFacts],
+    custom: Iterable[CustomUnitRow],
+    *,
+    live_only: bool = False,
+    keep: Collection[str] = (),
+) -> dict[str, CustomUnitRow]:
+    """The one row that stands for each custom code: a standard code always wins, rows whose base
+    is unknown are skipped, a live row beats an archived one, and among archived ones the latest
+    `archived_at` wins. `live_only` drops archived rows, except for the codes in `keep` (units a
+    product already uses stay valid)."""
+    chosen: dict[str, CustomUnitRow] = {}
+    for row in custom:
+        if row.code in reference or row.base_code not in reference:
+            continue
+        if row.unit_kind is None or row.factor_to_base is None:
+            continue
+        if live_only and row.archived_at is not None and row.code not in keep:
+            continue
+        seen = chosen.get(row.code)
+        if seen is None or _prefer(row, seen):
+            chosen[row.code] = row
+    return chosen
 
 
 def with_custom_units(
@@ -164,28 +190,16 @@ def with_custom_units(
     custom: Iterable[CustomUnitRow],
     *,
     live_only: bool = False,
+    keep: Collection[str] = (),
 ) -> dict[str, UnitFacts]:
     """`reference` plus the tenant's custom units, each as the facts of its standard base.
 
     A custom unit is `factor_to_base` of its base unit (BAG50 = 50 KGM), so its own factor to the
     kind's base is the product of the two, exact. A base without a fixed factor gives a custom unit
-    without one. A standard code always wins; rows whose base is unknown are skipped; a live row
-    beats an archived one of the same code, and among archived ones the latest `archived_at` wins.
-    `live_only` drops archived rows (validation of new conversions).
+    without one. Row choice: `chosen_custom_units`.
     """
     out = dict(reference)
-    chosen: dict[str, CustomUnitRow] = {}
-    for row in custom:
-        if row.code in reference or row.base_code not in reference:
-            continue
-        if row.unit_kind is None or row.factor_to_base is None:
-            continue
-        if live_only and row.archived_at is not None:
-            continue
-        seen = chosen.get(row.code)
-        if seen is None or _prefer(row, seen):
-            chosen[row.code] = row
-    for code, row in chosen.items():
+    for code, row in chosen_custom_units(reference, custom, live_only=live_only, keep=keep).items():
         if row.base_code is None or row.factor_to_base is None:
             continue  # unreachable: filtered above, kept for the type checker
         base = reference[row.base_code]

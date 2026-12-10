@@ -123,7 +123,6 @@ async def test_ac3_archived_unit_still_converts_existing_records(
     # The product still reads and the packing is not stranded by a units write without BAG50.
     r = await _put_units(client, ws, p["id"], [{"unit": "TNE"}])
     assert r.status_code == 200, r.text
-    assert code(r) != "unit_in_use"
     got = await client.get(f"{PRODUCTS}/{p['id']}/packings/{packed['id']}", headers=ws.headers())
     assert (await ok(got))["quantity_unit"] == "BAG50"
 
