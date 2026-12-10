@@ -257,6 +257,7 @@ from app.repositories.subjects import SubjectRepository
 from app.repositories.tally import TallyRepositories
 from app.repositories.tariff_codes import TariffCodeRepository
 from app.repositories.tracking_unit import TrackingUnit
+from app.repositories.usage_limits import UsageLimitRepository
 from app.repositories.view import SavedViewRepository, ViewPreferenceRepository
 from app.schemas.auth import CurrentUser
 from app.services.access_service import AccessService
@@ -630,7 +631,13 @@ def get_ai_feature_service(
 def get_ai_usage_service(
     db: AsyncSession = DB, ctx: TenantContext = Depends(get_tenant_context)
 ) -> AIUsageService:
-    return AIUsageService(ctx, AIUsageRepository(db), AuditRepository(db), EventRepository(db))
+    return AIUsageService(
+        ctx,
+        AIUsageRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        UsageLimitRepository(db),
+    )
 
 
 def require_ai(feature: AIFeature) -> Callable[..., Awaitable[None]]:
@@ -1109,6 +1116,7 @@ def get_access_service(
         invitation_ttl=timedelta(days=settings.invitation_expiry_days),
         redirect_url=settings.invitation_redirect_url,
         api_keys=ApiKeyRepository(db),
+        usage_limits=UsageLimitRepository(db),
     )
 
 
@@ -5171,3 +5179,42 @@ def get_ai_suggestion_service(
 
 
 # --- end #179
+
+
+# --- #682 onboarding import API
+from app.repositories.onboarding_import import OnboardingRepositories  # noqa: E402
+from app.services.onboarding_import_service import (  # noqa: E402
+    OnboardingImportService,
+    OnboardingLimits,
+)
+
+
+def get_onboarding_import_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    storage: ObjectStorage = Depends(get_object_storage),
+    scanner: VirusScanner = Depends(get_upload_scanner),
+    queue: TaskQueue = Depends(get_queue),
+    features: AIFeatureService = Depends(get_ai_feature_service),
+) -> OnboardingImportService:
+    """Onboarding import batches (IMX-05): files are scanned, stored and queued for reading."""
+    settings = get_settings()
+    return OnboardingImportService(
+        ctx,
+        OnboardingRepositories.on(db),
+        TenantRepository(db),
+        storage,
+        scanner,
+        queue,
+        features,
+        OnboardingLimits(
+            document_max_bytes=settings.document_max_bytes,
+            import_max_bytes=settings.import_max_bytes,
+            max_files_per_batch=settings.onboarding_max_files_per_batch,
+            max_files_per_request=settings.onboarding_max_files_per_request,
+            batch_budget_usd=settings.onboarding_batch_budget_usd,
+        ),
+    )
+
+
+# --- end #682

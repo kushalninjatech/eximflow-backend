@@ -39,6 +39,7 @@ from app.schemas.ai_credits_workspace import (
     CreditStatusRead,
 )
 from app.schemas.pagination import Page
+from app.services.ai_credit_policy_service import load_effective_policy
 
 REQUEST_SUBJECT = "ai_credit_request"
 REQUEST_CREATED_EVENT = "ai_credit_request.created"
@@ -109,9 +110,22 @@ class CreditAccountService:
             return CreditState.NOT_METERED, None
         open_request = await self._reads.open_request()
         return (
-            credit_state(account.balance, account.cycle_credited),
+            credit_state(
+                account.balance,
+                account.cycle_credited,
+                (await load_effective_policy(self._ledger.db)).low_ratio,
+            ),
             _summary(open_request) if open_request is not None else None,
         )
+
+    async def _pauses_at_zero(self, account: AICreditAccount | None) -> bool:
+        """#709: AI pauses at 0 for this workspace (its effective credit policy, ADR 0760).
+        False when it is not on credits: nothing pauses then."""
+        if account is None:
+            return False
+        from app.services.ai_credit_policy_service import load_effective_policy
+
+        return (await load_effective_policy(self._ledger.db)).pauses_at_zero
 
     async def status(self) -> CreditStatusRead:
         account = await self._ledger.account()
@@ -122,7 +136,7 @@ class CreditAccountService:
             cycle_started_at=account.cycle_started_at if account else None,
             cycle_credited=account.cycle_credited if account else None,
             open_request=open_request,
-            pauses_at_zero=False,
+            pauses_at_zero=await self._pauses_at_zero(account),
         )
 
     async def overview(self) -> CreditsOverviewRead:
@@ -181,7 +195,7 @@ class CreditAccountService:
             cycle_started_at=account.cycle_started_at if account else None,
             cycle_credited=account.cycle_credited if account else None,
             open_request=open_request,
-            pauses_at_zero=False,
+            pauses_at_zero=await self._pauses_at_zero(account),
             used_this_cycle=used,
             unfunded_this_cycle=unfunded,
             by_meter=by_meter,

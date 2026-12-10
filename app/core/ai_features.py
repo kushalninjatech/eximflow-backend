@@ -25,6 +25,8 @@ from enum import StrEnum
 from typing import Final
 
 from app.core import copy
+from app.core.ai_credits import FREE_FEATURES
+from app.core.ai_usage import Meter, features_paused_by
 from app.core.exceptions import AIFeatureDisabledError
 
 
@@ -140,6 +142,36 @@ class FeatureReason(StrEnum):
     # The workspace's switches are on, but a meter this feature uses has reached a `pause`
     # allowance this month (ADR 0214). Clears by itself next month or when the allowance changes.
     ALLOWANCE_EXHAUSTED = "allowance_exhausted"
+    # The workspace's AI credits are used up and its credit policy says `pause` at 0 (#709,
+    # ADR 0702, ADR 0760). Clears when credits are added.
+    CREDITS_EXHAUSTED = "credits_exhausted"
+    # This cycle's AI usage reached the runaway cap (the policy's multiple x the grant, #709,
+    # ADR 0760 §5). Always on; clears with more credits, a higher multiple or the next cycle.
+    CREDITS_CAP_REACHED = "credits_cap_reached"
+
+
+# Reasons that pause a feature whose switches are on (usage limits, not switches).
+PAUSE_REASONS: Final = frozenset(
+    {
+        FeatureReason.ALLOWANCE_EXHAUSTED,
+        FeatureReason.CREDITS_EXHAUSTED,
+        FeatureReason.CREDITS_CAP_REACHED,
+    }
+)
+
+
+# Features AI credits can pause (#709): every feature a meter pauses, less the free ones (#706).
+# A feature with no meter, or a free one (`onboarding_import`), never pauses on credits.
+CREDIT_PAUSABLE: Final = features_paused_by(Meter) - FREE_FEATURES
+
+
+@dataclass(frozen=True, slots=True)
+class CreditPause:
+    """Why AI credits stop the workspace's metered features right now (#709). `exhausted` only
+    when its credit policy pauses at 0; `cap_reached` whatever the at-zero mode."""
+
+    exhausted: bool = False
+    cap_reached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,11 +223,14 @@ def decide(
     *,
     modes: Mapping[str, AIMode] | None = None,
     paused: Collection[str] = frozenset(),
+    credits_exhausted: bool = False,
+    credits_cap_reached: bool = False,
 ) -> FeatureDecision:
     """The effective state of one feature. `workspace` maps setting keys to the stored switch and
     `modes` to the stored mode; a missing key means on (inherit the deployment). `paused` holds
     the feature keys a used-up `pause` allowance stops this month (ADR 0214); the switches'
-    reasons come first.
+    reasons come first. `credits_exhausted` / `credits_cap_reached` (#709) stop the features in
+    `CREDIT_PAUSABLE`, after the switches and shadow and before the allowance.
 
     A pause stops a feature that would be `on`. It does not stop shadow: shadow work is never
     billable and records no usage (ADR 0210 §9, ADR 0212), so it consumes no allowance."""
@@ -216,6 +251,10 @@ def decide(
         reason = FeatureReason.SHADOW_FOR_DEPLOYMENT
     elif workspace_mode is AIMode.SHADOW:
         reason = FeatureReason.SHADOW_FOR_WORKSPACE
+    elif credits_exhausted and feature.value in CREDIT_PAUSABLE:
+        reason = FeatureReason.CREDITS_EXHAUSTED
+    elif credits_cap_reached and feature.value in CREDIT_PAUSABLE:
+        reason = FeatureReason.CREDITS_CAP_REACHED
     elif feature.value in paused:
         reason = FeatureReason.ALLOWANCE_EXHAUSTED
     else:
@@ -223,7 +262,7 @@ def decide(
     mode = stricter(deployment_mode, workspace_mode)
     if mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
         mode, reason = AIMode.OFF, FeatureReason.SHADOW_UNSUPPORTED
-    elif reason is FeatureReason.ALLOWANCE_EXHAUSTED:
+    elif reason in PAUSE_REASONS:
         mode = AIMode.OFF
     return FeatureDecision(
         feature=feature,
@@ -269,8 +308,8 @@ def master_mode(
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED:
-        template = "allowance_exhausted"
+    if decision.reason in PAUSE_REASONS:
+        template = decision.reason.value
     elif decision.mode is AIMode.SHADOW:
         template = "disabled_shadow"
     else:
