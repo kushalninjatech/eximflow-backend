@@ -172,3 +172,73 @@ async def test_redis_read_failure_is_retryable_and_sends_nothing() -> None:
         await mailer.send(EMAIL, idempotency_key="k8")
     assert caught.value.retryable is True
     stub.assert_no_pending_responses()
+
+
+# --- #890 member email attachments
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _with_attachments() -> SystemEmail:
+    from app.clients.mailer.base import SystemAttachment
+
+    return EMAIL.model_copy(
+        update={
+            "attachments": (
+                SystemAttachment(
+                    file_name="order-book-2026-12-03.xlsx", mime_type=XLSX, data=b"PK\x03\x04xl"
+                ),
+                SystemAttachment(file_name="order-book.csv", mime_type="text/csv", data=b"a,b"),
+            )
+        }
+    )
+
+
+def _expected_with_attachments() -> dict[str, Any]:
+    p = _expected()
+    p["Content"]["Simple"]["Attachments"] = [
+        {
+            "RawContent": b"PK\x03\x04xl",
+            "FileName": "order-book-2026-12-03.xlsx",
+            "ContentType": XLSX,
+            "ContentDisposition": "ATTACHMENT",
+            "ContentTransferEncoding": "BASE64",
+        },
+        {
+            "RawContent": b"a,b",
+            "FileName": "order-book.csv",
+            "ContentType": "text/csv",
+            "ContentDisposition": "ATTACHMENT",
+            "ContentTransferEncoding": "BASE64",
+        },
+    ]
+    return p
+
+
+async def test_attachments_ride_in_simple_content() -> None:
+    mailer, stub, redis = _build()
+    stub.add_response("send_email", {"MessageId": "ses-a1"}, _expected_with_attachments())
+    # Without attachments the params stay exactly as before (no `Attachments` key at all).
+    stub.add_response("send_email", {"MessageId": "ses-a2"}, _expected())
+    with stub:
+        assert await mailer.send(_with_attachments(), idempotency_key="a1") == "ses-a1"
+        assert await mailer.send(EMAIL, idempotency_key="a2") == "ses-a2"
+        stub.assert_no_pending_responses()
+    assert redis.data["mailer:sent:a1"] == "ses-a1"
+
+
+async def test_attachment_logs_have_no_file_names() -> None:
+    mailer, stub, _ = _build()
+    stub.add_response("send_email", {"MessageId": "ses-a3"}, _expected_with_attachments())
+    stub.add_client_error("send_email", service_error_code="MessageRejected")
+    with stub, capture_logs() as logs:
+        await mailer.send(_with_attachments(), idempotency_key="a3")
+        with pytest.raises(MailerError):
+            await mailer.send(_with_attachments(), idempotency_key="a4")
+    [sent] = [e for e in logs if e["event"] == "ses_sent"]
+    assert sent["attachments"] == 2
+    text = repr(logs)
+    for secret in ("order-book", ".xlsx", ".csv", "PK", "a,b", "secret body text", "member@"):
+        assert secret not in text
+
+
+# --- end #890
