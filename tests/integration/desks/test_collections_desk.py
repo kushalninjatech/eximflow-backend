@@ -346,7 +346,11 @@ async def test_ac5_ai_off(
     )
     assert fake_llm.calls == []
     async with tenant_session(system(ws), ws.sessions) as s:
-        assert (await s.execute(select(func.count()).select_from(Approval))).scalar_one() == 0
+        # Nothing proposed by a desk (invoicing files its own approvals, e.g. e-invoicing).
+        stmt = select(func.count()).where(
+            (Approval.desk_case_id.is_not(None)) | (Approval.automation == "collections_desk")
+        )
+        assert (await s.execute(stmt)).scalar_one() == 0
 
 
 class _Scope:
