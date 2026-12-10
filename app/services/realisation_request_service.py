@@ -26,10 +26,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from app.core import copy
-from app.core.constants import AuditAction, TradeDirection
+from app.core.approval_constants import ActionType, ApprovalStatus, AutomationKey
+from app.core.compose_constants import ComposeDocType, GeneratedStatus
+from app.core.constants import AuditAction, Channel, PartyRole, TradeDirection
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -60,8 +62,13 @@ from app.packs.base import (
 )
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.approval import ApprovalRepository
+from app.repositories.compose import GeneratedDocumentRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.party import PartyRepository
 from app.repositories.realisation_request import RealisationRequestRepository
+from app.schemas.approval import ProposalCreate, ProposalOutcome, Reasoning
+from app.schemas.compose import GeneratedDocumentRead, GenerateRequest
 from app.schemas.pagination import Page
 from app.schemas.payments import InvoiceNoteCreate
 from app.schemas.realisation_request import (
@@ -69,6 +76,7 @@ from app.schemas.realisation_request import (
     REQUEST_TRANSITIONS,
     RealisationRequestCreate,
     RealisationRequestRead,
+    RealisationRequestSend,
     RealisationRequestStatus,
     RealisationRequestUpdate,
     RequestInvoiceRead,
@@ -187,6 +195,22 @@ class RealisationRequestRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    # --- #291 rrq letter: the bank party, the letter's generated document and its approval
+    parties: PartyRepository
+    generated: GeneratedDocumentRepository
+    approvals: ApprovalRepository
+
+
+class LetterDrafter(Protocol):
+    """The document engine (compose, ADR 0052): the letter is a generated document."""
+
+    async def generate(self, req: GenerateRequest) -> GeneratedDocumentRead: ...
+
+
+class LetterProposer(Protocol):
+    """Approvals (hard rule 2): nothing leaves the company without one."""
+
+    async def propose(self, data: ProposalCreate) -> ProposalOutcome: ...
 
 
 class RealisationRequestService:
@@ -197,7 +221,12 @@ class RealisationRequestService:
         numbering: NumberingService,
         notes: InvoiceLifecycleService,
         realisation: RealisationService,
+        *,
+        drafter: LetterDrafter,
+        proposer: LetterProposer,
     ) -> None:
+        self._drafter = drafter
+        self._proposer = proposer
         self._ctx = ctx
         self._r = repos
         self._numbering = numbering
@@ -664,6 +693,125 @@ class RealisationRequestService:
             row.credit_note_id = note.id
             row.credited_amount = share
         await self._r.requests.flush()
+
+    # ================================================================ the letter (#291)
+
+    async def draft_letter(self, request_id: uuid.UUID) -> RealisationRequestRead:
+        """Draft the letter to the bank from the request through the document engine: a new
+        draft version when one exists (the letter keeps its number)."""
+        request = await self._r.requests.get_one(request_id, lock=True)
+        if request is None:
+            raise NotFoundError(_text("not_found"))
+        self._ensure_draft(request)
+        generated = await self._drafter.generate(
+            GenerateRequest(
+                type=ComposeDocType.REALISATION_REQUEST, realisation_request_id=request.id
+            )
+        )
+        if request.letter_document_id != generated.document_id:
+            request.letter_document_id = generated.document_id
+            request.version += 1
+            request.updated_by = self._ctx.actor_id
+            await self._r.requests.flush()
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=request.id,
+            summary=_text("letter_drafted", ref=request.ref)[:300],
+            changes={"letter_document_id": {"from": None, "to": str(generated.document_id)}},
+        )
+        await self._event(
+            request,
+            "realisation_request.letter_drafted",
+            document_id=str(generated.document_id),
+            generated_document_id=str(generated.id),
+        )
+        return await self._fresh(request)
+
+    async def send(
+        self, request_id: uuid.UUID, data: RealisationRequestSend, *, expected_version: int
+    ) -> RealisationRequestRead:
+        """Propose sending the finalised letter by email to the bank's contacts. Nothing leaves
+        until the approval is approved; the request becomes `sent` when the outbox delivers it
+        (post-send hook, ADR 0750). A pending approval of this request is not asked twice."""
+        request = await self._r.requests.get_one(request_id, lock=True)
+        if request is None:
+            raise NotFoundError(_text("not_found"))
+        self._ensure_draft(request)
+        ensure_version(expected_version, request.version)
+        if request.letter_document_id is None:
+            raise _conflict("letter_missing")
+        letter = await self._r.generated.by_document(request.letter_document_id)
+        if letter is None:
+            raise _conflict("letter_missing")
+        if letter.status != GeneratedStatus.ISSUED.value:
+            raise _conflict("letter_not_final")
+        bank = await self._r.parties.get_live(data.bank_party_id)
+        if bank is None:
+            raise _unprocessable("bank_party_not_found")
+        bank_name = bank.display_name or bank.legal_name
+        if PartyRole.BANK.value not in bank.roles:
+            raise _unprocessable("bank_party_role", name=bank_name)
+        if request.approval_id is not None:
+            existing = await self._r.approvals.get(request.approval_id)
+            if existing is not None and existing.status == ApprovalStatus.PENDING.value:
+                return await self._fresh(request)
+        kind = _kind_label(request.kind)
+        body = (data.message + "\n\n" if data.message else "") + _text(
+            "send_body", number=letter.doc_number, kind=kind.lower(), ref=request.ref
+        )
+        outcome = await self._proposer.propose(
+            ProposalCreate(
+                automation=AutomationKey.DOCUMENT_DRAFTING,
+                action_type=ActionType.SEND_DOCUMENT,
+                summary=_text("send_summary", ref=request.ref, bank=bank_name)[:300],
+                subject_type=SUBJECT,
+                subject_id=request.id,
+                channel=Channel.EMAIL,
+                recipient_party_id=bank.id,
+                recipient_contact_ids=_unique(data.contact_ids),
+                payload={
+                    "subject": _text("send_subject", kind=kind, ref=request.ref),
+                    "body": body,
+                    "attachments": [str(letter.document_id)],
+                },
+                reasoning=Reasoning(
+                    trigger=_text("send_trigger", ref=request.ref),
+                    reasoning=_text("send_reasoning"),
+                    if_approved=_text("send_if_approved", bank=bank_name),
+                ),
+                entity_id=request.entity_id,
+            )
+        )
+        request.approval_id = outcome.approval.id
+        request.version += 1
+        request.updated_by = self._ctx.actor_id
+        await self._r.requests.flush()
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.SEND,
+            subject_type=SUBJECT,
+            subject_id=request.id,
+            summary=_text("send_summary", ref=request.ref, bank=bank_name)[:300],
+            changes={"approval_id": {"from": None, "to": str(outcome.approval.id)}},
+        )
+        await self._event(
+            request,
+            "realisation_request.send_proposed",
+            approval_id=str(outcome.approval.id),
+            bank_party_id=str(bank.id),
+        )
+        return await self._fresh(request)
+
+    @staticmethod
+    def _ensure_draft(request: RealisationRequest) -> None:
+        if request.status != Status.DRAFT.value:
+            raise _conflict(
+                "request_not_draft",
+                {"status": request.status},
+                status=_status_label(request.status).lower(),
+            )
 
     # ================================================================ reads
 

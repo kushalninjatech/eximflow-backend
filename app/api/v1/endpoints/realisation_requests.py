@@ -21,6 +21,7 @@ from app.schemas.pagination import Page
 from app.schemas.realisation_request import (
     RealisationRequestCreate,
     RealisationRequestRead,
+    RealisationRequestSend,
     RealisationRequestStatus,
     RealisationRequestUpdate,
 )
@@ -135,3 +136,47 @@ async def update_realisation_request(
     result = await service.update(request_id, body, expected_version=parse_if_match(if_match))
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# --- #291 rrq letter (ADR 0375)
+@router.post(
+    ITEM + "/letter",
+    response_model=RealisationRequestRead,
+    dependencies=WRITE,
+    summary="Draft the letter to the bank from the request (a new draft version if one exists)",
+    openapi_extra=SCREENS,
+)
+async def draft_realisation_request_letter(
+    request_id: uuid.UUID, response: Response, service: Service
+) -> RealisationRequestRead:
+    """Generated through the document engine as a `REALISATION_REQUEST` document (finalise it
+    like any generated document); `letter_document_id` is set. 409 `request_not_draft`."""
+    result = await service.draft_letter(request_id)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.post(
+    ITEM + "/send",
+    response_model=RealisationRequestRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=WRITE,
+    summary="Propose sending the finalised letter to the bank by email, for approval",
+    openapi_extra=SCREENS,
+)
+async def send_realisation_request(
+    request_id: uuid.UUID,
+    body: RealisationRequestSend,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> RealisationRequestRead:
+    """Creates one pending `send_document` approval (`approval_id`); nothing is sent until it
+    is approved. The request becomes `sent` when the email is delivered. 409 `letter_missing`,
+    `letter_not_final`, `request_not_draft`; 422 `bank_party_role`."""
+    result = await service.send(request_id, body, expected_version=parse_if_match(if_match))
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+# --- end #291 rrq letter
