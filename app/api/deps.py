@@ -3444,6 +3444,7 @@ async def get_claim_service(
         ),
         await get_numbering_service(db, ctx),
         documents,
+        costs_visible=cost_documents_visible(current.policy),
         permissions=current.permissions,
         amounts_visible=field_visible(
             current.policy, FieldClass.MARGIN, SensitiveResource.SALES_ORDER

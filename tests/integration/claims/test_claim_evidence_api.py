@@ -19,15 +19,26 @@ from app.clients.queue.fake import FakeTaskQueue
 from app.clients.scanning.fake import FakeScanner
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
+from app.core.config import get_settings
 from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.claim import Claim, ClaimEvidence
 from app.models.document import Document
-from tests.integration.claims.support import CLAIMS, code, create, patch, timeline
+from app.repositories.claim import ClaimRepository
+from tests.integration.claims.support import (
+    CLAIMS,
+    a_shipment,
+    buyer,
+    code,
+    create,
+    patch,
+    timeline,
+)
 from tests.integration.conftest import Workspace
 from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import API, NOW, ok
+from tests.integration.platform_access.support import create_role, member_with_role
 from tests.synthetic_documents import image, pdf
 
 DOCUMENTS = f"{API}/documents"
@@ -347,3 +358,151 @@ async def test_ac6_other_workspaces_see_nothing_and_writing_needs_trade_write(
         await client.delete(f"{CLAIMS}/{claim['id']}/evidence/{made['id']}", headers=viewer)
     ).status_code == 403
     assert (await attach(client, claim, {})).status_code in (401, 403)
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def cost_hiding_member(client: httpx.AsyncClient, ws: Workspace) -> dict[str, str]:
+    """Can edit claims, may not see costs (a custom role hiding the cost class)."""
+    role = await create_role(
+        client,
+        ws,
+        {
+            "name": "Sales hiding cost",
+            "permissions": [
+                "tenant:read",
+                "master:read",
+                "trade:read",
+                "trade:write",
+                "documents:write",
+            ],
+            "hidden_fields": [{"field_class": "cost"}],
+        },
+    )
+    return await member_with_role(client, ws, role)
+
+
+async def test_supplier_cost_documents_are_hidden_from_readers_who_may_not_see_costs(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    claim = await create(client, ws)
+    cost = ok(
+        await client.post(
+            DOCUMENTS,
+            files={"file": ("supplier-po.pdf", pdf(), "application/pdf")},
+            data={"document_type_code": "SUPPLIER_PO"},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    linked = ok(
+        await attach(client, claim, ws.headers(), kind="other", document_id=cost["id"]), 201
+    )
+    plain = ok(await attach(client, claim, ws.headers(), data=image(), kind="photo"), 201)
+
+    who = await cost_hiding_member(client, ws)
+    # Linking it is refused as if it did not exist; the claim shows neither it nor its count.
+    other = await create(client, ws, title="Another claim")
+    refused = await attach(client, other, who, kind="other", document_id=cost["id"])
+    assert (refused.status_code, code(refused)) == (404, "document_not_found")
+    seen = ok(await client.get(f"{CLAIMS}/{claim['id']}", headers=who))
+    assert [e["id"] for e in seen["evidence"]] == [plain["id"]]
+    assert seen["evidence_count"] == 1
+    listed = ok(await client.get(CLAIMS, headers=who))
+    assert {c["id"]: c["evidence_count"] for c in listed["items"]}[claim["id"]] == 1
+    gone = await client.delete(f"{CLAIMS}/{claim['id']}/evidence/{linked['id']}", headers=who)
+    assert gone.status_code == 404
+    owner_view = ok(await client.get(f"{CLAIMS}/{claim['id']}", headers=ws.headers()))
+    assert owner_view["evidence_count"] == 2
+
+
+async def test_only_the_current_version_of_a_document_can_be_linked(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    party_id = await buyer(client, ws)
+    ship = await a_shipment(client, ws, party_id)
+    claim = await create(client, ws)
+
+    async def version(data: bytes) -> dict[str, Any]:
+        r = await client.post(
+            DOCUMENTS,
+            files={"file": ("bl.pdf", data, "application/pdf")},
+            data={"document_type_code": "BL_DRAFT", "shipment_id": ship["id"]},
+            headers=ws.headers(),
+        )
+        return ok(r, 201)
+
+    v1 = await version(pdf())
+    v2 = await version(pdf([["BL", "second version"]]))
+    old = await attach(client, claim, ws.headers(), kind="bill_of_lading", document_id=v1["id"])
+    assert (old.status_code, code(old)) == (409, "document_not_current")
+    assert (
+        await attach(client, claim, ws.headers(), kind="bill_of_lading", document_id=v2["id"])
+    ).status_code == 201
+
+
+async def test_a_concurrent_duplicate_is_a_409_not_a_500(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claim = await create(client, ws)
+    first = ok(await attach(client, claim, ws.headers(), data=pdf()), 201)
+
+    async def not_seen(self: ClaimRepository, claim_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        return None  # the other request had not committed yet when this one looked
+
+    monkeypatch.setattr(ClaimRepository, "evidence_for_document", not_seen)
+    r = await attach(client, claim, ws.headers(), kind="other", document_id=first["document_id"])
+    assert (r.status_code, code(r)) == (409, "evidence_duplicate")
+    assert len(await evidence_rows(ws, claim["id"])) == 1
+
+
+async def test_an_upload_shows_under_the_claims_shipment_documents(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    party_id = await buyer(client, ws)
+    ship = await a_shipment(client, ws, party_id)
+    claim = await create(client, ws, shipment_id=ship["id"])
+    made = ok(await attach(client, claim, ws.headers(), data=image(), kind="photo"), 201)
+    listed = ok(
+        await client.get(DOCUMENTS, params={"shipment_id": ship["id"]}, headers=ws.headers())
+    )
+    assert made["document_id"] in {d["id"] for d in listed["items"]}
+
+
+async def test_removing_the_survey_report_is_audited(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    claim = await create(client, ws)
+    own = ok(await attach(client, claim, ws.headers(), data=pdf()), 201)
+    saved = ok(
+        await patch(
+            client, ws, claim, {"survey": {"surveyor": "SGS", "report_evidence_id": own["id"]}}
+        )
+    )
+    before = saved["version"]
+    await client.delete(f"{CLAIMS}/{claim['id']}/evidence/{own['id']}", headers=ws.headers())
+    after = ok(await client.get(f"{CLAIMS}/{claim['id']}", headers=ws.headers()))
+    assert after["version"] == before + 1
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        rows = (
+            await s.execute(
+                select(AuditLog.changes).where(
+                    AuditLog.subject_id == uuid.UUID(claim["id"]),
+                    AuditLog.summary == f"Claim {claim['ref']} changed",
+                )
+            )
+        ).scalars()
+        assert any("survey.report_evidence_id" in (c or {}) for c in rows)
+
+
+async def test_an_oversized_evidence_file_is_413_and_nothing_is_stored(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claim = await create(client, ws)
+    monkeypatch.setattr(get_settings(), "document_max_bytes", 1000)
+    before = await documents_in(ws)
+    r = await attach(client, claim, ws.headers(), data=b"%PDF-1.4 " + b"0" * 5000)
+    assert r.status_code == 413
+    assert await documents_in(ws) == before
+    assert await evidence_rows(ws, claim["id"]) == []

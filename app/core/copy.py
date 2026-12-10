@@ -9971,6 +9971,7 @@ CLAIMS.update(
         "evidence_added_audit": "Evidence {name} added to claim {ref}",
         "evidence_removed_audit": "Evidence {name} removed from claim {ref}",
         "former_member": "Former member",
+        "document_not_current": "That document has a newer version; attach the current one.",
     }
 )
 CLAIM_EVIDENCE_KIND_LABELS: Final[dict[str, str]] = {

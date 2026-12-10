@@ -44,7 +44,12 @@ from app.core.claim_constants import (
 )
 from app.core.constants import ActorType, AuditAction
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.http import ensure_version
 from app.core.ids import new_id
 from app.core.permissions import Permission
@@ -264,6 +269,7 @@ class ClaimService:
         numbering: NumberingService,
         documents: DocumentService,
         *,
+        costs_visible: bool = False,
         permissions: frozenset[Permission] = frozenset(),
         amounts_visible: bool = False,
     ) -> None:
@@ -271,6 +277,8 @@ class ClaimService:
         self._r = repos
         self._numbering = numbering
         self._documents = documents
+        # May this reader see documents that show supplier costs (ADR 0025)?
+        self._costs_visible = costs_visible
         self._permissions = permissions
         # May this reader see the amounts of received claims (the margin rule)?
         self._amounts_visible = amounts_visible
@@ -564,7 +572,9 @@ class ClaimService:
             claim.owner_id = data.owner_id
         if "survey" in sent:
             report = data.survey.report_evidence_id if data.survey else None
-            if report is not None and report not in await self._r.claims.evidence_ids(claim.id):
+            if report is not None and report not in await self._r.claims.evidence_ids(
+                claim.id, hide_cost=not self._costs_visible
+            ):
                 raise _unprocessable("survey_report_unknown")
             claim.survey = data.survey.model_dump(mode="json") if data.survey else None
         if "root_cause" in sent:
@@ -709,17 +719,20 @@ class ClaimService:
         if (file is None) == (data.document_id is None):
             raise _unprocessable("evidence_file_or_document")
         if file is not None:
-            document_id = (await self._documents.upload(DocumentUploadMeta(), file)).document.id
+            # On the claim's shipment, when it has one, so it shows with that shipment's documents.
+            # Always type OTHER: a typed upload would become the shipment's next version of that
+            # document (a photo must never replace the real bill of lading).
+            meta = DocumentUploadMeta(shipment_id=claim.shipment_id)
+            document_id = (await self._documents.upload(meta, file)).document.id
         else:
             assert data.document_id is not None
-            if await self._r.claims.document(data.document_id) is None:
-                raise _not_found("document_not_found")
-            document_id = data.document_id
+            document_id = await self._linkable(data.document_id)
+        duplicate = ConflictError(
+            copy.CLAIMS["evidence_duplicate"], details={"code": "evidence_duplicate"}
+        )
         if await self._r.claims.evidence_for_document(claim.id, document_id) is not None:
-            raise ConflictError(
-                copy.CLAIMS["evidence_duplicate"], details={"code": "evidence_duplicate"}
-            )
-        evidence = await self._r.claims.add_evidence(
+            raise duplicate
+        added = await self._r.claims.add_evidence(
             ClaimEvidence(
                 id=new_id(),
                 tenant_id=self._ctx.tenant_id,
@@ -730,7 +743,12 @@ class ClaimService:
                 created_by=self._ctx.actor_id,
             )
         )
-        [row] = await self._r.claims.evidence_rows(claim.id, evidence_id=evidence.id)
+        if added is None:
+            raise duplicate
+        evidence = added
+        [row] = await self._r.claims.evidence_rows(
+            claim.id, evidence_id=evidence.id, hide_cost=not self._costs_visible
+        )
         name = row.document.original_filename
         kind_label = copy.CLAIM_EVIDENCE_KIND_LABELS[evidence.kind]
         await self._timeline(
@@ -759,7 +777,9 @@ class ClaimService:
         """Unlink the evidence; the document stays, it may be used elsewhere."""
         claim = await self._writable(claim_id)
         self._check_evidence_open(claim)
-        rows = await self._r.claims.evidence_rows(claim.id, evidence_id=evidence_id)
+        rows = await self._r.claims.evidence_rows(
+            claim.id, evidence_id=evidence_id, hide_cost=not self._costs_visible
+        )
         if not rows:
             raise _not_found("evidence_not_found")
         row = rows[0]
@@ -767,7 +787,19 @@ class ClaimService:
         # A survey that pointed at this report no longer has one.
         if claim.survey and claim.survey.get("report_evidence_id") == str(evidence_id):
             claim.survey = {**claim.survey, "report_evidence_id": None}
+            claim.version += 1
+            claim.updated_by = self._ctx.actor_id
             await self._r.claims.flush()
+            await self._r.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=claim.id,
+                summary=copy.CLAIMS["updated"].format(ref=claim.ref),
+                changes=_audit_changes(
+                    claim, {"survey.report_evidence_id": {"from": str(evidence_id), "to": None}}
+                ),
+            )
         name = row.document.original_filename
         await self._timeline(
             claim,
@@ -788,6 +820,19 @@ class ClaimService:
             evidence_id=str(evidence_id),
             document_id=str(row.document.id),
         )
+
+    async def _linkable(self, document_id: uuid.UUID) -> uuid.UUID:
+        """A current document this reader may see (ADR 0025: a cost document is 404 to those who
+        may not see costs, as if it did not exist)."""
+        try:
+            doc = await self._documents.get(document_id)
+        except (NotFoundError, PermissionDeniedError):
+            raise _not_found("document_not_found") from None
+        if not doc.is_current or doc.archived_at is not None:
+            raise ConflictError(
+                copy.CLAIMS["document_not_current"], details={"code": "document_not_current"}
+            )
+        return doc.id
 
     @staticmethod
     def _check_evidence_open(claim: Claim) -> None:
@@ -852,12 +897,12 @@ class ClaimService:
     async def _reads(self, rows: Sequence[Claim]) -> builtins.list[ClaimRead]:
         if not rows:
             return []
-        labels = await self._r.claims.labels(rows)
+        labels = await self._r.claims.labels(rows, hide_cost=not self._costs_visible)
         base = await self._r.claims.base_currency(self._ctx.tenant_id)
         return [self._read(c, labels, base) for c in rows]
 
     async def _detail(self, claim: Claim) -> ClaimDetail:
-        labels = await self._r.claims.labels([claim])
+        labels = await self._r.claims.labels([claim], hide_cost=not self._costs_visible)
         base = await self._r.claims.base_currency(self._ctx.tenant_id)
         row = self._read(claim, labels, base)
         events = await self._r.claims.events(claim.id)
@@ -894,7 +939,10 @@ class ClaimService:
             settlement=None,
             recoveries=[],
             evidence=[
-                self._evidence_read(row) for row in await self._r.claims.evidence_rows(claim.id)
+                self._evidence_read(row)
+                for row in await self._r.claims.evidence_rows(
+                    claim.id, hide_cost=not self._costs_visible
+                )
             ],
             rejection_reason=claim.rejection_reason,
             withdrawal_reason=claim.withdrawal_reason,
