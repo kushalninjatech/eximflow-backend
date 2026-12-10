@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.purser.evals import SANDBOX_PARTY, SANDBOX_SHIPMENT, SandboxToolbox
+from app.ai.purser.language import language_rule, resolve
 from app.ai.purser.planner import Done, PlannerSettings, PurserPlanner
 from app.ai.purser.tools import TOOLS, RecordRef, ToolOutcome, permitted_tools
 from app.ai.readers.base import UntrustedText
@@ -71,6 +72,8 @@ PROMPT_VARS = {
     "user_role": "owner",
     "memories": "(none yet)",
     "skill": "",
+    # Prompt v2 (#700): no answer-language choice in these cases.
+    "language_rule": language_rule(resolve(None, None, "en")),
 }
 _INTENT = {
     "email": "payment_advice",

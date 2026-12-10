@@ -108,3 +108,39 @@ class SkillEvalStatus(StrEnum):
 
 # Learning from feedback (§11.3): a pattern must repeat this many times to be proposed.
 LEARNING_THRESHOLD: Final = 3
+
+
+# --- #700 Purser answer language: BCP-47 base tag -> English name.
+ANSWER_LANGUAGES: Final[dict[str, str]] = {
+    "en": "English",
+    "hi": "Hindi",
+    "gu": "Gujarati",
+    "mr": "Marathi",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "kn": "Kannada",
+    "ml": "Malayalam",
+    "bn": "Bengali",
+    "pa": "Punjabi",
+    "ur": "Urdu",
+    "or": "Odia",
+    "as": "Assamese",
+    "ar": "Arabic",
+    "de": "German",
+    "fr": "French",
+    "es": "Spanish",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "nl": "Dutch",
+    "tr": "Turkish",
+    "pl": "Polish",
+    "sv": "Swedish",
+    "ru": "Russian",
+    "zh": "Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "vi": "Vietnamese",
+    "id": "Indonesian",
+    "th": "Thai",
+}
+# --- end #700
