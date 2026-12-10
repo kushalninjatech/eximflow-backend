@@ -13,6 +13,7 @@ import pytest
 from app.core import copy
 from app.core.constants import Role
 from app.core.platform_ops_constants import PlatformHold
+from app.services.provisioning_service import ProvisioningService
 from app.services.workspace_hold_service import WorkspaceHoldService
 from tests.integration.conftest import Workspace
 from tests.integration.platform_access.support import (
@@ -26,6 +27,7 @@ from tests.integration.platform_access.support import (
 
 ME = f"{API}/me"
 ACCESS = f"{API}/workspace/access"
+MY_WORKSPACES = f"{API}/me/workspaces"
 PARTIES = f"{API}/parties"
 SHIPMENTS = f"{API}/shipments"
 AI_DRAFTS = f"{API}/ai/drafts"
@@ -192,3 +194,34 @@ async def test_viewer_same_hold_code(client: httpx.AsyncClient, ws: Workspace) -
     me = await ok(await client.get(ME, headers=viewer))
     assert me["workspace_hold"] == "declined"
     assert me["role"] == "viewer"
+
+
+@pytest.mark.parametrize("hold", list(PlatformHold))
+async def test_my_workspaces_allowed_while_held(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace, hold: PlatformHold
+) -> None:
+    """#931: a held member still lists their workspaces (the hold screen's switcher)."""
+    # AC3: only the held workspace.
+    await _hold(ws, hold)
+    rows = await ok(await client.get(MY_WORKSPACES, headers=ws.headers()))
+    assert [r["tenant_id"] for r in rows] == [str(ws.tenant_id)]
+    assert rows[0]["is_current"] is True
+    # AC1: also a member of active workspace B.
+    me = await ok(await client.get(ME, headers=ws.headers()))
+    await ProvisioningService(other_ws.sessions).add_member(
+        other_ws.tenant_id,
+        email=me["email"],
+        full_name="Synthetic Owner",
+        role=Role.FINANCE,
+        auth_provider="fake",
+        auth_subject=ws.owner_subject,
+    )
+    rows = await ok(await client.get(MY_WORKSPACES, headers=ws.headers()))
+    assert {r["tenant_id"] for r in rows} == {str(ws.tenant_id), str(other_ws.tenant_id)}
+    assert SECRET_REASON not in str(rows)
+    # AC2: every other route stays refused.
+    for body in await _refused(client, ws.headers(), hold):
+        assert body["status"] == 403
+    problem(
+        await client.patch(ME, json={"full_name": "X"}, headers=ws.headers()), 403, CODES[hold]
+    )
