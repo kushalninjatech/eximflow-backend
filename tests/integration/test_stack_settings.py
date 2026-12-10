@@ -104,13 +104,13 @@ async def test_migrations_run_once_per_container(
     stack_settings: Settings, stack_timing: StackTiming, private_stack: PrivateStack
 ) -> None:
     # Every `alembic.command.upgrade` of this worker's session is counted by target database. The
-    # container was migrated exactly once, into the template; no clone (the module's private
-    # database, already set up, or any earlier module's) ran a migration of its own.
+    # container was migrated exactly once, into the template, and this module's private database,
+    # already set up, is a clone that ran no migration of its own. Other modules' private databases
+    # are not checked: a migration round-trip test (downgrade, then upgrade back) legitimately
+    # upgrades its own clone, and which of those share this worker depends on the shard split.
     upgrades = stack_timing.upgrades
     assert upgrades[TEMPLATE_DB] == 1
-    private = _database(private_stack.settings)
-    assert upgrades[private] == 0
-    assert [db for db in upgrades if db.startswith("private_")] == []
+    assert upgrades[_database(private_stack.settings)] == 0
 
 
 async def test_template_clones_are_isolated(
