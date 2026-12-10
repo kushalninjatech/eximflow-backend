@@ -18,3 +18,19 @@ class BomStatus(StrEnum):
     ACTIVE = "active"
     SUPERSEDED = "superseded"
     RETIRED = "retired"
+
+
+# --- #674 component demand
+class DemandReviewReason(StrEnum):
+    """Why a component demand row needs a person's review (ADR 0731 §9): its BOM was revised or
+    retired, or its sales order changed, after the demand was computed."""
+
+    BOM_REVISED = "bom_revised"
+    BOM_RETIRED = "bom_retired"
+    ORDER_CHANGED = "order_changed"
+
+
+# Events the demand writes and listens to (ADR 0731).
+DEMAND_LINKED_EVENT = "purchase_order.demand_linked"
+DEMAND_REVIEWED_EVENT = "component_demand.reviewed"
+# --- end #674
