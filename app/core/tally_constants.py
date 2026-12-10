@@ -68,7 +68,7 @@ class SyncSource(StrEnum):
     # --- end #654
 
 
-class SyncStatus(StrEnum):
+class TallySyncStatus(StrEnum):
     PENDING = "pending"  # waiting to be leased (or for its dependency)
     LEASED = "leased"  # a bridge has it
     SUCCEEDED = "succeeded"
@@ -79,10 +79,10 @@ class SyncStatus(StrEnum):
 
 
 # A person can press Retry on these.
-RETRYABLE_STATUSES: Final = frozenset({SyncStatus.FAILED, SyncStatus.NEEDS_ATTENTION})
+RETRYABLE_STATUSES: Final = frozenset({TallySyncStatus.FAILED, TallySyncStatus.NEEDS_ATTENTION})
 # The item is finished; nothing will change it by itself.
 FINAL_STATUSES: Final = frozenset(
-    {SyncStatus.SUCCEEDED, SyncStatus.CANCELLED, SyncStatus.SUPERSEDED}
+    {TallySyncStatus.SUCCEEDED, TallySyncStatus.CANCELLED, TallySyncStatus.SUPERSEDED}
 )
 
 

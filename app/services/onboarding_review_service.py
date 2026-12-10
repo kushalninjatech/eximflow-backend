@@ -51,8 +51,8 @@ from app.repositories.onboarding_import import OnboardingRepositories
 from app.schemas.activity import NumberingSeriesWrite
 from app.schemas.company import CompanyBankAccountCreate, RegistrationCreate
 from app.schemas.onboarding_import import (
-    EvidenceRead,
     FieldIssue,
+    OnboardingImportEvidenceRead,
     OnboardingProposalRead,
     RecordRef,
 )
@@ -800,12 +800,12 @@ class OnboardingReviewService:
             values = {
                 k: (mask(v) or "") if k in MASKED_BANK_FIELDS else v for k, v in values.items()
             }
-        evidence: list[EvidenceRead] = []
+        evidence: list[OnboardingImportEvidenceRead] = []
         for item in row.evidence or []:
             file_id = _uuid(item.get("file_id"))
             quote = str(item.get("quote") or "")
             evidence.append(
-                EvidenceRead(
+                OnboardingImportEvidenceRead(
                     file_id=file_id,
                     filename=filenames.get(file_id) if file_id is not None else None,
                     page=item.get("page") if isinstance(item.get("page"), int) else None,

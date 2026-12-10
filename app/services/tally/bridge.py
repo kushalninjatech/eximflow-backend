@@ -31,7 +31,7 @@ from app.core.tally_constants import (
     ItemOutcome,
     JobStatus,
     SyncKind,
-    SyncStatus,
+    TallySyncStatus,
     TallyTimer,
 )
 from app.core.tenancy import TenantContext
@@ -255,7 +255,7 @@ class TallyBridgeService:
         count = 0
         for job in await self._r.jobs.expired(now):
             for item in await self._r.items.for_job(job.id, lock=True):
-                if item.status != SyncStatus.LEASED.value:
+                if item.status != TallySyncStatus.LEASED.value:
                     continue
                 step = lease_expired(item.attempts, now)
                 item.status = step.status.value
@@ -308,11 +308,11 @@ class TallyBridgeService:
                 item.status = resolved.status.value
                 item.error_code = resolved.code
                 item.error_message = resolved.message
-                if resolved.status is SyncStatus.SUCCEEDED:
+                if resolved.status is TallySyncStatus.SUCCEEDED:
                     item.succeeded_at = now
                 continue
             except BuildProblemError as problem:
-                item.status = SyncStatus.NEEDS_ATTENTION.value
+                item.status = TallySyncStatus.NEEDS_ATTENTION.value
                 item.error_code = problem.code
                 item.error_message = problem.message[:500]
                 continue
@@ -337,7 +337,7 @@ class TallyBridgeService:
             )
         )
         for item in batch.values():
-            item.status = SyncStatus.LEASED.value
+            item.status = TallySyncStatus.LEASED.value
             item.job_id = job.id
             item.attempts += 1
             item.last_attempt_at = now
@@ -394,7 +394,7 @@ class TallyBridgeService:
                 )
         return JobResultRead(
             job_id=job.id,
-            items=[ItemStatus(id=r.id, status=SyncStatus.LEASED) for r in result.items],
+            items=[ItemStatus(id=r.id, status=TallySyncStatus.LEASED) for r in result.items],
             released=[],
             parked=True,
         )
@@ -483,21 +483,21 @@ class TallyBridgeService:
             # Only the job that holds the item may settle it (an expired job's late answer still
             # counts until the item was leased again).
             if item.job_id == job.id and item.status in (
-                SyncStatus.LEASED.value,
-                SyncStatus.PENDING.value,
+                TallySyncStatus.LEASED.value,
+                TallySyncStatus.PENDING.value,
             ):
                 await self._engine.apply_result(item, r, now=now)
-            if item.status == SyncStatus.SUCCEEDED.value:
+            if item.status == TallySyncStatus.SUCCEEDED.value:
                 done += 1
-            elif item.status != SyncStatus.PENDING.value:
+            elif item.status != TallySyncStatus.PENDING.value:
                 failed += 1
-            statuses.append(ItemStatus(id=item.id, status=SyncStatus(item.status)))
+            statuses.append(ItemStatus(id=item.id, status=TallySyncStatus(item.status)))
         await self._record_readback()
         released: list[uuid.UUID] = []
         for item in items.values():
             mine = item.job_id == job.id
-            if mine and item.id not in reported and item.status == SyncStatus.LEASED.value:
-                item.status = SyncStatus.PENDING.value
+            if mine and item.id not in reported and item.status == TallySyncStatus.LEASED.value:
+                item.status = TallySyncStatus.PENDING.value
                 item.next_attempt_at = now
                 released.append(item.id)
         summary = JobResultRead(job_id=job.id, items=statuses, released=released)

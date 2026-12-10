@@ -31,8 +31,8 @@ from app.core.constants import TradeDirection
 from app.core.customs_constants import (
     ChecklistStatus,
     CheckResult,
+    CustomsDeclarationStatus,
     CustomsEffect,
-    DeclarationStatus,
     FindingDecision,
     RoundStatus,
 )
@@ -145,7 +145,7 @@ class CustomsDeclaration(
 
     __tablename__ = "customs_declarations"
     __table_args__ = (
-        enum_check("status", DeclarationStatus),
+        enum_check("status", CustomsDeclarationStatus),
         enum_check("trade_direction", TradeDirection),
         CheckConstraint("country ~ '^[A-Z]{2}$'", name="country_iso"),
         CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="currency_iso"),
@@ -184,7 +184,7 @@ class CustomsDeclaration(
     country: Mapped[str] = mapped_column(String(2))
     type_code: Mapped[str] = mapped_column(String(32))
     trade_direction: Mapped[str] = mapped_column(String(8))
-    status: Mapped[str] = mapped_column(String(16), default=DeclarationStatus.DRAFT)
+    status: Mapped[str] = mapped_column(String(16), default=CustomsDeclarationStatus.DRAFT)
     status_since: Mapped[datetime]
     number: Mapped[str | None] = mapped_column(String(35), default=None)
     declaration_date: Mapped[date | None] = mapped_column(Date, default=None)

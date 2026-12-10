@@ -23,10 +23,10 @@ from app.core import copy
 from app.core.accounting_constants import (
     MAX_ATTEMPTS,
     AccountingProviderKey,
+    AccountingSyncStatus,
     ConnectionStatus,
     MappingKind,
     SyncRecordType,
-    SyncStatus,
 )
 from app.core.constants import ActorType
 from app.core.exceptions import ConflictError
@@ -132,7 +132,7 @@ def _item(**kw: Any) -> AccountingSyncItem:
         "action": "create",
         "record_version": 3,
         "idempotency_key": f"xero:invoice:{record_id}:create:3",
-        "status": SyncStatus.SENDING.value,
+        "status": AccountingSyncStatus.SENDING.value,
         "attempts": 1,
         "next_attempt_at": NOW,
     }
