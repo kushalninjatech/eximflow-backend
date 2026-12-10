@@ -22,7 +22,8 @@ import hashlib
 import json
 import re
 import uuid
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 
 from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
 from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
@@ -51,12 +52,14 @@ from app.core.rules_constants import CheckRunTrigger, Severity
 from app.core.tenancy import TenantContext
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.repositories.compose import ComposeRepositories
+from app.repositories.template_buyer_variant import TemplateBuyerVariantRepository  # --- #311
 from app.rules.checks.engine import run_checks
 from app.rules.checks.model import CheckInput, FieldData, Finding
 from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.check import CheckRunRequest
 from app.schemas.compose import (
     FindingSummary,
+    GeneratedDocumentMeta,
     GeneratedDocumentPage,
     GeneratedDocumentRead,
     GeneratedExport,
@@ -70,8 +73,15 @@ from app.services.check_service import CheckService
 from app.services.compose import exports
 from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
-from app.services.compose.context import ComposeContext, VgmSnap, build_view, shared_fields
+from app.services.compose.context import (
+    BuyerVariantRef,
+    ComposeContext,
+    VgmSnap,
+    build_view,
+    shared_fields,
+)
 from app.services.compose.finalize import blocking_rules, doc_name
+from app.services.compose.layout import UNAVAILABLE_NOTE, WORDING_SLOTS, LayoutOptions  # --- #311
 from app.services.compose.loader import Loaded, SnapshotLoader, loaded_entity
 from app.services.compose.matrix import (
     Source,
@@ -275,10 +285,14 @@ class ComposeService:
         self._ensure_options(req)  # --- #324
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
+        applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
+        if applied.explicit is not explicit:
+            explicit = applied.explicit
+            loaded = await self._load(req, explicit)
         loaded = await self._scoped(doc_type, loaded, container)
         assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
         template = explicit or await self._pick_template(
-            doc_type, loaded, assist.variant, req.language
+            doc_type, loaded, assist.variant, applied.language
         )
         if explicit is None and (
             template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
@@ -307,6 +321,7 @@ class ComposeService:
             doc_date=req.doc_date or clock.now().date(),
             master=loaded.master,
             goods_description=goods,
+            **applied.context_fields(template.locale),  # --- #311
         )
         html = await self._render(template, ctx)
 
@@ -446,7 +461,11 @@ class ComposeService:
         self._ensure_options(req)  # --- #324
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
-        template = explicit or await self._pick_template(doc_type, loaded, None, req.language)
+        applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
+        if applied.explicit is not explicit:
+            explicit = applied.explicit
+            loaded = await self._load(req, explicit)
+        template = explicit or await self._pick_template(doc_type, loaded, None, applied.language)
         if explicit is None and (
             template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
         ):
@@ -464,6 +483,7 @@ class ComposeService:
             doc_date=req.doc_date or clock.now().date(),
             master=loaded.master,
             goods_description=goods,
+            **applied.context_fields(template.locale),  # --- #311
         )
         return await self._render(template, ctx)
 
@@ -540,6 +560,66 @@ class ComposeService:
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
             options=req.options,  # --- #324
         )
+
+    # --- #311 buyer variant (ADR 0358)
+    async def _buyer_variant(
+        self,
+        req: GenerateRequest,
+        doc_type: ComposeDocType,
+        loaded: Loaded,
+        explicit: ResolvedTemplate | None,
+    ) -> AppliedVariant:
+        """The buyer's live variant for this document type, applied after an explicit template or
+        language of the request (a person's choice wins) and before the buyer's language hint."""
+        language = req.language
+        buyer_id = await self._variant_buyer_id(loaded)
+        variant = (
+            await TemplateBuyerVariantRepository(self._r.generated.db).find_live(
+                doc_type.value, buyer_id
+            )
+            if buyer_id is not None
+            else None
+        )
+        if variant is None:
+            return AppliedVariant(explicit=explicit, language=language)
+        known = LayoutOptions.model_fields
+        layout = LayoutOptions(**{k: bool(v) for k, v in variant.options.items() if k in known})
+        if not self._settings.costs_visible:
+            # The cost-visibility rule wins over the buyer's switch (AC4).
+            layout = layout.model_copy(update={"show_unit_prices": False})
+        wording = {
+            slot: text
+            for slot in WORDING_SLOTS
+            if isinstance(raw := variant.wording.get(slot), str) and (text := raw.strip())
+        }
+        if req.template_id is None and req.language is None:
+            if variant.template_id is not None:
+                try:
+                    explicit = await self._explicit_template(variant.template_id, doc_type)
+                except (NotFoundError, ConflictError, UnprocessableError):
+                    explicit = None  # the template was archived or switched off: use the locale
+            if explicit is None:
+                found = catalog.supported(variant.locale)
+                if found is not None and found in catalog.offered_languages(doc_type):
+                    language = variant.locale
+        return AppliedVariant(
+            explicit=explicit,
+            language=language,
+            layout=layout,
+            wording=wording,
+            variant_id=variant.id,
+            variant_version=variant.version,
+        )
+
+    async def _variant_buyer_id(self, loaded: Loaded) -> uuid.UUID | None:
+        """The shipment's or order's customer, else the consignee; never an archived party."""
+        buyer = loaded.buyer
+        if buyer is not None:
+            return buyer.id if buyer.archived_at is None else None
+        if loaded.shipment is None or loaded.shipment.consignee_id is None:
+            return None
+        consignee = await self._r.shipments.parties.get_live(loaded.shipment.consignee_id)
+        return consignee.id if consignee is not None else None
 
     async def _explicit_template(
         self, template_id: uuid.UUID | None, doc_type: ComposeDocType, language: str | None = None
@@ -977,6 +1057,7 @@ class ComposeService:
             changed_fields=list(gen.changed_fields),
             staleness_checked_at=gen.staleness_checked_at,
             # --- end #649
+            meta=_meta(gen),  # --- #311
         )
 
 
@@ -1033,3 +1114,47 @@ async def _record_dgd_generated(
 
 
 # --- end #220
+
+
+# --- #311 buyer variant (ADR 0358)
+@dataclass(frozen=True)
+class AppliedVariant:
+    """What a buyer's variant changes for one document: the template and language to pick (an
+    explicit request value already wins), the layout switches and the buyer's wording."""
+
+    explicit: ResolvedTemplate | None
+    language: str | None
+    layout: LayoutOptions = field(default_factory=LayoutOptions)
+    wording: Mapping[str, str] = field(default_factory=dict)
+    variant_id: uuid.UUID | None = None
+    variant_version: int | None = None
+
+    def context_fields(self, document_language: str) -> dict[str, object]:
+        if self.variant_id is None or self.variant_version is None:
+            return {}
+        # The same language the view prints in (a language without a catalog prints English).
+        printed = catalog.supported(document_language) or catalog.DEFAULT_LANGUAGE
+        unavailable = self.layout.amount_in_words and printed.split("-", 1)[0] != "en"
+        return {
+            "layout": self.layout,
+            "buyer_wording": dict(self.wording),
+            "buyer_variant": BuyerVariantRef(
+                id=self.variant_id,
+                version=self.variant_version,
+                notes=[UNAVAILABLE_NOTE] if unavailable else [],
+            ),
+        }
+
+
+def _meta(gen: GeneratedDocument) -> GeneratedDocumentMeta:
+    ref = gen.context.get("buyer_variant")
+    if not ref:
+        return GeneratedDocumentMeta()
+    return GeneratedDocumentMeta(
+        buyer_variant_id=ref["id"],
+        buyer_variant_version=ref["version"],
+        notes=list(ref.get("notes", [])),
+    )
+
+
+# --- end #311
