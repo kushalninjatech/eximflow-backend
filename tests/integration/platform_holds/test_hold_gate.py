@@ -1,5 +1,5 @@
 """Platform holds at the API (#714, ADR 0704): while EximFlow holds a workspace its members reach
-only `GET /me` and `GET /workspace/access`; every other route, the workspace's API keys included,
+only `GET /me`, `GET /workspace/access` and `GET /me/workspaces` (#931); every other route, the workspace's API keys included,
 answers 403 `workspace_<hold>`, before any permission check; another workspace is untouched."""
 
 from __future__ import annotations
@@ -222,6 +222,4 @@ async def test_my_workspaces_allowed_while_held(
     # AC2: every other route stays refused.
     for body in await _refused(client, ws.headers(), hold):
         assert body["status"] == 403
-    problem(
-        await client.patch(ME, json={"full_name": "X"}, headers=ws.headers()), 403, CODES[hold]
-    )
+    problem(await client.patch(ME, json={"full_name": "X"}, headers=ws.headers()), 403, CODES[hold])
