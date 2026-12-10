@@ -580,3 +580,9 @@ from app.api.v1.endpoints import bom  # noqa: E402
 
 api_router.include_router(bom.router)
 # --- end #644
+
+# --- #252 insurance declarations
+from app.api.v1.endpoints import insurance_declarations  # noqa: E402
+
+api_router.include_router(insurance_declarations.router)
+# --- end #252

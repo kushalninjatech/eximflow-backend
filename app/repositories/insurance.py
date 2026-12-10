@@ -11,13 +11,18 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, and_, delete, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core import copy
 from app.core.exceptions import ConflictError
 from app.core.insurance_constants import EXPIRING_DAYS, PolicyKind, PolicyStatus
 from app.models.insurance import InsuranceBuyerLimit, InsurancePolicy
+from app.models.insurance_declaration import (  # --- #252
+    COUNTED_STATUSES,
+    DeclarationStatus,
+    InsuranceDeclaration,
+)
 from app.models.party import Party
 from app.repositories.base import BaseRepository
 
@@ -130,9 +135,31 @@ class InsurancePolicyRepository(BaseRepository[InsurancePolicy]):
         )
 
     async def usage(self, policy_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PolicyUsage]:
-        """Usage per policy, zeros for now: the declarations ticket (E08) fills the declared
-        total and count from its table and E09 the open claims, behind this same method."""
-        return {pid: PolicyUsage() for pid in policy_ids}
+        """Usage per policy: the declared total and count come from the declarations (#252);
+        E09 fills the open claims behind this same method."""
+        out = {pid: PolicyUsage() for pid in policy_ids}
+        # --- #252 insurance declarations
+        if not out:
+            return out
+        d = InsuranceDeclaration
+        stmt = (
+            select(d.policy_id, func.coalesce(func.sum(d.insured_amount), 0), func.count())
+            .join(InsurancePolicy, InsurancePolicy.id == d.policy_id)
+            .where(
+                d.policy_id.in_(out),
+                d.status.in_(COUNTED_STATUSES),
+                d.archived_at.is_(None),
+                d.departure_date.between(InsurancePolicy.valid_from, InsurancePolicy.valid_to),
+            )
+            .group_by(d.policy_id)
+            # A policy belongs to the workspace, not to a legal entity: its usage adds up the
+            # declarations of every entity, whoever asks (ADR 0130 §3: aggregates only).
+            .execution_options(entity_scope=False)
+        )
+        for policy_id, total, count in (await self.db.execute(stmt)).all():
+            out[policy_id] = PolicyUsage(declared_total=Decimal(total), declarations_count=count)
+        # --- end #252
+        return out
 
     async def limits(
         self, policy_ids: Sequence[uuid.UUID]
@@ -185,3 +212,22 @@ class InsurancePolicyRepository(BaseRepository[InsurancePolicy]):
             return {}
         stmt = select(Party).where(Party.id.in_(party_ids), Party.archived_at.is_(None))
         return {p.id: p for p in (await self.db.execute(stmt)).scalars()}
+
+    # --- #252 insurance declarations
+    async def live_declarations(self, policy_id: uuid.UUID) -> int:
+        """Declarations that are neither cancelled nor archived: they block archiving the policy
+        (409 `policy_in_use`). Across every legal entity, like `usage`."""
+        d = InsuranceDeclaration
+        stmt = (
+            select(func.count())
+            .select_from(d)
+            .where(
+                d.policy_id == policy_id,
+                d.status != DeclarationStatus.CANCELLED.value,
+                d.archived_at.is_(None),
+            )
+            .execution_options(entity_scope=False)
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    # --- end #252
