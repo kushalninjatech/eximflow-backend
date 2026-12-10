@@ -532,3 +532,9 @@ nwpd:
   mark_country: "Country code on the ISPM 15 mark"
   mark_producer: "Producer or treatment provider no."
 # --- end #678 shipper declarations
+
+# --- #311 buyer variant
+buyer_variant:
+  origin: "Country of origin"
+  total_in_words: "TOTAL:"
+# --- end #311
