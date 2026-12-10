@@ -173,6 +173,8 @@ SB_LINE_FIELDS: Final = (
         pattern=r"[0-9A-Z]{1,20}",
         hint="as in the drawback schedule",
     ),
+    FieldSpec("rodtep_amount", "RoDTEP amount (INR)", FieldKind.DECIMAL),
+    FieldSpec("drawback_amount", "Drawback amount (INR)", FieldKind.DECIMAL),
     FieldSpec("licence_type", "Licence", FieldKind.CHOICE, choices=LICENCE_TYPES),
     FieldSpec("licence_number", "Licence number", FieldKind.TEXT, max_length=40),
 )
