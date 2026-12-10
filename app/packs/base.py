@@ -452,6 +452,17 @@ class RealisationFacts:
     declaration_date: date | None
     buyer_name: str
     buyer_country: str | None
+    # --- #641 the inward remittance (and its mapping) the payment arrived on; pack-neutral names,
+    # all None when no remittance is mapped to the invoice.
+    port_code: str | None = None
+    remittance_reference: str | None = None
+    remittance_issue_date: date | None = None
+    remittance_date: date | None = None
+    remittance_currency: str | None = None
+    remittance_mapped_amount: Decimal | None = None
+    remittance_bank_code: str | None = None
+    remittance_branch_code: str | None = None
+    remittance_purpose_code: str | None = None
 
 
 type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]

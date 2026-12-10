@@ -7,6 +7,7 @@ bank / DGFT; declaration problems become correction requests to the customs brok
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from app.packs.base import (
@@ -16,7 +17,7 @@ from app.packs.base import (
     StageRecorder,
 )
 from app.packs.in_.ebrc import EBRC_FORMAT
-from app.packs.in_.remittance import PERIODS
+from app.packs.in_.remittance import PERIODS, REMITTANCE
 from app.packs.incentives import (
     declaration_required,
     declared_value_matches,
@@ -61,12 +62,36 @@ DECLARATION_ONLY = (SB_REQUIRED,)
 DECLARATION_FIELDS = ("invoice_value", "invoice_currency")
 
 
+_IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+_AD_CODE = re.compile(r"^[A-Z0-9]{1,7}$")
+_PORT_CODE = re.compile(r"^[A-Z0-9]{1,6}$")
+
+
 def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
     """Fields the exporter (or the bank) enters for the e-BRC.
-    TODO(verify): field list against the current DGFT e-BRC upload schema. The spec v1.3 §4.3
-    (read 2026-12-09) also asks for port code, IFSC, AD code, IRM number and date, purpose code
-    and GST invoice details, and not for buyer name or country."""
-    return {
+
+    Meanings of the IRM keys follow the DGFT eBRC technical specification v1.3, §4.3 "Invoice IRM
+    Mapping Message" (https://content.dgft.gov.in/Website/eBRC%20Technical%20Specs%20Bulk%20Generation.pdf,
+    read 2026-12-11): `port_code` = portCode (port of the shipping bill, 6 characters),
+    `irm_number` = irmNumber (50), `irm_date` = irmDt (the IRM's date as shared by the bank in
+    DGFT; the spec writes ddMMyyyy, drafted here as ISO), `irm_ifsc_code` = irmIfscCode (11),
+    `irm_ad_code` = irmAdCode (7), `irm_currency` = irmFCC (3), `irm_mapped_amount` =
+    mappedIRMAmountFCC, `irm_purpose_code` = irmPurposeCode (5). A value that fails its shape is
+    left out and its key listed in `fields_to_check` (order: IFSC, AD code, port code, purpose code); a purpose code that isn't eligible for the
+    certificate is kept and listed. Missing values are simply None.
+    TODO(verify): which IRM date irmDt means (issue date or remittance date: the spec only says
+    "same as IRM shared by bank in DGFT"; the issue date is used first), and the list of fields
+    against the current DGFT upload schema. Not drafted (no data): isGstAvail and the GST invoice
+    number/date, billNo, isVostro, isThirdPartyExport and the deductions; buyer name and country
+    are kept though §4.3 doesn't ask for them."""
+    checks: dict[str, str | None] = {
+        "port_code": _shaped(f.port_code, _PORT_CODE),
+        "irm_ifsc_code": _shaped(f.remittance_bank_code, _IFSC),
+        "irm_ad_code": _shaped(f.remittance_branch_code, _AD_CODE),
+    }
+    purpose = f.remittance_purpose_code
+    irm_date = f.remittance_issue_date or f.remittance_date
+    draft: dict[str, str | None] = {
         "shipping_bill_number": f.declaration_ref,
         "shipping_bill_date": f.declaration_date.isoformat() if f.declaration_date else None,
         "invoice_number": f.invoice_ref,
@@ -80,7 +105,34 @@ def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
         "fira_number": f.bank_advice_ref,
         "buyer_name": f.buyer_name,
         "buyer_country": f.buyer_country,
+        "port_code": checks["port_code"],
+        "irm_number": f.remittance_reference,
+        "irm_date": irm_date.isoformat() if irm_date else None,
+        "irm_ifsc_code": checks["irm_ifsc_code"],
+        "irm_ad_code": checks["irm_ad_code"],
+        "irm_currency": f.remittance_currency,
+        "irm_mapped_amount": (
+            f"{f.remittance_mapped_amount:f}" if f.remittance_mapped_amount is not None else None
+        ),
+        "irm_purpose_code": purpose,
     }
+    to_check = [
+        key
+        for key, value in (
+            ("irm_ifsc_code", f.remittance_bank_code),
+            ("irm_ad_code", f.remittance_branch_code),
+            ("port_code", f.port_code),
+        )
+        if value is not None and checks[key] is None
+    ]
+    if purpose is not None and not REMITTANCE.certificate_eligible(purpose):
+        to_check.append("irm_purpose_code")
+    draft["fields_to_check"] = ",".join(to_check) or None
+    return draft
+
+
+def _shaped(value: str | None, pattern: re.Pattern[str]) -> str | None:
+    return value if value is not None and pattern.match(value) else None
 
 
 REALISATION = RealisationScheme(
