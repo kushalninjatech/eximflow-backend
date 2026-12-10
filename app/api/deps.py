@@ -5253,3 +5253,42 @@ def get_onboarding_import_service(
 
 
 # --- end #682
+
+# --- #690 onboarding review
+from app.repositories.onboarding_import import OnboardingRepositories  # noqa: E402
+from app.services.onboarding_review_service import (  # noqa: E402
+    OnboardingReviewService,
+    ReviewCreators,
+)
+
+
+def get_onboarding_review_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+    parties: PartyService = Depends(get_party_service),
+    products: ProductService = Depends(get_product_service),
+    company: CompanyService = Depends(get_company_service),
+    numbering: NumberingService = Depends(get_numbering_service),
+) -> OnboardingReviewService:
+    """Reviewing an onboarding import (ADR 0724): accepted proposals are created by the services
+    manual entry uses, on the request's transaction; bank numbers show to `bank:reveal` only."""
+    return OnboardingReviewService(
+        ctx,
+        db,
+        OnboardingRepositories.on(db),
+        ReviewCreators(
+            lookup=MasterDataLookupRepository(db),
+            parties=parties,
+            products=products,
+            company=company,
+            banks=bank_account_service(db, ctx, reveal=False, permissions=current.permissions),
+            numbering=numbering,
+            series=NumberingRepository(db),
+        ),
+        permissions=current.permissions,
+        reveal_bank=field_visible(current.policy, FieldClass.BANK, SensitiveResource.BANK_ACCOUNT),
+    )
+
+
+# --- end #690
