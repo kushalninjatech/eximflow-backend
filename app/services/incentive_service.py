@@ -92,6 +92,7 @@ _LINKED = ("customs_declaration_id", "declaration_ref", "declaration_date", "dec
 # The claimed amount a filed declaration fills (#703); a person's amount is never overwritten.
 _AMOUNT = ("currency", "claimed_amount", "claimed_amount_source")
 PERSON = "person"
+_STORED = Decimal("0.0001")  # NUMERIC(18,4)
 DECLARATION = "declaration"
 # What a refresh from customs may change (the deadline follows the declaration's dates).
 _REFRESHED = (*_LINKED, "status", "claim_deadline", *_AMOUNT)
@@ -568,7 +569,8 @@ class IncentiveService:
             log.info("declaration_amount_precision", claim_id=str(claim.id), currency=currency)
             return
         claim.currency = currency
-        claim.claimed_amount = amount
+        if claim.claimed_amount != amount:  # numerically: 1234.50 == 1234.5000 is no change
+            claim.claimed_amount = amount.quantize(_STORED)
         claim.claimed_amount_source = DECLARATION
 
     async def _find_bill(self, claim: IncentiveClaim) -> ShippingBillRef | None:

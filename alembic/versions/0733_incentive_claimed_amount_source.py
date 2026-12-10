@@ -34,8 +34,9 @@ CHECK = "ck_incentive_claims_claimed_amount_source_values"
 
 def upgrade() -> None:
     op.add_column(TABLE, sa.Column(COLUMN, sa.String(length=16), nullable=True))
+    # `op.f`: the name is final (the metadata's `ck_%(table_name)s_` convention is not re-applied).
     op.create_check_constraint(
-        CHECK, TABLE, f"{COLUMN} IS NULL OR {COLUMN} IN ('person', 'declaration')"
+        op.f(CHECK), TABLE, f"{COLUMN} IS NULL OR {COLUMN} IN ('person', 'declaration')"
     )
     op.execute(f"ALTER TABLE {TABLE} NO FORCE ROW LEVEL SECURITY")
     op.execute(f"UPDATE {TABLE} SET {COLUMN} = 'person' WHERE claimed_amount IS NOT NULL")
@@ -43,5 +44,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(CHECK, TABLE, type_="check")
+    op.drop_constraint(op.f(CHECK), TABLE, type_="check")
     op.drop_column(TABLE, COLUMN)
