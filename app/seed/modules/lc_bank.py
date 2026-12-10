@@ -10,10 +10,12 @@ number, submission by LC or shipment) so a half-finished run resumes.
 | c | at sight (MT700) | two amendments (one accepted, one rejected), scrutiny |
 | d | entered by hand | received, expires in 10 days |
 
-A workspace with fewer than five open shipments that carry a sales order (harbourline and
-gulfgate have three) reuses its shipments: several LCs and bills may sit on one shipment, so the
-four LCs and three bills are always seeded. Only a workspace with no such shipment at all seeds
-nothing, and then the module logs a warning (never silently).
+Shipments: a, b and the D/P collection each sit on their own open shipment (with a sales order);
+no shipment carries two LCs or both an LC bill and a D/P bill. LCs c and d are not linked to a
+shipment (c to a sales order only), so a workspace with just three shipments still gets all four
+LCs and three bills. With fewer than three qualifying shipments the module seeds what fits and logs
+a warning. A rerun first recognises its own LCs (kind and shipment from what is stored) and picks
+new shipments only for stories that are missing.
 """
 
 from __future__ import annotations
@@ -45,6 +47,17 @@ def _yymmdd(day: date) -> str:
     return day.strftime("%y%m%d")
 
 
+def _kind(lc: dict[str, Any]) -> str:
+    """The story of one of this module's LCs, from what it stores."""
+    if lc.get("source") == "manual":
+        return "d"
+    if lc.get("confirmation") == "CONFIRM":
+        return "a"
+    if "90 DAYS" in str(lc.get("draft_terms") or "").upper():
+        return "b"
+    return "c"
+
+
 def _version(row: dict[str, Any]) -> dict[str, str]:
     return {"If-Match": f'W/"{row["version"]}"'}
 
@@ -52,8 +65,17 @@ def _version(row: dict[str, Any]) -> dict[str, str]:
 class Story:
     """One LC's plan: its shipment, its money and its number."""
 
-    def __init__(self, key: str, number: str, ship: dict[str, Any], amount: Decimal) -> None:
+    def __init__(
+        self,
+        key: str,
+        number: str,
+        ship: dict[str, Any],
+        amount: Decimal,
+        *,
+        link_ship: bool = True,
+    ) -> None:
         self.key = key
+        self.link_ship = link_ship  # False: the shipment only supplies the money and the route
         self.number = number
         self.ship = ship
         self.amount = amount
@@ -75,12 +97,14 @@ class LCBankModule:
             return 0
         bank_id = await self._bank()
         existing = {lc["lc_number"]: lc for lc in await self._pages("letters-of-credit")}
-        a, b, c, d, collection = stories
-        await self._lc_a(a, existing, bank_id)
-        await self._lc_b(b, existing, bank_id)
-        await self._lc_c(c, existing)
-        await self._lc_d(d, existing)
-        await self._collection(collection, bank_id)
+        if "a" in stories:
+            await self._lc_a(stories["a"], existing, bank_id)
+        if "b" in stories:
+            await self._lc_b(stories["b"], existing, bank_id)
+        await self._lc_c(stories["c"], existing)
+        await self._lc_d(stories["d"], existing)
+        if "collection" in stories:
+            await self._collection(stories["collection"], bank_id)
         return self.created
 
     # ------------------------------------------------------------------ helpers
@@ -100,66 +124,90 @@ class LCBankModule:
     def _bump(self, n: int = 1) -> None:
         self.created += n
 
-    async def _plan(self) -> list[Story] | None:
-        """Five unlinked shipments with a value: a, b and the collection prefer shipments whose
-        documents are due, c either, d one not yet shipped. None when the workspace has too few."""
-        # The list rows are slim (no `lc_id`, no sales order): a pick reads the full shipment.
+    async def _plan(self) -> dict[str, Story] | None:
+        """The stories to run, by key. Its own LCs (by number prefix) come first: their kind is read
+        from what is stored and their shipment from their links, so a rerun never re-plans them
+        whatever the open shipments are now. Shipments are picked only for the stories still
+        missing (a, b, collection); c and d take no shipment. None when nothing can be planned."""
+        tag = self.ctx.ws.key[:3].upper()
+        prefix = f"SYN/{tag}/LC/"
+        known: dict[str, tuple[str, str | None]] = {}  # story key -> (LC number, shipment id)
+        for row in await self._pages("letters-of-credit"):
+            if not str(row["lc_number"]).startswith(prefix):
+                continue
+            lc = await self.api.get(f"letters-of-credit/{row['id']}", user=OPS)
+            ship_ids = [
+                str(x["subject_id"]) for x in lc.get("links", []) if x["subject_type"] == "shipment"
+            ]
+            known.setdefault(_kind(lc), (str(lc["lc_number"]), ship_ids[0] if ship_ids else None))
+        collection_ship: str | None = None
+        for sub in await self._submissions():
+            if sub["route"] == "dp" and sub["lc_id"] is None and sub.get("shipments"):
+                collection_ship = str(sub["shipments"][0]["shipment_id"])
+                break
+        used = {sid for _, sid in known.values() if sid}
+        if collection_ship:
+            used.add(collection_ship)
         free = [
             s for _, s in sorted((await self.ctx.refs.shipments()).items()) if s["status"] == "open"
         ]
-        used: set[str] = set()
-        # A rerun picks the same shipments: those already carrying one of our LCs stay free.
-        prefix = f"SYN/{self.ctx.ws.key[:3].upper()}/LC/"
-        ours = {
-            str(lc["id"])
-            for lc in await self._pages("letters-of-credit")
-            if str(lc["lc_number"]).startswith(prefix)
-        }
 
-        async def pick(phases: tuple[str, ...]) -> dict[str, Any] | None:
-            for wanted in (phases, None):
+        async def full(shipment_id: str) -> dict[str, Any]:
+            ship: dict[str, Any] = await self.api.get(f"shipments/{shipment_id}")
+            if not (ship.get("value_amount") and ship.get("value_currency")):
+                lines = await self.api.get(f"shipments/{shipment_id}/lines")
+                ship["value_currency"] = lines[0]["value_currency"]
+                ship["value_amount"] = str(sum(Decimal(str(ln["value_amount"])) for ln in lines))
+            return ship
+
+        async def pick() -> dict[str, Any] | None:
+            for wanted in (LATE, None):
                 for row in free:
                     if row["id"] in used or (wanted and row["phase"] not in wanted):
                         continue
                     used.add(row["id"])
-                    ship: dict[str, Any] = await self.api.get(f"shipments/{row['id']}")
-                    if str(ship.get("lc_id")) in ours | {"None"} and ship.get("sales_order_id"):
+                    ship = await full(row["id"])
+                    if ship.get("lc_id") is None and ship.get("sales_order_id"):
                         return ship
             return None
 
-        picked = [await pick(p) for p in (LATE, LATE, LATE, EARLY, LATE)]
-        found: list[dict[str, Any]] = [ship for ship in picked if ship is not None]
-        if not found:
+        ships: dict[str, dict[str, Any] | None] = {}
+        for key in ("a", "b", "collection"):
+            have = collection_ship if key == "collection" else (known.get(key) or ("", None))[1]
+            ships[key] = await full(have) if have else await pick()
+        anchors = [s for s in ships.values() if s is not None]
+        if not anchors:
             return None
-        # Too few shipments: the stories share them (an LC and a bill may sit on one shipment).
-        ships: list[dict[str, Any]] = [found[i % len(found)] for i in range(5)]
-        if len(found) < 5:
-            log.info(
-                "seed_lc_bank_shared_shipments", workspace=self.ctx.ws.key, shipments=len(found)
+        if len(anchors) < 3:
+            log.warning(
+                "seed_lc_bank_few_shipments", workspace=self.ctx.ws.key, shipments=len(anchors)
             )
-        for ship in ships:
-            if not (ship.get("value_amount") and ship.get("value_currency")):
-                lines = await self.api.get(f"shipments/{ship['id']}/lines")
-                ship["value_currency"] = lines[0]["value_currency"]
-                ship["value_amount"] = str(sum(Decimal(str(ln["value_amount"])) for ln in lines))
-        tag = self.ctx.ws.key[:3].upper()
-        numbers: list[str] = []
-        for ship in ships[:4]:
-            number = f"SYN/{tag}/LC/{ship['ref']}"
-            while number in numbers:  # a shared shipment: a distinct number per LC
-                number += "-X"
-            numbers.append(number)
-        multipliers = (Decimal("1"), Decimal("1.5"), Decimal("1.1"), Decimal("1.2"))
-        stories = [
-            Story(
-                key,
-                numbers[i],
-                ships[i],
-                (Decimal(str(ships[i]["value_amount"])) * multipliers[i]).quantize(Decimal("0.01")),
-            )
-            for i, key in enumerate("abcd")
-        ]
-        stories.append(Story("collection", "", ships[4], Decimal(str(ships[4]["value_amount"]))))
+        multipliers = {"a": "1", "b": "1.5", "c": "1.1", "d": "1.2", "collection": "1"}
+        spare = await pick()  # only its reference is used, to number a new c or d
+        stories: dict[str, Story] = {}
+        for key in ("a", "b", "c", "d", "collection"):
+            if key in ("a", "b", "collection"):
+                ship = ships[key]
+                if ship is None:
+                    continue
+            else:  # c: the collection's order, d: the first story's; neither is linked to a shipment
+                ship = (ships["collection"] or anchors[-1]) if key == "c" else anchors[0]
+            value = Decimal(str(ship["value_amount"]))
+            amount = (value * Decimal(multipliers[key])).quantize(Decimal("0.01"))
+            number = ""
+            if key != "collection":
+                number = known[key][0] if key in known else f"{prefix}{ship['ref']}"
+                if key in ("c", "d") and key not in known and spare is not None:
+                    number = f"{prefix}{spare['ref']}"
+                    spare = await pick()
+                elif (
+                    key in ("c", "d")
+                    and key not in known
+                    and number
+                    in {n for n, _ in known.values()} | {s.number for s in stories.values()}
+                ):
+                    number = f"{number}-{key.upper()}"  # no spare shipment to take a number from
+            stories[key] = Story(key, number, ship, amount, link_ship=key not in ("c", "d"))
         return stories
 
     async def _bank(self) -> str:
@@ -240,7 +288,7 @@ class LCBankModule:
         have = {(link["subject_type"], link["subject_id"]) for link in lc.get("links", [])}
         for kind, target in (
             ("sales_order", story.ship["sales_order_id"]),
-            ("shipment", story.ship["id"]),
+            ("shipment", story.ship["id"] if story.link_ship else None),
         ):
             if target is not None and (kind, str(target)) not in have:
                 await self.api.post(
@@ -528,7 +576,7 @@ class LCBankModule:
                 "+PACKING LIST IN 3 COPIES\n"
                 "+FULL SET CLEAN ON BOARD OCEAN BILLS OF LADING MADE OUT TO ORDER",
                 "presentation_days": 21,
-                "shipment_id": ship["id"],
+                "shipment_id": None,
                 "sales_order_id": ship.get("sales_order_id"),
             },
         )

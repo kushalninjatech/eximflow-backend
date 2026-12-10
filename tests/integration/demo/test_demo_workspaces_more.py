@@ -24,8 +24,8 @@ FACTS = {
 }
 
 # What the seed modules add on top of the core records: work_ai screens two synthetic parties in
-# the exporter workspaces (Harbourline and Gulfgate here) and buying_stock raises two import purchase orders
-# at Lakeshore (#263-#272 on top of #242).
+# the exporter workspaces (Harbourline and Gulfgate here) and buying_stock raises two import
+# purchase orders at Lakeshore (#263-#272 on top of #242).
 MODULE_PARTIES: dict[str, set[str]] = {
     "harbourline": set(SCREENING_PARTIES),
     "gulfgate": set(SCREENING_PARTIES),
