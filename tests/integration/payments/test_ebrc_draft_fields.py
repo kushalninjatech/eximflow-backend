@@ -91,6 +91,11 @@ async def _advice(client: httpx.AsyncClient, ws: Workspace, record_id: str) -> d
     return ok(r)["filing_draft"]
 
 
+def _port(code: str, ref: str) -> dict[str, str]:
+    """A shipping bill reference on a mapping: the port code needs the number and date."""
+    return {"declaration_ref": ref, "declaration_date": "2026-11-20", "port_code": code}
+
+
 def _irm_keys(draft: dict[str, Any]) -> list[Any]:
     return [draft[k] for k in NEW_KEYS if k != "port_code"]
 
@@ -107,7 +112,7 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
         bank_code="HDFC0000123",
         branch_code="06037",
     )
-    await _map(client, ws, made, inv, "12405.00", port_code="INMUN1")
+    await _map(client, ws, made, inv, "12405.00", **_port("INMUN1", "7800001"))
     draft = await _advice(client, ws, record)
     assert draft["fira_number"] == "FIRA-SYN-001"
     assert draft["port_code"] == "INMUN1"
@@ -124,7 +129,7 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     inv = await _invoice(client, ws)
     _, record = await _pay(client, ws, inv, "12405.00")
     made = await irm(client, ws, "11000.00", currency="EUR", branch_code="12345678901234")
-    await _map(client, ws, made, inv, "11000.00", port_code="INMUN1")
+    await _map(client, ws, made, inv, "11000.00", **_port("INMUN1", "7800002"))
     draft = await _advice(client, ws, record)
     assert (draft["irm_currency"], draft["irm_ad_code"]) == ("EUR", None)
     assert draft["fields_to_check"] == "irm_ad_code"
@@ -135,8 +140,8 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     p2, rec2 = await _pay(client, ws, inv, "6405.00")
     irm1 = await irm(client, ws, "6000.00", reference="IRM-P1", payment_id=p1["id"])
     irm2 = await irm(client, ws, "6405.00", reference="IRM-P2", payment_id=p2["id"])
-    await _map(client, ws, irm1, inv, "6000.00", port_code="INMUN1")
-    await _map(client, ws, irm2, inv, "6405.00", port_code="INNSA1")
+    await _map(client, ws, irm1, inv, "6000.00", **_port("INMUN1", "7800003"))
+    await _map(client, ws, irm2, inv, "6405.00", **_port("INNSA1", "7800004"))
     d1, d2 = await _advice(client, ws, rec1), await _advice(client, ws, rec2)
     assert (d1["irm_number"], d1["port_code"]) == ("IRM-P1", "INMUN1")
     assert (d2["irm_number"], d2["port_code"]) == ("IRM-P2", "INNSA1")
@@ -146,8 +151,8 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     _, record = await _pay(client, ws, inv, "12405.00")
     a = await irm(client, ws, "6000.00")
     b = await irm(client, ws, "6405.00")
-    await _map(client, ws, a, inv, "6000.00", port_code="INMUN1")
-    await _map(client, ws, b, inv, "6405.00", port_code="INNSA1")
+    await _map(client, ws, a, inv, "6000.00", **_port("INMUN1", "7800005"))
+    await _map(client, ws, b, inv, "6405.00", **_port("INNSA1", "7800006"))
     draft = await _advice(client, ws, record)
     assert _irm_keys(draft) == [None] * 6
     assert draft["port_code"] is None
@@ -156,7 +161,7 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     inv = await _invoice(client, ws)
     _, record = await _pay(client, ws, inv, "12405.00")
     made = await irm(client, ws, "12405.00")
-    mapped = await _map(client, ws, made, inv, "12405.00", port_code="INMUN1")
+    mapped = await _map(client, ws, made, inv, "12405.00", **_port("INMUN1", "7800007"))
     (line,) = mapped["allocations"]
     r = await client.delete(
         f"{IRMS}/{made['id']}/allocations/{line['id']}",
@@ -181,7 +186,7 @@ async def test_ac5_isolation_and_visibility(
     inv = await _invoice(client, ws)
     _, record = await _pay(client, ws, inv, "12405.00")
     made = await irm(client, ws, "12405.00", reference="IRM-SYN-0002")
-    await _map(client, ws, made, inv, "12405.00", port_code="INMUN1")
+    await _map(client, ws, made, inv, "12405.00", **_port("INMUN1", "7800008"))
     # Workspace B can't reach A's record, nor map B's IRM to A's invoice.
     r = await client.post(
         f"{REALISATION}/{record}/stages",
