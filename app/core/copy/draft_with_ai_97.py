@@ -20,3 +20,9 @@ AI_DRAFT_FIELDS["hs_code"] = "HS code"
 AI_DRAFT_FIELDS["hs_country"] = "HS code country"
 AI_DRAFT_MISSING["no_valid_hs_code"] = "No HS code that passes the tariff checks was suggested"
 AI_DRAFT_MISSING["hs_suggest_unavailable"] = "HS code suggestions are not available right now"
+
+
+# Later modules import the wrapped groups (#799); this one adds keys to groups wrapped elsewhere.
+from app.core.localization import localize_groups  # noqa: E402
+
+localize_groups(globals())
