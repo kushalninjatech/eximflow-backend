@@ -27,9 +27,11 @@ from pydantic import (
 )
 
 from app.core.claim_constants import (
+    EVIDENCE_NOTE_MAX,
     REASON_MAX,
     ClaimDirection,
     ClaimEventKind,
+    ClaimEvidenceKind,
     ClaimKind,
     ClaimStatus,
     CounterpartyRole,
@@ -45,6 +47,8 @@ __all__ = [
     "ClaimCreate",
     "ClaimDetail",
     "ClaimEventRead",
+    "ClaimEvidenceInput",
+    "ClaimEvidenceRead",
     "ClaimFilter",
     "ClaimGroup",
     "ClaimMoney",
@@ -243,6 +247,18 @@ class ClaimEvidenceRead(BaseModel):
     note: str | None
     uploaded_at: datetime
     uploaded_by_name: str
+    document_id: uuid.UUID
+
+
+class ClaimEvidenceInput(StrictModel):
+    """The form fields of an evidence upload (`file` or `document_id`, the kind, a note)."""
+
+    kind: ClaimEvidenceKind
+    document_id: uuid.UUID | None = None
+    note: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=EVIDENCE_NOTE_MAX)]
+        | None
+    ) = None
 
 
 class ClaimSettlementApprovalRead(BaseModel):
