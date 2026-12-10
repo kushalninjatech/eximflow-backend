@@ -15,15 +15,21 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, update
 
+from app.api import ratelimits
 from app.api.deps import get_auth, get_portal_directory
-from app.clients.auth.base import DirectoryUser, Principal
+from app.clients.auth.base import DirectoryError, DirectoryUser, Principal
 from app.clients.auth.fake import FakeAuthProvider, FakeOrganizationDirectory
+from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.core import clock
+from app.core.config import get_settings
 from app.core.exceptions import UnauthorizedError
+from app.core.platform_ops_constants import HOLD_ERROR_CODES, PlatformHold
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.external_user import ExternalUser
-from app.services.portal_session_service import PortalSessionService
+from app.models.tenant import Tenant
+from app.services.portal_session_service import PortalSessionService, email_cache
+from app.services.workspace_hold_service import WorkspaceHoldService
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.portals.support import (
     URL,
@@ -78,6 +84,7 @@ class Portal:
 @pytest.fixture
 def portal(app: FastAPI) -> Portal:
     directory = FakeOrganizationDirectory()
+    email_cache.clear()
     app.dependency_overrides[get_auth] = PortalAuth
     app.dependency_overrides[get_portal_directory] = lambda: directory
     return Portal(directory)
@@ -402,3 +409,114 @@ async def test_selected_access_carries_the_grants(
         )
     )
     assert (session.access_mode, session.shipment_ids) == ("all_for_party", frozenset())
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def _set_status(ws: Workspace, status: str) -> None:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        await s.execute(update(Tenant).where(Tenant.id == ws.tenant_id).values(status=status))
+
+
+async def test_suspended_workspace_opens_no_portal_session(
+    client: httpx.AsyncClient, ws: Workspace, c: Cast, portal: Portal
+) -> None:
+    linked = await invite(client, ws, c.cha)
+    subject = portal.person(linked["email"])
+    await ok(await me(client, subject))
+    fresh = await invite(client, ws, c.cha)
+    await _set_status(ws, "suspended")
+    try:
+        problem(await me(client, subject), 403, "portal_access_suspended")
+        problem(await me(client, subject, ws.tenant_id), 403, "portal_access_suspended")
+        # First sign-in into a suspended workspace links nothing.
+        problem(await me(client, portal.person(fresh["email"])), 403, "portal_access_suspended")
+        assert (await row(ws, fresh["id"])).auth_subject is None
+    finally:
+        await _set_status(ws, "active")
+    await ok(await me(client, subject))
+
+
+async def test_held_workspace_opens_no_portal_session(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    c: Cast,
+    portal: Portal,
+) -> None:
+    email = f"ops-{uuid.uuid4().hex[:8]}@harbourline-cha.example"
+    here = await invite(client, ws, c.cha, email=email)
+    there = await invite(client, other_ws, (await cast(client, other_ws)).cha, email=email)
+    subject = portal.person(email)
+    await WorkspaceHoldService(ws.sessions).hold(
+        ws.tenant_id, PlatformHold.SUSPENDED, reason=None, actor_label="Synthetic operator"
+    )
+    code = HOLD_ERROR_CODES[PlatformHold.SUSPENDED]
+    problem(await me(client, subject, ws.tenant_id), 403, code)
+    assert (await row(ws, here["id"])).auth_subject is None
+    # The held workspace drops out of the choice: the other one opens without the header.
+    assert (await ok(await me(client, subject)))["user"]["id"] == there["id"]
+    await WorkspaceHoldService(other_ws.sessions).hold(
+        other_ws.tenant_id, PlatformHold.DECLINED, reason=None, actor_label="Synthetic operator"
+    )
+    problem(await me(client, subject), 403)
+
+
+async def test_open_invitations_join_the_choice(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    c: Cast,
+    portal: Portal,
+) -> None:
+    email = f"ops-{uuid.uuid4().hex[:8]}@harbourline-cha.example"
+    await invite(client, ws, c.cha, email=email)
+    subject = portal.person(email)
+    await ok(await me(client, subject))  # linked in A
+    there = await invite(client, other_ws, (await cast(client, other_ws)).cha, email=email)
+    # Invited by B afterwards: B is in the choice without the header.
+    r = problem(await me(client, subject), 409, "portal_workspace_required")
+    assert {w["id"] for w in r["details"]["workspaces"]} == {
+        str(ws.tenant_id),
+        str(other_ws.tenant_id),
+    }
+    assert (await ok(await me(client, subject, other_ws.tenant_id)))["user"]["id"] == there["id"]
+
+
+async def test_refusals_are_rate_limited(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    portal: Portal,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = get_settings()
+    monkeypatch.setattr(
+        ratelimits,
+        "get_settings",
+        lambda: real.model_copy(update={"http_rate_limits": True, "auth_failures_per_minute": 3}),
+    )
+    limiter = MemoryRateLimiter()
+    app.dependency_overrides[ratelimits.get_request_rate_limiter] = lambda: limiter
+    stranger = portal.person("nobody@nowhere.example")
+    api_key = {"Authorization": "Bearer efk_" + "a" * 16 + "." + "B" * 43}
+    problem(await client.get(ME, headers=api_key), 403, "portal_not_invited")
+    problem(await me(client, stranger), 403, "portal_not_invited")
+    problem(await client.get(ME, headers=ws.headers()), 403, "portal_not_invited")
+    r = await me(client, stranger)
+    assert r.status_code == 429, r.text
+    # The provider was asked once: "no invitation at this address" is remembered.
+    assert portal.directory.lookups.count(("user", stranger)) == 1
+
+
+async def test_directory_failure_is_503_and_retryable(
+    client: httpx.AsyncClient, ws: Workspace, c: Cast, portal: Portal
+) -> None:
+    person = await invite(client, ws, c.cha)
+    subject = portal.person(person["email"])
+    portal.directory.fail_next = DirectoryError("Clerk unreachable", retryable=True)
+    problem(await me(client, subject), 503, "portal_sign_in_unavailable")
+    assert (await row(ws, person["id"])).auth_subject is None
+    # Failures aren't remembered: the next request links.
+    assert (await ok(await me(client, subject)))["user"]["id"] == person["id"]

@@ -16,7 +16,12 @@ from app.core.exceptions import PermissionDeniedError
 from app.core.portal import CAPABILITIES, LAST_SEEN_EVERY, PortalErrorCode, UploadKind
 from app.core.shipment_constants import MilestoneCode
 from app.models.external_user import ExternalUser
-from app.services.portal_session_service import PortalSessionService, _State, state_of
+from app.services.portal_session_service import (
+    EmailCache,
+    PortalSessionService,
+    _State,
+    state_of,
+)
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 
@@ -117,3 +122,20 @@ async def test_a_token_with_an_organization_is_refused_before_any_lookup() -> No
     with pytest.raises(PermissionDeniedError) as err:
         await service.resolve(principal)
     assert err.value.details == {"code": PortalErrorCode.NOT_INVITED.value}
+
+
+def test_email_cache_remembers_for_a_while() -> None:
+    cache = EmailCache(max_entries=2)
+    with clock.frozen_at(NOW):
+        assert cache.get("user_a") == (False, None)
+        cache.put("user_a", "ops@harbourline-cha.example")
+        cache.put("user_b", None)
+        assert cache.get("user_a") == (True, "ops@harbourline-cha.example")
+        assert cache.get("user_b") == (True, None)
+        cache.put("user_c", "c@example.test")  # bounded: the oldest goes
+        assert cache.get("user_a") == (False, None)
+    with clock.frozen_at(NOW + timedelta(seconds=61)):
+        assert cache.get("user_b") == (False, None)  # "no such user" is kept a minute
+        assert cache.get("user_c") == (True, "c@example.test")
+    with clock.frozen_at(NOW + timedelta(minutes=5)):
+        assert cache.get("user_c") == (False, None)

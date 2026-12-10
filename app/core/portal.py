@@ -22,6 +22,8 @@ class PortalErrorCode(StrEnum):
     ACCESS_SUSPENDED = "portal_access_suspended"
     NOT_INVITED = "portal_not_invited"
     WORKSPACE_REQUIRED = "portal_workspace_required"
+    # The auth provider couldn't be asked for the verified email (first sign-in): retry.
+    SIGN_IN_UNAVAILABLE = "portal_sign_in_unavailable"
 
 
 class UploadKind(StrEnum):

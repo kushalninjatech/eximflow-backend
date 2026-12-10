@@ -30,13 +30,20 @@ from app.core.constants import (
     ExternalAccessMode,
     ExternalUserKind,
     ExternalUserStatus,
+    TenantStatus,
 )
-from app.core.exceptions import ConflictError, PermissionDeniedError
+from app.core.exceptions import (
+    AppError,
+    ConflictError,
+    PermissionDeniedError,
+    UpstreamUnavailableError,
+)
 from app.core.logging import get_logger
 from app.core.portal import CAPABILITIES, LAST_SEEN_EVERY, PortalErrorCode, PortalSession
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.external_user import ExternalUser
+from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.external_user import (
     ExternalLookups,
@@ -52,17 +59,60 @@ from app.schemas.portal import (
     PortalUserRead,
     PortalWorkspaceRead,
 )
+from app.services.workspace_hold_service import current_hold, hold_refusal
 
 log = get_logger("portal")
 
 SUBJECT = "external_user"
 LOGO_URL_TTL = timedelta(minutes=10)
+# How long a Clerk user's verified email (or "no such user") is remembered per process, so a
+# repeated portal request doesn't call the provider each time (ADR 0410 §5).
+EMAIL_TTL = timedelta(minutes=5)
+NO_EMAIL_TTL = timedelta(seconds=60)
+EMAIL_CACHE_MAX = 10_000
+
+
+class EmailCache:
+    """Process-local subject -> verified email (None: the provider knows no such user), bounded;
+    expired entries go first, then the oldest. Provider failures are never remembered."""
+
+    def __init__(self, max_entries: int = EMAIL_CACHE_MAX) -> None:
+        self._max = max_entries
+        self._entries: dict[str, tuple[str | None, datetime]] = {}
+
+    def get(self, subject: str) -> tuple[bool, str | None]:
+        entry = self._entries.get(subject)
+        if entry is None:
+            return False, None
+        email, until = entry
+        if until <= clock.now():
+            del self._entries[subject]
+            return False, None
+        return True, email
+
+    def put(self, subject: str, email: str | None) -> None:
+        now = clock.now()
+        if subject not in self._entries and len(self._entries) >= self._max:
+            for stale in [k for k, (_, until) in self._entries.items() if until <= now]:
+                del self._entries[stale]
+            while len(self._entries) >= self._max:
+                del self._entries[next(iter(self._entries))]
+        self._entries.pop(subject, None)
+        self._entries[subject] = (email, now + (EMAIL_TTL if email else NO_EMAIL_TTL))
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+email_cache = EmailCache()
 
 
 class _State(StrEnum):
     USABLE = "usable"
     SUSPENDED = "suspended"
     REFUSED = "refused"
+    # The workspace itself is suspended, deleted or on a platform hold.
+    UNAVAILABLE = "unavailable"
 
 
 def not_invited() -> PermissionDeniedError:
@@ -75,6 +125,20 @@ def suspended() -> PermissionDeniedError:
     return PermissionDeniedError(
         copy.PORTAL["access_suspended"], details={"code": PortalErrorCode.ACCESS_SUSPENDED.value}
     )
+
+
+def workspace_refusal(tenant: Tenant | None) -> AppError | None:
+    """Why the workspace can't open a portal session now, as the member path refuses it
+    (`AuthService._account`, ADR 0704 holds); None when it can."""
+    code = {"code": PortalErrorCode.ACCESS_SUSPENDED.value}
+    if tenant is None or tenant.status == TenantStatus.DELETED:
+        return PermissionDeniedError(copy.DATA_RIGHTS["workspace_deleted"], details=code)
+    if tenant.status != TenantStatus.ACTIVE:
+        return PermissionDeniedError(copy.PORTAL["workspace_suspended"], details=code)
+    hold = current_hold(tenant)
+    if hold is not None:
+        return hold_refusal(hold)
+    return None
 
 
 def state_of(row: ExternalUser, subject: str) -> _State:
@@ -95,14 +159,15 @@ def state_of(row: ExternalUser, subject: str) -> _State:
 class _Candidate:
     link: PortalLink
     state: _State
+    refusal: AppError | None = None
 
 
 class PortalSessionService:
     def __init__(
         self, sessions: SessionMaker, directory: OrganizationDirectory | None = None
     ) -> None:
-        """`directory`: the auth provider's directory, asked for the verified email only when
-        the Clerk user isn't linked where the request needs them."""
+        """`directory`: the auth provider's directory, asked for the Clerk user's verified email
+        (remembered per process for `EMAIL_TTL`)."""
         self._sessions = sessions
         self._directory = directory
 
@@ -119,9 +184,10 @@ class PortalSessionService:
         async with system_session(self._sessions) as s:
             linked = await PortalLinkLookup(s).for_subject(subject)
         links = {link.tenant_id: link for link in linked}
-        if not links or (workspace is not None and workspace not in links):
-            for link in await self._invitations(subject):
-                links.setdefault(link.tenant_id, link)
+        # Open invitations at the verified email always join the choice: a person linked in A
+        # and newly invited by B sees B too.
+        for link in await self._invitations(subject):
+            links.setdefault(link.tenant_id, link)
 
         if workspace is not None:
             chosen = links.get(workspace)
@@ -134,10 +200,15 @@ class PortalSessionService:
             if len(usable) > 1:
                 raise await self._choose(usable)
             if not usable:
+                for c in candidates:
+                    if c.refusal is not None:
+                        raise c.refusal
                 if any(c.state is _State.SUSPENDED for c in candidates):
                     raise suspended()
                 raise not_invited()
             candidate = usable[0]
+        if candidate.refusal is not None:
+            raise candidate.refusal
         if candidate.state is _State.SUSPENDED:
             raise suspended()
         if candidate.state is not _State.USABLE:
@@ -148,20 +219,30 @@ class PortalSessionService:
         """Live, unlinked invitations at the Clerk user's verified primary email."""
         if self._directory is None:
             return []
-        try:
-            user = await self._directory.get_user(subject)
-        except DirectoryError:
-            log.warning("portal_directory_unavailable", subject=subject)
-            return []
-        if user is None:
+        known, email = email_cache.get(subject)
+        if not known:
+            try:
+                user = await self._directory.get_user(subject)
+            except DirectoryError as exc:
+                log.warning("portal_directory_unavailable", subject=subject, error=str(exc))
+                raise UpstreamUnavailableError(
+                    copy.PORTAL["sign_in_unavailable"],
+                    details={"code": PortalErrorCode.SIGN_IN_UNAVAILABLE.value},
+                ) from exc
+            email = user.email if user is not None and "@" in user.email else None
+            email_cache.put(subject, email)
+        if email is None:
             return []
         async with system_session(self._sessions) as s:
-            return await PortalLinkLookup(s).invitations_for_email(user.email)
+            return await PortalLinkLookup(s).invitations_for_email(email)
 
     async def _candidate(self, link: PortalLink, subject: str) -> _Candidate:
         async with tenant_session(self._ctx(link, ActorType.SYSTEM), self._sessions) as s:
             row = await PortalUserRepository(s).get(link.external_user_id)
             state = state_of(row, subject) if row is not None else _State.REFUSED
+            refusal = workspace_refusal(await TenantRepository(s).get(link.tenant_id))
+        if refusal is not None and state is not _State.REFUSED:
+            return _Candidate(link=link, state=_State.UNAVAILABLE, refusal=refusal)
         return _Candidate(link=link, state=state)
 
     async def _choose(self, usable: list[_Candidate]) -> ConflictError:
@@ -186,6 +267,9 @@ class PortalSessionService:
             row = await users.get_for_update(link.external_user_id)
             if row is None:
                 raise not_invited()
+            refusal = workspace_refusal(await TenantRepository(s).get(link.tenant_id))
+            if refusal is not None:
+                raise refusal
             state = state_of(row, subject)  # again, under the row lock
             if state is _State.SUSPENDED:
                 raise suspended()

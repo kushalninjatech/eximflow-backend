@@ -10137,6 +10137,8 @@ PORTAL: Final[dict[str, str]] = {
     "not_invited": "This sign-in has no portal access. Ask your contact for an invitation.",
     "access_suspended": "Your portal access is paused. Ask your contact to restore it.",
     "workspace_required": "Choose which company's portal to open.",
+    "workspace_suspended": "This workspace is suspended.",
+    "sign_in_unavailable": "We couldn't confirm your sign-in just now. Try again in a minute.",
     "activated": "{name} signed in to the portal for the first time",
 }
 EVENT_LINES.update({"external_user.activated": "Outside person signed in to the portal"})

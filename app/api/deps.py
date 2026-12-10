@@ -5117,6 +5117,7 @@ async def get_portal_session(
             details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
         )
     if is_api_key(credentials.credentials):
+        await record_auth_failure(request, limiter)
         raise not_invited()
     try:
         principal = await auth.verify(credentials.credentials)
@@ -5126,9 +5127,15 @@ async def get_portal_session(
             copy.PORTAL["sign_in_required"],
             details={"code": PortalErrorCode.SIGN_IN_REQUIRED.value},
         ) from exc
-    session = await PortalSessionService(sessions, directory).resolve(
-        principal, _portal_workspace(request)
-    )
+    try:
+        session = await PortalSessionService(sessions, directory).resolve(
+            principal, _portal_workspace(request)
+        )
+    except PermissionDeniedError as exc:
+        # A token no portal row accepts counts like a refused member token (ADR 0066).
+        if (exc.details or {}).get("code") == PortalErrorCode.NOT_INVITED.value:
+            await record_auth_failure(request, limiter)
+        raise
     request.state.portal_session = session
     return session
 
