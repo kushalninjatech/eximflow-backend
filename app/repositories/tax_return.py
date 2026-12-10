@@ -7,15 +7,23 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.db.entities import entity_scope
 from app.models.company import CompanyRegistration
 from app.models.payments import IncentiveClaim, Invoice
 from app.models.tax_return import TaxReturnLine, TaxReturnUpload
 from app.repositories.base import BaseRepository
+
+# The keys two uploads of the same return and period collide on.
+CONFLICT_KEYS = ("uq_tax_return_uploads_current", "uq_tax_return_uploads_version")
+
+
+class TaxReturnUploadConflictError(Exception):
+    """Another upload of the same (kind, tax id, period) was stored first."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +71,31 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def store(
+        self,
+        upload: TaxReturnUpload,
+        lines: Sequence[TaxReturnLine],
+        *,
+        superseding: TaxReturnUpload | None,
+        superseded_at: datetime,
+    ) -> None:
+        """Supersede the current version and add the new one with its lines, all in one
+        savepoint: a concurrent upload of the same return that got there first rolls this one back
+        and raises `TaxReturnUploadConflictError` (the request's transaction stays usable)."""
+        try:
+            async with self.db.begin_nested():
+                if superseding is not None:
+                    superseding.superseded_at = superseded_at
+                    await self.db.flush()
+                self.db.add(upload)
+                await self.db.flush()
+                self.db.add_all(list(lines))
+                await self.db.flush()
+        except IntegrityError as err:
+            if any(key in str(err.orig) for key in CONFLICT_KEYS):
+                raise TaxReturnUploadConflictError from err
+            raise
 
     async def last_version(self, *, kind_code: str, tax_id: str, period: str) -> int:
         stmt = (
@@ -157,10 +190,6 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
 
 class TaxReturnLineRepository(BaseRepository[TaxReturnLine]):
     model = TaxReturnLine
-
-    async def add_lines(self, lines: Sequence[TaxReturnLine]) -> None:
-        self.db.add_all(list(lines))
-        await self.db.flush()
 
     async def lines(
         self, upload_id: uuid.UUID, *, cursor: str | None, limit: int | None

@@ -124,20 +124,23 @@ HINTS: Final = (
 )
 
 
-def _text(value: object, what: str | None = None) -> str | None:
-    """A trimmed string from a JSON string or whole number (`sbnum` may be either)."""
+def _text(value: object, what: str) -> str | None:
+    """A trimmed string from a JSON string or whole number (`sbnum` may be either). A number
+    that isn't a whole number of at most the field's length is `bad_value`, checked before any
+    conversion: a hostile exponent (`1e1000000`) would otherwise build a huge integer."""
     if value is None or isinstance(value, bool):
         return None
+    limit = _LIMITS[what]
     if isinstance(value, Decimal):
-        if value != value.to_integral_value():
-            return None
+        if not value.is_finite() or value.adjusted() >= limit or value != value.to_integral_value():
+            raise TaxReturnFormatError("bad_value", BAD_VALUE)
         value = int(value)
     if not isinstance(value, int | str):
-        return None
+        raise TaxReturnFormatError("bad_value", BAD_VALUE)
     text = str(value).strip()
     if not text:
         return None
-    if what is not None and len(text) > _LIMITS[what]:
+    if len(text) > limit:
         raise TaxReturnFormatError("bad_value", BAD_VALUE)
     return text
 
@@ -210,10 +213,19 @@ def _line(line_no: int, tax_paid: bool, inv: object) -> TaxReturnExportLine:
     )
 
 
+def _no_constant(name: str) -> object:
+    """`NaN`, `Infinity` and `-Infinity` aren't JSON numbers the portal writes."""
+    raise TaxReturnFormatError("bad_value", BAD_VALUE)
+
+
 def parse_gstr1(data: bytes) -> TaxReturnParsed:
     """The filer, the period and one line per export invoice of Table 6A, in file order."""
     try:
-        parsed = json.loads(data.decode("utf-8-sig"), parse_float=Decimal)
+        parsed = json.loads(
+            data.decode("utf-8-sig"), parse_float=Decimal, parse_constant=_no_constant
+        )
+    except TaxReturnFormatError:
+        raise
     except (UnicodeDecodeError, ValueError) as err:
         raise TaxReturnFormatError("unreadable", NOT_JSON) from err
     if not isinstance(parsed, dict):

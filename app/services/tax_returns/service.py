@@ -21,7 +21,8 @@ from typing import Any, Final
 from app.core import clock
 from app.core.constants import AuditAction
 from app.core.copy.tax_returns import TAX_RETURN_EVENTS, TAX_RETURNS
-from app.core.exceptions import NotFoundError, UnprocessableError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
+from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.payment_constants import IncentiveStatus
 from app.core.tenancy import TenantContext
@@ -37,6 +38,7 @@ from app.repositories.tax_return import (
     OpenClaim,
     TaxReturnLineRepository,
     TaxReturnRepository,
+    TaxReturnUploadConflictError,
 )
 from app.schemas.pagination import Page
 from app.schemas.tax_returns import (
@@ -212,47 +214,52 @@ class TaxReturnService:
         version = await self._uploads.last_version(
             kind_code=kind.code, tax_id=tax_id, period=period
         )
-        if current is not None:
-            current.superseded_at = clock.now()
-            current.updated_by = self._ctx.actor_id
-            await self._uploads.flush()
-        upload = await self._uploads.add(
-            TaxReturnUpload(
+        upload_id = new_id()
+        upload = TaxReturnUpload(
+            id=upload_id,
+            tenant_id=self._ctx.tenant_id,
+            entity_id=entity_id,
+            # Every pack's label fits the column, untruncated (test_tax_return_kinds).
+            pack_code=pack_label(pack),
+            kind_code=kind.code,
+            tax_id=tax_id,
+            period=period,
+            version=version + 1,
+            filename=(filename.rsplit("/", 1)[-1] or "upload")[:255],
+            sha256=sha256,
+            line_count=len(parsed.lines),
+            created_by=self._ctx.actor_id,
+            updated_by=self._ctx.actor_id,
+        )
+        lines = [
+            TaxReturnLine(
                 tenant_id=self._ctx.tenant_id,
-                entity_id=entity_id,
-                pack_code=pack_label(pack)[:8],
-                kind_code=kind.code,
-                tax_id=tax_id,
-                period=period,
-                version=version + 1,
-                filename=(filename.rsplit("/", 1)[-1] or "upload")[:255],
-                sha256=sha256,
-                line_count=len(parsed.lines),
-                created_by=self._ctx.actor_id,
-                updated_by=self._ctx.actor_id,
+                upload_id=upload_id,
+                line_no=ln.line_no,
+                tax_paid=ln.tax_paid,
+                invoice_number=ln.invoice_number,
+                invoice_date=ln.invoice_date,
+                currency=kind.currency,
+                invoice_value=ln.invoice_value,
+                taxable_value=ln.taxable_value,
+                tax_amount=ln.tax_amount,
+                cess_amount=ln.cess_amount,
+                port_code=ln.port_code,
+                declaration_number=ln.declaration_number,
+                declaration_date=ln.declaration_date,
             )
-        )
-        await self._lines.add_lines(
-            [
-                TaxReturnLine(
-                    tenant_id=self._ctx.tenant_id,
-                    upload_id=upload.id,
-                    line_no=ln.line_no,
-                    tax_paid=ln.tax_paid,
-                    invoice_number=ln.invoice_number,
-                    invoice_date=ln.invoice_date,
-                    currency=kind.currency,
-                    invoice_value=ln.invoice_value,
-                    taxable_value=ln.taxable_value,
-                    tax_amount=ln.tax_amount,
-                    cess_amount=ln.cess_amount,
-                    port_code=ln.port_code,
-                    declaration_number=ln.declaration_number,
-                    declaration_date=ln.declaration_date,
-                )
-                for ln in parsed.lines
-            ]
-        )
+            for ln in parsed.lines
+        ]
+        if current is not None:
+            current.updated_by = self._ctx.actor_id
+        try:
+            await self._uploads.store(upload, lines, superseding=current, superseded_at=clock.now())
+        except TaxReturnUploadConflictError as err:
+            # Another upload of the same return and period won the race: nothing of this one
+            # is kept (its savepoint rolled back); the person uploads again.
+            raise ConflictError(
+                TAX_RETURNS["upload_conflict"], details={"code": "upload_conflict"}
+            ) from err
         await self._uploads.refresh(upload)
         await self._audit.record(
             self._ctx,

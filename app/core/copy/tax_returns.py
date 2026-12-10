@@ -19,6 +19,10 @@ TAX_RETURNS: Final[dict[str, str]] = {
         "More than one company in this workspace holds the {type} {tax_id}, so we can't tell "
         "whose return this is."
     ),
+    "upload_conflict": (
+        "Someone uploaded this return for the same period at the same moment. Check the uploads "
+        "and upload again if you need to."
+    ),
     "upload_not_found": "We couldn't find that tax return upload.",
     "reason_empty": "the file is empty",
     "reason_unreadable": "it isn't in this return's format",

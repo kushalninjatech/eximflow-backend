@@ -115,3 +115,16 @@ def test_codes_unique_in_every_pack() -> None:
     for pack in list_packs():
         codes = [k.code for k in pack.tax_return_kinds]
         assert len(codes) == len(set(codes)), pack.code
+
+
+def test_every_pack_label_fits_the_upload_column() -> None:
+    """The upload stores the pack's label untruncated (#864 review)."""
+    from app.models.tax_return import TaxReturnUpload
+    from app.services.gov_files.service import pack_label
+
+    width = TaxReturnUpload.__table__.c.pack_code.type.length
+    for pack in list_packs():
+        assert len(pack_label(pack)) <= width, pack.code
+        for state in ("IT", "DE"):
+            if pack.code == "EU":
+                assert len(pack_label(pack.narrowed_to(state))) <= width

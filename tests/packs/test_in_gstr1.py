@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -129,3 +130,31 @@ def test_no_exports_is_zero_lines() -> None:
         parsed = parse_gstr1(dump(body))
         assert parsed.lines == ()
     assert parse_gstr1(dump(gstr1(fp="042026"))).header.period == "2026-04"
+
+
+HOSTILE = ["1e1000000", "-1e1000000", "NaN", "Infinity", "-Infinity", "1.5", "1e-1000000"]
+
+
+@pytest.mark.parametrize("field", ["sbnum", "inum", "sbpcode"])
+@pytest.mark.parametrize("number", HOSTILE, ids=HOSTILE)
+def test_hostile_numbers_are_bad_values_fast(field: str, number: str) -> None:
+    """A number where the portal writes a reference is refused before it is converted: a huge
+    exponent must not build a huge integer (it would block the event loop)."""
+    inv = {"inum": "EXP/1", "idt": "05-11-2026", "sbpcode": "INMUN1", "sbnum": "7801234"}
+    inv[field] = "@@"
+    raw = json.dumps(gstr1(inv)).replace('"@@"', number)
+    started = time.monotonic()
+    with pytest.raises(TaxReturnFormatError) as err:
+        parse_gstr1(raw.encode())
+    assert time.monotonic() - started < 1
+    assert err.value.code == "bad_value"
+
+
+@pytest.mark.parametrize("number", HOSTILE[:4], ids=HOSTILE[:4])
+def test_hostile_amounts_are_refused_fast(number: str) -> None:
+    raw = dump(gstr1(invoice(val="@@"))).decode().replace('"@@"', number)
+    started = time.monotonic()
+    with pytest.raises(TaxReturnFormatError) as err:
+        parse_gstr1(raw.encode())
+    assert time.monotonic() - started < 1
+    assert err.value.code in ("bad_amount", "bad_value")
