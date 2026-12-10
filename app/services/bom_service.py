@@ -31,7 +31,7 @@ from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.bom import BomRepository, BomWithLines, ComponentFacts, RevisionTakenError
 from app.repositories.product import ProductRepository
 from app.schemas.bom import BomLineRead, BomRead, BomRevisionList, BomWrite
-from app.services.product_units import UnitConverter, UnitFacts
+from app.services.product_units import UnitConverter, UnitFacts, with_custom_units
 
 SUBJECT = "product"
 
@@ -276,10 +276,13 @@ class BomService:
         """A unit converter per product: its typed conversions and the reference SI factors."""
         if not products:
             return {}
-        reference = {
-            u.code: UnitFacts(u.code, u.kind, u.factor_to_base)
-            for u in await self._boms.reference_units()
-        }
+        reference = with_custom_units(
+            {
+                u.code: UnitFacts(u.code, u.kind, u.factor_to_base)
+                for u in await self._boms.reference_units()
+            },
+            await self._boms.custom_units(),
+        )
         rows = await self._boms.product_units(list(products))
         return {
             pid: UnitConverter(p.unit, {r.unit: r.factor for r in rows.get(pid, [])}, reference)

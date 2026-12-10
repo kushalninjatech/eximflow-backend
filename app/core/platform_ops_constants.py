@@ -133,8 +133,9 @@ HOLD_ERROR_CODES: Final[dict[PlatformHold, str]] = {
 }
 # Routes a held workspace's members may still call, as (method, path template under the
 # `/api/v1` prefix): the app needs them to render the hold screen. `PATCH /me` is not one.
+# `GET /me/workspaces` (#931) lists only the caller's own memberships (the switch-workspace link).
 HOLD_ALLOWED_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
-    {("GET", "/me"), ("GET", "/workspace/access")}
+    {("GET", "/me"), ("GET", "/workspace/access"), ("GET", "/me/workspaces")}
 )
 # Timer kinds that still fire while a workspace is on hold: every data-rights timer, so a declined
 # sign-up is deleted on schedule and the retention purges that follow it (scheduled after the

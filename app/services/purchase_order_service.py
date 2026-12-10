@@ -432,6 +432,7 @@ class PurchaseOrderService(OrderBase):
             hs_codes=hs,
             product_categories=categories,
             product_flags=flags,
+            on_date=po.cargo_ready_date,
         )
         preview = await self._rule_packs.preview(facts)
         pack = get_pack(destination)
@@ -450,6 +451,7 @@ class PurchaseOrderService(OrderBase):
                 hs_codes=list(facts.hs_codes),
                 product_categories=[c.value for c in facts.product_categories],
                 product_flags=[f.value for f in facts.product_flags],
+                on_date=preview.on_date,
             ),
             documents=list(preview.documents),
             declarations=[

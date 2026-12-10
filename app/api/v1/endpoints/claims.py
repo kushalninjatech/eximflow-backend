@@ -220,7 +220,9 @@ async def add_claim_evidence(
     claim_id: uuid.UUID,
     service: Service,
     kind: Annotated[ClaimEvidenceKind, Form()],
-    file: Annotated[UploadFile | None, File(description="PDF, PNG, JPEG or TIFF")] = None,
+    file: Annotated[
+        UploadFile | None, File(description="PDF, PNG, JPEG, TIFF, HEIC, DOCX, XLSX, MSG or EML")
+    ] = None,
     document_id: Annotated[uuid.UUID | None, Form()] = None,
     note: Annotated[str | None, Form(max_length=500)] = None,
 ) -> ClaimEvidenceRead:

@@ -1,0 +1,18 @@
+<!-- Synthetic collection response with GUID children.. -->
+<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <STATUS>1</STATUS>
+  </HEADER>
+  <BODY>
+    <DATA>
+      <COLLECTION>
+        <LEDGER NAME="Acme Trading LLC"><PARENT>Sundry Debtors</PARENT><GUID>0b6c1f7e-7d2a-4c55-9a8e-3f1c2b9d0e11-00000a41</GUID></LEDGER>
+        <LEDGER NAME="Export Sales"><PARENT>Sales Accounts</PARENT></LEDGER>
+        <LEDGER NAME="Empty Guid Ltd"><PARENT>Sundry Debtors</PARENT><GUID>   </GUID></LEDGER>
+        <LEDGER NAME="Long Guid Ltd"><PARENT>Sundry Debtors</PARENT><GUID>0123456789012345678901234567890123456789012345678901234567890123456789</GUID></LEDGER>
+        <LEDGER NAME="Lower Tag Ltd"><PARENT>Sundry Debtors</PARENT><guid> abc-123 </guid></LEDGER>
+      </COLLECTION>
+    </DATA>
+  </BODY>
+</ENVELOPE>
