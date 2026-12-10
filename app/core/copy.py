@@ -5448,6 +5448,12 @@ TALLY: Final[dict[str, str]] = {
     "retried": "Tally sync of {what} queued again",
     "confirmed_in_tally": "{what} marked as already in Tally",
     "masters_refresh": "Reading ledger and voucher type names from Tally",
+    # --- #29 sync now
+    "not_mapped": (
+        "Save the Tally mapping and turn sync on before syncing. Integrations → Tally → Mapping."
+    ),
+    "sync_requested": "Tally sync requested: {count} records not yet in Tally",
+    # --- end #29
     "bridge_not_registered": "The bridge must register before it asks for work.",
     "job_not_found": "Job not found.",
     "job_already_reported": "This job's result was already recorded, and differently.",
@@ -9915,3 +9921,371 @@ INSURANCE_DECLARATION_EVENTS: Final[dict[str, str]] = {
 }
 SUBJECT_LABELS.update({"insurance_declaration": "Insurance declaration"})
 # --- end #252
+
+# --- #712 operator emails
+OPERATOR_MAIL: Final[dict[str, str]] = {
+    "signup_subject": "New sign-up: {name} ({country})",
+    "signup_summary": "New sign-up: {name}",
+    "signup_body": (
+        "A new workspace signed up.\n"
+        "Name: {name}\n"
+        "Country: {country} · Currency: {currency} · Trade: {trade}\n"
+        "Created: {created} · Status: {status}\n"
+        "Signed up from: {domain}\n"
+        "Open the platform console: /ops\n"
+    ),
+    "status_active": "active",
+    "status_pending": "pending approval",
+    "digest_subject": "EximFlow weekly: {signups} sign-ups, {credits} credits used, ${cost} AI cost",
+    "digest_summary": "Weekly platform digest {week}",
+    "digest_head": "EximFlow weekly digest, {start} to {end} (UTC)\n",
+    "digest_totals": (
+        "Workspaces: {workspaces} · New sign-ups: {signups} · Active in the last 7 days: "
+        "{active}\n"
+        "AI credits used: {credits} · AI cost: ${cost}\n"
+        "Open top-up requests: {requests}\n"
+    ),
+    "digest_empty": "No activity recorded this week.\n",
+    "digest_none": "None.",
+    "digest_top": "Top workspaces by AI credits used",
+    "digest_stalled": "Stalled onboarding",
+    "digest_near_zero": "Near zero credits",
+    "digest_exhausted": "Out of credits",
+    "digest_inactive": "Inactive for 7 days or more",
+    "digest_more": "... and {count} more",
+    "digest_footer": "Open the platform console: /ops\n",
+}
+# --- end #712
+
+# --- #83 sales desk (ADR 0456 "Sales desk (#83)")
+# Each open item's title on Next steps (our wording; values from records).
+DESK_SALES_ITEMS: Final[dict[str, str]] = {
+    "rfq_gaps": "Enquiry {ref}: not stated yet: {fields}",
+    "clarifying_question_unanswered": "Enquiry {ref}: no reply from {buyer} to our questions",
+    "quotation_to_draft": "Enquiry {ref}: draft the quotation",
+    "quotation_to_finish": "{quotation}: add the missing lines or prices",
+    "quotation_draft_ready": "{quotation}: review it before it can be sent",
+    "quotation_unsent": "{quotation}: ready to send to {buyer}",
+    "quotation_emailed": "{quotation}: emailed to {buyer}; mark it sent",
+    "quotation_expiring": "{quotation} valid until {date}; no reply from {buyer}",
+    "counter_offer_open": "{quotation}: {buyer} sent a counter-offer",
+    "po_received_to_compare": "Buyer PO for {order}: compare it with the quotation",
+    "po_differences_open": "Buyer PO for {order}: {count} differences open",
+}
+# The enquiry fields the clarifying question asks about (the analysis' gap codes).
+DESK_SALES_FIELDS: Final[dict[str, str]] = {
+    "customer": "who the enquiry is from",
+    "product": "the exact product you need",
+    "grade": "the grade or specification",
+    "quantity": "the quantity, with its unit",
+    "packing": "the packing you prefer",
+    "incoterm": "the delivery terms (Incoterm) and place",
+    "delivery_window": "when you need the goods shipped",
+    "payment_terms": "your payment terms",
+    "documents_requested": "the documents you need with the shipment",
+    "destination": "the destination port or city",
+    "currency": "the currency for the quotation",
+    "target_price": "your target price",
+}
+# Buyer PO difference codes as the amendment request to the buyer lists them.
+DESK_SALES_PO_DIFFERENCES: Final[dict[str, str]] = {
+    "currency": "the currency",
+    "incoterm": "the Incoterm",
+    "incoterm_place": "the Incoterm's named place",
+    "payment_method": "the payment method",
+    "payment_terms": "the payment terms",
+    "line_not_quoted": "a line we did not quote",
+    "line_not_ordered": "a quoted line missing from the PO",
+    "line_product": "a product on a line",
+    "line_matched_by_position": "a line we could only match by its position",
+    "line_unit": "a unit of measure",
+    "line_quantity": "a quantity",
+    "line_price_lower": "a unit price below our quotation",
+    "line_price_higher": "a unit price above our quotation",
+    "line_amount": "a line amount",
+    "total": "the total",
+    "latest_ship_date": "the latest shipment date",
+    "partial_shipment": "partial shipments",
+    "transhipment": "transhipment",
+    "document_not_planned": "a document we did not plan to provide",
+    "document_unknown": "a document we could not identify",
+    "marking": "the marking",
+    "quotation_expired": "the PO date (after our quotation's validity)",
+}
+# What each candidate does ("does" for the selector, the next action on Next steps), the tasks
+# it asks a person to do, and the messages it proposes.
+DESK_SALES: Final[dict[str, str]] = {
+    "no_number": "(no number)",
+    "revision": "{ref} r{revision}",
+    "the_buyer": "the buyer",
+    "greeting": "Dear {name},",
+    "greeting_plain": "Hello,",
+    "sign_off": "Kind regards",
+    "send_clarify": "Ask {buyer} about the missing details",
+    "ask_clarify": "Ask {buyer} about the missing details yourself",
+    "task_clarify": "Ask {buyer} about enquiry {ref}: {fields}",
+    "wait_clarify_pending": "The clarifying question is waiting for approval",
+    "clarify_subject": "Your enquiry {ref}: a few details",
+    "clarify_body": (
+        "Thank you for your enquiry {ref}. To prepare an accurate quotation, could you please "
+        "confirm the following:\n{questions}\n\nWe will send the quotation as soon as we have "
+        "these details."
+    ),
+    "clarify_trigger": "Enquiry {ref} doesn't say: {fields}",
+    "clarify_reasoning": "These details are needed to quote accurately",
+    "clarify_if_approved": "The questions are emailed to {buyer}",
+    "wait_clarify": "Wait for {buyer}'s reply to our questions",
+    "remind_clarify": "Remind {buyer} about our questions",
+    "ask_chase": "Follow up with {buyer} yourself",
+    "task_chase_clarify": "Follow up with {buyer}: no reply to our questions on enquiry {ref}",
+    "clarify_reminder_subject": "Your enquiry {ref}: our questions",
+    "clarify_reminder_body": (
+        "We wrote to you about your enquiry {ref} with a few questions. Could you let us know "
+        "the details so we can send you our quotation?"
+    ),
+    "clarify_reminder_trigger": "No reply to our questions on enquiry {ref} after 3 days",
+    "clarify_reminder_reasoning": "The quotation waits for these details",
+    "reminder_if_approved": "A reminder is emailed to {buyer}",
+    "ask_draft": "Ask a person to draft the quotation",
+    "task_draft": "Draft the quotation for enquiry {ref} ({buyer})",
+    "task_draft_detail": (
+        "Use Draft with AI or the cost sheet and the price list; prices are never filled in "
+        "automatically."
+    ),
+    "ask_finish": "Ask a person to finish {quotation}",
+    "task_finish": "Finish {quotation}: add the missing lines or prices",
+    "ask_review": "Ask a person to review {quotation}",
+    "task_review": "Review {quotation} before sending it",
+    "task_review_detail": (
+        "Check its validity date, the Incoterm's named place and the margin sign-off."
+    ),
+    "send_quotation": "Send {quotation} to {buyer}",
+    "ask_mark_sent": "Ask a person to mark {quotation} sent",
+    "task_mark_sent": "Mark {quotation} sent: its document was emailed to the buyer",
+    "ask_regenerate": "Ask a person to regenerate {quotation}'s document",
+    "task_regenerate": "Regenerate the document of {quotation}: it no longer matches the quotation",
+    "ask_send": "Ask a person to send {quotation}",
+    "task_send": "Send {quotation} to {buyer}",
+    "task_send_detail": (
+        "Generate the quotation document and check the buyer has a contact with an email "
+        "address, then send it."
+    ),
+    "quotation_subject": "Quotation {quotation} for your enquiry {ref}",
+    "quotation_body": (
+        "Thank you for your enquiry {ref}. Please find our quotation {quotation} attached, "
+        "valid until {date}."
+    ),
+    "quotation_trigger": "{quotation} is complete and not sent yet",
+    "quotation_reasoning": "The quotation's prices and totals come from the quotation record",
+    "quotation_if_approved": "{quotation} is emailed to {buyer}",
+    "wait_quotation": "Wait for {buyer}'s reply to {quotation}",
+    "remind_quotation": "Send {buyer} a follow-up",
+    "task_chase_quotation": "Follow up with {buyer} on {quotation}",
+    "quotation_reminder_subject": "Our quotation {quotation}",
+    "quotation_reminder_body": (
+        "We sent you our quotation {quotation}, valid until {date}. Do you have any questions, "
+        "or shall we proceed?"
+    ),
+    "quotation_reminder_trigger": "No reply to {quotation}; it is valid until {date}",
+    "quotation_reminder_reasoning": "A follow-up before the validity ends",
+    "ask_counter": "Ask a person to revise {quotation}",
+    "task_counter": "Revise {quotation}: {buyer} sent a counter-offer",
+    "ask_compare_po": "Ask a person to compare the buyer's PO",
+    "task_compare_po": "Compare the buyer's PO for {order} with the quotation",
+    "ask_po_differences": "Ask a person to decide the PO differences",
+    "task_po_differences": "Decide the open differences on the buyer's PO for {order}",
+    "send_po_amendment": "Ask {buyer} to amend the PO",
+    "po_amendment_subject": "Your purchase order for {order}",
+    "po_amendment_body": (
+        "Thank you for your purchase order for {order}. Before we confirm it, could you please "
+        "amend the following so it matches our quotation:\n{lines}"
+    ),
+    "po_amendment_trigger": "{count} differences on the buyer's PO for {order} were not accepted",
+    "po_amendment_reasoning": "The order can't be confirmed until the PO matches",
+    "po_amendment_if_approved": "The amendment request is emailed to {buyer}",
+}
+# --- end #83
+
+# --- #82 collections desk (ADR 0456 "Collections desk (#82)")
+# One line of the plan per rule code (Next steps on the invoice; the manual twin). Amounts are
+# exact, formatted to the currency's minor unit.
+DESK_COLLECTIONS_ITEMS: Final[dict[str, str]] = {
+    "invoice_due_soon": "Invoice {invoice}: {amount} due on {date}",
+    "invoice_overdue": "Invoice {invoice}: {amount} open, {bucket}",
+    "payment_advice_unmatched": "Payment of {amount} from the buyer ({date}) not matched yet",
+    "short_payment": "Received {received} of {total}: {short} short (likely bank charges)",
+    "advance_unapplied": "Advance of {amount} from the buyer not applied to {invoice} yet",
+    "proceeds_deadline": "Invoice {invoice}: export proceeds to be realised by {date}",
+    "proceeds_deadline_open": "Invoice {invoice}: export proceeds to be realised",
+    "incentive_blocker": "{programme} incentive claim blocked: {blockers}",
+    "lc_maturity": "Bill {ref} under the LC matures on {date}: {amount}",
+    "complaint_open": "Complaint {ref} open: payment reminders paused",
+}
+# Payment reminders to the buyer, one template per stage of the ladder (the ageing bucket).
+DESK_COLLECTIONS_REMINDERS: Final[dict[str, dict[str, str]]] = {
+    "due_soon": {
+        "subject": "Invoice {invoice} is due on {due}",
+        "body": (
+            "Dear {greeting},\n\nA quick note that invoice {invoice} for {amount} is due on "
+            "{due}. If payment is already on its way, thank you.\n\nKind regards"
+        ),
+    },
+    "1_30": {
+        "subject": "Reminder: invoice {invoice} ({amount})",
+        "body": (
+            "Dear {greeting},\n\nOur records show invoice {invoice} for {amount}, due on {due}, "
+            "is still open ({days} days past due). Could you let us know when we can expect "
+            "payment? If it has already been sent, please share the bank reference.\n\n"
+            "Kind regards"
+        ),
+    },
+    "31_60": {
+        "subject": "Overdue: invoice {invoice} ({amount}), {days} days past due",
+        "body": (
+            "Dear {greeting},\n\nInvoice {invoice} for {amount} was due on {due} and is now "
+            "{days} days overdue. Please arrange payment this week and send us the remittance "
+            "details.\n\nRegards"
+        ),
+    },
+    "61_90": {
+        "subject": "Second notice: invoice {invoice} ({amount}) is {days} days overdue",
+        "body": (
+            "Dear {greeting},\n\nInvoice {invoice} for {amount}, due on {due}, is still unpaid "
+            "after {days} days. Please settle it now or tell us by return when it will be paid."
+            "\n\nRegards"
+        ),
+    },
+    "90_plus": {
+        "subject": "Final reminder: invoice {invoice} ({amount}) is {days} days overdue",
+        "body": (
+            "Dear {greeting},\n\nDespite our earlier reminders, invoice {invoice} for {amount}, "
+            "due on {due}, remains unpaid after {days} days. Please settle it within 7 days or "
+            "contact us to agree a date.\n\nRegards"
+        ),
+    },
+}
+# What each candidate does ("does" for the selector, the next action on Next steps), the tasks it
+# asks a person to do, and the messages it proposes (our own templates; values from records).
+DESK_COLLECTIONS: Final[dict[str, str]] = {
+    "no_invoice_number": "(draft)",
+    "no_ref": "(no reference)",
+    "no_blocker": "see the claim",
+    "no_buyer": "the buyer",
+    "no_bank": "the bank",
+    # Candidate labels.
+    "remind_buyer": "Send a payment reminder to {buyer} for invoice {invoice}",
+    "wait_reminder": "Hold payment reminders for invoice {invoice} while a complaint is open",
+    "wait_complaint": "Wait until the complaint is resolved",
+    "ask_chase": "Ask a person to chase payment of invoice {invoice}",
+    "ask_short": "Book {amount} {currency} as bank charges or ask the buyer",
+    "message_short": "Ask {buyer} about the short payment",
+    "ask_match": "Ask a person to match the payment to an invoice",
+    "ask_advance": "Ask a person to apply the advance",
+    "ask_realise": "Ask a person to record the realisation of the proceeds",
+    "ask_incentive": "Ask a person to clear the incentive claim's blockers",
+    "wait_maturity": "Wait until bill {ref} matures",
+    "ask_maturity": "Ask a person to follow up bill {ref} with the bank",
+    "message_bank": "Ask {bank} about the proceeds of bill {ref}",
+    # Task titles and details (a person's to-do on the invoice).
+    "task_chase": "Chase {buyer} for payment of invoice {invoice}",
+    "task_short": "Book {amount} short on invoice {invoice} as bank charges or ask the buyer",
+    "task_short_detail": "The difference is within the bank-charges tolerance of the payment "
+    "settings. Book it as bank charges on the payment's allocation, or ask the buyer to pay it.",
+    "task_match": "Match the payment of {amount} from the buyer (invoice {invoice} is open)",
+    "task_advance": "Apply the advance of {amount} to invoice {invoice} if it belongs to it",
+    "task_realise": "Record the realisation of the proceeds of invoice {invoice} (due {date})",
+    "task_incentive": "Clear the blockers: {title}",
+    "task_maturity": "Follow up bill {ref} (invoice {invoice}) with the bank: it has matured",
+    # Messages.
+    "short_subject": "Invoice {invoice}: {short} short",
+    "short_body": (
+        "Dear {greeting},\n\nThank you for your payment of {received} against invoice {invoice}. "
+        "It is {short} short of the invoice amount, probably bank charges deducted on the way. "
+        "Could you confirm whether you will send the difference, or whether the charges were "
+        "on your side?\n\nKind regards"
+    ),
+    "maturity_subject": "Bill {ref}: proceeds due on {date}",
+    "maturity_body": (
+        "Dear {greeting},\n\nBill {ref} for {amount} (our invoice {invoice}) matured on {date}. "
+        "Please let us know when the proceeds will be credited to our account.\n\nKind regards"
+    ),
+    # Reasoning shown on the approval.
+    "reminder_trigger": "Invoice {invoice} has {amount} open (due {due}).",
+    "reminder_reasoning": "Next step on the reminder ladder: {stage}.",
+    "reminder_if_approved": "A payment reminder goes to {buyer}'s contact from master data.",
+    "short_trigger": "Received {received} against invoice {invoice}: {short} short.",
+    "short_reasoning": "The difference is within the bank-charges tolerance; the buyer can "
+    "confirm whether they will pay it.",
+    "maturity_trigger": "Bill {ref} for {amount} matured on {date}; invoice {invoice} is unpaid.",
+    "maturity_reasoning": "The proceeds of a matured bill are due from the bank.",
+    "message_if_approved": "The message goes to {party}'s contact from master data.",
+}
+# --- end #82
+
+# --- #717 usage limits
+AI_USAGE["allowance_locked"] = "EximFlow set this limit. Contact us to change it."
+USAGE_LIMITS: Final[dict[str, str]] = {
+    "workspace_not_found": "We could not find that workspace.",
+    "seat_limit_reached": (
+        "This workspace has reached its limit of {limit} members. Contact us to add more."
+    ),
+    "audit_set": "EximFlow set the {key} limit",
+    "audit_cleared": "EximFlow removed the {key} limit override",
+}
+# --- end #717
+
+# --- #709 credits pause: the at-zero pause, the runaway cap and the support alert (ADR 0760)
+AI_FEATURE_ERRORS["credits_exhausted"] = (
+    "{name} is paused: this month's AI credits are used up. {manual}"
+)
+AI_FEATURE_ERRORS["credits_cap_reached"] = (
+    "{name} is paused: this month's AI use reached the safety limit for this workspace. {manual}"
+)
+AI_FEATURE_REASONS["credits_exhausted"] = "Paused: AI credits used up"
+AI_FEATURE_REASONS["credits_cap_reached"] = "Paused: AI use reached the monthly safety limit"
+AI_CREDIT_ALERTS: Final[dict[str, str]] = {
+    "exhausted_subject": "AI credits used up: {workspace}",
+    "exhausted_summary": "AI credits used up: {workspace}",
+    "exhausted_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "Credits this cycle: {cycle_credited} (since {cycle_started_at})\n"
+        "Used up at: {armed_at}\n"
+        "\nIts credit policy keeps AI working at 0 credits, so its members see no change. "
+        "Usage from now on is recorded as unfunded until credits are added.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+    "cap_subject": "AI use reached the safety limit: {workspace}",
+    "cap_summary": "AI use reached the safety limit: {workspace}",
+    "cap_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "AI credits used this cycle: {used} (since {cycle_started_at})\n"
+        "Safety limit: {cap} ({multiple} x the larger of the monthly grant {grant} and the "
+        "{cycle_credited} credits this cycle)\n"
+        "\nAI features that use credits are paused for this workspace until more credits are "
+        "added, its limit is raised or the next cycle starts. Manual work carries on.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+}
+# --- end #709
+
+# --- #675 tally read-back (ADR 0733)
+TALLY.update(
+    {
+        "ledger_renamed": "Tally ledger {old} was renamed {new}; vouchers now post to {new}",
+        "ledger_matched": "Linked to the Tally ledger {name}",
+        "stock_item_renamed": "Tally stock item {old} was renamed {new}",
+        "stock_item_matched": "Linked to the Tally stock item {name}",
+        "review_opened": "Tally name {name} needs a decision",
+        "review_resolved": "Tally name {name} reviewed: {action}",
+        "review_not_found": "Tally review not found.",
+        "review_closed": "This review was already settled.",
+        "party_already_linked": "That party already has a Tally ledger.",
+        "product_already_linked": "That product already has a Tally stock item.",
+        "tally_name_unknown": "That name isn't in the latest list read from Tally.",
+        "resolve_target_required": "Say which record to link, or choose to ignore this name.",
+        "product_not_found": "Choose a product from this workspace.",
+        "ledger_already_linked": "That Tally ledger already belongs to another party.",
+        "stock_item_already_linked": "That Tally stock item already belongs to another product.",
+    }
+)
+# --- end #675

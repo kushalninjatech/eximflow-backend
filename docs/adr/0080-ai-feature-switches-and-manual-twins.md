@@ -114,3 +114,22 @@ allowance this month is off with reason `allowance_exhausted` (label "Paused: th
 allowance is used up."). Every layer above applies it unchanged (`require_ai` 409, worker and
 timer gates, the router backstop, `GET /ai/features`); manual twins carry on, and it clears when
 the month ends or the allowance changes. See ADR 0214 §4.
+
+## Amendment (#709, 2026-12-10): `credits_exhausted` and `credits_cap_reached`
+
+Two more pause reasons from AI credits (ADR 0702, ADR 0760), for the features in
+`CREDIT_PAUSABLE` (every feature a meter pauses, less the free ones such as `onboarding_import`):
+
+- **`credits_exhausted`** (label "Paused: AI credits used up"): the balance is 0 and the
+  workspace's effective credit policy says `at_zero = pause`. In the default
+  `continue_and_alert` mode AI carries on at 0 and this reason never appears.
+- **`credits_cap_reached`** (label "Paused: AI use reached the monthly safety limit"): the
+  cycle's usage (charged + unfunded) reached the runaway cap, whatever the at-zero mode.
+
+Order in `decide()`: deployment and workspace switches → shadow → `credits_exhausted` →
+`credits_cap_reached` → `allowance_exhausted` → on. Shadow is never paused (it records no usage).
+Every layer applies them like `allowance_exhausted` (`require_ai` 409 `ai_feature_disabled`, the
+worker and timer gates, the router backstop, `GET /ai/features`); an automatic action waits in
+Approvals with route reason `allowance_exhausted` (no new route reason). Both are read live and
+clear on the next request after a top-up, a policy change or a new cycle. They are new API values
+of `FeatureReason`: the frontend must handle them (wording, #264).

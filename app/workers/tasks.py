@@ -55,6 +55,7 @@ from app.workers import (  # noqa: E402
     ops,  # noqa: F401
     screening_tasks,  # noqa: F401
     shadow,  # noqa: F401
+    tally_sync,  # noqa: F401
     tracking_tasks,  # noqa: F401
 )
 
@@ -70,3 +71,8 @@ from app.workers import accounting_tasks  # noqa: E402, F401
 import_module("app.workers.ops_insights_tasks")
 
 # --- end #708
+
+# --- #712 operator emails (registers its task and beat entry on import)
+import_module("app.workers.ops_digest_tasks")
+
+# --- end #712
