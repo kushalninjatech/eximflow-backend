@@ -10446,7 +10446,6 @@ SUBJECT_LABELS["ai_override"] = "AI override"
 # --- end #716
 
 
-
 # --- #652 owner dashboard pipeline
 PIPELINE_STAGE_LABELS: Final[dict[str, str]] = {
     "quoted": "Quoted",
