@@ -17,6 +17,7 @@
             <TYPE>Ledger</TYPE>
             <NATIVEMETHOD>Name</NATIVEMETHOD>
             <NATIVEMETHOD>Parent</NATIVEMETHOD>
+            <NATIVEMETHOD>GUID</NATIVEMETHOD>
           </COLLECTION>
         </TDLMESSAGE>
       </TDL>

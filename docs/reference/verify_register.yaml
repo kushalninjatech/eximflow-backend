@@ -4392,6 +4392,17 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  - id: IN-TALLY-BRIDGE-GUID
+    country: global
+    topic: Tally GUID via NATIVEMETHOD in ledger and stock item collections
+    assumed: TallyPrime returns GUID for Ledger and StockItem collections when the TDL collection asks for NATIVEMETHOD GUID (#676). The Tally developer documentation page could not be read during the ticket, so this is unconfirmed.
+    used_in: The Windows Tally bridge master exports (connectors/tally-bridge) that let the server follow ledger renames (#675).
+    why: If Tally sends no GUID the bridge omits it and renames show up as new ledgers for review.
+    source: A Tally Prime test instance and the TDL reference on help.tallysolutions.com.
+    expert: engineer
+    anchors:
+      - {path: "connectors/tally-bridge/src/eximflow_tally_bridge/xml_build.py", text: "TODO(verify): TallyPrime returns GUID for"}
+
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
   # ------------------------------------------------------------------------- Courier tracking links (#300)

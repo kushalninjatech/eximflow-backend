@@ -148,7 +148,7 @@ def test_create_defaults_and_normalisation() -> None:
         {"quantity": "1.00001"},
         {"supplier_ids": []},
         {"supplier_ids": [str(uuid.uuid4())] * 21},
-        {"unit": "KILOGRAM"},
+        {"unit": "KILOGRAMS"},
         {"needed_by": "soon"},
         {"surprise": True},
     ],
