@@ -167,6 +167,7 @@ def _deps() -> HandlerDeps:
 
 async def test_stubs() -> None:
     # No handler is a stub any more: spreadsheet and Tally (#684), documents (#687).
+
     pages = [PageText(number=1, text="Synthetic Exports\nIBAN DE00 0000", has_text_layer=True)]
     assert propose_company_facts(pages, home_country="IN", company_names=["Synthetic"]) == []
     # `validate_proposals` is no longer a stub (#689): tests/integration/onboarding/test_validation.py.
