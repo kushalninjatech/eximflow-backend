@@ -12,6 +12,7 @@ show exactly as master data has them: the agreement check compares the rendered 
 from __future__ import annotations
 
 import base64
+import re
 import uuid
 from collections import Counter
 from datetime import date, datetime
@@ -28,6 +29,7 @@ from app.packs.base import DeclarationFacts
 from app.packs.document_wording import declarations_for
 from app.services.compose import formatting as fmt
 from app.services.compose import labels as catalog
+from app.services.compose.layout import WORDING_SLOTS, LayoutOptions, amount_in_words
 from app.validators.units import convert, normalize_unit
 
 # Only languages whose fonts are vendored: add fa/ur/he together with their catalog and fonts.
@@ -770,6 +772,14 @@ class MasterSnapshot(_Frozen):
     pack_form: PackFormSnap | None = None
 
 
+class BuyerVariantRef(_Frozen):
+    """Which buyer variant a document applied (#311), recorded so a revision can tell."""
+
+    id: uuid.UUID
+    version: int
+    notes: list[str] = Field(default_factory=list)
+
+
 class ComposeContext(_Frozen):
     """The typed data context one document is rendered from."""
 
@@ -780,6 +790,11 @@ class ComposeContext(_Frozen):
     # Goods description harmonised with LC field 45A (deterministic: 45A verbatim), when an LC
     # applies to an invoice; otherwise the line descriptions are used.
     goods_description: str | None = None
+    # --- #311 buyer variant: the buyer's layout switches (defaults = today's output), wording by
+    # slot (plain text, printed escaped) and which variant was applied (None: none).
+    layout: LayoutOptions = Field(default_factory=LayoutOptions)
+    buyer_wording: dict[str, str] = Field(default_factory=dict)
+    buyer_variant: BuyerVariantRef | None = None
 
 
 # ---------------------------------------------------------------- derived values
@@ -1160,6 +1175,10 @@ def build_view(
         "wood_packaging": _wood_packaging_view(m.wood_packaging),
         "dg_regime": dangerous_goods_regime(m.mode),
         # --- end #678 shipper declarations
+        # --- #311 buyer variant: switches, wording slots and the total in words
+        "layout": ctx.layout.model_dump(),
+        "buyer_wording": {slot: ctx.buyer_wording.get(slot, "") for slot in WORDING_SLOTS},
+        "amount_words": _amount_words(ctx, total, cur, doc_lang),
         "pack_form": _pack_form_view(m.pack_form),  # --- #679 always present
     }
 
@@ -1229,6 +1248,13 @@ def _wood_packaging_view(w: WoodPackagingSnap | None) -> dict[str, str] | None:
 
 
 # --- end #678 shipper declarations
+
+
+# --- #311 buyer variant
+def _amount_words(ctx: ComposeContext, total: Decimal | None, cur: str, language: str) -> str:
+    if not ctx.layout.amount_in_words or total is None or not cur:
+        return ""
+    return amount_in_words(total, cur, language) or ""
 
 
 # --- #233 si draft (ADR 0353)
@@ -1509,7 +1535,19 @@ def shared_fields(ctx: ComposeContext, view: dict[str, Any] | None = None) -> di
             for key in ("number", "size_type", "seals"):
                 if c[key]:
                     out[f"containers.{i}.{key}"] = c[key]
-    return {k: v for k, v in out.items() if v != ""}
+    # --- #311 buyer variant: a column the buyer's variant hides is not printed, so it is not
+    # expected either (data, not layout, is compared).
+    hidden = _hidden_fields(ctx.layout)
+    return {k: v for k, v in out.items() if v != "" and not hidden.match(k)}
+
+
+def _hidden_fields(layout: LayoutOptions) -> re.Pattern[str]:
+    parts = [r"(?!)"]
+    if not layout.show_hs_codes:
+        parts.append(r"lines\.\d+\.hs_code")
+    if not layout.show_net_weight:
+        parts.append(r"lines\.\d+\.net_weight|totals\.net_weight_kg")
+    return re.compile("^(?:" + "|".join(parts) + ")$")
 
 
 # --- #274 container load plan (ADR 0356)

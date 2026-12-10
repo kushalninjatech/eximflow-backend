@@ -535,6 +535,12 @@ nwpd:
   mark_producer: "Producer or treatment provider no."
 # --- end #678 shipper declarations
 
+# --- #311 buyer variant
+buyer_variant:
+  origin: "Country of origin"
+  total_in_words: "TOTAL:"
+# --- end #311
+
 # --- #679 pack documents (ADR 0710): generic words only; the form's own words come from the pack
 pack_form:
   particulars: "Particulars"
