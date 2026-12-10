@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Response, status
 
@@ -13,7 +13,8 @@ from app.api.ratelimits import sensitive_action_limit
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, SyncStatus, TallyReviewStatus
+from app.schemas.pagination import Page
 from app.schemas.tally import (
     BridgeKeyCreate,
     BridgeKeyCreated,
@@ -26,6 +27,8 @@ from app.schemas.tally import (
     RetryRequest,
     SyncItemRead,
     SyncLogPage,
+    TallyReviewRead,
+    TallyReviewResolve,
     TallyStatusRead,
 )
 from app.services.tally.service import TallyService
@@ -189,3 +192,36 @@ async def revoke_tally_bridge_key(
 ) -> BridgeKeyRead:
     """Stops the key at once."""
     return await service.revoke_key(bridge_key_id)
+
+
+# --- #675 tally read-back (ADR 0733)
+@router.get("/reviews", response_model=Page[TallyReviewRead], dependencies=READ, openapi_extra=TLY)
+async def list_tally_reviews(
+    status_: Annotated[TallyReviewStatus, Query(alias="status")] = TallyReviewStatus.OPEN,
+    kind: Literal["ledger", "stock_item"] | None = None,
+    cursor: str | None = None,
+    limit: Limit = None,
+    service: TallyService = Depends(get_tally_service),
+) -> Page[TallyReviewRead]:
+    """Names read back from Tally that a person decides on: several matches, or a linked name
+    that is gone from Tally. Newest first."""
+    return await service.reviews(status=status_, kind=kind, cursor=cursor, limit=limit)
+
+
+@router.post(
+    "/reviews/{tally_review_id}/resolve",
+    response_model=TallyReviewRead,
+    dependencies=MAP,
+    openapi_extra=TLY,
+)
+async def resolve_tally_review(
+    tally_review_id: uuid.UUID,
+    body: TallyReviewResolve,
+    service: TallyService = Depends(get_tally_service),
+) -> TallyReviewRead:
+    """`link` a party or product (`party_id`/`product_id`), or point a missing link at a name that
+    is in Tally (`tally_name`); or `ignore` the name."""
+    return await service.resolve_review(tally_review_id, body)
+
+
+# --- end #675
