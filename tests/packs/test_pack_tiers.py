@@ -730,7 +730,8 @@ def test_ac6_assert_deep_on_a_member_state_names_the_eu_pack() -> None:
         ("AE", True),
         ("KR", True),
         ("JP", False),
-        ("IN", False),
+        ("IN", True),
+        ("MX", False),
         ("_global", False),
     ],
 )

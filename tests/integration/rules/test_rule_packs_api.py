@@ -40,7 +40,22 @@ async def test_preview_uses_starter_packs_until_the_workspace_has_its_own(
 ) -> None:
     body = await preview(client, ws)
     assert body["source"] == "starter"
-    assert {p["code"] for p in body["packs"]} == {"_global", "EU", "GB", "GCC", "KR", "US"}
+    assert {p["code"] for p in body["packs"]} == {
+        "_global",
+        "AU",
+        "BR",
+        "CA",
+        "CN",
+        "EG",
+        "EU",
+        "GB",
+        "GCC",
+        "IN",
+        "KE",
+        "KR",
+        "NG",
+        "US",
+    }
     assert {"CI", "PL", "COO", "PHYTO", "COA", "HEALTH", "DRAFT"} <= codes(body)
     phyto = next(d for d in body["documents"] if d["document_type_code"] == "PHYTO")
     assert phyto["level"] == "mandatory"
@@ -87,12 +102,42 @@ async def test_install_starter_is_idempotent_and_switches_preview_to_tenant(
 ) -> None:
     h = ws.headers()
     first = (await client.post(f"{URL}/install-starter", headers=h)).json()
-    assert {p["code"] for p in first} == {"_global", "EU", "GB", "GCC", "KR", "US"}
+    assert {p["code"] for p in first} == {
+        "_global",
+        "AU",
+        "BR",
+        "CA",
+        "CN",
+        "EG",
+        "EU",
+        "GB",
+        "GCC",
+        "IN",
+        "KE",
+        "KR",
+        "NG",
+        "US",
+    }
     assert all(p["origin"] == "starter" and p["published_version_no"] == 1 for p in first)
     assert all(p["published"]["status"] == "published" for p in first)
     assert (await client.post(f"{URL}/install-starter", headers=h)).json() == []
     listed = (await client.get(URL, headers=h)).json()["items"]
-    assert [p["code"] for p in listed] == ["EU", "GB", "GCC", "KR", "US", "_global"]
+    assert [p["code"] for p in listed] == [
+        "AU",
+        "BR",
+        "CA",
+        "CN",
+        "EG",
+        "EU",
+        "GB",
+        "GCC",
+        "IN",
+        "KE",
+        "KR",
+        "NG",
+        "US",
+        "_global",
+    ]
     tenant = await preview(client, ws)
     assert tenant["source"] == "tenant"
     starter = await preview(client, ws)
@@ -249,7 +294,7 @@ async def test_filters(client: httpx.AsyncClient, ws: Workspace) -> None:
     nxt = await client.get(
         URL, params={"limit": 2, "cursor": page.json()["next_cursor"]}, headers=ws.headers()
     )
-    assert [p["code"] for p in nxt.json()["items"]] == ["GCC", "KR"]
+    assert [p["code"] for p in nxt.json()["items"]] == ["CA", "CN"]
 
 
 # ---------------------------------------------------------------- suggestions

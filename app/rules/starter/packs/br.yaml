@@ -1,0 +1,50 @@
+# Starter pack: Brazil. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: BR
+name: Brazil
+jurisdiction: BR
+description: Import-side requirements for Brazil (Operador Estrangeiro, LPCO licences).
+rules:
+  # TODO(verify): BR Operador Estrangeiro registration in the Catálogo de Produtos.
+  - rule_key: br.dest.operador_estrangeiro
+    name: "BR: foreign manufacturer or exporter registered as Operador Estrangeiro"
+    requirement_kind: registration
+    registration_type: BR_OPERADOR_ESTRANGEIRO
+    side: destination
+    provider: seller
+    needed_by_stage: customs
+    note: >-
+      The Brazilian importer's legal representative registers the foreign manufacturer or exporter
+      as an Operador Estrangeiro in the Catálogo de Produtos (Portal Único Siscomex), before or
+      while drafting the DUIMP. Give the importer your TIN (trader identification number).
+    source_citation: >-
+      Siscomex, Manual do Importador, Operador Estrangeiro, Catálogo de Produtos e Classificação,
+      v19 (updated 25 Nov 2026), sections 1 and 2,
+      https://www.gov.br/siscomex/pt-br/informacoes/manual-importador-catalogo-oper-estrang-classif-v19.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      GLOBAL_PLAN §5.7 marks the BR row "(U)". The manual says the TIN is optional but important
+      and that a not-yet-known operator can be replaced by the country of origin; confirm with a
+      Brazilian despachante when the registration is required.
+  # TODO(verify): BR LPCO licences (MAPA, ANVISA, INMETRO) for controlled goods.
+  - rule_key: br.dest.lpco
+    name: "BR: LPCO licence, permit or certificate for controlled goods"
+    requirement_kind: reference
+    reference_label: LPCO
+    side: destination
+    provider: buyer
+    needed_by_stage: customs
+    level: conditional
+    note: >-
+      Controlled goods need an LPCO (licence, permit, certificate or other document) from the
+      responsible agency (MAPA, ANVISA, INMETRO ...) on the Portal Único. Record its number.
+    source_citation: >-
+      Siscomex, Manual do Importador, Operador Estrangeiro, Catálogo de Produtos e Classificação,
+      v19, section 1 (LPCO module),
+      https://www.gov.br/siscomex/pt-br/informacoes/manual-importador-catalogo-oper-estrang-classif-v19.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      Research row only (GLOBAL_PLAN §5.7 "(U)"); the manual names the LPCO module but not which
+      goods need one. Confirm with a Brazilian despachante which agencies and products apply.
+dependencies: []
