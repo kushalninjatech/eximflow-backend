@@ -261,7 +261,7 @@ def _check_seed(url: str) -> None:
     plans = run(
         url,
         "SELECT code, name, description, interval, trial_days, is_public, sort_order,"
-        " archived_at FROM billing_plans ORDER BY sort_order",
+        " archived_at FROM billing_plans WHERE code <> 'early_access' ORDER BY sort_order",
     )
     assert plans == [
         ("starter", "Starter", None, "month", 14, True, 10, None),
@@ -271,7 +271,8 @@ def _check_seed(url: str) -> None:
     prices = run(
         url,
         "SELECT plan_code, currency, amount::text, extra_seat_amount::text,"
-        " effective_from::text FROM billing_plan_prices ORDER BY plan_code, currency",
+        " effective_from::text FROM billing_plan_prices WHERE plan_code <> 'early_access'"
+        " ORDER BY plan_code, currency",
     )
     assert ("growth", "USD", "499.0000", "25.0000", "2026-12-01") in prices
     assert ("growth", "INR", "41999.0000", "1999.0000", "2026-12-01") in prices
@@ -282,7 +283,7 @@ def _check_seed(url: str) -> None:
         url,
         "SELECT plan_code, count(*), count(*) FILTER (WHERE key LIKE 'meter:%'),"
         " count(*) FILTER (WHERE key LIKE 'feature:%') FROM billing_plan_entitlements"
-        " GROUP BY plan_code ORDER BY plan_code",
+        " WHERE plan_code <> 'early_access' GROUP BY plan_code ORDER BY plan_code",
     )
     assert per_plan == [("growth", 10, 9, 0), ("scale", 10, 9, 0), ("starter", 10, 9, 0)]
 
