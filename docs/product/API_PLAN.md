@@ -401,6 +401,8 @@ Rules added by this plan:
 | `GET/POST /imports` · `GET /imports/{id}` · `POST /imports/{id}/confirm-mapping` · `POST /imports/{id}/confirm` | Import wizard: upload, map columns (rows are checked, nothing created), confirm (valid rows created; repeating it creates nothing) | IMX-02 | C0 | main (kinds: parties, products, contacts, price lists, open orders, open shipments, open invoices, open realisation entries, open LCs; ADR 0106, 0112) |
 | `GET /imports/{id}/rows?status=invalid` · `PATCH /imports/{id}/rows/{n}` | Fix invalid rows in the UI (per-field errors; `If-Match` on the row) | IMX-02 | C0 | main |
 | `GET /imports/templates/{kind}` | Download an import template (XLSX, CSV; JSON field list for the map step) | IMX-02 | C0 | main |
+| `GET/POST /onboarding-imports` · `GET /onboarding-imports/{id}` · `POST /onboarding-imports/{id}/close` | Import from old documents: start a batch (`Idempotency-Key`), list newest first, file and proposal counts with the AI switch, close it (`If-Match`; refused while files are read) (#682, ADR 0724) | IMX-05 | C0 | main |
+| `GET/POST /onboarding-imports/{id}/files` · `GET /onboarding-imports/{id}/files/{file_id}/content` | Upload old files (PDF, images, Excel/CSV, Tally XML; scanned, classified, queued for reading; a bad file fails alone), follow each file, download one as an attachment (#682, ADR 0724) | IMX-05 | C0 | main |
 | `POST /workspace/exports` · `GET /workspace/data-requests` · `GET /workspace/data-requests/{id}` | Full workspace export (owner only): request it, follow it, download the archive | IMX-04 | P1 | main |
 | `GET /integrations` · `POST …/connect, …/sync` · `DELETE …` | Integrations | SET-13 | C3 | main |
 | `GET/POST /integrations/drives` · `PATCH/DELETE /integrations/drives/{id}` | Cloud drives (Google Drive; OneDrive and Dropbox once verified): connect through Composio, choose the root folder, disconnect (#332, ADR 0418) | SET-13 | C3 | main |
@@ -462,6 +464,7 @@ Rules added by this plan:
 | `GET/PUT /ops/v1/settings/signup-approval` | Operators: require approval for new sign-ups (default off; affects new sign-ups only, ADR 0705) | — | V1 | main |
 | `GET /ops/v1/signups` · `POST /ops/v1/signups/{id}/approve` · `…/decline` | Operators: self-service sign-ups and their state; approve (first credit grant, welcome email) or decline (email, scheduled deletion) | — | V1 | main |
 | `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
+| `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
 
 ---
 

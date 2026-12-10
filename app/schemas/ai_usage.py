@@ -36,6 +36,9 @@ class AIUsageMeterRead(BaseModel):
     # Feature keys a used-up `pause` allowance on this meter stops (ADR 0080 keys).
     pauses: list[str]
     events: int
+    # EximFlow set this cap (an operator override or the platform default): the workspace cannot
+    # change what happens at the cap (`PUT /ai/usage/allowances/{meter}` answers 409).
+    locked: bool = False
 
 
 class AIUsageRead(BaseModel):
