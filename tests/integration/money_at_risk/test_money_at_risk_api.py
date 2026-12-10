@@ -314,16 +314,15 @@ async def test_ac2_same_records_as_the_feed(client: httpx.AsyncClient, ws: Works
             if i["kind"] in feed_kinds
         }
         assert mine == theirs, kind
-    # Same key as the alert, except the proceeds kind.
+    # The key is the alert's with the money kind: `<feed kind>` → `<money kind>` (proceeds: both
+    # the passed and the near kind map to `proceeds_deadline`).
     keys = {i["key"] for i in d["items"]}
-    feed_keys = {i["key"] for i in feed["items"]}
-    for kind in KINDS:
-        if kind != "proceeds_deadline":
-            assert {k for k in keys if k.startswith(f"{kind}:")} <= feed_keys
-    proceeds_keys = {k for k in keys if k.startswith("proceeds_deadline:")}
-    assert {
-        k.replace("proceeds_deadline:", "proceeds_deadline_passed:", 1) for k in proceeds_keys
-    } <= feed_keys
+    expected_keys = set()
+    for i in feed["items"]:
+        for kind, feed_kinds in FEED_KINDS.items():
+            if i["kind"] in feed_kinds:
+                expected_keys.add(i["key"].replace(f"{i['kind']}:", f"{kind}:", 1))
+    assert keys == expected_keys
     assert not absent & {i["subject"]["id"] for i in d["items"]}
     # Ordered by base amount, largest first.
     bases = [Decimal(i["base_amount"]) for i in d["items"]]
