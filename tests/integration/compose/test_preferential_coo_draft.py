@@ -5,6 +5,7 @@ document. A test provider for India's pack on the synthetic agreement; never Ind
 from __future__ import annotations
 
 import html as html_lib
+import re
 from typing import Any
 
 import httpx
@@ -106,8 +107,6 @@ async def test_coo_prints_the_forms_boxes(
         "<td>SYN/1-20</td>",
         "<td>100 DR Acetone 99.5% min, 160 kg drums</td>",
         "<td>20 DR Methanol, ISO tank</td>",
-        ">2914.11<",
-        ">2905.11<",
         "<td>WO</td>",
         "<td>CTH</td>",
         "<td>17250.5 KGM</td>",
@@ -123,7 +122,9 @@ async def test_coo_prints_the_forms_boxes(
     # The shared fields keep their markers, so the document check still compares them.
     assert 'data-field="doc.number"' in html
     assert 'data-field="consignee.text"' in html
-    assert 'data-field="lines.0.hs_code"' in html
+    # The HS code cells carry the markers of the shipment's lines (0 acetone, 1 methanol).
+    assert re.search(r'data-field="lines\.0\.hs_code">2914\.?11<', html)
+    assert re.search(r'data-field="lines\.1\.hs_code">2905\.?11<', html)
 
 
 async def test_fob_value_is_empty_for_other_incoterms(
