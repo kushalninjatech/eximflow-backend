@@ -146,7 +146,14 @@ async def test_accept_registration(client: httpx.AsyncClient, ws: Workspace) -> 
         ws,
         batch_id,
         ProposalKind.COMPANY_REGISTRATION,
-        {"type_code": "iec", "number": "0388000001"},
+        {
+            "type_code": "iec",
+            "number": "0388000001",
+            # Ids never come from a proposal: these are ignored.
+            "entity_id": str(uuid.uuid4()),
+            "document_id": str(uuid.uuid4()),
+            "location_id": str(uuid.uuid4()),
+        },
     )
     r = await accept(client, ws, batch_id, pid)
     assert r.status_code == 200, r.text
@@ -154,6 +161,8 @@ async def test_accept_registration(client: httpx.AsyncClient, ws: Workspace) -> 
     assert record["type"] == "company_registration"
     reg = (await client.get(f"/api/v1/registrations/{record['id']}", headers=ws.headers())).json()
     assert (reg["type_code"], reg["number"], reg["country"]) == ("IEC", "0388000001", "IN")
+    assert reg["document_id"] is None
+    assert reg["location_id"] is None
 
     # The registration service's own refusal comes back as it is; nothing is decided.
     bad = await add_proposal(
@@ -166,7 +175,11 @@ async def test_accept_registration(client: httpx.AsyncClient, ws: Workspace) -> 
 
 async def test_accept_bank_account(client: httpx.AsyncClient, ws: Workspace) -> None:
     batch_id, _ = await make_batch(ws, files=())
-    pid = await add_proposal(ws, batch_id, ProposalKind.COMPANY_BANK_ACCOUNT, BANK)
+    stray_entity = str(uuid.uuid4())
+    # Ids never come from a proposal: a stored `entity_id` is ignored.
+    pid = await add_proposal(
+        ws, batch_id, ProposalKind.COMPANY_BANK_ACCOUNT, {**BANK, "entity_id": stray_entity}
+    )
     # Without a currency the proposal names it until edited.
     no_currency = await add_proposal(
         ws,
@@ -191,6 +204,9 @@ async def test_accept_bank_account(client: httpx.AsyncClient, ws: Workspace) -> 
     assert account["iban"] == "DE89370400440532013000"
     assert account["label"] == "Synthetic Bank AG EUR"
     assert account["currency"] == "EUR"
+    # The first EUR account, yet not the default: a person chooses that.
+    assert account["is_default"] is False
+    assert account["entity_id"] != stray_entity
     # Events of the proposal carry ids and kinds only.
     _, payload = (await events_of(ws, pid))[-1]
     assert set(payload) == {"kind", "record_type", "record_id", "as_new"}
@@ -338,11 +354,17 @@ async def test_duplicate_links_without_writing(
     assert r.json()["status"] == "linked"
     assert r.json()["created_record"]["id"] == str(existing_id)
 
-    # The checks (#689) report a duplicate: linked as well.
+    # The checks (#689) report a duplicate of a live product: linked as well.
+    product = await client.post(
+        "/api/v1/products",
+        json={"sku": "SYN-EXISTING", "name": "Synthetic acetic acid", "unit": "KGM"},
+        headers=h,
+    )
+    assert product.status_code == 201, product.text
+    product_id = uuid.UUID(product.json()["id"])
     reported = await add_proposal(
         ws, batch_id, ProposalKind.PRODUCT, {**PRODUCT, "sku": "SYN-OTHER"}
     )
-    product_id = uuid.uuid4()
     with_validation(
         monkeypatch,
         {
@@ -352,8 +374,13 @@ async def test_duplicate_links_without_writing(
         },
     )
     r = await accept(client, ws, batch_id, reported)
+    assert r.status_code == 200, r.text
     assert r.json()["status"] == "linked"
-    assert r.json()["created_record"] == {"type": "product", "id": str(product_id), "label": None}
+    assert r.json()["created_record"] == {
+        "type": "product",
+        "id": str(product_id),
+        "label": "Synthetic acetic acid",
+    }
 
     after = (await client.get(f"/api/v1/parties/{existing_id}", headers=h)).json()
     assert (after["version"], after["updated_at"]) == (before["version"], before["updated_at"])
@@ -397,3 +424,54 @@ async def test_as_new_creates(client: httpx.AsyncClient, ws: Workspace) -> None:
     )
     assert bulk.json()["results"] == [{"id": str(again), "status": "created", "error": None}]
     assert len((await client.get("/api/v1/parties", headers=h)).json()["items"]) == 3
+
+
+async def test_duplicate_must_be_a_live_record_of_the_same_kind(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    h = ws.headers()
+    gone = await client.post(
+        "/api/v1/parties",
+        json={"legal_name": "Archived Synthetic Ltd", "country": "GB", "roles": ["customer"]},
+        headers=h,
+    )
+    gone_id = uuid.UUID(gone.json()["id"])
+    archived = await client.delete(f"/api/v1/parties/{gone_id}", headers={**h, "If-Match": 'W/"1"'})
+    assert archived.status_code == 204, archived.text
+    live = await client.post(
+        "/api/v1/parties",
+        json={"legal_name": "Live Synthetic Ltd", "country": "GB", "roles": ["customer"]},
+        headers=h,
+    )
+    live_id = uuid.UUID(live.json()["id"])
+    elsewhere = await client.post(
+        "/api/v1/parties",
+        json={"legal_name": "Other Tenant Synthetic Ltd", "country": "GB", "roles": ["customer"]},
+        headers=other_ws.headers(),
+    )
+    elsewhere_id = uuid.UUID(elsewhere.json()["id"])
+    batch_id, _ = await make_batch(ws, files=())
+    cases = [
+        (ProposalKind.PARTY, PARTY, ("party", uuid.uuid4())),  # no such record
+        (ProposalKind.PARTY, PARTY, ("party", gone_id)),  # archived
+        (ProposalKind.PARTY, PARTY, ("party", elsewhere_id)),  # another workspace's
+        (ProposalKind.PRODUCT, PRODUCT, ("party", live_id)),  # another kind
+        (
+            ProposalKind.PRODUCT,
+            {**PRODUCT, "sku": "SYN-ACID-02"},
+            ("product", live_id),
+        ),  # a party id as a product
+    ]
+    for kind, values, duplicate in cases:
+        pid = await add_proposal(ws, batch_id, kind, values, duplicate_of=duplicate)
+        r = await accept(client, ws, batch_id, pid)
+        assert r.status_code == 422, (duplicate, r.text)
+        assert r.json()["details"]["code"] == "duplicate_not_found"
+        row = await load(ws, pid)
+        assert (row.status, row.version, row.created_record_id) == ("proposed", 1, None)
+        # As a new record it can still be accepted.
+        assert (await accept(client, ws, batch_id, pid, as_new=True)).status_code == 200
+    names = sorted(
+        p["legal_name"] for p in (await client.get("/api/v1/parties", headers=h)).json()["items"]
+    )
+    assert names == sorted(["Live Synthetic Ltd", *[PARTY["legal_name"]] * 3])

@@ -92,6 +92,14 @@ _SERIES_KEY_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 _IMPORT_FIELDS = frozenset(f.value for f in ImportField)
 _DECIDED = frozenset({ProposalStatus.CREATED, ProposalStatus.LINKED, ProposalStatus.REJECTED})
 _FILES_PAGE = 200
+# The record type a proposal of each kind creates or links to.
+RECORD_TYPES: Mapping[ProposalKind, str] = {
+    ProposalKind.PARTY: "party",
+    ProposalKind.PRODUCT: "product",
+    ProposalKind.COMPANY_REGISTRATION: ProposalKind.COMPANY_REGISTRATION.value,
+    ProposalKind.COMPANY_BANK_ACCOUNT: ProposalKind.COMPANY_BANK_ACCOUNT.value,
+    ProposalKind.NUMBERING_SERIES: ProposalKind.NUMBERING_SERIES.value,
+}
 
 
 @dataclass(frozen=True)
@@ -130,6 +138,13 @@ def effective_values(row: OnboardingProposal) -> dict[str, str]:
         else:
             out.pop(key, None)
     return out
+
+
+def accepted_values(row: OnboardingProposal) -> dict[str, str]:
+    """The effective values a record may be created from: only the kind's proposal fields, so
+    ids such as `entity_id`, `document_id` or `location_id` never come from a proposal."""
+    allowed = PROPOSAL_FIELDS[ProposalKind(row.kind)]
+    return {k: v for k, v in effective_values(row).items() if k in allowed}
 
 
 def field_label(name: str | None) -> str:
@@ -410,10 +425,11 @@ class OnboardingReviewService:
         kind = ProposalKind(row.kind)
         if row.duplicate_of_id is not None and row.duplicate_of_type and not as_new:
             outcome = _Outcome(
-                ProposalStatus.LINKED, RecordRef(type=row.duplicate_of_type, id=row.duplicate_of_id)
+                ProposalStatus.LINKED,
+                await self._live_record(kind, row.duplicate_of_type, row.duplicate_of_id),
             )
         else:
-            outcome = await self._create(kind, effective_values(row), as_new=as_new)
+            outcome = await self._create(kind, accepted_values(row), as_new=as_new)
         await self._decided(row, outcome.status, outcome.record)
         summary_key = (
             "audit.accepted" if outcome.status is ProposalStatus.CREATED else "audit.linked"
@@ -598,11 +614,11 @@ class OnboardingReviewService:
             data["label"] = " ".join(v for v in (data["bank_name"], data.get("currency")) if v)[
                 :200
             ]
-        # Never made the default from an import; the bank service still makes the first account
-        # of a currency the default, as it does for manual entry.
+        # Never the default from an import, not even the first account of its currency (an
+        # uploaded file must not choose the account printed on documents); a person sets it.
         data["is_default"] = False
         account = await self._creators.banks.create_company(
-            _validated(CompanyBankAccountCreate, data)
+            _validated(CompanyBankAccountCreate, data), auto_default=False
         )
         return _Outcome(
             ProposalStatus.CREATED,
@@ -647,6 +663,42 @@ class OnboardingReviewService:
         )
 
     # ================================================================ helpers
+
+    async def _live_record(
+        self, kind: ProposalKind, record_type: str, record_id: uuid.UUID
+    ) -> RecordRef:
+        """The existing record a duplicate links to: it must exist in this workspace (RLS), be
+        live and be of the proposal's kind; otherwise 422 `duplicate_not_found`."""
+        label: str | None = None
+        live = False
+        if record_type == RECORD_TYPES[kind]:
+            try:
+                match kind:
+                    case ProposalKind.PARTY:
+                        party = await self._creators.parties.get(record_id)
+                        live, label = party.archived_at is None, party.legal_name
+                    case ProposalKind.PRODUCT:
+                        product = await self._creators.products.get(record_id)
+                        live, label = product.archived_at is None, product.name
+                    case ProposalKind.COMPANY_REGISTRATION:
+                        reg = await self._creators.company.get_registration(record_id)
+                        live, label = reg.archived_at is None, f"{reg.type_code} {reg.number}"
+                    case ProposalKind.COMPANY_BANK_ACCOUNT:
+                        # Archived accounts are not found here.
+                        account = await self._creators.banks.get_company(record_id)
+                        live, label = True, account.label
+                    case ProposalKind.NUMBERING_SERIES:
+                        series = await self._creators.series.get(record_id)
+                        live = series is not None and series.entity_id is None
+                        label = series.key if series is not None else None
+            except NotFoundError:
+                live = False
+        if not live:
+            raise UnprocessableError(
+                copy.ONBOARDING_REVIEW["duplicate_not_found"],
+                details={"code": "duplicate_not_found"},
+            )
+        return RecordRef(type=record_type, id=record_id, label=label)
 
     async def _batch(self, onboarding_import_id: uuid.UUID) -> OnboardingImport:
         batch = await self._repos.imports.get(onboarding_import_id)

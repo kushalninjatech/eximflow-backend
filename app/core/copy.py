@@ -10561,6 +10561,10 @@ ONBOARDING_REVIEW: Final[dict[str, str]] = {
     "field_invalid": "{label}: {detail}",
     "series_unknown": "{value} isn't a numbering series.",
     "ids_unique": "Each proposal can be listed only once.",
+    "duplicate_not_found": (
+        "The existing record this matches isn't available any more. Accept it as a new record "
+        "or reject it."
+    ),
     "audit.edited": "Changed a proposed {kind}: {fields}",
     "audit.accepted": "Accepted a proposed {kind}",
     "audit.linked": "Linked a proposed {kind} to the existing record",
