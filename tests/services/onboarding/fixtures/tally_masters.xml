@@ -1,0 +1,51 @@
+<ENVELOPE>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="TallyUDF">
+          <LEDGER NAME="Rhein Chemie Synthetic GmbH" ACTION="Create">
+            <NAME.LIST TYPE="String"><NAME>Rhein Chemie Synthetic GmbH</NAME></NAME.LIST>
+            <PARENT>Sundry Debtors</PARENT>
+            <MAILINGNAME.LIST TYPE="String"><MAILINGNAME>Rhein Chemie Synthetic GmbH</MAILINGNAME></MAILINGNAME.LIST>
+            <ADDRESS.LIST TYPE="String">
+              <ADDRESS>Industriestrasse 5</ADDRESS>
+              <ADDRESS>50667 Köln</ADDRESS>
+            </ADDRESS.LIST>
+            <COUNTRYNAME>Germany</COUNTRYNAME>
+            <PINCODE>50667</PINCODE>
+            <EMAIL>ap@rhein-chemie.example</EMAIL>
+          </LEDGER>
+          <LEDGER NAME="Gujarat Spice Mills Synthetic">
+            <PARENT>Sundry Creditors</PARENT>
+            <MAILINGNAME.LIST TYPE="String"><MAILINGNAME>GSM Synthetic Pvt Ltd</MAILINGNAME></MAILINGNAME.LIST>
+            <ADDRESS.LIST TYPE="String">
+              <ADDRESS>Plot 7</ADDRESS><ADDRESS>GIDC Estate</ADDRESS><ADDRESS>Unjha</ADDRESS>
+            </ADDRESS.LIST>
+            <LEDSTATENAME>Gujarat</LEDSTATENAME>
+            <PINCODE>384170</PINCODE>
+            <COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>
+            <PARTYGSTIN>24AAAAA0000A1Z5</PARTYGSTIN>
+            <LEDGERPHONE>+91 20000 00000</LEDGERPHONE>
+            <LEDGERCONTACT>A. Synthetic</LEDGERCONTACT>
+          </LEDGER>
+          <LEDGER NAME="Only Name Traders Synthetic">
+            <PARENT>Sundry Debtors</PARENT>
+          </LEDGER>
+          <LEDGER NAME="Example Bank Current Account">
+            <PARENT>Bank Accounts</PARENT>
+            <EMAIL>bank@example.test</EMAIL>
+          </LEDGER>
+          <STOCKITEM NAME="Cumin Seeds 99%">
+            <BASEUNITS>KGS</BASEUNITS>
+            <HSNDETAILS.LIST><HSNCODE>09093100</HSNCODE></HSNDETAILS.LIST>
+            <HSNDETAILS.LIST><HSNCODE>09093129</HSNCODE></HSNDETAILS.LIST>
+          </STOCKITEM>
+          <STOCKITEM NAME="Old Style Turmeric Powder Premium Export Quality Grade A Synthetic">
+            <BASEUNITS>MT</BASEUNITS>
+            <GSTDETAILS.LIST><HSNCODE>09103030</HSNCODE></GSTDETAILS.LIST>
+          </STOCKITEM>
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>
