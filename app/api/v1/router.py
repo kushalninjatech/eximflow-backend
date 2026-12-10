@@ -612,3 +612,10 @@ from app.api.v1.endpoints import ai_suggestions  # noqa: E402
 
 api_router.include_router(ai_suggestions.router)
 # --- end #179
+
+
+# --- #682 onboarding import API
+from app.api.v1.endpoints import onboarding_imports  # noqa: E402
+
+api_router.include_router(onboarding_imports.router)
+# --- end #682
