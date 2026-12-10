@@ -901,3 +901,11 @@ from app.models.ai_suggestion import AISuggestion  # noqa: E402
 
 __all__ += ["AISuggestion"]
 # --- end #179
+
+
+
+# --- #647 checklist check
+from app.models.customs import CustomsChecklistFinding  # noqa: E402
+
+__all__ += ["CustomsChecklistFinding"]
+# --- end #647

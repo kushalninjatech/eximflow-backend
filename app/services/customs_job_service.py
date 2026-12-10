@@ -266,6 +266,18 @@ class CustomsJobService:
                 },
             )
         approve = data.decision is ChecklistDecision.APPROVE
+        if approve:
+            # --- #647 a compared checklist waits for every blocking difference to be settled.
+            open_ids = await self._checklists.open_blocking_findings(checklist.id)
+            if open_ids:
+                raise ConflictError(
+                    copy.CUSTOMS["checklist_blocking_differences"].format(count=len(open_ids)),
+                    details={
+                        "code": "checklist_blocking_differences",
+                        "count": len(open_ids),
+                        "finding_ids": [str(i) for i in open_ids],
+                    },
+                )
         checklist.status = (ChecklistStatus.APPROVED if approve else ChecklistStatus.RETURNED).value
         checklist.corrections = [c.model_dump(mode="json") for c in data.corrections]
         checklist.decided_by = self._ctx.actor_id

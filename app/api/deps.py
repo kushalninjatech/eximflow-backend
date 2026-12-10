@@ -5173,3 +5173,39 @@ def get_ai_suggestion_service(
 
 
 # --- end #179
+
+
+
+# --- #647 checklist check
+from app.repositories.customs import CustomsChecklistFindingRepository  # noqa: E402
+from app.repositories.extraction import ExtractionRunRepository as _ExtractionRuns  # noqa: E402
+from app.repositories.payments import IncentiveRepository as _Incentives  # noqa: E402
+from app.services.customs_checklist_check_service import (  # noqa: E402
+    CustomsChecklistCheckService,
+)
+
+
+def get_customs_checklist_check_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    repos: ComposeRepositories = Depends(get_compose_repositories),
+    consistency: ConsistencyService = Depends(get_consistency_service),
+) -> CustomsChecklistCheckService:
+    """The broker's checklist compared with our records (ADR 0720): deterministic, no AI."""
+    return CustomsChecklistCheckService(
+        ctx,
+        CustomsJobRepository(db),
+        CustomsChecklistRepository(db),
+        CustomsChecklistFindingRepository(db),
+        CustomsDeclarationRepository(db),
+        CustomsLookupRepository(db),
+        repos,
+        consistency,
+        _Incentives(db),
+        _ExtractionRuns(db),
+        AuditRepository(db),
+        EventRepository(db),
+    )
+
+
+# --- end #647
