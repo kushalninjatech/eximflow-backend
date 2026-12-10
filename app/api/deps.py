@@ -4827,3 +4827,29 @@ def get_shipment_costs_service(
 
 
 # --- end #216
+
+
+# --- #710 AI credits for the workspace
+from app.repositories.ai_credit_reads import AICreditReadRepository  # noqa: E402
+from app.repositories.ai_credits import AICreditRepository  # noqa: E402
+from app.services.ai_credit_account_service import CreditAccountService  # noqa: E402
+
+
+def get_credit_account_service(
+    db: AsyncSession = DB,
+    ctx: TenantContext = Depends(get_tenant_context),
+    current: CurrentUser = Depends(get_current_user),
+) -> CreditAccountService:
+    return CreditAccountService(
+        ctx,
+        AICreditReadRepository(db),
+        AICreditRepository(db),
+        TenantRepository(db),
+        OutboxRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        member_email=current.email,
+    )
+
+
+# --- end #710
