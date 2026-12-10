@@ -137,6 +137,9 @@ class ProposalCreate(StrictModel):
     # and who chose the words. Unstated means unknown, and unknown never runs on its own.
     trigger_provenance: Provenance | None = None
     content_provenance: ContentProvenance | None = None
+    # The legal entity the approval belongs to (ADR 0130 §3, #631), when the proposer knows it
+    # (Purser's drafted quotation); else it is found from the desk case or the subject.
+    entity_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> ProposalCreate:

@@ -126,3 +126,17 @@ register_linked_scope(FreightQuote, _freight_quote)
 register_linked_scope(Message, _in_thread)
 register_linked_scope(MessageAttachment, _in_thread)
 register_linked_scope(OutboundMessage, _outbound)
+
+
+# --- #631 approvals: an approval about another entity's record is hidden; one that belongs to no
+# entity (rules, memory, settings) stays visible to every member.
+from app.models.approval import Approval  # noqa: E402
+
+
+def _approval(cls: Any, allowed: tuple[uuid.UUID, ...]) -> ColumnElement[bool]:
+    column: ColumnElement[uuid.UUID | None] = cls.entity_id
+    return or_(column.is_(None), column.in_(allowed))
+
+
+register_linked_scope(Approval, _approval)
+# --- end #631
