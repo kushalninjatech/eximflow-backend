@@ -1474,13 +1474,9 @@
  "app.models": [
   "A2ATask",
   "AICreditAccount",
-  "AICreditAccount",
-  "AICreditEntry",
   "AICreditEntry",
   "AICreditPolicyOverride",
   "AICreditRate",
-  "AICreditRate",
-  "AICreditRequest",
   "AICreditRequest",
   "AIDraft",
   "AIFeatureSetting",
