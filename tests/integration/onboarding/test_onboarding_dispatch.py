@@ -4,12 +4,14 @@ last file; and the whole pipeline on the stub handlers of #663."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.storage.fake import FakeStorage
@@ -23,6 +25,7 @@ from app.core.onboarding_constants import (
     ProposalSource,
     SourceKind,
 )
+from app.db.session import tenant_session
 from app.services.onboarding.company_facts import propose_company_facts
 from app.services.onboarding.dispatch import OnboardingDispatcher
 from app.services.onboarding.handlers import (
@@ -330,3 +333,71 @@ async def test_stub_pipeline_end_to_end(
     assert got["files"]["needs_manual"] == 2
     assert len(await events(ws, batch["id"], "onboarding_import.ready")) == 1
     assert [i["id"] for i in items] == [f["id"] for f in files]
+
+
+async def test_stale_give_up_waits_for_the_batch_lock(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, queue: FakeTaskQueue
+) -> None:
+    """Failing a stale file takes the batch lock first, like a finishing worker does, so the
+    two can't both miss that the batch is done."""
+    batch, items = await _uploaded(client, ws, [("a.pdf", PDF)])
+    file_id = uuid.UUID(items[0]["id"])
+    await rows(
+        ws,
+        "UPDATE onboarding_import_files SET status = 'reading', attempts = 3, "
+        "updated_at = now() - interval '2 hours' WHERE id = :id RETURNING id",
+        id=file_id,
+    )
+    d = dispatcher(ws, storage, queue, FakeDocuments())
+    async with tenant_session(system_ctx(ws), ws.sessions) as held:
+        await held.execute(
+            text("SELECT id FROM onboarding_imports WHERE id = :id FOR UPDATE"),
+            {"id": uuid.UUID(batch["id"])},
+        )
+        task = asyncio.create_task(d.read(system_ctx(ws), file_id))
+        await asyncio.sleep(1.0)
+        assert not task.done()
+    assert await asyncio.wait_for(task, timeout=30) is FileStatus.FAILED
+    assert len(_consolidations(queue)) == 1
+
+
+async def test_reclaimed_attempt_drops_the_older_result(
+    client: httpx.AsyncClient, ws: Workspace, storage: FakeStorage, queue: FakeTaskQueue
+) -> None:
+    """A worker whose file was reclaimed (stale) and read again by a redelivery doesn't write its
+    late result: no duplicate raw proposals, no double cost."""
+    batch, items = await _uploaded(client, ws, [("a.pdf", PDF)])
+    file_id = uuid.UUID(items[0]["id"])
+    second = FakeDocuments()
+    redelivered = dispatcher(ws, storage, queue, second)
+
+    class SlowFirst(FakeDocuments):
+        async def __call__(self, job: FileJob) -> HandlerResult:
+            # While this attempt runs, it goes stale and the task is delivered again.
+            await rows(
+                ws,
+                "UPDATE onboarding_import_files SET updated_at = now() - interval '2 hours' "
+                "WHERE id = :id RETURNING id",
+                id=file_id,
+            )
+            assert await redelivered.read(system_ctx(ws), file_id) is FileStatus.READ
+            return await super().__call__(job)
+
+    first = SlowFirst()
+    assert await dispatcher(ws, storage, queue, first).read(system_ctx(ws), file_id) is (
+        FileStatus.READ
+    )
+    assert len(first.jobs) == 1
+    assert len(second.jobs) == 1
+    count = await rows(
+        ws, "SELECT count(*) FROM onboarding_proposals WHERE file_id = :id", id=file_id
+    )
+    assert count[0][0] == 1
+    stored = await rows(
+        ws,
+        "SELECT i.cost_usd, f.attempts, f.proposals_count FROM onboarding_imports i "
+        "JOIN onboarding_import_files f ON f.onboarding_import_id = i.id WHERE f.id = :id",
+        id=file_id,
+    )
+    assert stored[0] == (Decimal("0.012300"), 2, 1)
+    assert len(await events(ws, batch["id"], "onboarding_import.file_read")) == 1

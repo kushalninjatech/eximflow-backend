@@ -71,6 +71,9 @@ FACTORIES: Final[Mapping[SourceKind, HandlerFactory]] = {
 @dataclass(frozen=True, slots=True)
 class _Claimed:
     job: FileJob
+    # The attempt this worker claimed: a stale reclaim and redelivery start a newer one, and
+    # only the newest attempt may write the result.
+    attempts: int
 
 
 @dataclass
@@ -123,7 +126,7 @@ class OnboardingDispatcher:
         if isinstance(claimed, FileStatus):
             return claimed
         result = await self._run(claimed.job)
-        return await self._store(system, claimed.job, result)
+        return await self._store(system, claimed, result)
 
     async def _claim(self, ctx: TenantContext, file_id: uuid.UUID) -> _Claimed | FileStatus | None:
         async with onboarding_repositories(ctx, self._sessions) as repos:
@@ -160,6 +163,7 @@ class OnboardingDispatcher:
                 uploaded_by=row.created_by,
             )
             file_key = row.file_key
+            attempts = row.attempts
         # Bytes are loaded outside the transaction; a missing object fails the file below.
         try:
             data = await self._storage.get(ctx, file_key) if file_key else b""
@@ -168,16 +172,24 @@ class OnboardingDispatcher:
                 "onboarding_file_load_failed", file_id=str(file_id), error=type(exc).__name__
             )
             data = b""
-        return _Claimed(job=replace(job, data=data))
+        return _Claimed(job=replace(job, data=data), attempts=attempts)
 
     async def _reclaim_stale(
         self, ctx: TenantContext, repos: OnboardingRepositories, file_id: uuid.UUID
     ) -> bool:
         """A file left `reading` by a crashed worker for longer than `stale_after` is queued
         again (the redelivery then claims it), or failed once it used its attempts. True when
-        it was failed here."""
+        it was failed here. Takes the batch lock before the file's, as `_store` does, so the
+        last file to finish (here or there) always sees the others done."""
+        found = await repos.files.get(file_id)
+        if found is None or found.status != FileStatus.READING:
+            return False
+        await repos.imports.get_locked(found.onboarding_import_id)
         row = await repos.files.get_for_update(file_id)
-        if row is None or row.status != FileStatus.READING:
+        if row is None:  # pragma: no cover - read just above
+            return False
+        await repos.files.refresh(row)  # as committed now that the locks are held
+        if row.status != FileStatus.READING:
             return False
         if row.updated_at > clock.now() - self._stale_after:
             return False
@@ -225,17 +237,27 @@ class OnboardingDispatcher:
     async def _store(
         self,
         ctx: TenantContext,
-        job: FileJob,
+        claimed: _Claimed,
         outcome: tuple[HandlerResult, tuple[RawProposal, ...]],
     ) -> FileStatus:
         result, proposals = outcome
+        job = claimed.job
         async with onboarding_repositories(ctx, self._sessions) as repos:
             # The batch lock orders the last files' writes: one of them sees nothing left.
             await repos.imports.get_locked(job.onboarding_import_id)
             row = await repos.files.get_for_update(job.file_id)
-            if row is None or row.status != FileStatus.READING:
-                # Reclaimed meanwhile (taken for stale): the newer attempt owns the file.
-                return FileStatus(row.status) if row else FileStatus.FAILED
+            if row is None:  # pragma: no cover - files are never deleted
+                return FileStatus.FAILED
+            if row.status != FileStatus.READING or row.attempts != claimed.attempts:
+                # Reclaimed meanwhile (taken for stale and redelivered): the newer attempt owns
+                # the file; writing here would duplicate its proposals and its cost.
+                log.info(
+                    "onboarding_result_dropped",
+                    file_id=str(job.file_id),
+                    attempts=claimed.attempts,
+                    current=row.attempts,
+                )
+                return FileStatus(row.status)
             await self._finish(ctx, repos, row, result, proposals=proposals)
             return FileStatus(row.status)
 

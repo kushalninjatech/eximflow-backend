@@ -240,10 +240,35 @@ async def test_bad_files_fail_alone(
     assert [t.payload["file_id"] for t in queue.enqueued] == [items[4]["id"]]
 
     # An empty file can't be a row (size_bytes > 0): the upload is refused, nothing stored.
-    empty = await upload(client, ws, batch["id"], [("blank.pdf", b""), ("other.pdf", PNG)])
-    assert empty.status_code == 422
-    assert code(empty) == "empty_file"
+    assert ok(await upload(client, ws, batch["id"], [("good.pdf", PDF)]), 201)["skipped"] == []
+
+
+async def test_empty_files_are_skipped(
+    client: httpx.AsyncClient, ws: Workspace, queue: FakeTaskQueue, storage: FakeStorage
+) -> None:
+    batch = await new_batch(client, ws)
+    # An empty file can't be a row (size_bytes > 0): it is skipped, the others proceed.
+    body = ok(await upload(client, ws, batch["id"], [("blank.pdf", b""), ("other.png", PNG)]), 201)
+    assert [(i["filename"], i["status"]) for i in body["items"]] == [("other.png", "queued")]
+    assert body["skipped"] == [
+        {
+            "filename": "blank.pdf",
+            "reason": "empty",
+            "message": "This file is empty.",
+        }
+    ]
     assert len(await storage.list_keys(system_ctx(ws), "onboarding/")) == 1
+    assert len(queue.enqueued) == 1
+    got = ok(await client.get(f"{API}/{batch['id']}", headers=ws.headers()))
+    assert got["files"]["total"] == 1
+
+    # Only empty files: refused, nothing stored.
+    all_empty = await upload(client, ws, batch["id"], [("a.pdf", b""), ("b.csv", b"")])
+    assert all_empty.status_code == 422
+    assert code(all_empty) == "empty_file"
+    assert len(await storage.list_keys(system_ctx(ws), "onboarding/")) == 1
+    got = ok(await client.get(f"{API}/{batch['id']}", headers=ws.headers()))
+    assert got["files"]["total"] == 1
 
     none = await client.post(f"{API}/{batch['id']}/files", headers=ws.headers())
     assert none.status_code == 422
@@ -325,7 +350,7 @@ async def test_batch_file_limit(
 
     per_request = await upload(client, ws, batch["id"], [(f"{n}.pdf", PDF) for n in range(5)])
     assert per_request.status_code == 422
-    assert code(per_request) == "onboarding_import_too_many_files"
+    assert code(per_request) == "onboarding_import_too_many_files_in_request"
 
 
 async def test_close_rules(client: httpx.AsyncClient, ws: Workspace) -> None:
@@ -410,8 +435,12 @@ async def test_content_download_headers(client: httpx.AsyncClient, ws: Workspace
 
 
 async def test_other_tenant_gets_404(
-    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(get_settings(), "onboarding_max_files_per_request", 2)
     batch = await new_batch(client, ws)
     item = ok(await upload(client, ws, batch["id"], [("a.pdf", PDF)]), 201)["items"][0]
     b = other_ws.headers()
@@ -421,6 +450,14 @@ async def test_other_tenant_gets_404(
         await client.get(f"{base}/files", headers=b),
         await client.get(f"{base}/files/{item['id']}/content", headers=b),
         await upload(client, other_ws, batch["id"], [("b.pdf", PNG)], headers=b),
+        # Over the per-request limit too: the batch is looked up first.
+        await upload(
+            client,
+            other_ws,
+            batch["id"],
+            [("1.png", PNG), ("2.tif", TIFF), ("3.csv", CSV)],
+            headers=b,
+        ),
         await client.post(f"{base}/close", headers={**b, "If-Match": 'W/"1"'}),
     ]
     for r in responses:

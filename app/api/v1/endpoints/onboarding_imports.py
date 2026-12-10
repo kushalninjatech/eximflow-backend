@@ -8,7 +8,6 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile, status
-from pydantic import BaseModel
 
 from app.api.deps import get_idempotency_service, get_onboarding_import_service, require
 from app.api.screens import screens
@@ -22,17 +21,15 @@ from app.schemas.onboarding_import import (
 )
 from app.schemas.pagination import Page
 from app.services.idempotency_service import IdempotencyService
-from app.services.onboarding_import_service import OnboardingImportService
+from app.services.onboarding_import_service import (
+    OnboardingImportService,
+    OnboardingUploadResult,
+)
 
 router = APIRouter(prefix="/onboarding-imports", tags=["onboarding import"])
 
 WRITE = [Depends(require(Permission.MASTER_WRITE))]
 SCREENS = screens("IMX-05")
-
-
-class OnboardingFilesAdded(BaseModel):
-    # One per uploaded file, in upload order; a file already in the import returns its row.
-    items: list[OnboardingFileRead]
 
 
 @router.post(
@@ -102,7 +99,7 @@ async def get_onboarding_import(
 
 @router.post(
     "/{onboarding_import_id}/files",
-    response_model=OnboardingFilesAdded,
+    response_model=OnboardingUploadResult,
     status_code=status.HTTP_201_CREATED,
     dependencies=WRITE,
     openapi_extra=SCREENS,
@@ -112,12 +109,11 @@ async def upload_onboarding_files(
     onboarding_import_id: uuid.UUID,
     files: Annotated[list[UploadFile] | None, File()] = None,
     service: OnboardingImportService = Depends(get_onboarding_import_service),
-) -> OnboardingFilesAdded:
+) -> OnboardingUploadResult:
     """PDFs, images, Excel/CSV and Tally XML exports. Each file is scanned and classified on its
     own: a bad file gets a `failed` row with its reason (and isn't kept) while the others are
-    queued for reading."""
-    items = await service.upload(onboarding_import_id, files or [])
-    return OnboardingFilesAdded(items=items)
+    queued for reading. Empty files are skipped (`skipped`, reason `empty`)."""
+    return await service.upload(onboarding_import_id, files or [])
 
 
 @router.get(

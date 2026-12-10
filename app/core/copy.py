@@ -10085,7 +10085,7 @@ ONBOARDING_IMPORT.update(
         ),
         "too_many_files_per_request": "Upload at most {limit} files at a time.",
         "no_files": "Choose at least one file to upload.",
-        "empty_file": "These files are empty: {names}. Remove them and upload again.",
+        "empty_file": "These files are empty: {names}. Choose files with content.",
         "file_not_found": "This file isn't part of the import.",
         "file_not_stored": "This file wasn't kept, so it can't be downloaded.",
         "audit.created": "Started an import from old documents: {name}",

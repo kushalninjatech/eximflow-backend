@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Protocol
 
+from pydantic import BaseModel
+
 from app.clients.queue.base import TaskQueue
 from app.clients.scanning.base import VirusScanner
 from app.clients.storage.base import ObjectStorage, content_disposition
@@ -86,6 +88,21 @@ class OnboardingLimits:
     max_files_per_batch: int
     max_files_per_request: int
     batch_budget_usd: Decimal
+
+
+class SkippedFile(BaseModel):
+    """An uploaded file that got no row (an empty one: `reason` `empty`)."""
+
+    filename: str
+    reason: FileReason
+    message: str
+
+
+class OnboardingUploadResult(BaseModel):
+    # One per stored-or-failed file, in upload order; a file already in the import returns its
+    # row (once per uploaded copy).
+    items: list[OnboardingFileRead]
+    skipped: list[SkippedFile] = []
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,9 +306,15 @@ class OnboardingImportService:
 
     async def upload(
         self, onboarding_import_id: uuid.UUID, parts: Sequence[UploadSource]
-    ) -> builtins.list[OnboardingFileRead]:
+    ) -> OnboardingUploadResult:
         """One row per distinct file, in upload order; a bad file fails alone (its row says why
-        and none of its bytes are kept). The same bytes already in the batch return its row."""
+        and none of its bytes are kept). The same bytes already in the batch return its row. An
+        empty file can't be a row (`size_bytes > 0`, migration 0736): it is skipped and listed
+        in `skipped`; a request of empty files only is refused (422 `empty_file`)."""
+        # Locked: concurrent uploads to one batch count and de-duplicate one after the other.
+        # Looked up first, so another workspace's batch is a 404 whatever the request holds.
+        batch = await self._require(onboarding_import_id, lock=True)
+        self._ensure_open(batch)
         if not parts:
             raise UnprocessableError(
                 copy.ONBOARDING_IMPORT["no_files"], details={"code": "no_files"}
@@ -300,19 +323,27 @@ class OnboardingImportService:
         if len(parts) > per_request:
             raise UnprocessableError(
                 copy.ONBOARDING_IMPORT["too_many_files_per_request"].format(limit=per_request),
-                details={"code": "onboarding_import_too_many_files", "limit": per_request},
+                details={
+                    "code": "onboarding_import_too_many_files_in_request",
+                    "limit": per_request,
+                },
             )
-        # Locked: concurrent uploads to one batch count and de-duplicate one after the other.
-        batch = await self._require(onboarding_import_id, lock=True)
-        self._ensure_open(batch)
-        measured = [await _measure(p) for p in parts]
-        empty = [m.filename for m in measured if m.size == 0]
-        if empty:
-            # `onboarding_import_files.size_bytes > 0` (migration 0736) leaves no row for an
-            # empty file: the upload is refused whole, nothing stored.
+        measured_all = [await _measure(p) for p in parts]
+        measured = [m for m in measured_all if m.size > 0]
+        skipped = [
+            SkippedFile(
+                filename=m.filename,
+                reason=FileReason.EMPTY,
+                message=copy.ONBOARDING_IMPORT["file_reason.empty"],
+            )
+            for m in measured_all
+            if m.size == 0
+        ]
+        if not measured:
+            names = [s.filename for s in skipped]
             raise UnprocessableError(
-                copy.ONBOARDING_IMPORT["empty_file"].format(names=", ".join(empty)),
-                details={"code": "empty_file", "filenames": empty},
+                copy.ONBOARDING_IMPORT["empty_file"].format(names=", ".join(names)),
+                details={"code": "empty_file", "filenames": names},
             )
         rows: dict[str, OnboardingImportFile] = {}
         for sha in dict.fromkeys(m.sha256 for m in measured):
@@ -338,7 +369,7 @@ class OnboardingImportService:
             items.append(file_read(row))
         if created:
             await self._added(batch, created)
-        return items
+        return OnboardingUploadResult(items=items, skipped=skipped)
 
     async def files(
         self,
