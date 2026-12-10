@@ -397,6 +397,7 @@ Rules added by this plan:
 |---|---|---|---|---|
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
+| `GET /dashboards/owner/profit` | Profit of the shipments invoiced in the period, best and worst (from the per-shipment margin) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |

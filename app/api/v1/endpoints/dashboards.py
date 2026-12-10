@@ -31,6 +31,32 @@ async def owner_dashboard(
     return await service.dashboard(period)
 
 
+# --- #670 owner dashboard: profit of the shipments invoiced in the period (before `/{dashboard_id}`)
+from app.api.deps import get_owner_profit_service  # noqa: E402
+from app.schemas.dashboard import OwnerProfit  # noqa: E402
+from app.services.owner_profit_service import OwnerProfitService  # noqa: E402
+
+
+@router.get(
+    "/owner/profit",
+    response_model=OwnerProfit,
+    dependencies=[Depends(require_any(Permission.FINANCE_READ, Permission.TRADE_READ))],
+    summary="Profit of the shipments invoiced in the period",
+    openapi_extra=screens("HOM-04"),
+)
+async def owner_profit(
+    period: DashboardPeriod = DashboardPeriod.MONTH,
+    service: OwnerProfitService = Depends(get_owner_profit_service),
+) -> OwnerProfit:
+    """Total actual margin in the base currency, margin %, shipments still provisional and the
+    five best and worst, from the per-shipment margins (members without margin visibility get no
+    amounts)."""
+    return await service.profit(period)
+
+
+# --- end #670
+
+
 # --- #253 dashboards: saved sets of report widgets (declared after `/owner`, so it keeps
 # resolving to the owner dashboard; `dashboard_id` is a UUID, so "owner" never matches it).
 import uuid  # noqa: E402
