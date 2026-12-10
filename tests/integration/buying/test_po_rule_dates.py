@@ -47,7 +47,7 @@ async def test_ac3_import_po_uses_its_cargo_ready_date(
         },
         ws.headers(),
     )
-    extra: dict[str, Any] = {"destination_country": "CN"}
+    extra: dict[str, Any] = {"destination_country": "CN", "supplier_id": m.local_supplier}
     if ready is not None:
         extra["cargo_ready_date"] = ready.isoformat()
     with clock.frozen_at(frozen):
