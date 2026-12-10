@@ -5255,7 +5255,6 @@ def get_onboarding_import_service(
 # --- end #682
 
 # --- #690 onboarding review
-from app.repositories.onboarding_import import OnboardingRepositories  # noqa: E402
 from app.services.onboarding_review_service import (  # noqa: E402
     OnboardingReviewService,
     ReviewCreators,
