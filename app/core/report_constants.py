@@ -22,6 +22,10 @@ class ReportKey(StrEnum):
     # --- #299 sales report
     SALES = "sales"
     # --- end #299
+    # --- #313 margin and freight reports
+    MARGIN = "margin"
+    FREIGHT = "freight"
+    # --- end #313
 
 
 class ColumnType(StrEnum):
@@ -123,3 +127,31 @@ class SalesDimension(StrEnum):
 # --- #603 saved view state, groups only
 REPORT_MAX_GROUPS: Final = 1_000
 # --- end #603
+
+
+# --- #313 margin and freight reports (ADR 0394)
+
+
+class VarianceDriver(StrEnum):
+    """The cost group whose actual differs most from its costed amount (margin report)."""
+
+    PURCHASE = "purchase"
+    FREIGHT = "freight"
+    LOCAL = "local"
+    FX = "fx"
+    OTHER = "other"
+    NONE = "none"
+
+
+class FreightMode(StrEnum):
+    """How the cargo travelled (freight report filter)."""
+
+    SEA_FCL = "sea_fcl"
+    SEA_LCL = "sea_lcl"
+    AIR = "air"
+
+
+# The margin and freight reports compute each shipment with the shipment-costs and margin
+# services (one definition of margin); a filtered set larger than this is refused (422).
+REPORT_MARGIN_MAX_SHIPMENTS: Final = 500
+# --- end #313

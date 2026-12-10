@@ -22,11 +22,13 @@ from typing import Any
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy
 from app.core.constants import TradeDirection
+from app.core.copy.margin_freight_reports import MARGIN_FREIGHT_REPORT
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
 from app.core.payment_constants import FxRateSource
 from app.core.permissions import Permission
 from app.core.record_constants import ExportFormat
 from app.core.report_constants import (
+    REPORT_MARGIN_MAX_SHIPMENTS,
     REPORT_MAX_GROUPS,
     ColumnType,
     FilterType,
@@ -40,6 +42,7 @@ from app.core.reports import (
     PackTerms,
     Report,
     ReportRequest,
+    Sort,
     Visibility,
     available,
     decode_filters,
@@ -82,6 +85,24 @@ from app.schemas.report import (
 from app.services.payments.ageing import REPORT_RATE_MAX_AGE_DAYS, RateRow, ReportRate, report_rate
 from app.services.payments.money import digits
 from app.services.payments_support import pack_for, tenant_today, tenant_zone
+from app.services.report_margin_freight import MarginFreightFacts
+
+# --- #313 margin and freight reports
+MARGIN_FREIGHT_REPORTS = frozenset({ReportKey.MARGIN, ReportKey.FREIGHT})
+# The columns worked out by the shipment-costs and margin services.
+MARGIN_COMPUTED = frozenset(
+    {
+        "revenue_base",
+        "costed_cost_base",
+        "costed_margin",
+        "actual_cost_base",
+        "actual_margin",
+        "variance_base",
+        "variance_driver",
+    }
+)
+FREIGHT_COMPUTED = frozenset({"freight_base", "local_base", "per_teu_base"})
+# --- end #313
 
 FORMATS = [ExportFormat.XLSX, ExportFormat.CSV, ExportFormat.PDF]
 
@@ -477,6 +498,10 @@ class ReportService:
             default_months=default_months,
             params=params,  # --- #299 sales report
         )
+        # --- #313 margin and freight reports
+        if request.report.key in MARGIN_FREIGHT_REPORTS:
+            sql = await self._with_margin_freight(request, sql)
+        # --- end #313
         return PreparedReport(
             request=request,
             sql=sql,
@@ -485,6 +510,48 @@ class ReportService:
             zone=tenant_zone(tenant),
             workspace=tenant.name if tenant is not None else "",
         )
+
+    # --- #313 margin and freight reports
+    async def _with_margin_freight(
+        self, request: ReportRequest, sql: ReportSqlContext
+    ) -> ReportSqlContext:
+        """The context with the figures the shipment-costs and margin services give for the
+        shipments the request keeps (`app/services/report_margin_freight.py`): chosen in SQL first
+        (filters on computed columns left out), refused above the limit."""
+        report = request.report
+        margin = report.key is ReportKey.MARGIN
+        computed = MARGIN_COMPUTED if margin else FREIGHT_COMPUTED
+        if not any(report.column(k) is not None for k in computed):
+            return sql  # the caller sees none of them: nothing to work out
+        ids_request = ReportRequest(
+            report=report,
+            filters={k: v for k, v in request.filters.items() if k != "below_costed"},
+            group=None,
+            sort=Sort("shipment"),
+        )
+        size = REPORT_MARGIN_MAX_SHIPMENTS + 1
+        page = await self._reports.page(ids_request, sql, cursor=None, limit=size, max_limit=size)
+        if len(page.rows) > REPORT_MARGIN_MAX_SHIPMENTS:
+            raise ValidationFailedError(
+                MARGIN_FREIGHT_REPORT["too_large"].format(max=REPORT_MARGIN_MAX_SHIPMENTS),
+                details={
+                    "field": "filters",
+                    "code": "report_too_large",
+                    "max": REPORT_MARGIN_MAX_SHIPMENTS,
+                },
+            )
+        tenant = await self._tenant()
+        ids = [row["row_id"] for row in page.rows]
+        facts = MarginFreightFacts(
+            self._reports, self._ctx.tenant_id, self._policy, self._base(tenant)
+        )
+        if margin:
+            rows = await facts.margin(ids)
+            return replace(sql, params={**sql.params, "margin_facts": tuple(rows)})
+        rows = await facts.freight(ids)
+        return replace(sql, params={**sql.params, "freight_facts": tuple(rows)})
+
+    # --- end #313
 
     async def check_view(
         self,

@@ -200,3 +200,41 @@ sales executive apart from the overseas agent and gives each party an account ma
 - Existing parties and orders are not backfilled. Their orders are "Unassigned".
 - Orders created by accepting a quotation (`QuotationService.accept`, outside #299) don't apply the
   default yet. They need the same rule there in a follow-up.
+
+## Margin (#313, RPT-12)
+
+Key `margin`, one row per live shipment. The figures are the shipment-costs and margin services' own
+(`GET /shipments/{id}/costs`, `/margin`; ADR 0371), never a second formula.
+- Both services work one shipment at a time, so the report runs them for each shipment its filters
+  keep (`app/services/report_margin_freight.py`) and joins the results to the shipment query as a
+  VALUES table; filtering, sorting, paging, grouping and totals stay in the engine. The shipments are
+  chosen in SQL first (filters except `below_costed`, which is computed). A set above 500 shipments
+  is refused (422 `report_too_large`: narrow the ETD dates, buyer, carrier or forwarder). Statements
+  grow with the shipments worked out, within a fixed budget for each (a test asserts it).
+- `revenue_base`: the invoiced revenue (invoices less credit notes plus debit notes), else the costed
+  revenue. `costed_cost_base` / `actual_cost_base`: the sum of the margin's cost lines of each side
+  (realised FX is not a cost line). `costed_margin` / `actual_margin`: the endpoint's percentages.
+  `variance_base` = costed cost less actual cost (negative: it cost more); null unless both exist.
+- `variance_driver`: the group with the largest absolute difference between actual and costed:
+  `purchase` (product cost), `freight`, `local` (transport, port, customs broker, inspection), `fx`
+  (the realised FX), `other` (insurance, bank charges, other); `none` when the variance is zero or
+  unknown. Ties go in that order. There is no duties category, so the ticket's `duties` is `local`.
+- Visibility: `revenue_base` needs `finance:read`; cost columns follow the cost field policy, margin
+  columns the margin policy (ADR 0145). A caller without them gets neither the columns nor the
+  filter `below_costed` or the group `variance_driver`.
+- The `buyer` filter takes one party (the engine's party filters take one id).
+
+## Freight (#313, RPT-13)
+
+Key `freight`, one row per live shipment.
+- `lane`: `pol → pod` codes. `carrier` and `forwarder` come from the current booking (the shipment's
+  own forwarder first). `mode` filter: `sea_fcl`, `sea_lcl` (sea, not FCL) and `air`.
+- `teu`: live containers by the ISO 6346 size code's first character: 2 is 20' = 1 TEU; 4, L and M
+  are 40', 45' and 48' = 2. A container without a size counts 0.
+- `freight_base` and `local_base`: the actual amounts of the shipment-costs read in the freight group
+  and the local group (transport, port, customs broker, inspection), base currency; null when nothing
+  was billed there. `per_teu_base` = `freight_base / teu`, null when TEU is 0.
+- `transit_days`: the ARRIVED milestone's date less the SAILED milestone's (local dates), null until
+  both exist. `on_time`: ARRIVED at or before the shipment's `baseline_eta`; null until both exist.
+- Same engine, limits and visibility rules as the margin report. Grouping is by choice (`lane`,
+  `carrier`, `forwarder`, `etd_month`); the engine has no default group.
