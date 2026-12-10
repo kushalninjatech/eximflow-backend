@@ -38,6 +38,7 @@ from app.models.money import OrderAdvance
 from app.models.payments import FxRateRecord, Invoice, PaymentAllocation, PaymentReceived
 from app.models.tenant import Tenant
 from app.repositories.archive import Dependents
+from app.repositories.fx_contract import FxContractRepository
 from app.repositories.money import FxFilters
 from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
 from app.schemas.money import AdvanceHold, AdvanceRead
@@ -46,6 +47,7 @@ from app.schemas.payments import (
     AllocateLine,
     AllocateRequest,
     AllocateResult,
+    ForwardUtilisationRead,
     FxRateCreate,
     FxRateRead,
     FxRateUpdate,
@@ -378,7 +380,22 @@ class PaymentService:
             ],
             advances=await self._advance_reads(advances, refs),
             realised_fx=realised,
+            forward_utilisations=await self._forward_utilisations(payment.id),
         )
+
+    # --- #240 forward utilisation
+    async def _forward_utilisations(self, payment_id: uuid.UUID) -> list[ForwardUtilisationRead]:
+        rows = await FxContractRepository(self._r.payments.db).utilisations_for_payment(payment_id)
+        return [
+            ForwardUtilisationRead(
+                fx_contract_id=c.id,
+                ref=c.ref,
+                amount=u.amount,
+                rate=u.spot_rate,
+                gain_loss=u.gain_loss,
+            )
+            for u, c in rows
+        ]
 
     async def _advance_reads(
         self,
