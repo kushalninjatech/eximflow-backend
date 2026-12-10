@@ -1,7 +1,7 @@
 """realisation request letter: the REALISATION_REQUEST document type and its subject column
 
 Revision ID: 0465
-Revises: 0611
+Revises: 0324
 Create Date: 2026-12-10
 
 ADR 0375 (amended, #291). The letter to the bank about a realisation request is a compose
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0465"
-down_revision: str | None = "0611"
+down_revision: str | None = "0324"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
