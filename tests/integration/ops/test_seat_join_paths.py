@@ -12,7 +12,6 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from structlog.testing import capture_logs
 
 from app.core.constants import MembershipStatus, Role
 from app.core.exceptions import ConflictError
@@ -21,6 +20,7 @@ from app.db.session import tenant_session
 from app.models.audit import DomainEvent
 from app.models.membership import Membership
 from app.repositories.membership import MembershipRepository
+from app.services import usage_limit_gate
 from app.services.clerk_sync_service import ensure_membership, ensure_user
 from app.services.provisioning_service import ProvisioningService
 from tests.integration.ai_usage.support import sys_ctx
@@ -229,17 +229,32 @@ async def provision(ws: Workspace) -> uuid.UUID:
     )
 
 
+class _Warnings:
+    """Stands in for the gate's logger (structlog caches bound loggers, so `capture_logs` can miss)."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def warning(self, event: str, **_: object) -> None:
+        self.events.append(event)
+
+
 async def test_add_member_pause_is_exempt_and_warns(
-    client: httpx.AsyncClient, private_ws: Workspace, staff_org: str, make_person: PersonFactory
+    client: httpx.AsyncClient,
+    private_ws: Workspace,
+    staff_org: str,
+    make_person: PersonFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    warnings = _Warnings()
+    monkeypatch.setattr(usage_limit_gate, "log", warnings)
     operator = await make_person(OperatorRole.OPERATOR)
     await cap_seats(client, private_ws, operator.headers(staff_org), limit="1", mode="pause")
-    with capture_logs() as logs:
-        user_id = await provision(private_ws)
+    user_id = await provision(private_ws)
     member = await membership_of(private_ws, user_id)
     assert member is not None
     assert member.status == MembershipStatus.ACTIVE.value
-    assert any(e["event"] == "seat_limit_exempt" and e["log_level"] == "warning" for e in logs)
+    assert warnings.events == ["seat_limit_exempt"]
     assert await seat_events(private_ws) == []
 
 
