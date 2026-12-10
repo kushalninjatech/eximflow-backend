@@ -9935,6 +9935,52 @@ INSURANCE_DECLARATION_EVENTS: Final[dict[str, str]] = {
 SUBJECT_LABELS.update({"insurance_declaration": "Insurance declaration"})
 # --- end #252
 
+# --- #717 usage limits
+AI_USAGE["allowance_locked"] = "EximFlow set this limit. Contact us to change it."
+USAGE_LIMITS: Final[dict[str, str]] = {
+    "workspace_not_found": "We could not find that workspace.",
+    "seat_limit_reached": (
+        "This workspace has reached its limit of {limit} members. Contact us to add more."
+    ),
+    "audit_set": "EximFlow set the {key} limit",
+    "audit_cleared": "EximFlow removed the {key} limit override",
+}
+# --- end #717
+
+# --- #709 credits pause: the at-zero pause, the runaway cap and the support alert (ADR 0760)
+AI_FEATURE_ERRORS["credits_exhausted"] = (
+    "{name} is paused: this month's AI credits are used up. {manual}"
+)
+AI_FEATURE_ERRORS["credits_cap_reached"] = (
+    "{name} is paused: this month's AI use reached the safety limit for this workspace. {manual}"
+)
+AI_FEATURE_REASONS["credits_exhausted"] = "Paused: AI credits used up"
+AI_FEATURE_REASONS["credits_cap_reached"] = "Paused: AI use reached the monthly safety limit"
+AI_CREDIT_ALERTS: Final[dict[str, str]] = {
+    "exhausted_subject": "AI credits used up: {workspace}",
+    "exhausted_summary": "AI credits used up: {workspace}",
+    "exhausted_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "Credits this cycle: {cycle_credited} (since {cycle_started_at})\n"
+        "Used up at: {armed_at}\n"
+        "\nIts credit policy keeps AI working at 0 credits, so its members see no change. "
+        "Usage from now on is recorded as unfunded until credits are added.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+    "cap_subject": "AI use reached the safety limit: {workspace}",
+    "cap_summary": "AI use reached the safety limit: {workspace}",
+    "cap_body": (
+        "Workspace: {workspace} ({tenant_id})\n"
+        "AI credits used this cycle: {used} (since {cycle_started_at})\n"
+        "Safety limit: {cap} ({multiple} x the larger of the monthly grant {grant} and the "
+        "{cycle_credited} credits this cycle)\n"
+        "\nAI features that use credits are paused for this workspace until more credits are "
+        "added, its limit is raised or the next cycle starts. Manual work carries on.\n"
+        "\nAdd credits or change its policy in the platform console: /ops/credits\n"
+    ),
+}
+# --- end #709
+
 # --- #675 tally read-back (ADR 0733)
 TALLY.update(
     {
@@ -10142,3 +10188,43 @@ PORTAL: Final[dict[str, str]] = {
 }
 EVENT_LINES.update({"external_user.activated": "Outside person signed in to the portal"})
 # --- end #182
+
+
+# --- #107 AI highlights on a report: the AI run's one-line summary
+AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
+# --- end #107
+
+
+# --- #682 onboarding import API: errors, audit lines and activity lines (IMX-05)
+ONBOARDING_IMPORT.update(
+    {
+        "closed": "This import is closed. Start a new import to add more files.",
+        "reading": "Some files are still being read. Close the import when they are done.",
+        "too_many_files": (
+            "An import holds at most {limit} files. This one has {existing}; start a new import "
+            "for the rest."
+        ),
+        "too_many_files_per_request": "Upload at most {limit} files at a time.",
+        "no_files": "Choose at least one file to upload.",
+        "empty_file": "These files are empty: {names}. Choose files with content.",
+        "file_not_found": "This file isn't part of the import.",
+        "file_not_stored": "This file wasn't kept, so it can't be downloaded.",
+        "audit.created": "Started an import from old documents: {name}",
+        "audit.files_added": "Added {count} files to the import ({queued} to read)",
+        "audit.file_read": "Read {filename}: {status}",
+        "audit.consolidated": "Prepared the proposals of the import for review",
+        "audit.closed": "Closed the import",
+        "default_name": "Import from old documents",
+    }
+)
+EVENT_LINES.update(
+    {
+        "onboarding_import.created": "Import from old documents started",
+        "onboarding_import.files_added": "Files added to the import: {queued} to read",
+        "onboarding_import.file_read": "File of the import read: {status}",
+        "onboarding_import.ready": "Import ready to review: {proposed} proposals",
+        "onboarding_import.closed": "Import from old documents closed",
+    }
+)
+SUBJECT_LABELS.setdefault("onboarding_import", "Import from old documents")
+# --- end #682

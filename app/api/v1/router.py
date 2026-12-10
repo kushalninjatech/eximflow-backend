@@ -605,3 +605,10 @@ from app.api.v1.endpoints import portal  # noqa: E402
 
 api_router.include_router(portal.router)
 # --- end #182
+
+
+# --- #682 onboarding import API
+from app.api.v1.endpoints import onboarding_imports  # noqa: E402
+
+api_router.include_router(onboarding_imports.router)
+# --- end #682

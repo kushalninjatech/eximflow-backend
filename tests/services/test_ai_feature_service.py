@@ -48,6 +48,10 @@ class FakeRepo:
     async def for_key(self, key: str, *, lock: bool = False) -> AIFeatureSetting | None:
         return self.rows.get(key)
 
+    async def credit_account(self) -> None:
+        """Not on AI credits (#709): nothing pauses on credits."""
+        return None
+
     async def list(self, *, limit: int = 50, offset: int = 0) -> list[AIFeatureSetting]:
         return list(self.rows.values())
 
