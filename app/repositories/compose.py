@@ -433,7 +433,7 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
                 RemittanceAllocation.id,
             )
         )
-        return [(a, r) for a, r in (await self.db.execute(stmt)).tuples()]
+        return [(a, r) for a, r in (await self.db.execute(stmt)).all()]
 
     # --- end #680
 

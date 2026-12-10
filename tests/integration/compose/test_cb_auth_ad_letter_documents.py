@@ -155,7 +155,7 @@ async def india_world(client: httpx.AsyncClient, ws: Workspace) -> World:
 
 
 async def generated(client: httpx.AsyncClient, ws: Workspace, sid: str) -> list[dict[str, Any]]:
-    page = await get(client, ws, f"{GENERATED}?shipment_id={sid}&document_type_code=AD_LETTER")
+    page = await get(client, ws, f"{GENERATED}?shipment_id={sid}&type=AD_LETTER")
     items: list[dict[str, Any]] = page["items"]
     return items
 
@@ -180,9 +180,8 @@ async def test_cb_auth_for_the_shipments_broker(client: httpx.AsyncClient, ws: W
     assert broker in row(html, "Customs broker (name and address)")
     assert IEC in row(html, "Importer-Exporter Code (IEC)")
     assert w.shipment["ref"] in row(html, "Shipment reference")
-    ci_number = (await get(client, ws, f"{GENERATED}?shipment_id={sid}&document_type_code=CI"))[
-        "items"
-    ][0]["doc_number"]
+    listed = (await get(client, ws, f"{GENERATED}?shipment_id={sid}"))["items"]
+    ci_number = next(g["doc_number"] for g in listed if g["document_type_code"] == "CI")
     assert ci_number in row(html, "Invoice No. & Date")
     assert "INNSA" in row(html, "Port of export")
     assert "this shipment only" in html

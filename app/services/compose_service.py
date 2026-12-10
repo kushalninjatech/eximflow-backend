@@ -803,9 +803,10 @@ class ComposeService:
             return gen.doc_number if gen is not None else None
         if loaded.shipment is None:
             return None
-        purposed = await self._purpose_previous(doc_type, loaded)  # --- #680
-        if purposed is not None:
-            return purposed[1]
+        form = loaded.master.pack_form  # --- #680 a purposed letter: only its own purpose's number
+        if form is not None and form.purpose is not None:
+            purposed = await self._purpose_previous(doc_type, loaded)
+            return purposed[1] if purposed is not None else None
         current = await self._r.documents.documents.current_for_subject(
             subject="shipment", subject_id=loaded.shipment.id, type_code=doc_type.value
         )
