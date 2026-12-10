@@ -3,8 +3,8 @@
 - Status: accepted
 - Date: 2026-12-10
 - Extends: ADR 0702 (AI credits), ADR 0269 (platform operators, `/ops/v1`), ADR 0435 (billing)
-- Ticket: #741 (epic E13), with #707 (Early access grant). Migration 0791. Consumers: #708
-  (`over_cap` alert), #709 (pause at 0 / runaway pause), #710 (`pauses_at_zero`), #713 (its key
+- Ticket: #741 (epic E13), with #707 (Early access grant). Migration 0791. Consumers: #709
+  (pause at 0, runaway pause and the `over_cap` support alert; §5), #710 (`pauses_at_zero`), #713 (its key
   in `platform_settings`).
 
 ## Context
@@ -45,8 +45,18 @@ setting and the low line a constant (`LOW_RATIO`).
      operator top-up, #711, covers anything more urgent).
 5. **Runaway cap** = `runaway_multiple × max(monthly_grant, cycle_credited)`. When both are 0 there
    is nothing to multiply: the cap is `None` (off) and `over_cap` is false. Usage compared to it is
-   the cycle's charged + unfunded credits. This ADR only provides `runaway_cap` / `over_cap`; the
-   pause (#709) and the alert (#708) consume them. Nothing here pauses or refuses AI.
+   the cycle's charged + unfunded credits (`AICreditRepository.cycle_usage`). This ADR provides
+   `runaway_cap` / `over_cap`; #709 consumes them, for both the pause and the alert:
+   - **Pause:** `credit_pause` (`app/services/ai_feature_service.py`) refuses the features in
+     `CREDIT_PAUSABLE` with reason `credits_cap_reached` (ADR 0080 amendment), in either at-zero
+     mode; automatic actions wait in Approvals.
+   - **Alert:** a usage debit that leaves the cycle at or over the cap queues one `support.email`
+     to the support inbox (`CreditLedger._cap_alert`, outbox key
+     `ai-credits-cap:<account>:<cycle_started_at>`): once per account per cycle, in either mode.
+     #708 does not alert on it.
+   - **At 0** (`at_zero`), also #709: `pause` refuses with `credits_exhausted` and tells the
+     members; `continue_and_alert` keeps AI working and emails the support inbox once per
+     exhaustion (`ai-credits-exhausted:<account>:<armed_at>`).
 6. **Rate card stays platform-wide** (owner, 2026-12-10). Operators add a row from `/ops`
    (`POST /ops/v1/credits/rates`), effective now or up to 366 days ahead, never in the past
    (60 s of clock skew allowed). The app role gets `INSERT` only on `ai_credit_rates` (no UPDATE,

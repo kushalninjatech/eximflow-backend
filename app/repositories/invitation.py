@@ -6,7 +6,7 @@ import builtins
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, case, literal, select
+from sqlalchemy import ColumnElement, case, func, literal, select
 
 from app.core.access_constants import OPEN_INVITATION_STATUSES, InvitationStatus
 from app.core.constants import OutboxStatus
@@ -31,6 +31,15 @@ class InvitationRepository(BaseRepository[Invitation]):
         if lock:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def count_open(self, now: datetime) -> int:
+        """Invitations still able to become a member (open and not past their expiry)."""
+        stmt = (
+            select(func.count())
+            .select_from(Invitation)
+            .where(Invitation.status.in_(_OPEN), Invitation.expires_at > now)
+        )
+        return int(await self.db.scalar(stmt) or 0)
 
     async def search(
         self,
