@@ -43,3 +43,9 @@ from app.api.ops.v1 import signups  # noqa: E402
 
 ops_router.include_router(signups.router)
 # --- end #713
+
+# --- #717 usage limits
+from app.api.ops.v1 import limits  # noqa: E402
+
+ops_router.include_router(limits.router)
+# --- end #717

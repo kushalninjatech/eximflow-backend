@@ -153,3 +153,23 @@ A new feature row (migration 0324 widens the `ai_feature_settings.feature` CHECK
   DEAL_CONFIRMATION, GUARANTEE, INSURER_LIMIT, BANK_DISCREPANCY (COA and SDS existed), and
   pack-scoped `BOE_<pack>`, `CUSTOMS_DRAFT_<pack>`, `PROCEEDS_CERT_<pack>` with the pack in
   `pack_code` (IN, AE, EU now; other packs add theirs with their twins).
+
+
+## Amendment (#709, 2026-12-10): `credits_exhausted` and `credits_cap_reached`
+
+Two more pause reasons from AI credits (ADR 0702, ADR 0760), for the features in
+`CREDIT_PAUSABLE` (every feature a meter pauses, less the free ones such as `onboarding_import`):
+
+- **`credits_exhausted`** (label "Paused: AI credits used up"): the balance is 0 and the
+  workspace's effective credit policy says `at_zero = pause`. In the default
+  `continue_and_alert` mode AI carries on at 0 and this reason never appears.
+- **`credits_cap_reached`** (label "Paused: AI use reached the monthly safety limit"): the
+  cycle's usage (charged + unfunded) reached the runaway cap, whatever the at-zero mode.
+
+Order in `decide()`: deployment and workspace switches → shadow → `credits_exhausted` →
+`credits_cap_reached` → `allowance_exhausted` → on. Shadow is never paused (it records no usage).
+Every layer applies them like `allowance_exhausted` (`require_ai` 409 `ai_feature_disabled`, the
+worker and timer gates, the router backstop, `GET /ai/features`); an automatic action waits in
+Approvals with route reason `allowance_exhausted` (no new route reason). Both are read live and
+clear on the next request after a top-up, a policy change or a new cycle. They are new API values
+of `FeatureReason`: the frontend must handle them (wording, #264).

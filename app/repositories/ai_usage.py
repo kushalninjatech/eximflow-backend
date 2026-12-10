@@ -11,22 +11,22 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Text, and_, cast, func, literal, select, text, update
+from sqlalchemy import Text, Uuid, cast, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.ai_usage import (
-    AllowanceBehaviour,
     Meter,
-    candidate_periods,
     is_paused,
     period_of,
 )
 from app.core.tenancy import TenantContext
+from app.core.usage_limits import EffectiveAllowance
 from app.db.session import SessionFactory, tenant_session
 from app.models.ai_run import AIRun
 from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
 from app.models.tenant import Tenant
+from app.repositories.usage_limits import UsageLimitRepository, effective_allowances
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,43 +122,23 @@ class AIUsageRepository:
         await self.db.refresh(row)
         return row
 
+    async def effective_allowances(self) -> dict[Meter, EffectiveAllowance]:
+        """Every meter's cap as it applies to this workspace (#717, ADR 0763)."""
+        return await effective_allowances(UsageLimitRepository(self.db), await self.allowances())
+
     async def paused_meters(self, at: datetime) -> frozenset[Meter]:
-        """Meters whose `pause` allowance this period's usage has reached. One query: the
-        workspace's zone decides which of the candidate periods is current."""
-        stmt = (
-            select(
-                AIUsageAllowance.meter,
-                AIUsageAllowance.included_quantity,
-                Tenant.timezone,
-                AIUsageMonthly.period,
-                AIUsageMonthly.quantity,
-            )
-            .join(Tenant, Tenant.id == AIUsageAllowance.tenant_id)
-            .outerjoin(
-                AIUsageMonthly,
-                and_(
-                    AIUsageMonthly.tenant_id == AIUsageAllowance.tenant_id,
-                    AIUsageMonthly.meter == AIUsageAllowance.meter,
-                    AIUsageMonthly.period.in_(candidate_periods(at)),
-                ),
-            )
-            .where(
-                AIUsageAllowance.behaviour == AllowanceBehaviour.PAUSE.value,
-                AIUsageAllowance.included_quantity.is_not(None),
-            )
-        )
-        used: dict[str, Decimal] = {}
-        included: dict[str, Decimal] = {}
-        for meter, quota, zone, period, quantity in (await self.db.execute(stmt)).all():
-            if quota is None:  # pragma: no cover - excluded by the query
-                continue
-            included[meter] = quota
-            current = period is not None and period == period_of(at, zone)
-            used[meter] = used.get(meter, Decimal(0)) + (quantity if current else Decimal(0))
+        """Meters whose `pause` cap this period's usage has reached. The workspace's zone decides
+        which period is current."""
+        effective = await self.effective_allowances()
+        if not any(e.included is not None for e in effective.values()):
+            return frozenset()
+        tenant = func.nullif(func.current_setting("app.tenant_id", True), "")
+        zone = await self.db.scalar(select(Tenant.timezone).where(Tenant.id == cast(tenant, Uuid)))
+        used = {r.meter: r.quantity for r in await self.monthly(period_of(at, zone))}
         return frozenset(
-            Meter(m)
-            for m, quota in included.items()
-            if is_paused(used[m], quota, AllowanceBehaviour.PAUSE)
+            m
+            for m, e in effective.items()
+            if is_paused(used.get(m.value, Decimal(0)), e.included, e.behaviour)
         )
 
     # ------------------------------------------------------------ reads

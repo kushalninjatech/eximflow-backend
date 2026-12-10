@@ -108,6 +108,11 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         BodyLimit.of(rf"{p}/gov-files/import", GOV_FILE_MAX_BYTES + extra),
         # --- #322 a file attached to a claim as evidence
         BodyLimit.of(rf"{p}/claims/[^/]+/evidence", settings.document_max_bytes + extra),
+        # --- #682 old files of an onboarding import: up to N documents per upload
+        BodyLimit.of(
+            rf"{p}/onboarding-imports/[^/]+/files",
+            settings.onboarding_max_files_per_request * (settings.document_max_bytes + extra),
+        ),
     ]
 
 
@@ -133,6 +138,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "gov-files/import",
         # --- #322 a file attached to a claim as evidence
         "claims/[^/]+/evidence",
+        # --- #682 old files of an onboarding import
+        "onboarding-imports/[^/]+/files",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
