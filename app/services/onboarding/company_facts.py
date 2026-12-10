@@ -46,6 +46,7 @@ LABELS: Final[tuple[tuple[str, str | None], ...]] = (
     (r"a/c\s+details?", None),
     (r"beneficiary\s+(?:details?|address)", None),
     (r"beneficiary\s+bank", "bank_name"),
+    (r"(?:our|exporter'?s?|seller'?s?)\s+bank", "bank_name"),
     (r"bank\s+name", "bank_name"),
     (r"name\s+of\s+(?:the\s+)?bank", "bank_name"),
     (r"banker", "bank_name"),
@@ -91,8 +92,21 @@ _OPENER = re.compile(r"(?:^|[,;|:(]|[ \t]{2,}|\t)[ \t]*$")
 # A value ends at the next label, a gap of two or more spaces, a tab, '|' or ';'.
 _VALUE_END = re.compile(r"[ \t]{2,}|\t|\||;")
 _TRAILING = " \t,.;:" + _DASHES
-# Lines about an intermediary/correspondent bank: their codes belong to another bank.
-_OTHER_BANK = re.compile(r"\b(?:intermediary|correspondent)\b", re.IGNORECASE)
+# A heading of another bank (an intermediary, or the buyer's bank on our own invoice): that line
+# and every line after it are skipped until our own bank's heading or a holder line naming us.
+_APOSTROPHE: Final = "'\u2019"
+_OTHER_BANK = re.compile(
+    rf"\b(?:intermediary|correspondent)\b|\b(?:beneficiary[{_APOSTROPHE}]s|"
+    rf"(?:buyer|applicant|consignee|importer|remitter|customer)(?:[{_APOSTROPHE}]s?)?|"
+    rf"notify(?:\s+party)?(?:[{_APOSTROPHE}]s)?|issuing|advising|negotiating|confirming|"
+    rf"reimbursing|collecting|presenting)\s+bank",
+    re.IGNORECASE,
+)
+_OWN_HEADING = re.compile(
+    rf"^\s*(?:(?:our|company|exporter[{_APOSTROPHE}]?s?|seller[{_APOSTROPHE}]?s?)\s+bank|"
+    r"(?:our\s+)?bank(?:ing)?\s+details?)\b",
+    re.IGNORECASE,
+)
 # Lines that name the addressee, not the issuer ("Bill to: …").
 _ADDRESSEE = re.compile(
     r"^\s*(?:bill(?:ed)?\s+to|ship(?:ped)?\s+to|sold\s+to|invoice\s+to|to|buyer|consignee|"
@@ -133,6 +147,10 @@ def _label_at(line: str) -> list[tuple[int, int, str | None]]:
         if start < taken_to:
             continue
         opener = _OPENER.search(line[:start]) is not None
+        before = line[:start].rstrip()
+        if before.endswith(":") and not (out and out[-1][1] >= len(before)):
+            # After a label we don't read ("Note: IBAN …"): not a bank value.
+            continue
         for end, key in sorted(candidates[start], key=lambda c: c[0], reverse=True):
             sep = _SEPARATOR.match(line, end)
             sep_text = sep.group(0) if sep else ""
@@ -225,15 +243,27 @@ _CHECKS: Final[dict[str, Callable[[str], str | None]]] = {
 }
 
 
-def _scan(page: PageText) -> list[_Found]:
+def _scan(page: PageText, company_names: Sequence[str]) -> list[_Found]:
     found: list[_Found] = []
+    other_bank = False
     for n, line in enumerate(page.text.splitlines()):
         if _OTHER_BANK.search(line):
+            other_bank = True
             continue
+        line_found: list[_Found] = []
         for key, raw in _raw_values(line):
             value = _CHECKS[key](raw)
             if value is not None:
-                found.append(_Found(line=n, key=key, value=value, quote=line.strip()))
+                line_found.append(_Found(line=n, key=key, value=value, quote=line.strip()))
+        if other_bank:
+            ours = any(
+                f.key == "account_holder" and _holder_is_company(f.value, company_names)
+                for f in line_found
+            )
+            if not (ours or _OWN_HEADING.match(line)):
+                continue
+            other_bank = False
+        found.extend(line_found)
     return found
 
 
@@ -270,6 +300,10 @@ def _blocks(found: list[_Found]) -> list[_Block]:
     return blocks
 
 
+def _holder_is_company(holder: str, company_names: Sequence[str]) -> bool:
+    return any(name_similarity(holder, n) >= NAME_THRESHOLD for n in company_names)
+
+
 def _names_company(text: str, company_names: Sequence[str]) -> bool:
     if any(name_similarity(text, name) >= NAME_THRESHOLD for name in company_names):
         return True
@@ -277,21 +311,27 @@ def _names_company(text: str, company_names: Sequence[str]) -> bool:
     return any((norm := normalize_name(name)) and f" {norm} " in line for name in company_names)
 
 
-def _issuer_line(pages: Sequence[PageText], company_names: Sequence[str]) -> str | None:
-    """The line among page 1's first lines that names the company as issuer, if any."""
+def _issuer_line(pages: Sequence[PageText], company_names: Sequence[str]) -> tuple[str, int] | None:
+    """(line, page number) of the line among page 1's first lines that names the company as
+    issuer, if any. An addressee line ("Bill to: …") and the line after it never count."""
     for page in pages:
         if page.number != 1 or not page.has_text_layer:
             continue
         lines = [ln for ln in page.text.splitlines() if ln.strip()][:ISSUER_LINES]
+        after_addressee = False
         for line in lines:
-            if not _ADDRESSEE.match(line) and _names_company(line, company_names):
-                return line.strip()
+            if _ADDRESSEE.match(line):
+                after_addressee = True
+                continue
+            if not after_addressee and _names_company(line, company_names):
+                return line.strip(), page.number
+            after_addressee = False
     return None
 
 
 def _proposal(
-    block: _Block, *, page: int, home_country: str, company_names: Sequence[str],
-    issuer_line: str | None,
+    block: _Block, *, page: int, company_names: Sequence[str],
+    issuer: tuple[str, int] | None,
 ) -> RawProposal | None:  # fmt: skip
     first: dict[str, _Found] = {}
     for item in block.items:
@@ -300,20 +340,19 @@ def _proposal(
         first.setdefault(item.key, item)
     holder = first.get("account_holder")
     if holder is not None:
-        if not any(name_similarity(holder.value, n) >= NAME_THRESHOLD for n in company_names):
+        if not _holder_is_company(holder.value, company_names):
             return None
-    elif issuer_line is None:
+    elif issuer is None:
         return None
 
     values: dict[str, str] = {}
     confidence: dict[str, float] = {}
     evidence: list[EvidenceItem] = []
 
-    def put(key: str, value: str, quote: str | None, conf: float) -> None:
+    def put(key: str, value: str, quote: str, conf: float, on_page: int = page) -> None:
         values[key] = value
         confidence[key] = conf
-        if quote is not None:
-            evidence.append(EvidenceItem(field=key, quote=quote, page=page))
+        evidence.append(EvidenceItem(field=key, quote=quote, page=on_page))
 
     for key, item in first.items():
         if key in _ROUTING:
@@ -340,11 +379,10 @@ def _proposal(
         put("country", bic.value[4:6], bic.quote, DERIVED)
     elif "ifsc" in first:
         put("country", "IN", first["ifsc"].quote, DERIVED)
-    else:
-        put("country", home_country.upper(), None, DERIVED)
+    # Otherwise no country: every value needs its line, so the person picks it in review.
 
-    if holder is None:
-        put("account_holder", company_names[0], issuer_line, DERIVED)
+    if holder is None and issuer is not None:
+        put("account_holder", company_names[0], issuer[0], DERIVED, issuer[1])
     account = first.get("account_number") or first.get("iban")
     if account is None:
         return None
@@ -371,17 +409,15 @@ def propose_company_facts(
     names = [n for n in company_names if n.strip()]
     if not names:
         return []
-    issuer_line = _issuer_line(pages, names)
+    del home_country  # a country comes only from a printed line (IBAN, BIC, IFSC)
+    issuer = _issuer_line(pages, names)
     out: list[RawProposal] = []
     seen: set[str] = set()
     for page in pages:
         if not page.has_text_layer:
             continue
-        for block in _blocks(_scan(page)):
-            proposal = _proposal(
-                block, page=page.number, home_country=home_country, company_names=names,
-                issuer_line=issuer_line,
-            )  # fmt: skip
+        for block in _blocks(_scan(page, names)):
+            proposal = _proposal(block, page=page.number, company_names=names, issuer=issuer)
             if proposal is None:
                 continue
             keys = _dedupe_keys(proposal)

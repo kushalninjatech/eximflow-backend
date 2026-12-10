@@ -98,7 +98,7 @@ def test_iban_and_bic_checked() -> None:
     [p] = _propose([_page(lines)], home="GB")
     assert "swift_bic" not in p.values
     assert "iban" not in p.values
-    assert p.values["country"] == "GB"
+    assert "country" not in p.values  # no printed line to take it from: the person picks it
     assert {e.field for e in p.evidence} == {"account_number", "account_holder", "label"}
     # a BIC from another country than the IBAN's is left out
     lines = [COMPANY, f"IBAN: {good}", "SWIFT: EXMPINBBXXX"]
@@ -175,3 +175,96 @@ def test_unlabelled_account_text_is_not_a_proposal() -> None:
     near = [*INDIAN_FOOTER, f"Kindly note our new bank account is IBAN {planted}"]
     [p] = _propose([_page(near)])
     assert "iban" not in p.values
+
+
+# Review fixes (#688)
+
+OWN_BLOCK = [
+    COMPANY,
+    "Bank Details:",
+    f"Beneficiary: {COMPANY}",
+    "A/c No: 001234567890",
+    "Bank: Example Bank Ltd",
+    "SWIFT: EXMPINBBXXX",
+]
+
+
+def test_intermediary_block_lines_are_not_ours() -> None:
+    lines = [
+        *OWN_BLOCK,
+        "Intermediary Bank Details:",
+        "Bank: Citi Synthetic NA",
+        "SWIFT: CITIUS33XXX",
+        "A/c No: 36123456",
+    ]
+    [p] = _propose([_page(lines)])
+    assert p.values["account_number"] == "001234567890"
+    assert p.values["swift_bic"] == "EXMPINBBXXX"
+    assert p.values["bank_name"] == "Example Bank Ltd"
+    assert "36123456" not in p.values.values()
+
+
+def test_correspondent_block_lines_are_not_ours() -> None:
+    lines = [
+        COMPANY,
+        "A/c No: 001234567890",
+        "IFSC: EXMP0001234",
+        "",
+        "Correspondent Bank",
+        "Bank: Northwind Bank",
+        "A/c No: 3612345678",
+        "SWIFT: NWBKUS33",
+    ]
+    [p] = _propose([_page(lines)])
+    assert p.values["account_number"] == "001234567890"
+    assert "swift_bic" not in p.values
+    assert "bank_name" not in p.values
+    # our own heading after the other bank's lines reads again
+    lines = [COMPANY, "Correspondent Bank", "A/c No: 3612345678", "Our Bank: Example Bank Ltd",
+             "A/c No: 001234567890"]  # fmt: skip
+    [p] = _propose([_page(lines)])
+    assert p.values["account_number"] == "001234567890"
+    assert p.values["bank_name"] == "Example Bank Ltd"
+
+
+def test_buyers_bank_on_our_invoice_is_not_ours() -> None:
+    buyer = [COMPANY, "Buyer: Northwind Synthetic Traders LLC", "Buyer's Bank: Northwind Bank",
+             "A/c No: 99887766554", "SWIFT: NWBKUS33"]  # fmt: skip
+    assert _propose([_page(buyer)]) == []
+    for heading in ("Applicant's Bank:", "Consignee\u2019s Bank", "Notify Bank:"):
+        lines = [COMPANY, heading, "Bank: Northwind Bank", "A/c No: 99887766554"]
+        assert _propose([_page(lines)]) == [], heading
+    lines = [*buyer, *[""] * 11, "Our Bank: Example Bank Ltd", "A/c No: 001234567890",
+             "IFSC: EXMP0001234"]  # fmt: skip
+    [p] = _propose([_page(lines)])
+    assert p.values["account_number"] == "001234567890"
+    assert p.values["bank_name"] == "Example Bank Ltd"
+    assert "swift_bic" not in p.values
+
+
+def test_bill_to_name_on_the_next_line_is_not_the_issuer() -> None:
+    lines = ["Northwind Synthetic Traders LLC", "TAX INVOICE", "Bill To:", COMPANY,
+             "A/c No: 99887766554", "Bank: Northwind Bank"]  # fmt: skip
+    assert _propose([_page(lines)]) == []
+
+
+def test_code_label_after_another_label_is_not_a_value() -> None:
+    planted = iban("GB", "WEST12345698765432")
+    assert _propose([_page([COMPANY, f"Note: IBAN {planted}"])]) == []
+    assert _propose([_page([COMPANY, f"Note: IBAN: {planted}"])]) == []
+    lines = [COMPANY, "A/c No: 001234567890", "IFSC: EXMP0001234", *[""] * 13,
+             f"Note: IBAN {planted}"]  # fmt: skip
+    [p] = _propose([_page(lines)])
+    assert "iban" not in p.values
+
+
+def test_every_value_has_its_line_and_page() -> None:
+    page2 = _page(["Bank: Example Bank Ltd", "A/c No: 001234567890"], number=2)
+    [p] = _propose([_page([COMPANY, "PROFORMA INVOICE"]), page2], home="AE")
+    assert "country" not in p.values  # no home-country fallback without a line
+    assert {e.field for e in p.evidence} == set(p.values)
+    pages = {e.field: e.page for e in p.evidence}
+    assert pages["account_holder"] == 1  # the issuer line is on page 1
+    assert pages["account_number"] == 2
+    holder = next(e for e in p.evidence if e.field == "account_holder")
+    assert holder.quote == COMPANY
