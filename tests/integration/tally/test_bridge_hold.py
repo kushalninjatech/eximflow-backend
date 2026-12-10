@@ -197,7 +197,7 @@ async def test_parked_result_dropped_when_stale(
 
 
 async def test_parked_result_dropped_when_job_completed_otherwise(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fresh_hook_log(monkeypatch)
     token, job = await _leased(client, ws)
@@ -315,7 +315,7 @@ async def test_second_hold_after_dropped_result_parks_again(
 
 
 async def test_parked_result_redelivery_changes_nothing(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fresh_hook_log(monkeypatch)
     token, job = await _leased(client, ws)
