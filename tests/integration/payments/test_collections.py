@@ -45,6 +45,13 @@ def frozen() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(autouse=True)
+async def _collections_desk_off(ws: Workspace) -> None:
+    """The Collections desk is on by default (ADR 0456) and, with an active case on the invoice,
+    proposes the reminders itself (#82); these tests cover the legacy timer path, desk off."""
+    await turn_off(ws.sessions, ws.tenant_id, AIFeature.COLLECTIONS_DESK)
+
+
 def _ctx(ws: Workspace) -> TenantContext:
     return TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
 

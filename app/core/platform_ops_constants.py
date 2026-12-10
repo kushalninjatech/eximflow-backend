@@ -52,6 +52,11 @@ class OpsAuditAction(StrEnum):
     CREDIT_POLICY_OVERRIDE_CLEARED = "credit_policy.override_cleared"
     CREDIT_RATE_ADDED = "credit_rate.added"
     # --- end #741
+    # --- #717 usage limits
+    USAGE_LIMITS_DEFAULTS_CHANGED = "usage_limits.defaults_changed"
+    WORKSPACE_LIMIT_SET = "workspace.limit_set"
+    WORKSPACE_LIMIT_CLEARED = "workspace.limit_cleared"
+    # --- end #717
 
 
 class OpsAuditTarget(StrEnum):
