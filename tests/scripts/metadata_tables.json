@@ -41,6 +41,7 @@
  "memory_items",
  "message_keys",
  "message_templates",
+ "money_at_risk_items",
  "onboarding_steps",
  "outbox",
  "pack_updates",

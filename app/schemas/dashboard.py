@@ -178,6 +178,8 @@ class OwnerDashboard(BaseModel):
     pipeline: list[PipelineStage]
     attention: AttentionBlock
     # --- end #652
+    # --- #661: null without `finance:read` (amounts hidden).
+    money_at_risk: MoneyAtRiskBlock | None = None
 
 
 # --- #670 owner dashboard: profit of the shipments invoiced in the period
@@ -211,3 +213,17 @@ class OwnerProfit(BaseModel):
 
 
 # --- end #670
+
+
+# --- #661 money at risk
+class MoneyAtRiskBlock(BaseModel):
+    """The same total and recovered figure as `GET /money-at-risk`."""
+
+    total: MoneyFigure
+    recovered: MoneyFigure | None
+    count: int
+    href: str
+
+
+OwnerDashboard.model_rebuild()
+# --- end #661
