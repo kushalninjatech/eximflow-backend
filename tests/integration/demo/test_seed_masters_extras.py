@@ -163,8 +163,11 @@ async def test_ac5_rerun_creates_nothing_and_writes_carry_the_seeding_users(
         demo_world, workspaces, only={"masters_extras"}, modules=[MastersExtras]
     )
     assert again == {"masters_extras": {"meridian": SKIPPED, "nordhafen": SKIPPED}}
-    # Past the marker too: the module looks every record up before creating it.
-    for ws in workspaces:
+    # Past the marker too: the module looks every record up before creating it (in the two
+    # workspaces it seeds; the #242 workspaces are not its own).
+    own = [ws for ws in workspaces if ws.key in MastersExtras.workspaces]
+    assert [ws.key for ws in own] == ["meridian", "nordhafen"]
+    for ws in own:
         client = demo_world.client(ws.org, ws.prefix)
         try:
             now = clock.now()
