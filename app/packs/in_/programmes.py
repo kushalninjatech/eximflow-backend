@@ -70,8 +70,10 @@ RODTEP = IncentiveProgram(
     "RODTEP",
     "RoDTEP (Remission of Duties and Taxes on Exported Products)",
     rules=RODTEP_RULES,
-    declaration_fields=(*DECLARATION_FIELDS, "rodtep_claimed"),
+    declaration_fields=(*DECLARATION_FIELDS, "rodtep_claimed", "rodtep_amount"),
     kind=ProgrammeKind.INCENTIVE,
+    opened_by_fact="rodtep_claimed",  # #703: the shipping bill is the claim
+    claimed_amount_fact="rodtep_amount",
     sources=(DGFT_41_2026, PN_34_2021, PN_09_2022, HBP_CH4),
     effective_to=SCHEME_END,
     steps=(
@@ -139,8 +141,10 @@ DRAWBACK = IncentiveProgram(
     "DRAWBACK",
     "Duty drawback",
     rules=DRAWBACK_RULES,
-    declaration_fields=(*DECLARATION_FIELDS, "drawback_claimed"),
+    declaration_fields=(*DECLARATION_FIELDS, "drawback_claimed", "drawback_amount"),
     kind=ProgrammeKind.DRAWBACK,
+    opened_by_fact="drawback_claimed",  # #703
+    claimed_amount_fact="drawback_amount",
     sources=(DRAWBACK_RULES_COPY,),
     steps=(
         ClaimStep(
@@ -169,8 +173,10 @@ IGST_REFUND = IncentiveProgram(
     "IGST_REFUND",
     "IGST refund on exports",
     rules=IGST_REFUND_RULES,
-    declaration_fields=(*DECLARATION_FIELDS, "egm_filed"),
+    declaration_fields=(*DECLARATION_FIELDS, "egm_filed", "igst_paid", "igst_amount"),
     kind=ProgrammeKind.REFUND,
+    opened_by_fact="igst_paid",  # #703
+    claimed_amount_fact="igst_amount",
     sources=(CGST_RULE_96, CGST_S54),
     windows=(
         ClaimWindow(

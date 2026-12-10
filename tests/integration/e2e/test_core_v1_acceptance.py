@@ -2080,15 +2080,32 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
 
     # ---- the incentive claims on the declaration (RoDTEP and the IGST refund in India)
     claims = {}
+    opened: dict[str, Any] | None = None  # #703: the claims the filed declaration opened
     for incentive in case.incentives:
-        claims[incentive.programme] = await api.post(
-            "/incentives",
+        r = await api.raw(
+            "POST", "/incentives",
             {"shipment_id": sid, "programme_code": incentive.programme,
              "declaration_ref": decl_ref, "declaration_date": decl_date,
              "declaration_data": {**DECLARATION_FACTS, **incentive.facts},
              "currency": case.base_currency, "expected_amount": incentive.expected_amount},
-            as_=fin, code=201,
+            as_=fin,
         )  # fmt: skip
+        if r.status_code == 409 and r.json()["details"]["code"] == "duplicate_claim":
+            # #703: the filed declaration already opened this claim (India: RoDTEP): complete it.
+            if opened is None:
+                opened = {c["programme_code"]: c for c in
+                          (await api.get("/incentives", as_=fin, shipment_id=sid))["items"]}  # fmt: skip
+            found = opened.pop(incentive.programme)
+            claims[incentive.programme] = await api.patch(
+                f"/incentives/{found['id']}",
+                {"invoice_id": j.ids["invoice"],
+                 "declaration_data": {**DECLARATION_FACTS, **incentive.facts},
+                 "currency": case.base_currency, "expected_amount": incentive.expected_amount},
+                as_=fin, version=found["version"],
+            )  # fmt: skip
+        else:
+            assert r.status_code == 201, r.text
+            claims[incentive.programme] = r.json()
         assert claims[incentive.programme]["status"] == "eligible", claims[incentive.programme]
     if not case.incentives:
         await no_incentives(api, j)
@@ -2157,6 +2174,21 @@ async def realise_and_claim(api: Api, j: Journey, pack: dict[str, Any]) -> None:
         )  # fmt: skip
         assert credited["status"] == "received"
         j.records[f"incentive_{incentive.programme}"] = ("incentive_claim", claim["id"])
+    # #703: a claim the declaration opened that the case doesn't credit (India: drawback) is
+    # credited too, so the shipment can close.
+    for programme, found in (opened or {}).items():
+        claimed = await api.patch(
+            f"/incentives/{found['id']}",
+            {"status": "claimed", "currency": case.base_currency, "claimed_amount": "1200.00",
+             "declaration_data": DECLARATION_FACTS, "invoice_id": j.ids["invoice"]},
+            as_=fin, version=found["version"],
+        )  # fmt: skip
+        credited = await api.patch(
+            f"/incentives/{found['id']}",
+            {"status": "received", "received_amount": "1200.00", "scrip_ref": f"SYN-{programme}-1"},
+            as_=fin, version=claimed["version"],
+        )  # fmt: skip
+        assert credited["status"] == "received", credited
 
 
 # Steps with a not-required form, and the case facts under which the step has nothing to do

@@ -227,21 +227,23 @@ async def test_incentives_pending(client: httpx.AsyncClient, ws: Workspace) -> N
     m = await _money(client, ws)
     h = ws.headers()
     facts = {"invoice_value": "12450.00", "invoice_currency": "USD"}
+    # #703: the filed shipping bill opened the RoDTEP (and drawback) claims; fill in RoDTEP.
+    opened = await ok(
+        await client.get(f"{API}/incentives", params={"shipment_id": m.shipment}, headers=h)
+    )
+    (found,) = [c for c in opened["items"] if c["programme_code"] == "RODTEP"]
+    assert found["customs_declaration_id"] == m.sb["id"]
     rodtep = await ok(
-        await client.post(
-            f"{API}/incentives",
+        await client.patch(
+            f"{API}/incentives/{found['id']}",
             json={
-                "shipment_id": m.shipment,
-                "programme_code": "RODTEP",
-                "customs_declaration_id": m.sb["id"],
                 "declaration_data": facts,
                 "currency": "INR",
                 "expected_amount": "8715.00",
                 "claim_deadline": "2026-11-30",
             },
-            headers=h,
-        ),
-        201,
+            headers={**h, "If-Match": f'W/"{found["version"]}"'},
+        )
     )
     igst = await ok(
         await client.post(
@@ -275,7 +277,8 @@ async def test_incentives_pending(client: httpx.AsyncClient, ws: Workspace) -> N
     assert [r["id"] for r in blocked["rows"]] == [igst["id"]]
     assert total(data["totals"], "pending") == [("INR", "196959.0000")]
     grouped = await report(client, h, "incentives-pending", group_by="programme")
-    assert {g["key"] for g in grouped["groups"]} == {"RODTEP", "IGST_REFUND"}
+    # #703: the SB's scheme-19 line also opened a drawback claim.
+    assert {g["key"] for g in grouped["groups"]} == {"RODTEP", "IGST_REFUND", "DRAWBACK"}
     r = await client.get(
         f"{REPORTS}/incentives-pending", params={"filters": '{"programme": ["MEIS"]}'}, headers=h
     )

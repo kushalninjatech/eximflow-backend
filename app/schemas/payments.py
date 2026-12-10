@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -900,6 +900,8 @@ class IncentiveRead(BaseModel):
     amounts_visible: bool
     expected_amount: Decimal4 | None
     claimed_amount: Decimal4 | None
+    # `person` (entered) or `declaration` (from the filed shipping bill, kept in step) (#703).
+    claimed_amount_source: Literal["person", "declaration"] | None = None
     received_amount: Decimal4 | None
     status: IncentiveStatus
     status_label: str
