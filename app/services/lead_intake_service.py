@@ -55,6 +55,7 @@ from app.repositories.lead_source import LeadKey, LeadSourceRepository
 from app.repositories.records import MemberDirectory
 from app.schemas.lead_source import LEAD_LIMITS, LeadBlock
 from app.schemas.orders import RequirementCreate
+from app.services.inbound_parking import park_lead, workspace_hold
 from app.services.intake.wiring import requirement_service
 from app.services.requirement_service import RequirementService
 
@@ -402,6 +403,46 @@ class LeadEnquiries:
         return enquiry
 
 
+async def accept_lead(
+    ctx: TenantContext,
+    db: DbSession,
+    source: LeadSource,
+    values: Mapping[LeadField, str],
+    *,
+    received_at: datetime | None = None,
+) -> LeadIntakeStatus:
+    """A readable lead from a live, enabled `source` becomes an enquiry, or counts a duplicate on
+    the enquiry it repeats. Runs in the caller's tenant transaction: live intake, and a lead parked
+    while the workspace was on hold (#730, `received_at` = when it really arrived)."""
+    enquiries = await LeadEnquiries.on(ctx, db)
+    ref = SourceRef(source.id, source.name, source.kind, source.default_owner_id)
+    existing = await enquiries.duplicate_of(ref, values)
+    if existing is not None:
+        await enquiries.count_duplicate(existing, ref, via="intake")
+        log.info("lead_duplicate", lead_source_id=str(source.id))
+        return LeadIntakeStatus.DUPLICATE
+    enquiry = await enquiries.create(ref, values, via="intake", received_at=received_at)
+    await EventRepository(db).append(
+        ctx,
+        type=LEAD_RECEIVED_EVENT,
+        subject_type="requirement",
+        subject_id=enquiry.id,
+        payload={
+            "ref": enquiry.ref,
+            "requirement_id": str(enquiry.id),
+            "lead_source_id": str(source.id),
+            "lead_source_name": source.name,
+            "default_owner_id": (str(source.default_owner_id) if source.default_owner_id else None),
+            "who": (values.get(LeadField.COMPANY) or values.get(LeadField.CONTACT_NAME) or "")[
+                :120
+            ],
+            "fields": sorted(f.value for f in values),
+        },
+    )
+    log.info("lead_accepted", lead_source_id=str(source.id), requirement_id=str(enquiry.id))
+    return LeadIntakeStatus.ACCEPTED
+
+
 # ---------------------------------------------------------------- the public intake
 
 
@@ -426,36 +467,15 @@ class LeadIntakeService:
                 raise _unknown_source()
             self._authenticate(source, body, signature)
             values = readable_lead(parse_body(body, content_type), source.field_map)
-            enquiries = await LeadEnquiries.on(ctx, db)
-            ref = SourceRef(source.id, source.name, source.kind, source.default_owner_id)
             source.last_lead_at = clock.now()
-            existing = await enquiries.duplicate_of(ref, values)
-            if existing is not None:
-                await enquiries.count_duplicate(existing, ref, via="intake")
-                log.info("lead_duplicate", lead_source_id=str(source.id))
-                return LeadIntakeStatus.DUPLICATE
-            enquiry = await enquiries.create(ref, values, via="intake")
-            await EventRepository(db).append(
-                ctx,
-                type=LEAD_RECEIVED_EVENT,
-                subject_type="requirement",
-                subject_id=enquiry.id,
-                payload={
-                    "ref": enquiry.ref,
-                    "requirement_id": str(enquiry.id),
-                    "lead_source_id": str(source.id),
-                    "lead_source_name": source.name,
-                    "default_owner_id": (
-                        str(source.default_owner_id) if source.default_owner_id else None
-                    ),
-                    "who": (
-                        values.get(LeadField.COMPANY) or values.get(LeadField.CONTACT_NAME) or ""
-                    )[:120],
-                    "fields": sorted(f.value for f in values),
-                },
-            )
-            log.info("lead_accepted", lead_source_id=str(source.id), requirement_id=str(enquiry.id))
-            return LeadIntakeStatus.ACCEPTED
+            # --- #730 platform holds (ADR 0761): accept and park; processed after release.
+            if await workspace_hold(db, tenant_id) is not None:
+                await park_lead(
+                    db, ctx, lead_source_id=source.id, values=values, received_at=clock.now()
+                )
+                log.info("lead_parked", lead_source_id=str(source.id))
+                return LeadIntakeStatus.ACCEPTED
+            return await accept_lead(ctx, db, source, values)
 
     async def _tenant_for(self, token: str) -> uuid.UUID:
         if not token_shape_ok(token):

@@ -45,6 +45,7 @@ from app.core.webhook_signing import (
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.integration import IntegrationConnectionRepository, WebhookEventRepository
 from app.services.clerk_sync_service import ClerkSyncService
+from app.services.inbound_parking import park_message, workspace_hold
 
 log = get_logger("webhooks")
 
@@ -200,6 +201,8 @@ class WebhookService:
             connection.health = ConnectionHealth.OK.value
             provider, connection_id = connection.provider, connection.id
             await connections.flush()
+            # --- #730 platform holds (ADR 0761): read in the workspace's own transaction.
+            hold = await workspace_hold(s, ctx.tenant_id)
         key = f"webhooks/composio/{hashlib.sha256(event_id.encode()).hexdigest()[:40]}.json"
         await self._storage.put(ctx, key, body, "application/json")
         payload: dict[str, JsonValue] = {
@@ -209,6 +212,13 @@ class WebhookService:
             "trigger_slug": composio_trigger_slug(envelope),
             "webhook_event_id": event_id,
         }
+        if hold is not None:  # accept and park: ingested after the hold is released
+            async with tenant_session(ctx, self._sessions) as s:
+                await park_message(
+                    s, ctx, connection_id=connection_id, payload=payload, webhook_event_id=event_id
+                )
+            log.info("composio_event_parked", event_id=event_id)
+            return WebhookEventStatus.ENQUEUED
         await self._queue.enqueue(INGEST_TASK, ctx, payload, queue=TaskQueueName.INGEST)
         return WebhookEventStatus.ENQUEUED
 
