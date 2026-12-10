@@ -143,6 +143,66 @@ Decisions:
 9. Transport documents: the desk follows the newest recorded one; its draft version is the draft
    document's version (1 without a file).
 
+### Logistics desk (#81)
+
+`app/ai/desks/logistics/` (`LogisticsDesk`, registered in `default_registry()`): key `logistics`,
+switch `logistics_desk`, automation `logistics_desk`, subject `shipment`, selector
+`desk_plan_logistics` (`desk_selection.v1`), commands `shipment.task_add`, `shipment.task_update`,
+`shipment.risk_refresh`, no jobs. Opens on `shipment.created`; wakes on the booking, cut-off, SI,
+VGM, milestone, schedule, exception, risk and `tracking.alert` events of the shipment and on
+`document.fields_extracted` of a booking confirmation: the desk event hook also wakes the cases
+linked to the shipment a document is on (one lookup, document events only), so a confirmation
+read after the last turn wakes the case; the newest one is then linked each turn. Done when the
+shipment is closed or cancelled, or has departed with no open exception.
+
+1. **Snapshot.** One read per source (shipment, current booking, milestones, SI draft, VGM
+   declarations, required documents, linked purchase orders, received freight quotes, open
+   tracking-alert tasks, open exceptions, roll-overs, the newest `BKG` document's fields), no
+   writes. Only the shipment's version is listed: the commands write only the shipment, and a
+   booking has no version of its own (it changes through the shipment's coordinator, which bumps
+   the shipment's). Recipients
+   are each role's primary contact with an email (else any with email, else WhatsApp) from master
+   data: forwarder = the booking's, else the shipment's; buyer = the customer of an export;
+   suppliers = the distinct suppliers of the sales order's purchase orders (the first one is the
+   gate-in reminder's). A booking confirmation's
+   ETD (date) and voyage (code) are facts with provenance `ai_untrusted_input` (`person` once a
+   reviewer confirmed or corrected the field); its vessel name is prose, so the snapshot only
+   keeps whether it differs from the booking's.
+2. **Time.** Every deadline is a record's time: a cut-off, the ETD, a roll-over's new ETD. Day
+   offsets are counted on the calendar of the port of loading's zone (`ports.time_zone`, else the
+   UN/LOCODE country's zone, else UTC), so "ETD − 10 days" keeps its local time across a DST
+   change. Titles show the port's clock ("Sat 12 Dec 14:00 (Nhava Sheva)"); without the port's
+   own zone they name the zone used and say the port's is unknown. No source, no deadline.
+3. **Items** (before sailing unless noted; key `<code>` or `<code>:<record id hex>`):
+
+   | Code | Raised when | Deadline | Candidates |
+   |---|---|---|---|
+   | `booking_window` | no live booking, now < ETD − 10 days | ETD − 10 days | `wait` until then (so the case wakes when the window opens) |
+   | `no_booking_near_etd` | no live booking, now ≥ ETD − 10 days | ETD − 10 days | ask (quotes); `select_freight_quote` for the cheapest quote `ensure_selectable` accepts (received, reviewed, still valid, priced) when those share one currency (money from the quote; an AI-read quote's amount makes the item untrusted) |
+   | `booking_unconfirmed` | booking not `confirmed`/`completed` | earliest cut-off | `send_reminder` to the forwarder (ask without a contact) |
+   | `booking_confirmation_to_apply` | the newest `BKG` differs on ETD (port-local date), voyage or vessel | earliest cut-off | `apply_record_change` ETD (`details_updated`, read date at the current ETD's local time, midnight without one) and voyage (`booking_updated`), at the snapshot's version; ask for the vessel |
+   | `si_cutoff` | SI cut-off set, SI not sent (draft `sent_at`, `SI_SUBMITTED`) | SI cut-off | `submit_shipping_instructions` to the forwarder with the SI draft's document; ask |
+   | `vgm_cutoff` | VGM cut-off set, no VGM declaration nor `VGM_SUBMITTED` | VGM cut-off | `send_reminder` to the forwarder; ask |
+   | `docs_cutoff` | docs cut-off set, required documents not approved/waived | docs cut-off | ask |
+   | `gate_in_cutoff` | CY cut-off set, no `GATE_IN` | CY cut-off | `send_reminder` to the supplier; ask |
+   | `cargo_ready_unknown` | no `CARGO_READY`, no planned date, not every linked PO dated | earliest cut-off − 3 days | `send_reminder` to each distinct supplier (ask without one) |
+   | `cargo_ready_late` | cargo-ready date after the CY (else SI) cut-off's local date | that cut-off | ask; `send_buyer_update` |
+   | `tracking_alert_open` (any time) | an open task the tracking service raised (`tracking:` dedupe key) | none | `shipment.risk_refresh`; ask |
+   | `exception_open` (any time) | an open shipment exception | none (no plan chosen yet) | ask; `send_buyer_update` |
+   | `container_rolled` | a roll-over of the current booking | its new ETD | `send_buyer_update`; `send_reminder` to the forwarder |
+
+   Once a cut-off item's deadline has passed, its only candidate is a question for a person.
+   Tracking alerts, exceptions, roll-overs and suppliers are capped at the 5 oldest each, so a turn stays
+   within `MAX_ITEMS`/`MAX_CANDIDATES`.
+4. **Wording and routing.** Labels, task titles, message subjects and bodies and the reasoning
+   lines are `copy.DESK_LOGISTICS_*`; no model writes text. Routing is `ApprovalService.propose`'s
+   (proposals from a booking confirmation's facts carry `untrusted_context`). The deterministic
+   cut-off reminder timers stay as they are and run with the desk off.
+5. **Known limits.** A pending `apply_record_change` goes stale when anything writes the shipment
+   (a person, or the desk's own task in a later turn): approving it is 409 `record_changed` and
+   the next turn proposes it again at the new version. Without
+   a selector reply, the default order takes each item's first candidate.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
