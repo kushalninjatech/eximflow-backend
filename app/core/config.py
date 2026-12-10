@@ -549,6 +549,12 @@ class Settings(BaseSettings):
     ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
     # --- end #168
 
+    # --- #707 early access plan: at a new monthly cycle the unused AI credits expire (reset) and
+    # the month's grant is posted; True carries the unused balance over instead. Read only through
+    # `EarlyAccessService._policy` (#741 moves it to the /ops credit policy).
+    ai_credits_rollover: bool = False
+    # --- end #707
+
 
 class DcsaCarrierSettings(BaseModel):
     """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
