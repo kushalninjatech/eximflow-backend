@@ -876,6 +876,11 @@ from app.models.insurance_declaration import InsuranceDeclaration  # noqa: E402
 __all__ += ["InsuranceDeclaration"]
 # --- end #252
 
+# --- #717 usage limits
+from app.models.usage_limit import WorkspaceUsageLimit  # noqa: E402
+
+__all__ += ["WorkspaceUsageLimit"]
+# --- end #717
 
 # --- #675 tally read-back
 from app.models.tally import TallyMasterReview, TallyStockItemLink  # noqa: E402
