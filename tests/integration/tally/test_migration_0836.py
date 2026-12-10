@@ -1,4 +1,4 @@
-"""Migration 0747 (#654, ADR 0732): nine mapping columns on `tally_settings` and wider `kind` and
+"""Migration 0836 (#654, ADR 0732): nine mapping columns on `tally_settings` and wider `kind` and
 `source_type` CHECKs on `tally_sync_items`; the downgrade deletes the items of the new kinds and
 sources, narrows the CHECKs and drops the columns. Runs on its own fresh database. Synthetic data
 only."""
@@ -23,10 +23,10 @@ from tests.integration.test_migrations import ROOT, empty_db
 __all__ = ["empty_db"]
 
 # The migration's parent, read from the script so the test follows a re-chain at merge.
-_SCRIPT = ScriptDirectory(str(ROOT / "alembic")).get_revision("0747")
+_SCRIPT = ScriptDirectory(str(ROOT / "alembic")).get_revision("0836")
 assert _SCRIPT is not None
 PARENT = str(_SCRIPT.down_revision)
-TENANT = uuid.UUID("01890000-0000-7000-8000-0000000747aa")
+TENANT = uuid.UUID("01890000-0000-7000-8000-0000000836aa")
 NULLABLE = {
     "purchase_ledger",
     "expense_ledger",
@@ -99,7 +99,7 @@ def test_round_trip_and_widened_checks(empty_db: Config) -> None:
         dsn,
         "INSERT INTO tenants (id, name, slug, status, home_cell, country, base_currency,"
         " timezone, locale, fiscal_year_start_month, trade_roles, signatories) VALUES"
-        " (:t, 'syn-in', 'syn-in-0747', 'active', 'it-1', 'IN', 'INR', 'UTC', 'en', 4,"
+        " (:t, 'syn-in', 'syn-in-0836', 'active', 'it-1', 'IN', 'INR', 'UTC', 'en', 4,"
         " ARRAY['trader'], CAST('[]' AS jsonb))",
         t=TENANT,
     )
@@ -117,7 +117,7 @@ def test_round_trip_and_widened_checks(empty_db: Config) -> None:
     with pytest.raises(DBAPIError):  # the new kinds are not allowed yet
         _item(dsn, "purchase_voucher", "invoice")
 
-    command.upgrade(empty_db, "0747")
+    command.upgrade(empty_db, "0836")
     assert (NULLABLE | set(DEFAULTED)) <= _columns(dsn)
     [row] = run(
         dsn,
@@ -143,6 +143,6 @@ def test_round_trip_and_widened_checks(empty_db: Config) -> None:
     with pytest.raises(DBAPIError):
         _item(dsn, "sales_voucher", "vendor_bill")
 
-    command.upgrade(empty_db, "0747")
+    command.upgrade(empty_db, "0836")
     assert (NULLABLE | set(DEFAULTED)) <= _columns(dsn)
     _item(dsn, "purchase_voucher", "vendor_bill")

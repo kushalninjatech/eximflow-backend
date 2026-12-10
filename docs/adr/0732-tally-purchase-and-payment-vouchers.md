@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-11
 - Implements: ticket #654 (E02 Tally, Expodite parity); builds on ADR 0115-0118
-- Migration: 0747
+- Migration: 0836
 
 ## Context
 
