@@ -215,7 +215,7 @@ async def test_unknown_criterion_is_refused(
     assert details["line_no"] == m.methanol["line_no"]
     assert details["criterion"] == "ZZ"
     assert details["allowed"] == ["WO", "CTH", "RVC40"]
-    assert "WO, CTH, RVC40" in r.json()["message"]
+    assert "WO, CTH, RVC40" in r.json()["detail"]
 
     # A draft edit is checked the same way, and the certificate is left as it was.
     good = ok(

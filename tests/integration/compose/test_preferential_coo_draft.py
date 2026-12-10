@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.packs.origin import OriginFormSpec
+from app.packs.origin import OriginFormSpec, OriginKind
 from tests.integration.compose.support import GENERATED, generate, post
 from tests.integration.conftest import Workspace
 from tests.integration.documents import test_origin_criteria as criteria
@@ -106,8 +106,8 @@ async def test_coo_prints_the_forms_boxes(
         "<td>SYN/1-20</td>",
         "<td>100 DR Acetone 99.5% min, 160 kg drums</td>",
         "<td>20 DR Methanol, ISO tank</td>",
-        "<td>2914.11</td>",
-        "<td>2905.11</td>",
+        ">2914.11<",
+        ">2905.11<",
         "<td>WO</td>",
         "<td>CTH</td>",
         "<td>17250.5 KGM</td>",
@@ -155,6 +155,18 @@ async def test_non_preferential_and_self_certified_print_as_before(
 ) -> None:
     m = await methanol_world(client, ws)
     line = [{"shipment_line_id": m.acetone["id"]}]
+    forms.append(
+        form_spec(
+            code="chamber_coo",
+            kind=OriginKind.NON_PREFERENTIAL,
+            agreement_code=None,
+            boxes=(),
+            criteria=(),
+            criterion_for_rule=(),
+            declaration=None,
+            sources=(),
+        )
+    )
 
     async def printed() -> str:
         gen = await generate(client, ws, "COO", shipment_id=m.sid)
