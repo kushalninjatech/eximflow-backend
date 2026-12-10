@@ -192,15 +192,15 @@ async def list_accounting_sync_log(
 
 
 @router.post(
-    "/{provider}/sync-log/{item_id}/retry",
+    "/{provider}/sync-log/{accounting_sync_item_id}/retry",
     response_model=AccountingSyncItemRead,
     dependencies=MANAGE,
     openapi_extra=SET,
 )
 async def retry_accounting_sync_item(
     provider: str,
-    item_id: uuid.UUID,
+    accounting_sync_item_id: uuid.UUID,
     service: AccountingService = Depends(get_accounting_service),
 ) -> AccountingSyncItemRead:
     """Send a failed or waiting entry again (after fixing what its message says)."""
-    return await service.retry(parse_provider(provider), item_id)
+    return await service.retry(parse_provider(provider), accounting_sync_item_id)
