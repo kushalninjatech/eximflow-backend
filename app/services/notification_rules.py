@@ -812,6 +812,13 @@ def _credit_scope(payload: dict[str, object]) -> str:
     )
 
 
+async def _pauses_at_zero(rc: RuleContext) -> bool:
+    """#709: the workspace's effective credit policy pauses AI at 0 (ADR 0760)."""
+    from app.services.ai_credit_policy_service import load_effective_policy
+
+    return (await load_effective_policy(rc.members.db)).pauses_at_zero
+
+
 async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     """AI credits ran low (20% left), ran out, or were topped up (ADR 0702) → the members who
     manage settings (owners, admins). Low and exhausted once per grant cycle (key), a top-up
@@ -821,8 +828,9 @@ async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
     if state is None:
         return []
     # #707 (owner, #709): in the default mode (AI carries on at 0) customers see no low or
-    # used-up warning; the events stay on record. #709 turns them back on for `pause` mode.
-    if state in ("low", "exhausted"):
+    # used-up warning; the events stay on record. #709: in `pause` mode (the workspace's
+    # effective credit policy, read now) they are told, as AI stops at 0.
+    if state in ("low", "exhausted") and not await _pauses_at_zero(rc):
         return []
     payload = event.payload
     balance = _credits(payload.get("balance"))

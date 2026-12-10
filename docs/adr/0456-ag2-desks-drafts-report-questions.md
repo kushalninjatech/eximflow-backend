@@ -271,6 +271,85 @@ Decisions:
    (in a zone ahead of UTC the workspace date would run a day early). Only the follow-up's
    deadline is counted in the workspace's zone.
 
+### Collections desk (#82)
+
+`app/ai/desks/collections/` (`CollectionsDesk`, registered in `default_registry()`): key
+`collections`, switch and automation `collections_desk`, subject `invoice`, selector
+`desk_plan_collections` (`desk_selection.v1`), command `tasks.add` only (also its `ask_command`;
+`ask_args` builds `RecordTaskArgs` for the invoice), no jobs. Opens on `invoice.finalized` and
+`invoice.issued` (finalising emits `invoice.issued`; `invoice.finalized` is listed as the ticket
+asks and costs one lookup); a `desk.handoff` from Documentation (`bl_issued`) opens or wakes it
+through the registry's handoff subscription. Wakes on the invoice, payment, advance,
+realisation, incentive and bill events listed in `desk.py` (each verified on dev), plus
+`claim.status_changed` and `case.status_changed` so a closed complaint resumes the ladder.
+Links (refreshed each turn): payments allocated to the invoice, the buyer's unmatched payments
+and those holding its advances, realisation records, blocked incentive claims, the bill under the
+LC and the open complaints. Done when the invoice is paid and, where the workspace's pack has a
+realisation rule for its direction, realised; or credited or cancelled.
+
+| Code | Raised when | Deadline | Candidates |
+|---|---|---|---|
+| `invoice_due_soon` | open balance, due in ≤ 7 days (workspace's local date) | due date | `send_payment_reminder` ("due soon" template) to the buyer's contact; wait while a complaint is open; a task without a contact |
+| `invoice_overdue:<bucket>` | open balance past due; bucket from `payments.ageing.bucket_for` | the next bucket boundary (none for 90+) | `send_payment_reminder` (template per bucket: another rung, another id); wait while a complaint is open; a task without a contact |
+| `payment_advice_unmatched:<payment id>` | a payment from the buyer `unallocated`/`partially_allocated` (on the buyer's oldest open invoice only); or a receipt converted from another currency that left a balance within the band (instead of a due/overdue line) | none | ask a person |
+| `short_payment` | a receipt in the invoice's currency left a balance within `matching.charges_band` (the workspace's payment settings) | due date + 7 days | ask ("Book {amount} {ccy} as bank charges or ask the buyer"); `send_message` to the buyer |
+| `advance_unapplied:<advance id>` | the buyer's advance `held`/`partially_applied` (commercial invoices) | none | ask a person |
+| `proceeds_deadline` | export invoice, the pack has a realisation rule, not credited/cancelled, not realised | an open realisation record's (extended) deadline, else invoice date + the pack's period (`deadline_months_for`) | ask a person; priority up with ≤ 30 days left |
+| `incentive_blocker:<claim id>` | a `blocked` incentive claim on the invoice's shipment (this invoice's or the shipment's) | the claim's deadline | ask a person |
+| `lc_maturity` | open balance and an `accepted` bill with a maturity date for the shipment, under an LC | maturity date | wait until maturity, then `send_message` to the bank's contact (a task without one) |
+| `complaint_open:<id>` | an open buyer claim (`received`) on the invoice or its shipment, or an active complaint case of the buyer linked to either | none | wait (pauses the reminder ladder) |
+
+Decisions:
+
+1. **Money.** Amounts are the records' `Decimal`s with their currency; titles format them to the
+   currency's minor unit (`18,355.00`, JPY without decimals). Every reminder and message carries
+   `money` (`MoneyIn`) from the record: the outstanding balance, the short amount or the bill
+   amount. The desk proposes only `send_payment_reminder` and `send_message`; `move_money` and
+   `change_bank_details` are never built. A person books a short payment (undo and re-match with
+   bank charges); the desk never allocates.
+2. **Short payment vs overdue.** A short payment replaces the due/overdue line for the same
+   balance. It needs at least one live allocation and none converted from another currency
+   (`fx_rate` set): a USD receipt on a EUR invoice is never guessed as bank charges; when a
+   converted receipt leaves a balance within the band, each converted receipt (at most 3) is a
+   `payment_advice_unmatched` item for a person to check, and no reminder is offered. The band is
+   `charges_band(total, currency, settings)` with the tenant's settings row (defaults without
+   one; the snapshot never writes the row).
+3. **Payment advices.** Advices are not stored records: a person records the payment from the
+   advice (`PaymentAdviceService` only suggests). An unmatched advice is therefore a payment
+   from the buyer not (fully) matched yet. It belongs to no invoice, so it (like an unapplied
+   advance) shows only on the buyer's oldest open invoice (issue date, then creation): one task
+   per payment, not one per open invoice. Payments without a payer party are not attributed.
+4. **Realisation.** The workspace's pack decides (as `RealisationService.start` does), by the
+   invoice's trade direction. "Realised" means paid and every live realisation record complete.
+   A credited invoice has nothing to realise and is done. EU packs (DE, FR ...) have no
+   realisation rule today: no item; IN (9 months) and ZA (period-based) raise it.
+5. **Complaints.** Buyer claims (`claims`, direction `received`, not settled/rejected/withdrawn)
+   on the invoice or its shipment, and active complaint cases (`cases`) of the buyer linked to the
+   invoice or shipment. A new complaint pauses the ladder from the next turn (a new claim is not
+   linked yet, so it doesn't wake the case by itself).
+6. **Caps** (in the snapshot, oldest first): 5 unmatched payments, 5 advances, 5 incentive
+   claims, 3 complaints, 3 converted receipts. A turn has at most 23 items and 23 candidates
+   (limits 40/60).
+7. **Facts.** Records are `person` (amounts and statuses computed by our code are
+   `deterministic`), the pack's rule is `deterministic`, parties and contacts `master_data`; no
+   fact comes from outside the company. Only the invoice's version is listed: `tasks.add` is the
+   only command and it checks only the invoice.
+8. **Recipients.** The buyer is the invoice's customer; the bank is the bill's bank. Each gets
+   the contact `payments_support.message_contact` picks (as the collection reminders). Wording
+   is `copy.DESK_COLLECTIONS*`; reminder templates are the desk's own per bucket.
+9. **One proposal per rung.** A proposal's candidate id (and so the runtime's dedupe key) is
+   built from the item key (which names the rung, e.g. `invoice_overdue:31_60`), the action and
+   the recipient, not from the drafted body: the body shows the days late and balance at
+   drafting, but later turns in the same bucket find the same approval instead of filing a new
+   one. The next bucket is a new item key, so a new reminder.
+10. **Legacy collection timers.** `handle_invoice_collection` (`app/services/timer_handlers.py`)
+    still flags the invoice overdue (`invoice.overdue`, the shipment's signal) on every step, but
+    drafts no reminder when `collections_desk` is on and the invoice has an active Collections
+    case: the desk proposes the reminders. Desk off (or no active case), the legacy path is
+    unchanged; a person's `POST /invoices/{id}/reminders` is unchanged either way.
+11. **Time.** "Today" is the workspace's local date (`tenants.timezone`), as the ageing report
+    counts it, and date deadlines are midnight starting that day in the same zone.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;

@@ -159,3 +159,25 @@ DEFAULT_LEDGER_NAME_TEMPLATE: Final = "{legal_name}"
 # Tally ledger and voucher names; kept well under Tally's own limits.
 TALLY_NAME_MAX: Final = 200
 BRIDGE_KEY_PREFIX: Final = "eftb_"
+
+
+# --- #675 tally read-back (ADR 0733)
+class TallyReviewReason(StrEnum):
+    AMBIGUOUS = "ambiguous"  # several records match a name that appeared in Tally
+    MISSING = "missing"  # a linked name is no longer in Tally
+
+
+class TallyReviewStatus(StrEnum):
+    OPEN = "open"
+    LINKED = "linked"
+    IGNORED = "ignored"
+
+
+class TallyMatchedBy(StrEnum):
+    AUTO = "auto"  # a unique, normalised name match
+    PERSON = "person"  # a finance member linked it
+
+
+# Names are re-read from Tally when the last export is older than this (checked on every lease).
+MASTERS_REFRESH_HOURS: Final = 24
+# --- end #675

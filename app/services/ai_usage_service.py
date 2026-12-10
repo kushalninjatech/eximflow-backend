@@ -52,12 +52,14 @@ from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.core.shadow import current_shadow
 from app.core.tenancy import TenantContext
+from app.core.usage_limits import EffectiveAllowance
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
 from app.models.ai_usage import AIUsageAllowance, AIUsageEvent, AIUsageMonthly
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_credits import AICreditRepository
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.maintenance import MaintenanceRepository
+from app.repositories.usage_limits import UsageLimitRepository, effective_allowances
 from app.schemas.ai_usage import (
     AIUsageMeterRead,
     AIUsageRead,
@@ -98,6 +100,12 @@ def _system(ctx: TenantContext) -> TenantContext:
     return TenantContext(tenant_id=ctx.tenant_id, actor_type=ActorType.SYSTEM)
 
 
+async def effective_allowance(
+    repo: AIUsageRepository, limits: UsageLimitRepository | None, meter: Meter
+) -> EffectiveAllowance:
+    return (await effective_allowances(limits, await repo.allowances()))[meter]
+
+
 # ---------------------------------------------------------------- recording
 
 
@@ -114,10 +122,13 @@ class UsageMeter:
         repo: AIUsageRepository,
         events: EventRepository,
         ledger: CreditLedger | None = None,
+        limits: UsageLimitRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._repo = repo
         self._events = events
+        # Operator limits (#717, ADR 0763): None = only the allowance rows count.
+        self._limits = limits
         # The AI credit ledger (ADR 0702): each recorded event is debited in this transaction.
         self._ledger = ledger
 
@@ -125,7 +136,7 @@ class UsageMeter:
     def on(cls, ctx: TenantContext, session: DbSession) -> UsageMeter:
         events = EventRepository(session)
         ledger = CreditLedger(ctx, AICreditRepository(session), events, AuditRepository(session))
-        return cls(ctx, AIUsageRepository(session), events, ledger)
+        return cls(ctx, AIUsageRepository(session), events, ledger, UsageLimitRepository(session))
 
     async def period(self, at: datetime | None = None) -> date:
         """The workspace's usage period for an instant (now by default)."""
@@ -180,8 +191,8 @@ class UsageMeter:
         at = occurred_at or clock.now()
         period = period_of(at, await self._repo.time_zone(tenant_id))
         monthly = await self._repo.monthly_for_update(tenant_id, period, meter)
-        allowance = await self._repo.allowance(meter)
-        included = allowance.included_quantity if allowance is not None else None
+        allowance = await effective_allowance(self._repo, self._limits, meter)
+        included = allowance.included
         before = monthly.quantity
         over = overage_for(before, qty, included)
         event = await self._repo.add_event(
@@ -204,7 +215,7 @@ class UsageMeter:
         monthly.quantity = before + qty
         monthly.overage_quantity = monthly.overage_quantity + over
         monthly.events = monthly.events + 1
-        warned, exhausted = await self._notices(monthly, allowance, included)
+        warned, exhausted = await self._notices(monthly, allowance)
         # The account lock is taken after the key lock and the monthly row (ADR 0702).
         debit = await self._ledger.debit_usage(event) if self._ledger is not None else None
         await self._repo.flush()
@@ -226,12 +237,12 @@ class UsageMeter:
     async def _notices(
         self,
         monthly: AIUsageMonthly,
-        allowance: AIUsageAllowance | None,
-        included: Decimal | None,
+        allowance: EffectiveAllowance,
     ) -> tuple[bool, bool]:
         """The 80% and 100% notices, each once per period and meter. A meter with no allowance,
         or an allowance of zero, has nothing to warn about."""
-        if allowance is None or included is None or included <= ZERO:
+        included = allowance.included
+        if included is None or included <= ZERO:
             return False, False
         used = monthly.quantity
         now = clock.now()
@@ -250,7 +261,7 @@ class UsageMeter:
         self,
         type_: str,
         monthly: AIUsageMonthly,
-        allowance: AIUsageAllowance,
+        allowance: EffectiveAllowance,
         included: Decimal,
     ) -> None:
         meter = Meter(monthly.meter)
@@ -265,7 +276,7 @@ class UsageMeter:
                 "used": _q(monthly.quantity),
                 "included": _q(included),
                 "unit": METERS[meter].unit.value,
-                "behaviour": allowance.behaviour,
+                "behaviour": allowance.behaviour.value,
                 "percent": percent_used(monthly.quantity, included),
             },
         )
@@ -309,11 +320,13 @@ class AIUsageService:
         repo: AIUsageRepository,
         audit: AuditRepository,
         events: EventRepository,
+        limits: UsageLimitRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._repo = repo
         self._audit = audit
         self._events = events
+        self._limits = limits
 
     async def _period(self, text: str | None) -> tuple[date, str, bool]:
         zone = await self._repo.time_zone(self._ctx.tenant_id)
@@ -334,17 +347,15 @@ class AIUsageService:
         when, zone, current = await self._period(period)
         start, end = period_bounds(when, zone)
         rows = {r.meter: r for r in await self._repo.monthly(when)}
-        allowances = {a.meter: a for a in await self._repo.allowances()}
+        allowances = await effective_allowances(self._limits, await self._repo.allowances())
         meters: list[AIUsageMeterRead] = []
         paused: list[Meter] = []
         for meter, spec in METERS.items():
             row = rows.get(meter.value)
-            allowance = allowances.get(meter.value)
+            allowance = allowances[meter]
             used = row.quantity if row is not None else ZERO
-            included = allowance.included_quantity if allowance is not None else None
-            behaviour = AllowanceBehaviour(
-                allowance.behaviour if allowance is not None else AllowanceBehaviour.PAUSE
-            )
+            included = allowance.included
+            behaviour = allowance.behaviour
             status = allowance_status(used, included)
             stopped = current and is_paused(used, included, behaviour)
             if stopped:
@@ -368,6 +379,7 @@ class AIUsageService:
                     paused=stopped,
                     pauses=list(spec.pauses),
                     events=row.events if row is not None else 0,
+                    locked=allowance.locked,
                 )
             )
         return AIUsageRead(
@@ -413,6 +425,10 @@ class AIUsageService:
     async def set_behaviour(self, meter_key: str, behaviour: AllowanceBehaviour) -> AIUsageRead:
         """The workspace chooses what happens at 100%: `pause` (default) or `continue`."""
         meter = _meter(meter_key)
+        if (await effective_allowance(self._repo, self._limits, meter)).locked:
+            raise ConflictError(
+                copy.AI_USAGE["allowance_locked"], details={"code": "allowance_locked"}
+            )
         row = await self._repo.allowance(meter, lock=True)
         before = AllowanceBehaviour(row.behaviour) if row is not None else AllowanceBehaviour.PAUSE
         if row is None:
