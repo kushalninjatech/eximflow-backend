@@ -10362,11 +10362,6 @@ AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
 # --- end #107
 
 
-# --- #107 AI highlights on a report: the AI run's one-line summary
-AI_RUN_TASK_SUMMARIES["report_summary"] = "Wrote highlights for a report"
-# --- end #107
-
-
 # --- #682 onboarding import API: errors, audit lines and activity lines (IMX-05)
 ONBOARDING_IMPORT.update(
     {
