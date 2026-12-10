@@ -6,8 +6,9 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections.abc import Collection
+from datetime import date  # --- #686
 
-from sqlalchemy import select
+from sqlalchemy import or_, select  # --- #686
 
 from app.models.document import Document
 from app.models.origin import OriginWorksheet
@@ -70,3 +71,31 @@ class OriginWorksheetRepository(BaseRepository[OriginWorksheet]):
             return set()
         stmt = select(Document.id).where(Document.id.in_(list(ids)), Document.archived_at.is_(None))
         return set((await self.db.execute(stmt)).scalars())
+
+    # --- #686 preferential CoO draft: the worksheet behind a criterion (ADR 0713)
+    async def confirmed_for(
+        self, product_ids: Collection[uuid.UUID], agreement_code: str, on: date
+    ) -> dict[uuid.UUID, OriginWorksheet]:
+        """Each product's latest confirmed, passing worksheet under the agreement that is valid on
+        `on` (archived revisions never count)."""
+        if not product_ids:
+            return {}
+        stmt = (
+            select(OriginWorksheet)
+            .where(
+                OriginWorksheet.product_id.in_(list(product_ids)),
+                OriginWorksheet.agreement_code == agreement_code,
+                OriginWorksheet.confirmed_at.is_not(None),
+                OriginWorksheet.result_status == "pass",
+                OriginWorksheet.archived_at.is_(None),
+                OriginWorksheet.valid_from <= on,
+                or_(OriginWorksheet.valid_to.is_(None), OriginWorksheet.valid_to >= on),
+            )
+            .order_by(OriginWorksheet.revision_no.desc(), OriginWorksheet.created_at.desc())
+        )
+        found: dict[uuid.UUID, OriginWorksheet] = {}
+        for sheet in (await self.db.execute(stmt)).scalars():
+            found.setdefault(sheet.product_id, sheet)
+        return found
+
+    # --- end #686

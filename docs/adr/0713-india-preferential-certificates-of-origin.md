@@ -129,3 +129,30 @@ the CI while the record isn't cancelled.
   every statement line must carry one), EU-New Zealand (text not read). EUR-Lex refused automated
   reads; the EU texts are as Irish Revenue's Appendix 2 transcribes them, and Implementing
   Regulation (EU) 2026/1183's change to Annex 22-07 wasn't read (register `IN-REX-EU`).
+
+<!-- # --- #686 preferential CoO draft -->
+## Draft print and criteria
+
+- **No new document type.** `COO` prints the form's own layout when the shipment's latest
+  certificate that isn't cancelled is preferential, its form (found with `origin_forms` and
+  `find_form` from the certificate's exporting and importing countries) has `boxes` and isn't
+  self-certified. Every other case prints the data sheet as before, byte for byte (the template
+  keeps its old body in the `else` branch).
+- **Box values** are resolved by key from the master snapshot and the certificate: exporter (the
+  seller's block), consignee, transport (mode, vessel and voyage, then POL to POD), port of loading
+  and discharge, departure date (the booking's ETD), invoice number and date, importing and origin
+  country (the certificate's), and the form's declaration. The item boxes become one table row per
+  certificate line, paired with the shipment's line by line number: marks, packages and description,
+  HS code, criterion, gross weight (else quantity), and the FOB value (the line's amount, only when
+  the order's Incoterm is FOB, never converted). Boxes with no key, and keys with no source in the
+  master data (producer, importer, third-party invoicing, route, back-to-back, cumulation), print
+  empty for the exporter to fill by hand; certification and "for official use" are always empty.
+- **Criteria.** For a preferential certificate on a listed form with `criteria`, a line's criterion
+  must be one of them (case-insensitive; the form's spelling is stored), else 422
+  `origin_criterion_unknown` with `line_no`, `criterion` and `allowed`. A line without one is
+  prefilled from the product's latest confirmed, passing, unarchived worksheet under the
+  certificate's agreement that is valid today, through the form's `criterion_for_rule`; with no
+  worksheet or no mapping it stays empty. Forms without criteria keep the free 1-10 character text.
+- **Frozen on issue.** The generated document keeps the html it was made with; a draft certificate
+  whose lines change after the document was finalised prints the new lines on the next generation.
+<!-- # --- end #686 -->
