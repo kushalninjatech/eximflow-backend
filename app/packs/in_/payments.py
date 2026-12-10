@@ -77,8 +77,9 @@ def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
     DGFT; the spec writes ddMMyyyy, drafted here as ISO), `irm_ifsc_code` = irmIfscCode (11),
     `irm_ad_code` = irmAdCode (7), `irm_currency` = irmFCC (3), `irm_mapped_amount` =
     mappedIRMAmountFCC, `irm_purpose_code` = irmPurposeCode (5). A value that fails its shape is
-    left out and its key listed in `fields_to_check` (order: IFSC, AD code, port code, purpose code); a purpose code that isn't eligible for the
-    certificate is kept and listed. Missing values are simply None.
+    left out and its key listed in `fields_to_check` (order: IFSC, AD code, port code, purpose
+    code); the port code is also listed when one IRM's lines name different ports. A purpose
+    code that isn't eligible for the certificate is kept and listed. Missing values are simply None.
     TODO(verify): which IRM date irmDt means (issue date or remittance date: the spec only says
     "same as IRM shared by bank in DGFT"; the issue date is used first), and the list of fields
     against the current DGFT upload schema. Not drafted (no data): isGstAvail and the GST invoice
@@ -125,6 +126,8 @@ def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
         )
         if value is not None and checks[key] is None
     ]
+    if f.port_code_conflict and "port_code" not in to_check:
+        to_check.append("port_code")
     if purpose is not None and not REMITTANCE.certificate_eligible(purpose):
         to_check.append("irm_purpose_code")
     draft["fields_to_check"] = ",".join(to_check) or None

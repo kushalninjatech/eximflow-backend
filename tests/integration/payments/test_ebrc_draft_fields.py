@@ -11,7 +11,7 @@ import pytest
 
 from app.core import clock
 from app.core.constants import Role
-from tests.integration.conftest import Workspace
+from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.customs.conftest import sb_body
 from tests.integration.payments.money_support import IRMS, allocate, get, irm
 from tests.integration.payments.support import (
@@ -179,9 +179,33 @@ async def test_ac1_facts_from_mapped_irm(client: httpx.AsyncClient, ws: Workspac
     draft = await _advice(client, ws, record)
     assert (draft["irm_number"], draft["port_code"]) == ("IRM-SB", "INNSA1")
 
+    # One IRM mapped in two lines of the invoice: the amounts are summed; same port is kept.
+    inv = await _invoice(client, ws)
+    _, record = await _pay(client, ws, inv, "12405.00")
+    made = await irm(client, ws, "12405.00", reference="IRM-TWO")
+    mapped = await _map(client, ws, made, inv, "5000.00", **_port("INMUN1", "7800011"))
+    await _map(client, ws, mapped, inv, "7405.00", **_port("INMUN1", "7800012"))
+    draft = await _advice(client, ws, record)
+    assert draft["irm_mapped_amount"] == "12405.0000"
+    assert (draft["port_code"], draft["fields_to_check"]) == ("INMUN1", None)
+
+    # The lines name different ports: port code left out and listed.
+    inv = await _invoice(client, ws)
+    _, record = await _pay(client, ws, inv, "12405.00")
+    made = await irm(client, ws, "12405.00", reference="IRM-SPLIT")
+    mapped = await _map(client, ws, made, inv, "5000.00", **_port("INMUN1", "7800013"))
+    await _map(client, ws, mapped, inv, "7405.00", **_port("INNSA1", "7800014"))
+    draft = await _advice(client, ws, record)
+    assert (draft["irm_number"], draft["irm_mapped_amount"]) == ("IRM-SPLIT", "12405.0000")
+    assert draft["port_code"] is None
+    assert draft["fields_to_check"] == "port_code"
+
 
 async def test_ac5_isolation_and_visibility(
-    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    make_workspace: WorkspaceFactory,
 ) -> None:
     inv = await _invoice(client, ws)
     _, record = await _pay(client, ws, inv, "12405.00")
@@ -199,6 +223,15 @@ async def test_ac5_isolation_and_visibility(
         f"{IRMS}/{made['id']}/allocations",
         json={"lines": [{"amount": "1", "invoice_id": inv["id"]}]},
         headers={**other_ws.headers(), "If-Match": f'"{made["version"]}"'},
+    )
+    assert r.status_code == 404
+    # The other direction: tenant B's own IRM can't be mapped to A's invoice.
+    ws_b = await make_workspace()
+    theirs = await irm(client, ws_b, "100.00", reference="IRM-B-0001")
+    r = await client.post(
+        f"{IRMS}/{theirs['id']}/allocations",
+        json={"lines": [{"amount": "1", "invoice_id": inv["id"]}]},
+        headers={**ws_b.headers(), "If-Match": f'"{theirs["version"]}"'},
     )
     assert r.status_code == 404
 

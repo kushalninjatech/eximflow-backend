@@ -504,11 +504,16 @@ class RealisationService:
             record.invoice_id
         )
         chosen = [m for m in mapped if record.payment_id and m[1].payment_id == record.payment_id]
-        if not chosen and len(mapped) == 1:
+        if not chosen and len({r.id for _, r in mapped}) == 1:
             chosen = mapped
-        allocation, remittance = chosen[0] if chosen else (None, None)
-        port_code = allocation.port_code if allocation is not None else None
-        if port_code is None and record.customs_declaration_id is not None:
+        # One IRM may be mapped in several lines of the invoice: use that IRM's lines together.
+        remittance = chosen[0][1] if chosen else None
+        lines = [a for a, r in chosen if remittance is not None and r.id == remittance.id]
+        mapped_amount = sum((a.amount for a in lines), Decimal(0)) if lines else None
+        ports = {a.port_code for a in lines if a.port_code}
+        port_conflict = len(ports) > 1
+        port_code = next(iter(ports)) if len(ports) == 1 else None
+        if port_code is None and not port_conflict and record.customs_declaration_id is not None:
             bill = await self._bills.get(record.customs_declaration_id)
             port_code = bill.port_code if bill is not None else None
         return RealisationFacts(
@@ -525,11 +530,12 @@ class RealisationService:
             buyer_name=buyer.legal_name if buyer is not None else "",
             buyer_country=buyer.country if buyer is not None else None,
             port_code=port_code,
+            port_code_conflict=port_conflict,
             remittance_reference=remittance.reference if remittance else None,
             remittance_issue_date=remittance.issue_date if remittance else None,
             remittance_date=remittance.remittance_date if remittance else None,
             remittance_currency=remittance.currency if remittance else None,
-            remittance_mapped_amount=allocation.amount if allocation else None,
+            remittance_mapped_amount=mapped_amount,
             remittance_bank_code=remittance.bank_code if remittance else None,
             remittance_branch_code=remittance.branch_code if remittance else None,
             remittance_purpose_code=remittance.purpose_code if remittance else None,

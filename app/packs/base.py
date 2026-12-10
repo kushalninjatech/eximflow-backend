@@ -463,6 +463,8 @@ class RealisationFacts:
     remittance_bank_code: str | None = None
     remittance_branch_code: str | None = None
     remittance_purpose_code: str | None = None
+    # The IRM's lines name different ports: the port code is left for the person to pick.
+    port_code_conflict: bool = False
 
 
 type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]

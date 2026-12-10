@@ -106,6 +106,16 @@ def test_ac3_shapes_flagged() -> None:
     assert none["fields_to_check"] is None
 
 
+def test_port_conflict_is_left_out_and_listed() -> None:
+    out = draft(replace(FULL, port_code=None, port_code_conflict=True))
+    assert out["port_code"] is None
+    assert out["fields_to_check"] == "port_code"
+    both = draft(
+        replace(FULL, port_code=None, port_code_conflict=True, remittance_purpose_code="P0101")
+    )
+    assert both["fields_to_check"] == "port_code,irm_purpose_code"
+
+
 def test_ac4_old_facts_still_build() -> None:
     positional = RealisationFacts(
         "INV/1",
