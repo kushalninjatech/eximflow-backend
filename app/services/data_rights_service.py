@@ -169,6 +169,20 @@ class DataRightsService:
                 copy.DATA_RIGHTS["confirmation_mismatch"],
                 details={"code": "confirmation_mismatch"},
             )
+        return await self._schedule_delete(tenant)
+
+    async def schedule_delete_by_platform(self, reason: str) -> DataRequestRead:
+        """Schedule the workspace's deletion on EximFlow's behalf (a declined sign-up, #713):
+        the same request, retention decision and purge timer as `request_delete`, without the
+        name confirmation and with no member as the requester. `reason` is the operator's and
+        stays out of the workspace's audit and events."""
+        del reason  # internal: the caller records it in `ops_audit`
+        tenant = await self._r.tenant(self._ctx.tenant_id)
+        if tenant is None:  # pragma: no cover - the caller found the workspace first
+            raise NotFoundError(copy.DATA_RIGHTS["request_not_found"])
+        return await self._schedule_delete(tenant)
+
+    async def _schedule_delete(self, tenant: Tenant) -> DataRequestRead:
         if await self._r.requests.active(DataRequestKind.DELETE) is not None:
             raise ConflictError(copy.DATA_RIGHTS["delete_already_scheduled"])
         due = clock.now() + self._settings.delete_grace
