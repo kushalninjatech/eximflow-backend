@@ -82,7 +82,7 @@ class SyncAction(StrEnum):
     VOID = "void"
 
 
-class SyncStatus(StrEnum):
+class AccountingSyncStatus(StrEnum):
     PENDING = "pending"  # due to send at `next_attempt_at`
     WAITING = "waiting"  # can't be built or sent until a person acts (mapping, rate, reconnect)
     SENDING = "sending"  # handed to the provider; its outcome is not recorded yet
@@ -96,7 +96,9 @@ class SyncStatus(StrEnum):
 # Not sent yet, or not answered for certain: a cancelled record's create in one of these is
 # cancelled only when it was never attempted or its only attempt was refused outright
 # (`DEFINITE_REFUSALS`); otherwise the provider may hold the document and it is voided.
-UNSENT_STATUSES: Final = frozenset({SyncStatus.PENDING, SyncStatus.WAITING, SyncStatus.FAILED})
+UNSENT_STATUSES: Final = frozenset(
+    {AccountingSyncStatus.PENDING, AccountingSyncStatus.WAITING, AccountingSyncStatus.FAILED}
+)
 
 
 class SyncErrorCode(StrEnum):

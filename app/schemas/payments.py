@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
@@ -340,7 +340,7 @@ class DeclarationLockRead(BaseModel):
     declaration_id: uuid.UUID
     number: str | None
     type_code: str
-    status: DeclarationStatus
+    status: CustomsDeclarationStatus
     href: str  # the shipment's customs screen
 
 

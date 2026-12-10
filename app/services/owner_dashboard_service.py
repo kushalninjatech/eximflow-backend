@@ -44,13 +44,13 @@ from app.schemas.dashboard import (
     ApprovalsBlock,
     AttentionBlock,
     CashBlock,
+    DashboardPipelineStage,
     IncentiveProgrammeRow,
     IncentivesPendingBlock,
     OrderBook,
     OverdueBlock,
     OverdueBucket,
     OwnerDashboard,
-    PipelineStage,
     ProceedsBlock,
     ShipmentsAtRisk,
     TopBuyer,
@@ -275,7 +275,7 @@ class OwnerDashboardService:
             ),
             incentives_pending=_incentives(incentive_rows, money, applies=incentives_apply),
             pipeline=[
-                PipelineStage(
+                DashboardPipelineStage(
                     stage=key,
                     label=copy.PIPELINE_STAGE_LABELS[key.value],
                     count=count,

@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from app.core import clock
 from app.core.constants import Role, TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.customs import CustomsDeclaration, CustomsDeclarationLine
@@ -662,7 +662,7 @@ async def _import_declaration(client: httpx.AsyncClient, ws: Workspace) -> dict[
             country="IN",
             type_code="BILL_OF_ENTRY",
             trade_direction=TradeDirection.IMPORT,
-            status=DeclarationStatus.FILED,
+            status=CustomsDeclarationStatus.FILED,
             status_since=NOW,
             number="BE-7654321",
             declaration_date=NOW.date(),

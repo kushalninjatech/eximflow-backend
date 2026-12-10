@@ -21,10 +21,10 @@ from app.core.tally_constants import (
     MasterKind,
     SyncKind,
     SyncSource,
-    SyncStatus,
     TallyMatchedBy,
     TallyReviewReason,
     TallyReviewStatus,
+    TallySyncStatus,
 )
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
@@ -107,11 +107,13 @@ def item_read(item: TallySyncItem) -> SyncItemRead:
         source_id=item.source_id,
         source_ref=item.source_ref,
         party_id=item.party_id,
-        status=SyncStatus(item.status),
+        status=TallySyncStatus(item.status),
         status_label=copy.TALLY_SYNC_STATUS_LABELS[item.status],
         attempts=item.attempts,
         generation=item.generation,
-        next_attempt_at=item.next_attempt_at if item.status == SyncStatus.PENDING.value else None,
+        next_attempt_at=item.next_attempt_at
+        if item.status == TallySyncStatus.PENDING.value
+        else None,
         depends_on_id=item.depends_on_id,
         error_code=item.error_code,
         error_message=item.error_message,
@@ -125,7 +127,7 @@ def item_read(item: TallySyncItem) -> SyncItemRead:
         succeeded_at=item.succeeded_at,
         created_at=item.created_at,
         updated_at=item.updated_at,
-        can_retry=SyncStatus(item.status) in RETRYABLE_STATUSES,
+        can_retry=TallySyncStatus(item.status) in RETRYABLE_STATUSES,
     )
 
 
@@ -302,7 +304,7 @@ class TallyService:
         # Items that waited for a mapping or a rate try again with the new one.
         now = clock.now()
         for item in await self._r.items.needing_mapping():
-            item.status = SyncStatus.PENDING.value
+            item.status = TallySyncStatus.PENDING.value
             item.next_attempt_at = now
             item.error_code = None
             item.error_message = None
@@ -316,7 +318,7 @@ class TallyService:
     async def sync_log(
         self,
         *,
-        status: SyncStatus | None = None,
+        status: TallySyncStatus | None = None,
         kind: SyncKind | None = None,
         source_type: SyncSource | None = None,
         source_id: uuid.UUID | None = None,
@@ -345,9 +347,12 @@ class TallyService:
         label = what(SyncKind(item.kind), item.source_ref)
         now = clock.now()
         if data.confirm_in_tally:
-            if item.error_code != "in_doubt" or item.status != SyncStatus.NEEDS_ATTENTION.value:
+            if (
+                item.error_code != "in_doubt"
+                or item.status != TallySyncStatus.NEEDS_ATTENTION.value
+            ):
                 raise ConflictError(copy.TALLY["not_in_doubt"], details={"code": "not_in_doubt"})
-            item.status = SyncStatus.SUCCEEDED.value
+            item.status = TallySyncStatus.SUCCEEDED.value
             item.succeeded_at = now
             item.error_code = None
             item.error_message = None
@@ -355,13 +360,16 @@ class TallyService:
             summary = copy.TALLY["confirmed_in_tally"].format(what=label)
             event = "tally.sync_confirmed"
         else:
-            if SyncStatus(item.status) not in RETRYABLE_STATUSES:
+            if TallySyncStatus(item.status) not in RETRYABLE_STATUSES:
                 raise ConflictError(copy.TALLY["not_retryable"], details={"code": "not_retryable"})
             await self._requeue(item, now)
             # A dependency that failed is retried with it.
             if item.depends_on_id is not None:
                 dependency = await self._r.items.get_one(item.depends_on_id, lock=True)
-                if dependency is not None and SyncStatus(dependency.status) in RETRYABLE_STATUSES:
+                if (
+                    dependency is not None
+                    and TallySyncStatus(dependency.status) in RETRYABLE_STATUSES
+                ):
                     await self._requeue(dependency, now)
             summary = copy.TALLY["retried"].format(what=label)
             event = "tally.sync_retried"
@@ -385,7 +393,7 @@ class TallyService:
         return item_read(item)
 
     async def _requeue(self, item: TallySyncItem, now: datetime) -> None:
-        item.status = SyncStatus.PENDING.value
+        item.status = TallySyncStatus.PENDING.value
         item.attempts = 0
         # The bridge re-sends an item it reported in doubt only for a newer generation.
         item.generation += 1

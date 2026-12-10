@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core import copy
 from app.core.exceptions import ConflictError
 from app.models.insurance import InsurancePolicy
-from app.models.insurance_declaration import DeclarationStatus, InsuranceDeclaration
+from app.models.insurance_declaration import InsuranceDeclaration, InsuranceDeclarationStatus
 from app.models.party import Party
 from app.models.shipment import Shipment, ShipmentLine
 from app.models.user import User
@@ -23,7 +23,7 @@ from app.repositories.base import BaseRepository
 from app.repositories.insurance import InsurancePolicyRepository, PolicyUsage
 
 _LIVE = (
-    InsuranceDeclaration.status != DeclarationStatus.CANCELLED.value,
+    InsuranceDeclaration.status != InsuranceDeclarationStatus.CANCELLED.value,
     InsuranceDeclaration.archived_at.is_(None),
 )
 
@@ -90,7 +90,7 @@ class InsuranceDeclarationRepository(BaseRepository[InsuranceDeclaration]):
         q: str | None,
         policy_id: uuid.UUID | None,
         shipment_id: uuid.UUID | None,
-        status: DeclarationStatus | None,
+        status: InsuranceDeclarationStatus | None,
         cursor: str | None,
         limit: int | None,
     ) -> tuple[builtins.list[InsuranceDeclaration], str | None]:

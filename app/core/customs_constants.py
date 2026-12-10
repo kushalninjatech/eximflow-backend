@@ -37,7 +37,7 @@ class DocumentSentVia(StrEnum):
     OTHER = "other"
 
 
-class DeclarationStatus(StrEnum):
+class CustomsDeclarationStatus(StrEnum):
     DRAFT = "draft"  # recorded before the number is known
     FILED = "filed"  # number and date recorded
     CLEARED = "cleared"  # the authority released the goods (IN: LEO / out of charge)
@@ -47,13 +47,13 @@ class DeclarationStatus(StrEnum):
 
 LIVE_DECLARATION_STATUSES: Final = frozenset(
     {
-        DeclarationStatus.FILED,
-        DeclarationStatus.CLEARED,
-        DeclarationStatus.COMPLETED,
+        CustomsDeclarationStatus.FILED,
+        CustomsDeclarationStatus.CLEARED,
+        CustomsDeclarationStatus.COMPLETED,
     }
 )
 CLEARED_DECLARATION_STATUSES: Final = frozenset(
-    {DeclarationStatus.CLEARED, DeclarationStatus.COMPLETED}
+    {CustomsDeclarationStatus.CLEARED, CustomsDeclarationStatus.COMPLETED}
 )
 
 
