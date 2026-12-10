@@ -2,7 +2,6 @@
 
 Usage (in the worktree with the conflicted merge): uv run python scripts/agents/stack_fix.py CC [CC ...]
 
-- docs/reference/VERIFY.md: take ours, then `make verify-report` regenerates it.
 - tests/packs/test_coverage.py: take ours, then set each listed country's EXPECTED row to the value
   computed from THIS branch's code (never hard-code a row for a pack whose ticket isn't here yet).
 - docs/reference/verify_register.yaml: two tickets appended at the same spot; keep both, then check
@@ -36,9 +35,7 @@ def coverage_row(code: str) -> str:
 def main(codes: list[str]) -> int:
     for name in sh("git", "diff", "--name-only", "--diff-filter=U").split():
         path = Path(name)
-        if name == "docs/reference/VERIFY.md":
-            sh("git", "checkout", "--ours", name)
-        elif name == "tests/packs/test_coverage.py":
+        if name == "tests/packs/test_coverage.py":
             sh("git", "checkout", "--ours", name)
             text = path.read_text()
             for code in codes:
@@ -61,7 +58,6 @@ def main(codes: list[str]) -> int:
         elif subprocess.run(["python3", "scripts/agents/train_resolve.py", name]).returncode:  # noqa: S603, S607
             print(f"MANUAL: {name}")
             return 1
-    subprocess.run(["make", "verify-report"], capture_output=True, check=False)  # noqa: S607
     sh("git", "add", "-A", "docs", "tests", "app")
     sh("git", "commit", "-q", "--no-edit")
     print("resolved", sh("git", "rev-parse", "--short", "HEAD").strip())
