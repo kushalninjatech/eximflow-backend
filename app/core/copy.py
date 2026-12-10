@@ -10230,6 +10230,13 @@ REALISATION_REQUESTS.update(
         "letter_wrong_subject": (
             "The letter to the bank is drafted from a realisation request, and only from one."
         ),
+        "letter_use_letter_route": (
+            "Draft the letter to the bank from the request: POST"
+            " /realisation-requests/{realisation_request_id}/letter."
+        ),
+        "send_in_progress": (
+            "The letter for this request is already approved and on its way to the bank."
+        ),
         "letter_drafted": "Drafted the letter to the bank for request {ref}",
         "letter_sent": "Letter to the bank for request {ref} was sent",
         "letter_subject_extension": "Request for extension of the realisation period",

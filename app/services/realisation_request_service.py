@@ -91,6 +91,8 @@ from app.services.realisation_service import RealisationService
 SUBJECT = "realisation_request"
 SERIES = "realisation_request"
 Status = RealisationRequestStatus
+# An approval that will be (or is being) delivered: a second send is refused (#291).
+_ON_ITS_WAY = frozenset({ApprovalStatus.APPROVED.value, ApprovalStatus.EDITED_AND_APPROVED.value})
 Kind = RealisationRequestKind
 DECIDED = frozenset({Status.APPROVED, Status.REJECTED})
 _AUDITED = (
@@ -708,18 +710,25 @@ class RealisationRequestService:
                 type=ComposeDocType.REALISATION_REQUEST, realisation_request_id=request.id
             )
         )
-        if request.letter_document_id != generated.document_id:
-            request.letter_document_id = generated.document_id
-            request.version += 1
-            request.updated_by = self._ctx.actor_id
-            await self._r.requests.flush()
+        previous = request.letter_document_id
+        if previous == generated.document_id:
+            return await self._fresh(request)  # nothing changed: no audit row, no event
+        request.letter_document_id = generated.document_id
+        request.version += 1
+        request.updated_by = self._ctx.actor_id
+        await self._r.requests.flush()
         await self._r.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
             subject_type=SUBJECT,
             subject_id=request.id,
             summary=_text("letter_drafted", ref=request.ref)[:300],
-            changes={"letter_document_id": {"from": None, "to": str(generated.document_id)}},
+            changes={
+                "letter_document_id": {
+                    "from": str(previous) if previous else None,
+                    "to": str(generated.document_id),
+                }
+            },
         )
         await self._event(
             request,
@@ -757,6 +766,9 @@ class RealisationRequestService:
             existing = await self._r.approvals.get(request.approval_id)
             if existing is not None and existing.status == ApprovalStatus.PENDING.value:
                 return await self._fresh(request)
+            if existing is not None and existing.status in _ON_ITS_WAY:
+                # Approved, not yet delivered (the request is still a draft): no second email.
+                raise _conflict("send_in_progress")
         kind = _kind_label(request.kind)
         body = (data.message + "\n\n" if data.message else "") + _text(
             "send_body", number=letter.doc_number, kind=kind.lower(), ref=request.ref

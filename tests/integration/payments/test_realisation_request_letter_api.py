@@ -177,10 +177,25 @@ async def test_drafting_again_keeps_the_number_and_adds_a_version(
     # Nothing changed: the same letter, nothing new stored.
     again = await _letter(client, ws, first)
     assert again["letter_document_id"] == first["letter_document_id"]
+    assert again["version"] == first["version"]
+    assert (await _events(ws, first["id"])).count("realisation_request.letter_drafted") == 1
+    audits = await rows(
+        ws,
+        "SELECT changes FROM audit_log WHERE subject_id = :id ORDER BY created_at",
+        id=first["id"],
+    )
+    assert sum("letter_document_id" in (a[0] or {}) for a in audits) == 1
     # A changed reason makes a new draft version of the same letter and number.
     patched = await _patch(client, ws, again, {"reason": "The buyer's bank asked for more time"})
     second = await _letter(client, ws, patched)
     assert second["letter_document_id"] != first["letter_document_id"]
+    changed = await rows(
+        ws,
+        "SELECT changes->'letter_document_id'->>'from' FROM audit_log "
+        "WHERE subject_id = :id AND changes ? 'letter_document_id' ORDER BY created_at DESC",
+        id=first["id"],
+    )
+    assert changed[0][0] == first["letter_document_id"]  # from = the previous letter
     gen2 = await _generated(client, ws, second)
     assert gen2["doc_number"] == gen1["doc_number"]
     assert gen2["lineage_id"] == gen1["lineage_id"]
@@ -292,6 +307,28 @@ async def test_send_creates_one_pending_approval_and_nothing_in_the_outbox(
     assert count == 1
 
 
+async def test_a_second_send_after_approval_but_before_delivery_is_refused(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    req = await _sendable(client, ws)
+    bank = await _bank(client, ws)
+    sent = await _send(client, ws, req, bank)
+    ok(
+        await client.post(
+            f"{APPROVALS}/{sent['approval_id']}/approve", json={}, headers=ws.headers()
+        )
+    )
+    current = await get(client, f"{URL}/{req['id']}", ws.headers())
+    assert current["status"] == "draft"  # approved, not yet delivered
+    refused = await _send(client, ws, current, bank, code=409)
+    assert refused["details"]["code"] == "send_in_progress"
+    count = await scalar(ws, "SELECT count(*) FROM approvals WHERE action_type = 'send_document'")
+    assert count == 1
+    sender = FakeMessagingSender()
+    assert (await _dispatcher(ws, sender).dispatch_tenant(ws.tenant_id)).sent == 1
+    assert len(sender.delivered) == 1
+
+
 # ---------------------------------------------------------------- AC3: delivery
 
 
@@ -385,3 +422,24 @@ async def test_without_finance_write_neither_action_is_allowed(
         headers=if_match(headers, req["version"]),
     )
     assert r.status_code == 403
+
+
+# ---------------------------------------------------------------- the generic compose route
+
+
+async def test_the_generic_compose_route_does_not_draft_the_letter(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    req = await _extension(client, ws)
+    body = {"type": "REALISATION_REQUEST", "realisation_request_id": req["id"]}
+    for url in (f"{API}/documents/generate", f"{API}/documents/generate/preview"):
+        r = await client.post(url, json=body, headers=ws.headers())
+        assert r.status_code == 422, r.text
+        assert r.json()["details"]["code"] == "use_letter_endpoint"
+    for role in (Role.OPS, Role.SALES):
+        headers = await ws.add_member(role)
+        r = await client.post(f"{API}/documents/generate", json=body, headers=headers)
+        assert r.status_code in (403, 422), r.text
+    assert (await get(client, f"{URL}/{req['id']}", ws.headers()))["letter_document_id"] is None
+    page = await get(client, f"{GENERATED}?type=REALISATION_REQUEST", ws.headers())
+    assert page["items"] == []

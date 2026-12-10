@@ -31,7 +31,7 @@ from app.services.realisation_request_service import RealisationRequestService
 READ = [Depends(require(Permission.FINANCE_READ))]
 WRITE = [Depends(require(Permission.FINANCE_WRITE))]
 SCREENS = screens("RLS-05")
-ITEM = "/{request_id}"
+ITEM = "/{realisation_request_id}"
 
 Limit = Annotated[int | None, Query(ge=1, le=200)]
 IfMatch = Annotated[str | None, Header()]
@@ -110,9 +110,9 @@ async def create_realisation_request(
     # No x-screens: the API_PLAN row (orchestrator's file) doesn't list `GET …/{id}` yet.
 )
 async def get_realisation_request(
-    request_id: uuid.UUID, response: Response, service: Service
+    realisation_request_id: uuid.UUID, response: Response, service: Service
 ) -> RealisationRequestRead:
-    result = await service.get(request_id)
+    result = await service.get(realisation_request_id)
     response.headers["ETag"] = etag_for(result.version)
     return result
 
@@ -125,7 +125,7 @@ async def get_realisation_request(
     openapi_extra=SCREENS,
 )
 async def update_realisation_request(
-    request_id: uuid.UUID,
+    realisation_request_id: uuid.UUID,
     body: RealisationRequestUpdate,
     response: Response,
     service: Service,
@@ -133,7 +133,9 @@ async def update_realisation_request(
 ) -> RealisationRequestRead:
     """`approved` (needs `bank_reference`) moves the linked records' deadlines for an extension,
     or books internal credit notes on the invoices for a write-off or reduction."""
-    result = await service.update(request_id, body, expected_version=parse_if_match(if_match))
+    result = await service.update(
+        realisation_request_id, body, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(result.version)
     return result
 
@@ -147,11 +149,11 @@ async def update_realisation_request(
     openapi_extra=SCREENS,
 )
 async def draft_realisation_request_letter(
-    request_id: uuid.UUID, response: Response, service: Service
+    realisation_request_id: uuid.UUID, response: Response, service: Service
 ) -> RealisationRequestRead:
     """Generated through the document engine as a `REALISATION_REQUEST` document (finalise it
     like any generated document); `letter_document_id` is set. 409 `request_not_draft`."""
-    result = await service.draft_letter(request_id)
+    result = await service.draft_letter(realisation_request_id)
     response.headers["ETag"] = etag_for(result.version)
     return result
 
@@ -165,7 +167,7 @@ async def draft_realisation_request_letter(
     openapi_extra=SCREENS,
 )
 async def send_realisation_request(
-    request_id: uuid.UUID,
+    realisation_request_id: uuid.UUID,
     body: RealisationRequestSend,
     response: Response,
     service: Service,
@@ -174,7 +176,9 @@ async def send_realisation_request(
     """Creates one pending `send_document` approval (`approval_id`); nothing is sent until it
     is approved. The request becomes `sent` when the email is delivered. 409 `letter_missing`,
     `letter_not_final`, `request_not_draft`; 422 `bank_party_role`."""
-    result = await service.send(request_id, body, expected_version=parse_if_match(if_match))
+    result = await service.send(
+        realisation_request_id, body, expected_version=parse_if_match(if_match)
+    )
     response.headers["ETag"] = etag_for(result.version)
     return result
 
