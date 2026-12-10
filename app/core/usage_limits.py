@@ -157,7 +157,9 @@ def defaults_from_setting(value: Mapping[str, Any] | None) -> dict[str, UsageLim
             continue
         mode = item.get("mode")
         out[key] = UsageLimit(
-            limit,
+            # At the scale of the allowance and override columns (Numeric(18, 4)), so a default
+            # reads back like a stored cap ("300.0000") wherever it shows.
+            limit.quantize(Decimal("0.0001")),
             LimitMode(mode)
             if isinstance(mode, str) and mode in LimitMode._value2member_map_
             else LimitMode.ALERT_ONLY,
