@@ -14,6 +14,7 @@ from app.seed.demo_ae import GULFGATE, GulfgateSeeder
 from app.seed.demo_data import DEMO_ORG, EU_ORG
 from app.seed.demo_hk import HARBOURLINE, HarbourlineSeeder, SmallWorkspace
 from app.seed.demo_us import LAKESHORE, LakeshoreSeeder
+from app.seed.modules.work_ai import SCREENING_PARTIES
 
 SPECS: dict[str, SmallWorkspace] = {s.key: s for s in (HARBOURLINE, LAKESHORE, GULFGATE)}
 FACTS = {
@@ -21,6 +22,12 @@ FACTS = {
     "lakeshore": ("US", "USD", "America/Chicago", ["importer"], 1),
     "gulfgate": ("AE", "AED", "Asia/Dubai", ["exporter", "importer"], 1),
 }
+
+# What the seed modules add on top of the core records: work_ai screens two synthetic parties in
+# the exporter workspaces (Harbourline here) and buying_stock raises two import purchase orders
+# at Lakeshore (#263-#272 on top of #242).
+MODULE_PARTIES: dict[str, set[str]] = {"harbourline": set(SCREENING_PARTIES)}
+MODULE_ORDERS: dict[str, int] = {"lakeshore": 2}
 
 
 def client(world: DemoWorld, key: str) -> DemoClient:
@@ -52,12 +59,14 @@ async def test_ac2_minimum_records(demo: list[DemoReport], demo_world: DemoWorld
     for key, spec in SPECS.items():
         api = client(demo_world, key)
         parties = (await api.get("parties", limit=200))["items"]
-        assert 6 <= len(parties) <= 10, key
+        names = {p["legal_name"] for p in parties}
+        assert len(parties) == len(names), key
+        assert names == {p.name for p in spec.parties} | MODULE_PARTIES.get(key, set()), key
         roles = {r for p in parties for r in p["roles"]}
         assert {"supplier", "customer", "shipping_line", "bank"} <= roles, key
         assert {"freight_forwarder", "customs_broker"} <= roles, key
         assert len((await api.get("products", limit=200))["items"]) == 6, key
-        assert len(await orders_of(api, spec)) >= 3, key
+        assert len(await orders_of(api, spec)) == len(spec.orders) + MODULE_ORDERS.get(key, 0), key
         ships = (await api.get("shipments", limit=200))["items"]
         assert len(ships) == 3, key
         by_stage = {s["tracks"]["ops"]["state"] for s in ships}

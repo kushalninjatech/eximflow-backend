@@ -64,10 +64,10 @@ async def test_ac1_modules_run_after_core(
     reports = await seed_demo(demo_world.sessions, world=demo_world)
     assert len(reports) == len(DEMO_WORKSPACES)
     assert all(r.already_seeded for r in reports)  # the core was a no-op
-    assert [r.modules for r in reports][:2] == [{key: 1}, {key: 1}]
+    assert [r.modules for r in reports] == [{key: 1}, {key: 1}, {}, {}, {}]
     # A second run creates nothing: every module reports -1 and the core test still holds.
     again = await seed_demo(demo_world.sessions, world=demo_world)
-    assert [r.modules for r in again][:2] == [{key: SKIPPED}, {key: SKIPPED}]
+    assert [r.modules for r in again] == [{key: SKIPPED}, {key: SKIPPED}, {}, {}, {}]
 
 
 async def test_ac3_new_module_runs_on_seeded_db(

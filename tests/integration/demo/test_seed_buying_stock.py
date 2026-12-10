@@ -52,8 +52,13 @@ async def test_buying_stock_seeds_both_workspaces_and_reruns_clean(
     workspaces = list(by_key.values())
     first = await run_modules(demo_world, workspaces, modules=[BuyingStockModule])
     again = await run_modules(demo_world, workspaces, modules=[BuyingStockModule])
-    assert again["buying_stock"] == {"meridian": SKIPPED, "nordhafen": SKIPPED}
-    assert set(first["buying_stock"]) == {"meridian", "nordhafen"}
+    assert again["buying_stock"] == {
+        "meridian": SKIPPED,
+        "nordhafen": SKIPPED,
+        "harbourline": SKIPPED,
+        "lakeshore": SKIPPED,
+    }
+    assert set(first["buying_stock"]) == {"meridian", "nordhafen", "harbourline", "lakeshore"}
 
     m = by_key["meridian"]
     pos = [
@@ -149,7 +154,7 @@ async def test_rerun_without_the_marker_creates_nothing(
     demo: list[DemoReport], demo_world: DemoWorld
 ) -> None:
     by_key = await _workspaces(demo_world)
-    for key in ("meridian", "nordhafen"):
+    for key in ("meridian", "nordhafen", "harbourline", "lakeshore"):
         ws = by_key[key]
         await run_modules(demo_world, [ws], modules=[BuyingStockModule])  # ensure it ran once
         before = await _snapshot(demo_world, ws)

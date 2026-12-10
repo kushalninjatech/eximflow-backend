@@ -133,7 +133,7 @@ async def test_ac5_idempotent_and_scoped(
     again = await run_modules(
         demo_world, workspaces, modules=[LCBankModule], markers=_NoMarkers(), now=None
     )
-    assert again == {"lc_bank": {"meridian": 0}}
+    assert again == {"lc_bank": {"meridian": 0, "harbourline": 0, "gulfgate": 0}}
     assert len((await api.get("letters-of-credit", limit=200))["items"]) == before
     eu = demo_world.client(EU_ORG, "demo_eu_")
     assert (await eu.get("letters-of-credit", limit=200))["items"] == []
