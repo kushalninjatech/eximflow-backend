@@ -28,6 +28,7 @@ VAT_ACT: Final = (
     "https://www.ird.gov.lk/en/publications/Value%20Added%20Tax_Acts/"
     "VAT_Act_No_14[E]_2002_(Consolidation_2014).pdf"
 )
+# TODO(verify): swap for the documents.gov.lk copy of 2438/22 (its link carries a timestamp, not found)
 HOLIDAYS_GAZETTE_2026: Final = (
     "https://srilankamirror.com/media/wordpress/uploads/2025/05/5bbb0b29bc2aca2d7a08-2438-22_E.pdf"
 )
@@ -92,9 +93,7 @@ RETENTION: Final = (
         notes=(
             "Records are kept in Sri Lanka at the place of business unless the Commissioner-"
             "General approves another place (s.120(1), (4)).",
-            "VAT Act No. 14 of 2002 s.20(4): the supplier keeps the duplicate tax invoice 5 years "
-            "after the end of the taxable period in which it was issued, which can run later than "
-            "5 years from the invoice date.",
+            "The VAT tax invoice duplicate has its own rule, VAT_TAX_INVOICE (s.20(4)).",
         ),
         provenance=to_verify(
             IRA_ACT,
@@ -104,6 +103,30 @@ RETENTION: Final = (
                 "the transaction, or longer (a); confirm the longer limit, which has no fixed "
                 "length here. Confirm whether the VAT Act s.20(4) rule, counted from the end of "
                 "the taxable period, needs its own rule; no Customs Ordinance period was found."
+            ),
+        ),
+    ),
+    RetentionRule(
+        code="VAT_TAX_INVOICE",
+        name="Duplicate of the tax invoice",
+        years=5,
+        start=StartEvent.END_OF_TAX_YEAR,
+        legal_basis=(
+            "Value Added Tax Act No. 14 of 2002 s.20(4): the supplier keeps the duplicate tax "
+            "invoice 5 years after the expiry of the taxable period in which it was issued"
+        ),
+        document_types=("CI",),
+        notes=(
+            "The statute counts from the end of the taxable period (a month or quarter); the "
+            "closest start event is the end of the tax year, which is later, so it errs on "
+            "the side of keeping.",
+        ),
+        provenance=to_verify(
+            VAT_ACT,
+            what=(
+                "Read in the 2014 consolidation of the VAT Act; confirm s.20(4) is unchanged by "
+                "later amendments and whether the end of the tax year (31 March) is an "
+                "acceptable stand-in for the end of the taxable period."
             ),
         ),
     ),

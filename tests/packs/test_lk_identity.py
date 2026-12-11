@@ -119,7 +119,11 @@ def test_ac3_retention_and_residency() -> None:
     assert records.start is StartEvent.ISSUE
     assert "s.120" in records.legal_basis
     assert {"CI", "PL", "CUSTOMS_DEC", "PAYMENT_ADVICE", "LC"} <= set(records.document_types)
-    assert any("s.20(4)" in n for n in records.notes)
+    (vat,) = [r for r in pack.retention if r.code == "VAT_TAX_INVOICE"]
+    assert (vat.years, vat.start) == (5, StartEvent.END_OF_TAX_YEAR)
+    assert vat.document_types == ("CI",)
+    assert "s.20(4)" in vat.legal_basis
+    assert vat.status is FactStatus.TO_VERIFY
     assert records.status is FactStatus.TO_VERIFY
 
     assert pack.residency is not None
@@ -172,7 +176,12 @@ def test_ac4_every_fact_has_provenance() -> None:
     pack = get_pack("LK")
     assert problems(pack) == []
     keys = dict(pack.keyed_facts())
-    expected = {"retention:BUSINESS_RECORDS", "calendar", "residency:PDPA_TRANSFERS"}
+    expected = {
+        "retention:BUSINESS_RECORDS",
+        "retention:VAT_TAX_INVOICE",
+        "calendar",
+        "residency:PDPA_TRANSFERS",
+    }
     assert expected <= set(keys)
     for key in expected:
         fact = keys[key]

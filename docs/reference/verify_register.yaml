@@ -4672,13 +4672,14 @@ items:
   - id: LK-BUSINESS-RECORDS
     country: LK
     topic: Business records retention (Inland Revenue Act s.120, VAT Act s.20)
-    assumed: Records and source documents are kept 5 years from the transaction date (longer until the assessment time limit); the VAT duplicate tax invoice is kept 5 years after the end of its taxable period, which is not modelled separately.
+    assumed: Records and source documents are kept 5 years from the transaction date (longer until the assessment time limit); the VAT duplicate tax invoice (rule VAT_TAX_INVOICE) is kept 5 years after the end of its taxable period, modelled from the end of the tax year (later, so it keeps longer).
     used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
     why: Deleting too early breaks the Act; the VAT rule can run months longer than 5 years from the invoice.
     source: "Inland Revenue Act No. 24 of 2017, consolidated up to 2025 (https://www.ird.gov.lk/en/publications/Acts_Income%20Tax_2017/IRA_Cons_Act_-_2025_Changes.pdf), read 2026-12-11, s.120(6): 'A person required to prepare or retain records of a transaction under this Act shall retain such records (a) for a period of five years from the date on which the transaction took place; or (b) for a period exceeding five years, until expiration of the time limit for assessment of tax for any tax period to which the records are relevant and until any related proceedings have been completed.' VAT Act No. 14 of 2002 consolidation 2014, s.20(4): 'the duplicate of such invoice shall be retained by the person who makes such supply for a period of five years after the expiry of the taxable period in which such invoice was issued.' The consolidation is from 2014; later amendments not read."
     expert: tax adviser
     anchors:
       - {data: "pack:LK:retention:BUSINESS_RECORDS"}
+      - {data: "pack:LK:retention:VAT_TAX_INVOICE"}
   - id: LK-CUSTOMS-RECORDS
     country: LK
     topic: Customs record keeping for import and export declarations
@@ -4705,11 +4706,12 @@ items:
     assumed: Weekend Saturday and Sunday; holidays from the holidays package (LK) for 2026 and none for 2027 (the package has no 2027 data); the 2027 dates are kept in app.packs.lk.facts.PUBLIC_HOLIDAYS but do not yet reach business-day maths.
     used_in: Business-day deadlines for Sri Lanka (customs and later tickets).
     why: A missing holiday puts a business-day deadline one day early (safe side); Saturday as a working day would move deadlines later.
-    source: "Gazette Extraordinary 2438/22 of 27 May 2025, Public and Bank Holidays 2026 (https://srilankamirror.com/media/wordpress/uploads/2025/05/5bbb0b29bc2aca2d7a08-2438-22_E.pdf, a copy of the Government Printer's gazette), read 2026-12-11: 13 Poya days, 3 Jan, 1 Feb, 2 Mar, 1 Apr, 1 May (Vesak), 30 May (Adhi Poson), 29 Jun, 29 Jul, 27 Aug, 26 Sep, 25 Oct, 24 Nov, 23 Dec. Gazette Extraordinary 2493/05 of 16 June 2026, Public and Bank Holidays 2027 (https://documents.gov.lk/api/content-file-proxy?file=%2Fextra-gazette-content%2F2493-05_E_1784568247.pdf), read 2026-12-11: 12 Poya days, 22 Jan, 20 Feb, 22 Mar, 20 Apr, 19 May (Vesak), 18 Jun, 18 Jul, 16 Aug, 15 Sep, 15 Oct, 13 Nov, 13 Dec. The Labour Department (The Morning, 10 Apr 2026) says 2438/22 had not been amended. Saturday working for Customs not confirmed."
+    source: "Gazette Extraordinary 2438/22 of 27 May 2025, Public and Bank Holidays 2026 (https://srilankamirror.com/media/wordpress/uploads/2025/05/5bbb0b29bc2aca2d7a08-2438-22_E.pdf, a copy of the Government Printer's gazette; the documents.gov.lk copy's URL could not be found, its links carry a timestamp), read 2026-12-11: 13 Poya days, 3 Jan, 1 Feb, 2 Mar, 1 Apr, 1 May (Vesak), 30 May (Adhi Poson), 29 Jun, 29 Jul, 27 Aug, 26 Sep, 25 Oct, 24 Nov, 23 Dec. Gazette Extraordinary 2493/05 of 16 June 2026, Public and Bank Holidays 2027 (https://documents.gov.lk/api/content-file-proxy?file=%2Fextra-gazette-content%2F2493-05_E_1784568247.pdf), read 2026-12-11: 12 Poya days, 22 Jan, 20 Feb, 22 Mar, 20 Apr, 19 May (Vesak), 18 Jun, 18 Jul, 16 Aug, 15 Sep, 15 Oct, 13 Nov, 13 Dec. The Labour Department (The Morning, 10 Apr 2026) says 2438/22 had not been amended. Saturday working for Customs not confirmed."
     expert: customs broker
     anchors:
       - {data: "pack:LK:calendar"}
       - {path: app/packs/lk/facts.py, text: "the `holidays` package has no Sri Lanka dates"}
+      - {path: app/packs/lk/facts.py, text: "swap for the documents.gov.lk copy of 2438/22"}
   # --- end LK (#307)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
