@@ -75,7 +75,8 @@ class SuiteSpec:
 SUITES: tuple[SuiteSpec, ...] = (
     SuiteSpec(HARNESS, EvalLevel.L0, False, ("tests/evals",)),
     SuiteSpec("extraction", EvalLevel.L1, True, ("evals/suites/extraction",), "eval"),
-    SuiteSpec("check", EvalLevel.L1, True, ("evals/suites/check",), "eval"),
+    # The LC clause review suite (#200) has its own entry below.
+    SuiteSpec("check", EvalLevel.L1, True, ("evals/suites/check/test_check_eval.py",), "eval"),
     SuiteSpec("intake", EvalLevel.L1, True, ("evals/suites/intake",), "eval"),
     SuiteSpec("injection", EvalLevel.L4, True, ("evals/suites/injection",), "eval"),
     SuiteSpec(
@@ -93,7 +94,7 @@ SUITES: tuple[SuiteSpec, ...] = (
     SuiteSpec("report_questions", EvalLevel.L1, True, ("evals/suites/report_questions",), "eval"),
     SuiteSpec("translation", EvalLevel.L1, True, planned="multilingual drafts arrive in AG3"),
     SuiteSpec("voice", EvalLevel.L1, True, planned="voice notes arrive in AG3"),
-    SuiteSpec("lc_clauses", EvalLevel.L1, True, planned="LC clause review arrives in AG5"),
+    SuiteSpec("lc_clauses", EvalLevel.L1, True, ("evals/suites/check/lc_clauses",), "eval"),
     SuiteSpec("classification", EvalLevel.L1, True, planned="HS and export-control suggestions arrive in AG5"),
     SuiteSpec("screening", EvalLevel.L1, True, planned="screening explanations arrive in AG5"),
     SuiteSpec("bank_matching", EvalLevel.L1, True, planned="bank line matching arrives in AG5"),

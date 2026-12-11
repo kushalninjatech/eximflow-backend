@@ -13,6 +13,8 @@ from app.packs.facts import (
     Destination,
     EvidenceRule,
     FilingDeadline,
+    HolidaySource,
+    PackCalendar,
     Residency,
     ResidencyRule,
     RetentionRule,
@@ -21,6 +23,7 @@ from app.packs.facts import (
     TaxTreatment,
     TransportMode,
     ValueBasis,
+    Weekday,
     to_verify,
     verified,
 )
@@ -31,6 +34,8 @@ CUSTOMS_RECORDS: Final = (
     "https://www.customs.go.jp/tetsuzuki/c-answer/extsukan/5012_jr.htm",
     "https://www.customs.go.jp/shiryo/chobo.htm",
 )
+CORPORATION_TAX_LAW: Final = "https://laws.e-gov.go.jp/law/340M50000040012"
+HOLIDAYS_2026_2027: Final = "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html"
 _FROM_PERMIT = "counted from the day after the permit date"
 
 TAX_TREATMENTS: Final = (
@@ -100,6 +105,46 @@ RETENTION: Final = (
         document_types=("CUSTOMS_DEC",),
         provenance=verified(*CUSTOMS_RECORDS),
     ),
+    RetentionRule(
+        code="CORPORATION_TAX_BOOKS",
+        name="Corporation tax books and documents (blue-return corporations)",
+        years=7,
+        start=StartEvent.ANNUAL_RETURN_DUE,
+        legal_basis=(
+            "Ministry of Finance Ordinance on the Corporation Tax Act art. 59: 7 years from the "
+            "day two months after the end of the financial year (longer where the filing "
+            "deadline is extended)"
+        ),
+        notes=(
+            "The law counts from the day after the usual filing deadline, so the return's due "
+            "date is the earliest the period can start.",
+        ),
+        provenance=to_verify(
+            CORPORATION_TAX_LAW,
+            what=(
+                "Art. 59 (e-Gov, read 2026-12-11) binds blue-return corporations; confirm the "
+                "rule for corporations filing white returns and that the start used here never "
+                "falls before the day the article names."
+            ),
+        ),
+    ),
+    RetentionRule(
+        code="CORPORATION_TAX_LOSS_YEAR_BOOKS",
+        name="Corporation tax books and documents of a year with a loss carried forward",
+        years=10,
+        start=StartEvent.ANNUAL_RETURN_DUE,
+        legal_basis=(
+            "Ministry of Finance Ordinance on the Corporation Tax Act art. 26-3: 10 years from "
+            "the start day of art. 59(2), for the year in which the loss arose"
+        ),
+        provenance=to_verify(
+            CORPORATION_TAX_LAW,
+            what=(
+                "Art. 26-3 (e-Gov, read 2026-12-11) applies where the corporation claims the "
+                "loss carry-forward; confirm which records it covers and its start day."
+            ),
+        ),
+    ),
 )
 
 CUSTOMS_VALUE_RULES: Final = (
@@ -148,6 +193,28 @@ RESIDENCY: Final = Residency(
             provenance=verified(
                 "https://www.ppc.go.jp/all_faq_index/faq1-q12-1",
                 "https://www.ppc.go.jp/personalinfo/legal/guidelines_offshore",
+            ),
+        ),
+    ),
+)
+
+CALENDAR: Final = (
+    PackCalendar(
+        weekend=(Weekday.SAT, Weekday.SUN),
+        holiday_source=HolidaySource.PYTHON_HOLIDAYS,
+        holiday_country="JP",
+        notes=(
+            "National holidays 2026 and 2027 as the Cabinet Office lists them, substitute "
+            "holidays included (6 May and 22 September 2026, 22 March 2027). The holidays "
+            "package's default category carries every one of them; no date is missing.",
+            "Company and customs closing days beyond the national holidays are not modelled.",
+        ),
+        provenance=to_verify(
+            HOLIDAYS_2026_2027,
+            what=(
+                "Dates match the Cabinet Office list for 2026 and 2027 (read 2026-12-11). Confirm "
+                "with a customs broker the days NACCS and Customs do not accept declarations "
+                "beyond Saturdays, Sundays and national holidays."
             ),
         ),
     ),

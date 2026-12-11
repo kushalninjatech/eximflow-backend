@@ -205,6 +205,15 @@ class OutboundMessageRead(BaseModel):
 # ---------------------------------------------------------------- communication log
 
 
+class LogAttachment(BaseModel):
+    """A file sent with a logged message."""
+
+    document_id: uuid.UUID
+    # Whether the generated document was out of date when it was sent (stored at send time, not
+    # recomputed). Null for a file that is not a generated document and for inbound mail.
+    out_of_date_when_sent: bool | None = None
+
+
 class CommunicationEntry(BaseModel):
     """One message sent from or received about a record, newest first."""
 
@@ -219,6 +228,8 @@ class CommunicationEntry(BaseModel):
     status_label: str
     thread_id: uuid.UUID | None
     attachment_count: int
+    # Outbound: the files sent (ids from the send, in order); inbound: empty.
+    attachments: list[LogAttachment] = Field(default_factory=list)
     # Outbound: who sent it and to which contacts; inbound: who wrote.
     sent_by: uuid.UUID | None = None
     contacts: list[ContactRef] = Field(default_factory=list)
