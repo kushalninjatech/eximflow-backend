@@ -2,8 +2,9 @@
 levy formula, and the person's override of one levy amount.
 
 Amounts are in the declaration's base currency, 4 decimals. A levy `rate` is a percentage
-(7.5 = 7.5 %), as the pack states it. This module's `DutyComputeResult` is the contract of the
-duty endpoints; `app.schemas.import_side` keeps the earlier #78 shapes for other readers.
+(7.5 = 7.5 %), as the pack states it. `DeclarationDutiesResult` is the ticket's
+`DutyComputeResult` (the contract of the duty endpoints), named apart from the #78 shapes in `app.schemas.import_side`, which
+`tests/schemas/test_import_side.py` keeps out of the served schema.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ _DECLARATION = "0193a7c2-6f00-7000-8000-0000000000d1"
 _LINE = "0193a7c2-6f00-7000-8000-0000000000c0"
 
 
-class DutyLineRead(BaseModel):
+class DeclarationDutyLine(BaseModel):
     """One levy on one declaration line. `rate` is a percentage of `base_amount`; null for an
     amount a person entered. `source` is `pack` (computed) or `entered`. (The #78 read of the same
     row types `source` as the enum shared with buying, whose schema name collides in OpenAPI.)"""
@@ -53,7 +54,7 @@ class LineDuties(BaseModel):
     line_id: uuid.UUID
     line_no: int
     customs_value: Decimal4 | None
-    duties: list[DutyLineRead]
+    duties: list[DeclarationDutyLine]
 
 
 class LevyTotal(BaseModel):
@@ -64,7 +65,7 @@ class LevyTotal(BaseModel):
     recoverable: bool | None
 
 
-class DutyComputeResult(BaseModel):
+class DeclarationDutiesResult(BaseModel):
     """`duty_payable` sums every levy; `recoverable_tax` the part the pack marks creditable as
     input tax (a levy it doesn't say about is not counted, and is cost in landed cost)."""
 

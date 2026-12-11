@@ -32,8 +32,8 @@ from app.repositories.customs import (
 )
 from app.repositories.import_duties import DutyComputeRepository
 from app.schemas.import_duties import (
-    DutyComputeResult,
-    DutyLineRead,
+    DeclarationDutiesResult,
+    DeclarationDutyLine,
     DutyOverride,
     LevyTotal,
     LineDuties,
@@ -68,7 +68,7 @@ class DutyService:
 
     # ---------------------------------------------------------------- reads
 
-    async def get(self, declaration_id: uuid.UUID) -> tuple[DutyComputeResult, int]:
+    async def get(self, declaration_id: uuid.UUID) -> tuple[DeclarationDutiesResult, int]:
         """The stored duties; the result and the declaration's version (for the ETag)."""
         declaration = await self._require(declaration_id)
         rule = self._rule(declaration, required=False)
@@ -86,7 +86,7 @@ class DutyService:
 
     async def compute(
         self, declaration_id: uuid.UUID, *, expected_version: int
-    ) -> tuple[DutyComputeResult, int]:
+    ) -> tuple[DeclarationDutiesResult, int]:
         declaration = await self._require(declaration_id, lock=True)
         self._ensure_computable(declaration)
         ensure_version(expected_version, declaration.version)
@@ -111,7 +111,7 @@ class DutyService:
         data: DutyOverride,
         *,
         expected_version: int,
-    ) -> tuple[DutyComputeResult, int]:
+    ) -> tuple[DeclarationDutiesResult, int]:
         declaration = await self._require(declaration_id, lock=True)
         self._ensure_computable(declaration)
         ensure_version(expected_version, declaration.version)
@@ -221,7 +221,7 @@ class DutyService:
 
     # ---------------------------------------------------------------- computation
 
-    async def _recompute(self, declaration: CustomsDeclaration) -> DutyComputeResult:
+    async def _recompute(self, declaration: CustomsDeclaration) -> DeclarationDutiesResult:
         rule = self._rule(declaration, required=True)
         assert rule is not None
         lines = await self._declaration_lines(declaration)
@@ -364,7 +364,7 @@ class DutyService:
         lines: list[CustomsDeclarationLine],
         values: dict[uuid.UUID, Decimal],
         rows: list[CustomsDutyLine],
-    ) -> DutyComputeResult:
+    ) -> DeclarationDutiesResult:
         by_line: dict[uuid.UUID, list[CustomsDutyLine]] = {}
         for row in rows:
             by_line.setdefault(row.declaration_line_id, []).append(row)
@@ -373,7 +373,7 @@ class DutyService:
                 line_id=ln.id,
                 line_no=ln.line_no,
                 customs_value=values.get(ln.id),
-                duties=[DutyLineRead.model_validate(r) for r in by_line.get(ln.id, [])],
+                duties=[DeclarationDutyLine.model_validate(r) for r in by_line.get(ln.id, [])],
             )
             for ln in lines
         ]
@@ -398,7 +398,7 @@ class DutyService:
             if statuses
             else None
         )
-        return DutyComputeResult(
+        return DeclarationDutiesResult(
             declaration_id=declaration.id,
             currency=declaration.base_currency,
             basis=rule.basis.value if rule is not None else None,

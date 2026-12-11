@@ -28,7 +28,7 @@ from app.repositories.import_side import (
     CustomsDutyLineRepository,
     ShipmentPreAlertRepository,
 )
-from app.schemas.import_side import AdvanceFilingRead, DutyLineRead, PreAlertRead
+from app.schemas.import_side import AdvanceFilingRead, DeclarationDutyLine, PreAlertRead
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import make_party, make_shipment
 
@@ -317,7 +317,7 @@ async def test_duty_line_repository_get_lists_and_page(
         repo = CustomsDutyLineRepository(s)
         got = await repo.get(first[1].id)
         assert got is not None
-        dumped = DutyLineRead.model_validate(got).model_dump(mode="json")
+        dumped = DeclarationDutyLine.model_validate(got).model_dump(mode="json")
         assert (dumped["rate"], dumped["amount"], dumped["currency"]) == (
             "7.5000",
             "75000.0000",

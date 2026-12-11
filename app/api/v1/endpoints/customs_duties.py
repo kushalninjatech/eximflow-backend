@@ -16,7 +16,7 @@ from app.api.deps.import_duties import get_duty_service
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.schemas.import_duties import DutyComputeResult, DutyOverride
+from app.schemas.import_duties import DeclarationDutiesResult, DutyOverride
 from app.services.import_side.duty_service import DutyService
 
 router = APIRouter(tags=["customs"])
@@ -30,7 +30,7 @@ SCREENS = screens("CUS-07")
 
 @router.post(
     f"{DUTIES}/compute",
-    response_model=DutyComputeResult,
+    response_model=DeclarationDutiesResult,
     dependencies=WRITE,
     openapi_extra=SCREENS,
     summary="Compute an import declaration's duties and taxes",
@@ -41,7 +41,7 @@ async def compute_declaration_duties(
     response: Response,
     service: Duties,
     if_match: Annotated[str | None, Header()] = None,
-) -> DutyComputeResult:
+) -> DeclarationDutiesResult:
     """Customs value per line on the pack's basis, then every levy in the pack's order. Amounts a
     person entered stay; the computed ones are replaced. 422 `customs_value_rule_missing`,
     `customs_value_addition_missing`, `levy_rate_missing`; 409 `declaration_not_import`,
@@ -55,14 +55,14 @@ async def compute_declaration_duties(
 
 @router.get(
     DUTIES,
-    response_model=DutyComputeResult,
+    response_model=DeclarationDutiesResult,
     dependencies=READ,
     openapi_extra=SCREENS,
     summary="Get an import declaration's stored duties and taxes",
 )
 async def get_declaration_duties(
     customs_declaration_id: uuid.UUID, response: Response, service: Duties
-) -> DutyComputeResult:
+) -> DeclarationDutiesResult:
     result, version = await service.get(customs_declaration_id)
     response.headers["ETag"] = etag_for(version)
     return result
@@ -70,7 +70,7 @@ async def get_declaration_duties(
 
 @router.put(
     f"{DUTIES}/{{line_id}}/{{levy_code}}",
-    response_model=DutyComputeResult,
+    response_model=DeclarationDutiesResult,
     dependencies=WRITE,
     openapi_extra=SCREENS,
     summary="Set one levy's amount on a declaration line (an exemption or licence debit)",
@@ -83,7 +83,7 @@ async def override_declaration_duty(
     response: Response,
     service: Duties,
     if_match: Annotated[str | None, Header()] = None,
-) -> DutyComputeResult:
+) -> DeclarationDutiesResult:
     """The amount replaces the computed one, with the reason kept in the audit trail, and
     survives a recompute."""
     result, version = await service.override(
