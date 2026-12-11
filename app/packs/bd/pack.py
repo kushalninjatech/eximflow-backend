@@ -2,40 +2,23 @@
 
 from __future__ import annotations
 
-import re
-
 from app.core.constants import TradeDirection
 from app.packs.base import (
-    ChecksumStatus,
     CountryPack,
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
     TariffSchedule,
-    TaxIdHolder,
-    TaxIdType,
-    check_tax_id,
 )
 from app.packs.bd.facts import (
+    CALENDAR,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
-from app.validators.result import Result
+from app.packs.bd.identity import BIN, ETIN, REGISTRATIONS, validate_bin, validate_etin
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
-# VAT & SD Act 2012 BIN: 9-digit core (8 serial + check digit, algorithm unpublished) + 4-digit
-# VAT division code; older 9-digit forms still appear.
-BIN_RE = re.compile(r"\d{9}(?:\d{4})?")
-ETIN_RE = re.compile(r"\d{12}")
-
-
-def validate_bin(raw: str) -> Result[str]:
-    return check_tax_id(raw, name="BIN", hint="13 digits (9 + 4)", pattern=BIN_RE)
-
-
-def validate_etin(raw: str) -> Result[str]:
-    return check_tax_id(raw, name="e-TIN", hint="12 digits", pattern=ETIN_RE)
 
 
 PACK = CountryPack(
@@ -45,23 +28,8 @@ PACK = CountryPack(
     fiscal_year_start_month=7,
     # TODO(verify): whether a statistical suffix follows the 8-digit H.S. code on declarations.
     tariff=TariffSchedule(name="Bangladesh Customs Tariff", import_digits=(8,)),
-    tax_ids=(
-        TaxIdType(
-            "BIN",
-            "Business Identification Number (VAT)",
-            validate_bin,
-            checksum=ChecksumStatus.NONE,
-            hint="13 digits (9 + 4)",
-        ),
-        TaxIdType(
-            "ETIN",
-            "e-TIN (taxpayer identification number)",
-            validate_etin,
-            TaxIdHolder.ANY,
-            ChecksumStatus.NONE,
-            "12 digits",
-        ),
-    ),
+    tax_ids=(BIN, ETIN),
+    registrations=REGISTRATIONS,
     declarations=(
         DeclarationType("BILL_OF_EXPORT", "Bill of export", EXPORT, "ASYCUDA World"),
         DeclarationType("BILL_OF_ENTRY", "Bill of entry", IMPORT, "ASYCUDA World"),
@@ -87,4 +55,7 @@ PACK = CountryPack(
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
     residency=RESIDENCY,
+    calendar=CALENDAR,
 )
+
+__all__ = ["PACK", "validate_bin", "validate_etin"]
