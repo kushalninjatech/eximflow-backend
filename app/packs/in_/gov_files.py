@@ -810,14 +810,436 @@ EINVOICE_JSON: Final = GovFileKind(
     ),
 )
 
-GOV_FILE_KINDS: Final = (EINVOICE_RESPONSE, EINVOICE_JSON)
+# --- #639 e-way bill
+# The e-way bill bulk-generation JSON (`IN_EWAYBILL_JSON`): one e-way bill (FORM GST EWB-01) per
+# export invoice for the road trip from the seller to the port of exit, drafted for the person to
+# upload on the e-way bill portal (Bulk Generation). EximFlow never files; the person records the
+# EWB number and validity on the trip's permit fields.
+#
+# Sources read 2026-12-12 (official NIC / GST pages and files only):
+#
+# - [E1] https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_Attributes_new.xlsx, linked from
+#   https://docs.ewaybillgst.gov.in/html/formatdownloadnew.html ("E-Waybill Attributes, JSON
+#   Schema & Sample JSON File, Updated 17/06/2021"): sheet "EWB Attributes" ("EWB JSON ATTRIBUTES
+#   - Version (1.0.0621)": types, widths, mandatory; its "Validations on Columns" column sits one
+#   row below its attribute from `subSupplyDesc` on), sheet "Schema" (saved as
+#   tests/fixtures/in_ewaybill/ewb-bulk-schema.json), sheet "Validations" (items 1-32, Table 2
+#   supply/document types: Outward - Export - Tax Invoice - From Self - To URP), sheet "Master
+#   Codes" (Supply Type O, Sub Type Export 3, Doc Type INV, Trans Mode Road 1, Units, States,
+#   Vehicle Type R, Transaction Type Regular 1).
+# - [E2] https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html: the API's
+#   validations ("If the distance is passed as '0' (Zero) ... the system will replace the distance
+#   as per the database"; "For 'Other Country', State code as 96 as well as 99 are accepted but
+#   system stores the state code as 99"; "In case of import or export, the actual distance being
+#   travelled in the country has to be passed"; the e-invoice block quoted at `EWB_EINVOICE`).
+# - [E3] https://docs.ewaybillgst.gov.in/apidocs/state-code.html: the state code list.
+# - [E4] https://docs.ewaybillgst.gov.in/apidocs/master-codes-list.html: master codes and "Valid
+#   Formats of Vehicle Numbers".
+# - [E5] https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf (v1.7, 24/06/2025) pp.27-32:
+#   Export uses a Tax Invoice to GSTIN URP; the four transaction types; the document number takes
+#   letters, digits, / and - only; the portal computes the PIN-to-PIN distance and allows +/-10%.
+# - [E6] https://docs.ewaybillgst.gov.in/Documents/GST_EWB_01.pdf: FORM GST EWB-01 (rule 138),
+#   note 3 "Place of Delivery shall indicate the PIN Code of place of delivery".
+#
+# Pure: inputs in, bytes out; no database, network or clock. Numbers are `Decimal` or `int`,
+# written by `_dump` (no `float`).
+
+EWB_ATTRIBUTES: Final = "https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_Attributes_new.xlsx"
+EWB_API: Final = "https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html"
+EWB_STATE_CODES: Final = "https://docs.ewaybillgst.gov.in/apidocs/state-code.html"
+EWB_MASTER_CODES: Final = "https://docs.ewaybillgst.gov.in/apidocs/master-codes-list.html"
+EWB_USER_MANUAL: Final = "https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf"
+EWB_01: Final = "https://docs.ewaybillgst.gov.in/Documents/GST_EWB_01.pdf"
+
+# [E1] "EWB JSON ATTRIBUTES - Version (1.0.0621)".
+# TODO(verify): the bulk file's version string; [E1] Sample JSON says 1.0.1118 and EWB_JSON.json 1.0.0501.
+EWAYBILL_JSON_VERSION: Final = "1.0.0621"
+
+# ISO 3166-2:IN subdivision -> GST state code ([E3], [E1] "Master Codes" States). Superseded ISO
+# codes still name the same state, so both are taken (Odisha OR/OD, Chhattisgarh CT/CG, Uttarakhand
+# UT/UK, Telangana TG/TS, Dadra and Nagar Haveli and Daman and Diu DN/DD/DH).
+# TODO(verify): the ISO 3166-2:IN codes against the ISO Online Browsing Platform (only cross-checked
+# against the `holidays` package's subdivision list, which follows ISO 3166-2).
+ISO_3166_2_TO_GST_STATE: Final[dict[str, str]] = {
+    "IN-JK": "1",  # JAMMU AND KASHMIR
+    "IN-HP": "2",  # HIMACHAL PRADESH
+    "IN-PB": "3",  # PUNJAB
+    "IN-CH": "4",  # CHANDIGARH
+    "IN-UK": "5",  # UTTARAKHAND
+    "IN-UT": "5",
+    "IN-HR": "6",  # HARYANA
+    "IN-DL": "7",  # DELHI
+    "IN-RJ": "8",  # RAJASTHAN
+    "IN-UP": "9",  # UTTAR PRADESH
+    "IN-BR": "10",  # BIHAR
+    "IN-SK": "11",  # SIKKIM
+    "IN-AR": "12",  # ARUNACHAL PRADESH
+    "IN-NL": "13",  # NAGALAND
+    "IN-MN": "14",  # MANIPUR
+    "IN-MZ": "15",  # MIZORAM
+    "IN-TR": "16",  # TRIPURA
+    "IN-ML": "17",  # MEGHALAYA
+    "IN-AS": "18",  # ASSAM
+    "IN-WB": "19",  # WEST BENGAL
+    "IN-JH": "20",  # JHARKHAND
+    "IN-OD": "21",  # ORISSA ([E3]; Odisha)
+    "IN-OR": "21",
+    "IN-CG": "22",  # CHHATTISGARH
+    "IN-CT": "22",
+    "IN-MP": "23",  # MADHYA PRADESH
+    "IN-GJ": "24",  # GUJARAT
+    "IN-DH": "26",  # DADRA AND NAGAR HAVELI & DAMAN AND DIU ([E3]: 25 is no longer listed)
+    "IN-DN": "26",
+    "IN-DD": "26",
+    "IN-MH": "27",  # MAHARASHTRA
+    "IN-KA": "29",  # KARNATAKA
+    "IN-GA": "30",  # GOA
+    "IN-LD": "31",  # LAKSHADWEEP
+    "IN-KL": "32",  # KERALA
+    "IN-TN": "33",  # TAMIL NADU
+    "IN-PY": "34",  # PUDUCHERRY
+    "IN-AN": "35",  # ANDAMAN AND NICOBAR
+    "IN-TS": "36",  # TELANGANA
+    "IN-TG": "36",
+    "IN-AP": "37",  # ANDHRA PRADESH
+    "IN-LA": "38",  # LADAKH
+}
+
+# [E1] Master Codes / [E4]: Outward, Sub Type Export, Tax Invoice ([E1] Table 2 and [E5]: an
+# export moves on a Tax Invoice from the seller to URP), Road, Regular vehicle.
+_OUTWARD: Final = "O"
+_SUB_EXPORT: Final = 3
+_TAX_INVOICE: Final = "INV"
+_ROAD: Final = 1
+_REGULAR_VEHICLE: Final = "R"
+# [E1] Validations item 17: "In case of export, the Bill-to state has to be 'Other Country'";
+# [E1] Master Codes / [E3]: OTHER COUNTRY 99 ([E2]: 96 is taken too and stored as 99).
+_OTHER_COUNTRY: Final = 99
+# [E1] Master Codes Transaction Type 1 Regular; [E5] p.32: Regular is billing and movement
+# between consignor and consignee, Bill To - Ship To (2) is goods moved to a third party.
+# TODO(verify): whether an export moved to the port of exit is Regular (1) or Bill To - Ship To (2).
+_REGULAR_TRANSACTION: Final = 1
+# [E1] EWB Attributes `transDistance` Number(4), "Distance should be lesser than or equal to 4000
+# KM" and Validations item 28. 0 asks the portal for its PIN-to-PIN distance ([E2]).
+# TODO(verify): that the bulk upload treats a distance of 0 as the API does.
+_DISTANCE_MAX: Final = 4000
+# [E1] `docNo` Text(16); [E5] p.32: letters, digits, / and - only.
+_EWB_DOC_NO: Final = re.compile(r"[A-Za-z0-9/-]{1,16}")
+# [E1] `hsnCode`: "Valid 4 digits or 8 digits HSN code is allowed".
+_EWB_HSN: Final = re.compile(r"(?!0+$)(?:[0-9]{4}|[0-9]{8})")
+# [E1] `fromPincode` Number(6); [E1]/[E2] schema minimum 100000, maximum 999999.
+_EWB_PIN: Final = re.compile(r"[1-9][0-9]{5}")
+# [E4] "Valid Formats of Vehicle Numbers" ([E1] `vehicleNo` lists the same), at most 15 ([E1]).
+_VEHICLE: Final = re.compile(
+    r"[A-Z]{2}[0-9]{2}[0-9]{4}"  # AB121234
+    r"|[A-Z]{2}[0-9]{2}[A-Z]{1,3}[0-9]{4}"  # AB12A1234, AB12AB1234, AB12ABC1234
+    r"|[A-Z]{3}[0-9]{4}"  # ABC1234
+    r"|[A-Z]{2}[0-9]{3}[A-Z][0-9]{4}"  # AB123A1234
+    r"|DF[0-9A-Z]{6}"  # defence vehicle DFXXXXXX
+    r"|(?:TM|BP|NP)[0-9A-Z]{5,13}"  # temporary RC, Bhutan, Nepal: at least 7 characters
+)
+# [E1] `quantity` and [E2] data structure "Decimal(8,2)"; amounts multipleOf 0.01; rates 0.001.
+# TODO(verify): the e-way bill's rounding of quantities (2 decimals) and values (half up).
+_EWB_QTY: Final = Decimal("0.01")
+
+NO_PORT_PIN: Final = "The trip's destination PIN code {pin} isn't a 6-digit Indian PIN code."
+NO_PORT_STATE: Final = (
+    "The trip's destination state {region} isn't an Indian state or union territory."
+)
+EWB_NOT_EXPORT: Final = (
+    "Set the invoice's tax treatment to an export treatment before drafting the e-way bill."
+)
+# Beyond the ticket's list: rules the portal refuses a bill on ([E1], [E2], [E4], [E5]).
+EWB_SEZ_BUYER: Final = (
+    "The buyer is in India. This file covers exports only; draft an SEZ supply's e-way bill on "
+    "the portal."
+)
+EWB_NO_INR_RATE: Final = "Book an INR exchange rate on the invoice before drafting the e-way bill."
+EWB_BAD_DOC_NO: Final = (
+    "The invoice number {ref} doesn't meet the e-way bill's document number rules."
+)
+EWB_BAD_SELLER_PIN: Final = "The seller's PIN code {pin} isn't the 6 digits the e-way bill takes."
+EWB_TOO_FAR: Final = "The trip's distance {km} km is over the 4000 km the e-way bill takes."
+EWB_BAD_VEHICLE: Final = "The vehicle number {vehicle} isn't in a format the e-way bill takes."
+EWB_BAD_HSN: Final = (
+    "The HS code {code} on line {position} isn't the 4 or 8 digits the e-way bill takes."
+)
+EWB_NEGATIVE: Final = "Line {position} has a negative amount or quantity."
+# [E1] Validations Table 1 lists the rates "applicable as on 1st October" (IGST 0, 0.1, 0.25, 3, 5,
+# 12, 18, 28); it predates later rate changes, so the e-invoice file's rule is reused (`_rate_allowed`).
+# TODO(verify): the GST rates the e-way bill portal accepts today.
+EWB_RATE_NOT_ALLOWED: Final = (
+    "The GST rate {rate}% on line {position} isn't one the e-way bill accepts."
+)
+# [E2] "Generation of E Way Bill using the E Way Bill API System will be blocked ... where the
+# Supplier is enabled for E Invoice ... B2B and Export transactions where document date is equal to
+# or greater than 01/10/2020 ... Such E Way Bills need to be generated either along with the IRN
+# generation or with reference to the IRN using E Invoice System only".
+# TODO(verify): whether the bulk upload refuses an export invoice of a supplier enabled for e-invoicing.
+EWB_EINVOICE: Final = (
+    "If you're enabled for e-invoicing, the portal may refuse an export invoice here: generate "
+    "its e-way bill with the IRN on the e-invoice portal instead."
+)
+
+
+def _vehicle(value: str | None) -> str | None:
+    """The vehicle number as the portal writes it: upper case, no spaces or hyphens."""
+    text = re.sub(r"[\s-]", "", value or "").upper()
+    return text or None
+
+
+def _port_state(inp: GovFileInput) -> str | None:
+    region = (inp.transport.to_region if inp.transport else None) or ""
+    return ISO_3166_2_TO_GST_STATE.get(region.strip().upper())
+
+
+def _ewb_line_problem(line: GovFileLine) -> str | None:
+    if any(v is not None and v < 0 for v in (line.amount, line.quantity)):
+        return EWB_NEGATIVE.format(position=line.position)
+    rate = line.tax_rate_pct
+    if rate is not None and not _rate_allowed(rate):
+        return EWB_RATE_NOT_ALLOWED.format(rate=_num(rate), position=line.position)
+    if _uqc(line.unit) is None:
+        return NO_UQC.format(unit=line.unit or "", position=line.position)
+    if not _EWB_HSN.fullmatch(_hsn(line.hs_code)):
+        return EWB_BAD_HSN.format(code=line.hs_code or "", position=line.position)
+    return None
+
+
+def _ewb_problem(inp: GovFileInput) -> str | None:
+    treatment = (inp.tax_treatment_code or "").strip().upper()
+    if treatment not in (_LUT, _IGST_PAID):
+        return EWB_NOT_EXPORT
+    if _buyer_country(inp) == _IN:
+        return EWB_SEZ_BUYER
+    if _gstin(inp.seller) is None:
+        return NO_SELLER_GSTIN
+    if _fx(inp) is None:
+        return EWB_NO_INR_RATE
+    if not _EWB_DOC_NO.fullmatch(inp.ref or ""):
+        return EWB_BAD_DOC_NO.format(ref=inp.ref or "")
+    seller_pin = _pin(inp.seller.address.postal_code if inp.seller and inp.seller.address else None)
+    if not _EWB_PIN.fullmatch(seller_pin):
+        return EWB_BAD_SELLER_PIN.format(pin=seller_pin)
+    transport = inp.transport
+    port_pin = _pin(transport.to_postal_code if transport else None)
+    if not _EWB_PIN.fullmatch(port_pin):
+        return NO_PORT_PIN.format(pin=port_pin)
+    if _port_state(inp) is None:
+        region = (transport.to_region if transport else None) or ""
+        return NO_PORT_STATE.format(region=region)
+    distance = transport.distance_km if transport else None
+    if distance is not None and distance > _DISTANCE_MAX:
+        return EWB_TOO_FAR.format(km=distance)
+    vehicle = _vehicle(transport.vehicle_number if transport else None)
+    if vehicle is not None and not (len(vehicle) <= 15 and _VEHICLE.fullmatch(vehicle)):
+        return EWB_BAD_VEHICLE.format(vehicle=vehicle)
+    for line in inp.lines:
+        if (found := _ewb_line_problem(line)) is not None:
+            return found
+    return None
+
+
+def check_ewaybill(inputs: tuple[GovFileInput, ...]) -> tuple[GovFileInputProblem, ...]:
+    """One problem per record that can't become a valid e-way bill (the first found)."""
+    out: list[GovFileInputProblem] = []
+    for inp in inputs:
+        if (message := _ewb_problem(inp)) is not None:
+            out.append(GovFileInputProblem(record_id=inp.record_id, message=message))
+    return tuple(out)
+
+
+def _put(block: dict[str, _Value], key: str, value: str | None, limit: int) -> None:
+    """An optional text field, written only when it isn't blank, cut to the schema's width.
+    TODO(verify): the characters e-way bill names and addresses may hold ([E1] lists letters,
+    digits and @ # - / & . for addresses; the API page [E2] says # - / only)."""
+    text = _text_field(value, limit)
+    if text:
+        block[key] = text
+
+
+@dataclass(frozen=True, slots=True)
+class _EwbItem:
+    block: dict[str, _Value]
+    taxable: Decimal
+    igst: Decimal
+
+
+def _ewb_item(n: int, line: GovFileLine, fx: Decimal, igst_paid: bool) -> _EwbItem:
+    """[E1] `itemList` item in schema order. Taxable amount in rupees = line amount x the INR rate
+    (as the e-invoice file); IGST only ([E1] Validations item 13: inter-State, the bill-to state
+    being Other Country), its value 0 under LUT.
+    TODO(verify): the IGST rate an export under LUT states on the e-way bill (the line's rate, value 0)."""
+    assert line.amount is not None
+    assert line.quantity is not None
+    assert line.tax_rate_pct is not None
+    uqc = _uqc(line.unit)
+    assert uqc is not None  # checked
+    taxable = _round(line.amount * fx, _CENTS)
+    rate = line.tax_rate_pct
+    igst = _round(taxable * rate / 100, _CENTS) if igst_paid else _ZERO
+    block: dict[str, _Value] = {"itemNo": n}
+    _put(block, "productName", line.description, 100)
+    _put(block, "productDesc", line.description, 100)
+    block.update(
+        {
+            "hsnCode": _hsn(line.hs_code),
+            "quantity": _round(line.quantity, _EWB_QTY),
+            "qtyUnit": uqc,
+            "taxableAmount": taxable,
+            "sgstRate": _ZERO,
+            "cgstRate": _ZERO,
+            "igstRate": rate.normalize(),
+            "cessRate": _ZERO,
+        }
+    )
+    return _EwbItem(block, taxable, igst)
+
+
+def _bill(inp: GovFileInput) -> dict[str, _Value]:
+    """[E1] one `billLists` entry in schema order. From: the seller's GSTIN and address, its state
+    code the GSTIN's first two digits (as the e-invoice file). To: bill-to the foreign buyer (URP,
+    Other Country, [E1] Table 2 and item 17); ship-to address the trip's destination, the port of
+    exit ([E1] item 9: toPincode and actualToStateCode are the ship-to's; [E6] note 3)."""
+    seller, transport, fx = inp.seller, inp.transport, _fx(inp)
+    assert seller is not None
+    assert seller.address is not None
+    assert transport is not None
+    assert transport.distance_km is not None
+    assert inp.issue_date is not None
+    assert fx is not None
+    gstin = _gstin(seller)
+    port_state = _port_state(inp)
+    assert gstin is not None  # checked
+    assert port_state is not None  # checked
+    igst_paid = (inp.tax_treatment_code or "").strip().upper() == _IGST_PAID
+    items = [_ewb_item(n, ln, fx, igst_paid) for n, ln in enumerate(inp.lines, start=1)]
+    total = sum((i.taxable for i in items), _ZERO)
+    igst = sum((i.igst for i in items), _ZERO)
+    address = seller.address
+    bill: dict[str, _Value] = {
+        "userGstin": gstin,  # [E1] Validations item 1: the supplier generates it
+        "supplyType": _OUTWARD,
+        "subSupplyType": _SUB_EXPORT,
+        "docType": _TAX_INVOICE,
+        "docNo": inp.ref or "",
+        "docDate": _dmy(inp.issue_date),
+        "transType": _REGULAR_TRANSACTION,
+        "fromGstin": gstin,
+    }
+    _put(bill, "fromTrdName", seller.name, 100)
+    _put(bill, "fromAddr1", address.line1, 120)
+    _put(bill, "fromAddr2", address.line2, 120)
+    _put(bill, "fromPlace", address.city, 50)
+    state = int(gstin[:2])
+    bill.update(
+        {
+            "actualFromStateCode": state,
+            "fromPincode": int(_pin(address.postal_code)),
+            "fromStateCode": state,
+            "toGstin": _URP,
+        }
+    )
+    _put(bill, "toTrdName", inp.buyer.name if inp.buyer else None, 100)
+    bill.update(
+        {
+            "toPincode": int(_pin(transport.to_postal_code)),
+            "actualToStateCode": int(port_state),
+            "toStateCode": _OTHER_COUNTRY,
+            "totalValue": total,
+            "cgstValue": _ZERO,
+            "sgstValue": _ZERO,
+            "igstValue": igst,
+            "cessValue": _ZERO,
+            "totInvValue": total + igst,  # [E1] item 32: assessable value plus tax
+        }
+    )
+    vehicle = _vehicle(transport.vehicle_number)
+    if vehicle is not None:
+        bill["transMode"] = _ROAD  # Part B: [E1] item 15, the vehicle number on a road trip
+    bill["transDistance"] = transport.distance_km
+    _put(bill, "transporterName", transport.transporter_name, 100)
+    if vehicle is not None:
+        bill["vehicleNo"] = vehicle
+        bill["vehicleType"] = _REGULAR_VEHICLE  # [E1] item 21
+    if items:
+        bill["mainHsnCode"] = _hsn(inp.lines[0].hs_code)
+    bill["itemList"] = [i.block for i in items]
+    return bill
+
+
+def build_ewaybill(inputs: tuple[GovFileInput, ...], on: date) -> bytes:
+    """The bulk-generation file: `version` and one `billLists` entry per invoice in input order
+    ([E1] Schema and Sample JSON). `on` isn't written: the document date is the invoice's own."""
+    del on
+    document: dict[str, _Value] = {
+        "version": EWAYBILL_JSON_VERSION,
+        "billLists": [_bill(inp) for inp in inputs],
+    }
+    return _dump(document).encode("utf-8")
+
+
+EWAYBILL_JSON: Final = GovFileKind(
+    code="IN_EWAYBILL_JSON",
+    name="E-way bill upload file",
+    direction=GovFileDirection.EXPORT_FILE,
+    record_type=GovFileRecordType.INVOICE,
+    format=GovFileFormat.JSON,
+    schema_version=EWAYBILL_JSON_VERSION,
+    required_fields=(
+        "issue_date",
+        "tax_treatment_code",
+        "seller.tax_ids",
+        "seller.address.postal_code",
+        "lines",
+        "lines[].hs_code",
+        "lines[].quantity",
+        "lines[].unit",
+        "lines[].amount",
+        "transport.to_postal_code",
+        "transport.to_region",
+        # [E1] `transDistance` is mandatory; 0 asks the portal to compute it ([E2]).
+        "transport.distance_km",
+        # [E1] Validations item 13: an inter-State bill states the IGST rate.
+        "lines[].tax_rate_pct",
+    ),
+    build=build_ewaybill,
+    check=check_ewaybill,
+    notes=(
+        "Record the port of exit's PIN code, state and road distance on the shipment's "
+        "pre-carriage trip first. Upload this file on the e-way bill portal (Bulk Generation), then "
+        "type each EWB number and its validity into the trip's permit fields.",
+        EWB_EINVOICE,
+    ),
+    provenance=to_verify(
+        EWB_ATTRIBUTES,
+        EWB_API,
+        EWB_STATE_CODES,
+        EWB_MASTER_CODES,
+        EWB_USER_MANUAL,
+        EWB_01,
+        what=(
+            "Confirm the bulk file's version string, Regular against Bill To - Ship To for an "
+            "export moved to the port, a distance of 0 in the bulk upload, the LUT IGST rate, the "
+            "rounding of quantities and values, the ISO 3166-2 side of the state table, the "
+            "e-invoice block for bulk uploads and the characters names and addresses may hold."
+        ),
+    ),
+)
+
+
+GOV_FILE_KINDS: Final = (EINVOICE_RESPONSE, EINVOICE_JSON, EWAYBILL_JSON)  # --- #639 EWAYBILL_JSON
 
 __all__ = [
     "EINVOICE_JSON",
     "EINVOICE_RESPONSE",
+    "EWAYBILL_JSON",  # --- #639
     "GOV_FILE_KINDS",
+    "ISO_3166_2_TO_GST_STATE",
     "REC20_TO_UQC",
     "build_einvoice",
+    "build_ewaybill",  # --- #639
     "check_einvoice",
+    "check_ewaybill",
     "parse_einvoice_response",
 ]
