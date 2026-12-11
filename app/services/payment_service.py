@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -63,6 +63,7 @@ from app.schemas.payments import (
     SuggestionList,
     SuggestionRead,
 )
+from app.services.bank_statement_service import BankStatementService  # --- #258
 from app.services.money_support import advance_read, advance_status, payment_status
 from app.services.payments.matching import (
     FxRate,
@@ -138,12 +139,15 @@ class PaymentService:
         lookups: PaymentLookups,
         realisation: RealisationService,
         signals: ShipmentSignals,
+        # --- #258 bank statements: builds the service that keeps an import's statement
+        statements: Callable[[], Awaitable[BankStatementService]] | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._realisation = realisation
         self._signals = signals
+        self._statements = statements
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -271,7 +275,12 @@ class PaymentService:
         return payment
 
     async def import_statement(
-        self, data: bytes, *, default_currency: str | None
+        self,
+        data: bytes,
+        *,
+        default_currency: str | None,
+        # --- #258 bank statements: the file's name, kept with the statement
+        filename: str | None = None,
     ) -> StatementImportResult:
         try:
             parsed = parse_statement(data, default_currency=default_currency)
@@ -338,6 +347,19 @@ class PaymentService:
             await self._auto_apply(payment)
         for payment in created:
             await self._r.payments.refresh(payment)
+        # --- #258 bank statements: credits link to the receipts above; debits are kept unmatched
+        recorded = (
+            await (await self._statements()).record_import(
+                parsed,
+                data,
+                filename=filename,
+                credits=keyed,
+                created={p.dedupe_key: p.id for p in created if p.dedupe_key is not None},
+            )
+            if self._statements is not None
+            else None
+        )
+        # --- end #258
         return StatementImportResult(
             format=parsed.format.value,
             account=parsed.account,
@@ -345,6 +367,8 @@ class PaymentService:
             skipped_duplicates=duplicates,
             skipped_debits=parsed.skipped_debits,
             issues=issues,
+            statement_id=recorded.id if recorded is not None else None,
+            already_imported=recorded.existing if recorded is not None else False,
         )
 
     # ================================================================ read

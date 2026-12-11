@@ -1,6 +1,7 @@
 """Bank statement import: CSV, SWIFT MT940 and ISO 20022 CAMT.053 → incoming payment lines (BUILD_PROMPT §13 "Banks").
 
-Pure and deterministic. Only credits become payment lines (debits are counted and skipped).
+Pure and deterministic. Only credits become payment lines; debits are counted (`skipped_debits`)
+and also returned in `debits` so the statement can be kept whole as a record (#258, ADR 0374).
 A malformed line is reported as an issue with its line number and never stops the rest; a file
 with no recognisable structure raises `StatementError`.
 
@@ -37,7 +38,7 @@ import codecs
 import csv
 import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -67,12 +68,13 @@ class StatementError(ValueError):
 class StatementLine:
     line_no: int
     value_date: date
-    amount: Decimal  # always positive: credits only
+    amount: Decimal  # always positive; `ParsedStatement.lines` are credits, `.debits` debits
     currency: str
     bank_reference: str | None = None
     customer_reference: str | None = None
     payer_name: str | None = None
     description: str | None = None
+    booking_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,10 @@ class ParsedStatement:
     lines: tuple[StatementLine, ...]
     skipped_debits: int = 0
     issues: tuple[StatementIssue, ...] = field(default_factory=tuple)
+    # --- #258 the debit lines (same shape; amounts positive) and the statement's balances
+    debits: tuple[StatementLine, ...] = ()
+    opening_balance: Decimal | None = None
+    closing_balance: Decimal | None = None
 
 
 # ---------------------------------------------------------------- values
@@ -221,7 +227,7 @@ _LINE61 = re.compile(
     r"(?P<amount>\d[\d,]{0,14})(?P<ttype>[A-Z][A-Z0-9]{3})(?P<custref>[^\n]*?)"
     r"(?://(?P<bankref>[^\n]*))?(?:\n(?P<supp>[\s\S]*))?$"
 )
-_BALANCE = re.compile(r"^[CD]\d{6}(?P<ccy>[A-Z]{3})")
+_BALANCE = re.compile(r"^(?P<dc>[CD])\d{6}(?P<ccy>[A-Z]{3})(?P<amt>\d[\d,]*)?")
 _SUBFIELD = re.compile(r"\?(\d{2})")
 _SWIFT_CODE = re.compile(r"/([A-Z]{3,4})/([^/]*)")
 
@@ -275,19 +281,23 @@ def parse_mt940(text: str) -> ParsedStatement:
     account: str | None = None
     currency: str | None = None
     lines: list[StatementLine] = []
+    debit_lines: list[StatementLine] = []
     issues: list[StatementIssue] = []
     debits = 0
-    pending: tuple[StatementLine, str | None] | None = None  # a :61: waiting for its :86:
+    opening: Decimal | None = None
+    closing: Decimal | None = None
+    # a :61: waiting for its :86: (and whether it is a debit)
+    pending: tuple[StatementLine, str | None, bool] | None = None
     reported_currency = False
 
     def flush(info: str | None) -> None:
         nonlocal pending
         if pending is None:
             return
-        line, supplementary = pending
+        line, supplementary, is_debit = pending
         payer, description = _info(info) if info else (None, None)
         parts = [p for p in (description, supplementary) if p]
-        lines.append(
+        (debit_lines if is_debit else lines).append(
             StatementLine(
                 line_no=line.line_no,
                 value_date=line.value_date,
@@ -297,6 +307,7 @@ def parse_mt940(text: str) -> ParsedStatement:
                 customer_reference=line.customer_reference,
                 payer_name=payer,
                 description=_clean(" ".join(parts)) if parts else None,
+                booking_date=line.booking_date,
             )
         )
         pending = None
@@ -307,6 +318,11 @@ def parse_mt940(text: str) -> ParsedStatement:
         elif f.tag in ("60F", "60M"):
             if m := _BALANCE.match(f.value.strip()):
                 currency = m["ccy"]
+                if opening is None:
+                    opening = _balance_amount(m)
+        elif f.tag in ("62F", "62M"):
+            if m := _BALANCE.match(f.value.strip()):
+                closing = _balance_amount(m)
         elif f.tag == "61":
             flush(None)
             m = _LINE61.match(f.value.strip())
@@ -314,9 +330,9 @@ def parse_mt940(text: str) -> ParsedStatement:
             if m is None or value_date is None:
                 issues.append(StatementIssue(f.line_no, "bad_line", "Unreadable :61: line."))
                 continue
-            if m["mark"] in ("D", "RC"):
+            is_debit = m["mark"] in ("D", "RC")
+            if is_debit:
                 debits += 1
-                continue
             if currency is None:
                 if not reported_currency:
                     issues.append(
@@ -333,15 +349,69 @@ def parse_mt940(text: str) -> ParsedStatement:
                     currency=currency,
                     bank_reference=_clean(m["bankref"]),
                     customer_reference=None if custref == "NONREF" else custref,
+                    booking_date=_entry_date(m["edate"], value_date),
                 ),
                 _clean(m["supp"]),
+                is_debit,
             )
         elif f.tag == "86":
             flush(f.value)
     flush(None)
+    if not issues:  # a line we could not read explains a mismatch already
+        issues.extend(_balance_issues(opening, closing, lines, debit_lines))
     return ParsedStatement(
-        StatementFormat.MT940, account, tuple(lines), skipped_debits=debits, issues=tuple(issues)
+        StatementFormat.MT940,
+        account,
+        tuple(lines),
+        skipped_debits=debits,
+        issues=tuple(issues),
+        debits=tuple(debit_lines),
+        opening_balance=opening,
+        closing_balance=closing,
     )
+
+
+def _balance_issues(
+    opening: Decimal | None,
+    closing: Decimal | None,
+    credits: Sequence[StatementLine],
+    debits: Sequence[StatementLine],
+) -> list[StatementIssue]:
+    """An issue when opening + credits - debits is not the closing balance (both balances given,
+    one currency): lines were lost or misread, or the file is not whole."""
+    if opening is None or closing is None:
+        return []
+    everything = [*credits, *debits]
+    if len({ln.currency for ln in everything}) > 1:
+        return []
+    expected = opening + sum((c.amount for c in credits), Decimal(0))
+    expected -= sum((d.amount for d in debits), Decimal(0))
+    if expected == closing:
+        return []
+    detail = f"Opening balance and lines give {expected}, the file's closing balance is {closing}."
+    return [StatementIssue(0, "balance_mismatch", detail)]
+
+
+def _balance_amount(m: re.Match[str]) -> Decimal | None:
+    """The signed amount of a `:60F:`/`:62F:` balance (debit balances are negative)."""
+    if not m["amt"]:
+        return None
+    try:
+        amount = Decimal(m["amt"].replace(",", "."))
+    except InvalidOperation:
+        return None
+    return -amount if m["dc"] == "D" else amount
+
+
+def _entry_date(mmdd: str | None, value_date: date) -> date | None:
+    """The booking date of a `:61:` (MMDD), in the value date's year or the one next to it."""
+    if not mmdd:
+        return None
+    month, day = int(mmdd[:2]), int(mmdd[2:])
+    for year in (value_date.year, value_date.year + 1, value_date.year - 1):
+        if (found := _date(year, month, day)) is not None and abs((found - value_date).days) < 200:
+            return found
+    return None
 
 
 # ---------------------------------------------------------------- CAMT.053
@@ -485,10 +555,17 @@ def parse_camt053(data: bytes) -> ParsedStatement:
         raise _camt_invalid("This camt.053 file has no statement (Stmt).")
     accounts: list[str] = []
     lines: list[StatementLine] = []
+    debit_lines: list[StatementLine] = []
     issues: list[StatementIssue] = []
     debits = 0
     no = 0
+    opening: Decimal | None = None
+    closing: Decimal | None = None
     for stmt in statements:
+        if opening is None:
+            opening = _camt_balance(stmt, ("OPBD", "PRCD"))
+        found = _camt_balance(stmt, ("CLBD",))
+        closing = found if found is not None else closing
         account = _txt(stmt, "Acct", "Id", "IBAN") or _txt(stmt, "Acct", "Id", "Othr", "Id")
         if account and account not in accounts:
             accounts.append(account)
@@ -505,6 +582,9 @@ def parse_camt053(data: bytes) -> ParsedStatement:
             direction = (_txt(entry, "CdtDbtInd") or "").upper()
             if direction == "DBIT":
                 debits += 1
+                made, problems = _camt_entry_lines(entry, no, stmt_ccy)
+                debit_lines.extend(made)
+                issues.extend(problems)
                 continue
             if direction != "CRDT":
                 issues.append(StatementIssue(no, "bad_line", "Missing credit/debit indicator."))
@@ -512,13 +592,36 @@ def parse_camt053(data: bytes) -> ParsedStatement:
             made, problems = _camt_entry_lines(entry, no, stmt_ccy)
             lines.extend(made)
             issues.extend(problems)
+    if not issues:  # a line we could not read explains a mismatch already
+        issues.extend(_balance_issues(opening, closing, lines, debit_lines))
     return ParsedStatement(
         StatementFormat.CAMT053,
         ", ".join(accounts) or None,
         tuple(lines),
         skipped_debits=debits,
         issues=tuple(issues),
+        debits=tuple(debit_lines),
+        opening_balance=opening,
+        closing_balance=closing,
     )
+
+
+def _camt_balance(stmt: Element, codes: tuple[str, ...]) -> Decimal | None:
+    """The signed amount of the first `Bal` whose type code is in `codes`."""
+    for bal in _kids(stmt, "Bal"):
+        if _txt(bal, "Tp", "CdOrPrtry", "Cd") not in codes:
+            continue
+        raw = _txt(bal, "Amt")  # a balance may be zero, unlike an entry
+        if raw is None or not _PLAIN_AMOUNT.match(raw):
+            continue
+        amount = Decimal(raw)
+        return -amount if (_txt(bal, "CdtDbtInd") or "").upper() == "DBIT" else amount
+    return None
+
+
+def _camt_booking_date(entry: Element) -> date | None:
+    raw = _txt(entry, "BookgDt", "Dt") or _txt(entry, "BookgDt", "DtTm")
+    return parse_date(raw[:10]) if raw else None
 
 
 def _camt_parts_add_up(entry: Element, txs: list[_Tx], stmt_ccy: str | None) -> bool:
@@ -574,6 +677,7 @@ def _camt_entry_lines(
                 customer_reference=part.customer_ref,
                 payer_name=part.payer,
                 description=part.description,
+                booking_date=_camt_booking_date(entry),
             )
         )
     return lines, issues
@@ -686,6 +790,7 @@ def parse_csv(text: str, *, default_currency: str | None = None) -> ParsedStatem
         return row[idx].strip() if idx is not None and idx < len(row) else ""
 
     lines: list[StatementLine] = []
+    debit_lines: list[StatementLine] = []
     issues: list[StatementIssue] = []
     debits = 0
     for line_no, row in rows:
@@ -700,10 +805,26 @@ def parse_csv(text: str, *, default_currency: str | None = None) -> ParsedStatem
         if amount is None:
             issues.append(StatementIssue(line_no, "bad_amount", "Unreadable amount."))
             continue
+        currency = (cell(row, "currency") or default_currency or "").strip().upper()
         if amount <= 0:
             debits += 1
+            if amount < 0 and not re.fullmatch(r"[A-Z]{3}", currency):
+                issues.append(
+                    StatementIssue(line_no, "bad_currency", f"Unknown currency {currency!r}.")
+                )
+            elif amount < 0:
+                debit_lines.append(
+                    StatementLine(
+                        line_no=line_no,
+                        value_date=value_date,
+                        amount=-amount,
+                        currency=currency,
+                        bank_reference=_clean(cell(row, "reference")),
+                        payer_name=_clean(cell(row, "payer")),
+                        description=_clean(cell(row, "description")),
+                    )
+                )
             continue
-        currency = (cell(row, "currency") or default_currency or "").strip().upper()
         if not re.fullmatch(r"[A-Z]{3}", currency):
             issues.append(
                 StatementIssue(line_no, "bad_currency", f"Unknown currency {currency!r}.")
@@ -721,7 +842,12 @@ def parse_csv(text: str, *, default_currency: str | None = None) -> ParsedStatem
             )
         )
     return ParsedStatement(
-        StatementFormat.CSV, account, tuple(lines), skipped_debits=debits, issues=tuple(issues)
+        StatementFormat.CSV,
+        account,
+        tuple(lines),
+        skipped_debits=debits,
+        issues=tuple(issues),
+        debits=tuple(debit_lines),
     )
 
 
