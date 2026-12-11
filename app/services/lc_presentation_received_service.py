@@ -196,7 +196,9 @@ class Proposer(Protocol):
 class PaymentDrafter(Protocol):
     """`OutgoingPaymentService.create` (ADR 0122): its rules and errors apply unchanged."""
 
-    async def create(self, data: OutgoingPaymentCreate) -> OutgoingPaymentRead: ...
+    async def create(
+        self, data: OutgoingPaymentCreate, *, entity_id: uuid.UUID | None = None
+    ) -> OutgoingPaymentRead: ...
 
 
 class LCPresentationReceivedService:
