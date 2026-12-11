@@ -21,6 +21,11 @@ from app.validators.codes import ValidationCode
 from tests.packs import synth
 from tests.packs.pack_baseline import NO_PACK_CODES
 
+
+def _tw_ubn_any(rng: random.Random) -> str:
+    return rng.choice((synth.tw_ubn_not_seven, synth.tw_ubn_with_seven))(rng)
+
+
 type Gen = Callable[[random.Random], str]
 
 
@@ -56,7 +61,7 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("CN", "USCC", synth.uscc, TaxIdStatus.VERIFIED),
     ("VN", "MST", synth.mst, TaxIdStatus.FORMAT_CHECKED),
     ("ID", "NPWP", synth.npwp15, TaxIdStatus.FORMAT_CHECKED),
-    ("TH", "TIN", synth.th_tin, TaxIdStatus.VERIFIED),
+    ("TH", "TIN", synth.th_tin, TaxIdStatus.FORMAT_CHECKED),
     ("BD", "BIN", _fixed("000123456-0101"), TaxIdStatus.FORMAT_CHECKED),
     ("BD", "ETIN", _fixed("123456789012"), TaxIdStatus.FORMAT_CHECKED),
     ("KR", "BRN", synth.kr_brn, TaxIdStatus.FORMAT_CHECKED),
@@ -95,13 +100,45 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #144 TW pack (UBN: divisible by 5, UNOFFICIAL)
+    ("TW", "UBN", _tw_ubn_any, TaxIdStatus.FORMAT_CHECKED),
+    ("TW", "UBN", _fixed("10458574"), TaxIdStatus.FORMAT_CHECKED),  # 7th digit 7
+    # --- end #144
+    # --- #135 KR pack (corporate registration number: unofficial check digit)
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, TaxIdStatus.FORMAT_CHECKED),
+    # --- end #135
+    # --- #117 JP pack (unofficial check digit: a valid number is format-checked)
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        TaxIdStatus.FORMAT_CHECKED,
+    ),
+    # --- #160 SG pack (UEN: three shapes, no published check letter)
+    ("SG", "UEN", _fixed("53499999X"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("201912345K"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("T09LL0001B"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #160
+    # --- #212 MY pack (TIN: prefix + digits, no check digit)
+    ("MY", "TIN", _fixed("C2584563200"), TaxIdStatus.FORMAT_CHECKED),
+    ("MY", "TIN", _fixed("IG12345678901"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #212
+    # --- #243 PH pack (TIN: 9 digits + 3- or 5-digit branch, no check digit)
+    ("PH", "TIN", _fixed("123-456-789-000"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #243
+    # --- #341 AU pack (ABN and ACN check digits are UNOFFICIAL until an expert upgrades them)
+    ("AU", "ABN", _fixed("51 824 753 556"), TaxIdStatus.FORMAT_CHECKED),
+    ("AU", "ACN", _fixed("004 085 616"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #341
+    # --- #307 LK pack (TIN: 9 digits, no check digit)
+    ("LK", "TIN", _fixed("123456789"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #307
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
 BAD_CHECK_DIGIT: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("IN", "GSTIN", synth.gstin, _bump_last_digit),
     ("CN", "USCC", synth.uscc, _bump_last_digit),
-    ("TH", "TIN", synth.th_tin, _bump_last_digit),
     ("JP", "CORPORATE_NUMBER", synth.jp_corporate, _bump_first_digit),
     ("ZA", "INCOME_TAX", lambda r: synth.luhn10(r, "01239"), _bump_last_digit),
     ("MA", "ICE", synth.ice, _bump_last_digit),
@@ -153,6 +190,30 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #144 TW pack
+    ("TW", "UBN", "1234567"),
+    ("TW", "UBN", "1234567A"),
+    # --- end #144
+    # --- #135 KR pack
+    # --- end #135
+    # --- #117 JP pack
+    ("JP", "QUALIFIED_INVOICE_ISSUER", "1234567890123"),
+    # --- #160 SG pack
+    ("SG", "UEN", "2019123456"),
+    # --- end #160
+    # --- #212 MY pack
+    ("MY", "TIN", "X123"),
+    # --- end #212
+    # --- #243 PH pack
+    ("PH", "TIN", "123456789"),
+    # --- end #243
+    # --- #341 AU pack
+    ("AU", "ABN", "5182475355"),
+    ("AU", "ACN", "00408561"),
+    # --- end #341
+    # --- #307 LK pack
+    ("LK", "TIN", "12345678"),
+    # --- end #307
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -169,6 +230,30 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #144 TW pack (the FIA divisible-by-5 rule, not an official check digit)
+    ("TW", "UBN", synth.tw_ubn_not_seven, _bump_last_digit),
+    # --- end #144
+    # --- #174 TH pack: the 13-digit TIN check digit is not published
+    ("TH", "TIN", synth.th_tin, _bump_last_digit),
+    ("TH", "TIN", _fixed("0105556012341"), _bump_last_digit),
+    # --- end #174
+    # --- #135 KR pack
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, _bump_last_digit),
+    # --- end #135
+    # --- #117 JP pack: sole proprietors' numbers are not Corporate Numbers, so it only warns
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        lambda v: v[0] + _bump_first_digit(v[1:]),
+    ),
+    # --- #189 VN pack (MST check digit unofficial)
+    ("VN", "MST", synth.mst, _bump_last_digit),
+    # --- end #189
+    # --- #341 AU pack
+    ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
+    ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
+    # --- end #341
 ]
 
 

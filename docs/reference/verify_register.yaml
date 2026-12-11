@@ -1048,6 +1048,59 @@ items:
   # --- end #126
 
   # ------------------------------------------------------------------------- others
+  # --- BD (#262)
+  - id: BD-ETIN-BIN-SHAPE
+    country: BD
+    topic: e-TIN and BIN shapes and check digits
+    assumed: The e-TIN is 12 digits and the BIN 13 digits (a 9-digit core plus a 4-digit VAT division code; the older 9-digit form is accepted); neither has a published check digit (format check only, ChecksumStatus.NONE).
+    used_in: The company's e-TIN and BIN (tax ids), printed on trade documents.
+    why: A wrong shape refuses a real number or accepts a typo printed on every invoice; a real check digit would catch typos.
+    source: "NBR VAT compliance guide (https://nbr.gov.bd/taxtypes/vat-compliance-guides/details/6/eng) states the BIN duty; the 12 and 13 digit shapes come from the research notes (south-asia.md Bangladesh row 1), which cite a non-official page. No check-digit algorithm was found on an official page, 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/bd/identity.py, text: "BIN is 13 digits (9-digit core"}
+      - {path: app/packs/bd/identity.py, text: "e-TIN is 12 digits with no published"}
+  - id: BD-ERC-IRC
+    country: BD
+    topic: ERC and IRC validity, renewal and number
+    assumed: ERC and IRC (CCI&E, Importers, Exporters and Indentors (Registration) Order 2023) expire; the person enters the expiry printed on the certificate and reminders run from it; the number is free text.
+    used_in: The ERC and IRC company registrations and their expiry reminders.
+    why: Exporting or importing on a lapsed registration is refused by banks and customs.
+    source: "CCI&E (https://ccie.gov.bd), 2026-12-11: only the home page was readable; the 2023 Order's text and its validity and renewal clause were not found on an official page (news reports of a five-year validity are not sources). The Bangladesh Bank circular FEPD-1 No. 26 of 30.07.2026 cited in the research notes refused automated reads."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/bd/identity.py, text: "ERC/IRC validity and renewal under the 2023 Order"}
+  - id: BD-PDP-LOCALISATION
+    country: BD
+    topic: Personal data protection and localisation
+    assumed: The Personal Data Protection Ordinance 2025 (and the 2026 Bill) requires 'confidential' and 'restricted' personal data to be stored in Bangladesh; other transfers abroad need equivalent protection.
+    used_in: Residency advice for Bangladesh workspaces (cell in-1 suggested).
+    why: If localisation covers ordinary business records, a non-Bangladesh cell is unlawful for them.
+    source: "No official text read, 2026-12-11 (dpp.gov.bd gave its home page only). The summary comes from news reports in the research notes."
+    expert: lawyer
+    anchors:
+      - {data: "pack:BD:residency:PDP_ORDINANCE_LOCALISATION"}
+  - id: BD-CALENDAR
+    country: BD
+    topic: Business calendar and government holidays
+    assumed: Weekend Friday and Saturday; holidays from the holidays package (BD), whose lunar dates are approximate.
+    used_in: Business-day deadlines for Bangladesh.
+    why: A missed holiday or wrong weekend moves a business-day deadline by a day.
+    source: "Cabinet Division (https://cabinet.gov.bd), 2026-12-11: home page only; the 2026 and 2027 holiday notices were not readable. The package's fixed national days are 21 Feb, 26 Mar, 1 May, 5 Aug, 16 Dec and 25 Dec."
+    expert: customs broker
+    anchors:
+      - {data: "pack:BD:calendar"}
+  - id: BD-INVOICE-NUMBERING
+    country: BD
+    topic: VAT invoice numbering (Mushak 6.3)
+    assumed: No numbering pattern is modelled; the Act only requires a serially numbered tax invoice.
+    used_in: Invoice numbering (CI); the numbering tier row once a NoRule can be stated.
+    why: A prescribed Mushak 6.3 pattern would be missed.
+    source: "VAT and SD Act 2012 (as enacted, read 2026-12-11) s.51(1): 'issue a serially numbered tax invoice containing' the serial number, time and date; no pattern. The Mushak form rules were not found on an official page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/bd/facts.py, text: "no statutory invoice numbering pattern"}
+  # --- end BD (#262)
   - id: BD-STAT-SUFFIX
     country: BD
     topic: Statistical suffix on declarations
@@ -1095,10 +1148,20 @@ items:
     assumed: MST formats are unchanged by Circular 90/2026/TT-BTC.
     used_in: Party and company tax ids.
     why: New formats would be refused.
-    source: Circular 90/2026/TT-BTC (Ministry of Finance, Vietnam).
+    source: "Circular 86/2024/TT-BTC art. 5 (tax code structure N1N2 N3..N9 N10 - N11N12N13: 10 digits, or 10 + a hyphen + 3 for a dependent unit; individuals and household businesses use the tax code the authority issues, the 12-digit personal ID from 1 Jul 2025) and Circular 90/2026/TT-BTC (from 1 Jul 2026), Ministry of Finance / GDT (gdt.gov.vn). Read 2026-12-11 only through search summaries of secondary sites (thuvienphapluat.vn); the official texts (congbao.chinhphu.vn) were not opened, so the structure and any 2026 change are unconfirmed."
     expert: tax adviser
     anchors:
       - {path: app/packs/vn/pack.py, text: "any change to MST formats"}
+  - id: VN-MST-CHECK-DIGIT
+    country: VN
+    topic: Tax code (MST) check digit
+    assumed: "The 10th digit is 10 - (sum of digits 1-9 times 31 29 23 19 17 13 7 5 3, mod 11); a mismatch only warns (ChecksumStatus.UNOFFICIAL), never blocks. The 13-digit form is checked on its first 10 digits."
+    used_in: Party and company tax ids (MST).
+    why: A published algorithm that differs would warn on every real code, or let typos through silently.
+    source: "No official text states the algorithm: Circular 86/2024/TT-BTC art. 5 gives the structure and names N10 a check digit but the algorithm was not found on gdt.gov.vn or congbao.chinhphu.vn (2026-12-11). Community-published weights; ask GDT or a tax adviser."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/vn/pack.py, text: "MST check digit algorithm is not in an official text"}
   - id: ZA-TARIFF-CHECK-DIGIT
     country: ZA
     topic: Tariff check digit
@@ -1883,10 +1946,10 @@ items:
   - id: VN-ACCOUNTING-RECORD-RETENTION
     country: VN
     topic: Accounting record retention
-    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the end of the calendar year (Decree 174/2016 art. 9).
+    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the close of the accounting period (fiscal year) (Law 88/2015/QH13 art. 41, Decree 174/2016 arts. 9-13).
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: Decree 174/2016/ND-CP art. 9 (Ministry of Finance).
+    source: "Ministry of Finance answer (https://portal.mof.gov.vn/hoidapcstc/home/cthoidap/162984) and Decree 174/2016/ND-CP (https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-174-2016-nd-cp-21879.htm, read 2026-12-11: the page has only a PDF link; art. 9 text not opened). Search summaries of a MoF-cited text: at least 10 years for documents used directly to record the books and prepare financial statements, books and annual statements; at least 5 years for management documents; documents go to archive within 12 months of the end of the annual accounting period. The start of the 10/5 years was not found stated in an official text."
     expert: tax adviser
     anchors:
       - {data: "pack:VN:retention:ACCOUNTING_DOCUMENTS"}
@@ -1897,7 +1960,7 @@ items:
     assumed: Accounts, documents and records, customs documentation included, are kept 5 years from the end of the calendar year (VAT and SD Act 2012 s.107, as enacted).
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: VAT and Supplementary Duty Act 2012 s.107, current consolidated text (NBR).
+    source: "VAT and Supplementary Duty Act 2012 (https://bangladeshtradeportal.gov.bd/kcfinder/upload/files/Value%20Added%20Tax%20and%20Supplementary%20Duty%20Act,%202012%20English.pdf; bdlaws.minlaw.gov.bd/act-1180.html, not opened in a browser), read 2026-12-11: s.107(1) 'Every taxpayer shall, in such form and manner as may be prescribed, keep, upto 5 (five) years, all accounts, documents, and other records of his economic activity'; s.107(2)(d) 'all customs documentation relating to imports and exports of goods by the person'. The 2012 text as enacted; later amendments and the start of the period (none named) not checked."
     expert: tax adviser
     anchors:
       - {data: "pack:BD:retention:VAT_RECORDS"}
@@ -4635,6 +4698,783 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- TW (#144)
+  - id: TW-UBN-CHECK
+    country: TW
+    topic: Unified Business Number shape and check rule
+    assumed: The UBN is 8 digits, multipliers 1 2 1 2 1 2 4 1, digit sums of the products added, the total divisible by 5 (a 7th digit of 7 counts 28 as 1 or 0); a mismatch warns and never blocks (ChecksumStatus.UNOFFICIAL).
+    used_in: The company's UBN (tax id), printed on trade documents.
+    why: A wrong rule refuses real numbers or accepts typos printed on every invoice.
+    source: "FIA notice (https://www.fia.gov.tw/singlehtml/3?cntId=c4d9cff38c8642ef8872774ee9987283), read 2026-12-11: 'check logic changes from divisible by 10 to divisible by 5 (檢查邏輯由可被「10」整除改為可被「5」整除)'; attachment (https://www.fia.gov.tw/download/ff9c37611e9e46dab952676d24dc0b67): weights 1 2 1 2 1 2 4 1, 04595257 gives Z=40, 04595252 gives Z=35, and for 7 as the 7th digit 'take 1 or 0, either sum divisible by 5' (10458575, 10458574, 10458570). Notice dated ROC 110-12-22; the effective date for issuing new numbers ('from April 2023') is as stated there."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/tw/identity.py, text: "TODO(verify): UBN check rule"}
+  - id: TW-BOFT-REGISTRATION
+    country: TW
+    topic: BOFT importer/exporter registration
+    assumed: The registration is made in the BOFT 出進口廠商登記 system; its number shape and validity are not stated, so it is free text without expiry.
+    used_in: The BOFT_REGISTRATION company registration.
+    why: A wrong shape refuses the real number; a missed expiry leaves a lapsed registration unnoticed.
+    source: "BOFT 廠商登記 page (https://www.trade.gov.tw/Pages/List.aspx?nodeid=4365), read 2026-12-11: English-name pre-check, new registration, changes and certificates in the system; 'after approval the data is published online and sent to Customs'. No number shape or validity found. The Regulations Governing Registration of Importers and Exporters (law.moj.gov.tw, pcode J0090006) were unreachable."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/identity.py, text: "TODO(verify): BOFT importer/exporter"}
+  - id: TW-RECORD-RETENTION
+    country: TW
+    topic: Retention of books and vouchers
+    assumed: Books 10 years and vouchers 5 years after the fiscal-year closing procedures; counted here from the annual return due date, which falls later.
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks the rule.
+    source: "Rules for Tax Authorities' Management of Business Accounting Books and Vouchers (https://law-out.mof.gov.tw/LawContent.aspx?id=FL005942), read 2026-12-11: art. 26 books 'at least 10 years after the closing procedures'; art. 27 vouchers 'at least 5 years', permanent-keep vouchers and unsettled matters excluded. The Business Entity Accounting Act and Business Tax Act were not opened."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TW:retention:ACCOUNTING_BOOKS"}
+      - {data: "pack:TW:retention:ACCOUNTING_VOUCHERS"}
+  - id: TW-CUSTOMS-RECORDS
+    country: TW
+    topic: Customs record keeping and uniform invoice retention
+    assumed: No separate customs period and no uniform-invoice-only period is modelled; the voucher rule applies.
+    used_in: Retention of customs declarations and uniform invoices.
+    why: If the Customs Act or Business Tax Act sets a longer period, it is missing.
+    source: "Not found, 2026-12-11: the Uniform Invoice Use Regulations (law-out.mof.gov.tw FL006084) set no retention period; the Customs Act was not opened."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/facts.py, text: "TODO(verify): no customs record-keeping"}
+      - {path: app/packs/tw/facts.py, text: "TODO(verify): no uniform-invoice retention"}
+  - id: TW-UNIFORM-INVOICE-NUMBER
+    country: TW
+    topic: Uniform invoice number shape
+    assumed: A uniform invoice number is a 2-letter track and 8 digits; no format is enforced on commercial invoices.
+    used_in: Invoice numbering (CI) and validate_uniform_invoice_number.
+    why: A wrong shape refuses real invoices.
+    source: "MOF upload guideline 營業稅電子資料申報繳稅作業要點 art. 22(4), 2013 text (https://law-out.mof.gov.tw/LawContentHistory.aspx?hid=931), read 2026-12-11: '發票字軌為二位文字，發票號碼為八位數字'. Who allocates the tracks was not stated; the Uniform Invoice Use Regulations (FL006084) do not state the format."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TW:numbering:CI"}
+  - id: TW-PDPA-TRANSFERS
+    country: TW
+    topic: PDPA cross-border transfers and localisation
+    assumed: No data localisation; art. 21 lets the competent authority restrict a non-government body's transfers abroad on stated grounds.
+    used_in: Residency advice for Taiwan workspaces (cell ap-1).
+    why: A restriction on the receiving country would bar transfers to the ap-1 cell.
+    source: "Personal Data Protection Act art. 21 (https://law.moj.gov.tw/eng/LawClass/LawAll.aspx?PCode=I0050021): not opened (connection failed 2026-12-11; the NDC English copy returned 403). Art. 21 was seen only in a web search result snippet."
+    expert: lawyer
+    anchors:
+      - {data: "pack:TW:residency:PDPA_TRANSFERS"}
+  - id: TW-CALENDAR
+    country: TW
+    topic: Business calendar and holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TW); no make-up working Saturday in 2026 or 2027.
+    used_in: Business-day deadlines for Taiwan.
+    why: A missing holiday puts a business-day deadline a day early; a make-up Saturday missed would move it later.
+    source: "DGPA government office calendars ROC 115 (https://www.dgpa.gov.tw/information?uid=30&pid=12573) and 116 (https://www.dgpa.gov.tw/information?uid=30&pid=12982), xlsx files read 2026-12-11. Weekday holidays 2026: 1 Jan, 16-20 Feb, 27 Feb, 3 Apr, 6 Apr, 1 May, 19 Jun, 25 Sep, 28 Sep, 9 Oct, 26 Oct, 25 Dec; 2027: 1 Jan, 4-5 Feb, 8-10 Feb, 1 Mar, 5-6 Apr, 30 Apr, 9 Jun, 15 Sep, 28 Sep, 11 Oct, 25 Oct, 24 Dec, 31 Dec. All are in the holidays package 0.109. No Saturday is a working day. Customs and banks not checked."
+    expert: customs broker
+    anchors:
+      - {data: "pack:TW:calendar"}
+  # --- end TW (#144)
+  # --- #174 TH identity and records
+  - id: TH-TIN-CHECK-DIGIT
+    country: TH
+    topic: 13-digit tax identification number check digit
+    assumed: The TIN (juristic person registration number, first digit 0) ends in a check digit, weights 13 down to 2, check = (11 - sum mod 11) mod 10; a mismatch warns and never blocks (ChecksumStatus.UNOFFICIAL).
+    used_in: Party and company tax ids.
+    why: If the rule is wrong for juristic numbers, a real number would be flagged (a warning only).
+    source: "No official text of the algorithm was found. The RD page (https://www.rd.go.th/english/6043.html) and the DBD home page (https://www.dbd.go.th/, body text did not load) were opened on 2026-12-11; neither gives the number's format or a check digit. The algorithm is the one widely used for the 13-digit Thai ID number."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/pack.py, text: "do not publish this algorithm"}
+  - id: TH-VAT-REGISTRATION
+    country: TH
+    topic: VAT registration
+    assumed: VAT registration is required when annual turnover exceeds THB 1.8 million, within 30 days; the registration certificate number is free text.
+    used_in: The VAT_REGISTRATION company registration.
+    why: A wrong threshold or window misleads a small exporter about when to register.
+    source: "RD (https://www.rd.go.th/english/6043.html), read 2026-12-11: 'has an annual turnover exceeding 1.8 million baht is subject to VAT'; registration 'before the operation of business or within 30 days after its income reaches the threshold'. Revenue Code s.85/1 (https://www.rd.go.th/english/37741.html), read 2026-12-11: application 'within 30 days'. The certificate number's shape was not found."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/pack.py, text: "VAT registration (RD, threshold"}
+  - id: TH-E-CUSTOMS-REGISTRATION
+    country: TH
+    topic: e-Customs paperless registration
+    assumed: Declarations are filed paperless after registering with the Customs Department, with a digital certificate from a certification authority; the registration number is free text and does not expire in the product.
+    used_in: The E_CUSTOMS_REGISTRATION company registration.
+    why: A missing registration blocks electronic declarations.
+    source: "Not opened. Seen only as search-result snippets on 2026-12-11 (customs.go.th pages, e-Customs user registration form, Notification 94/2564); customs.go.th returned HTTP 403 to automated reads and the form link returned 404."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/th/pack.py, text: "e-Customs paperless registration needs"}
+  - id: TH-TAX-RECORDS
+    country: TH
+    topic: Tax record retention (Revenue Code s.87/3)
+    assumed: A VAT registrant keeps tax invoices and supporting documents at least 5 years from the date of return filing or report making (counted from the return's filing deadline); up to 7 years if the Director-General requires; 2 years after ceasing business.
+    used_in: Retention of invoices; workspace deletion.
+    why: Deleting too early breaks s.87/3.
+    source: "RD Revenue Code ss.87-90 (https://www.rd.go.th/english/37747.html), read 2026-12-11: 'for at least 5 years as from the date of tax return filing or report making'; 'more than 5 years but not exceeding 7 years'; cessation: 'for 2 year'."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TH:retention:TAX_RECORDS"}
+  - id: TH-ACCOUNTING-ACT-RETENTION
+    country: TH
+    topic: Accounting Act B.E. 2543 retention of accounts
+    assumed: Accounts and supporting documents are kept at least 5 years from closing the accounts (up to 7 if ordered); not modelled as a rule yet.
+    used_in: Retention of books and supporting documents.
+    why: If this period is longer than the Revenue Code's for some record, deleting at 5 years from filing breaks it.
+    source: "Not opened. Seen only in search-result snippets on 2026-12-11 (the DBD summary of the Accounting Act, https://www2.dbd.go.th/dbdweb_en/download/PDF_LAW/dbd_law_1_SummaryAccountingActBE2543.pdf); www2.dbd.go.th did not resolve. The section number is unclear (14 or 15)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/facts.py, text: "Accounting Act B.E. 2543 retention period"}
+  - id: TH-PDPA-TRANSFERS
+    country: TH
+    topic: PDPA cross-border transfers and localisation
+    assumed: No data localisation; transfers abroad need adequate protection or an exception (law, consent, contract, s.29 safeguards).
+    used_in: Residency advice for Thai workspaces (cell ap-1).
+    why: A localisation duty would stop a Thai workspace living in ap-1.
+    source: "PDPA B.E. 2562 unofficial English translation (https://mdes.go.th/law/detail/3577-Personal-Data-Protection-Act-B-E--2562--2019-), read 2026-12-11: s.28 'the destination country or international organization that receives such Personal Data shall have adequate data protection standard' with exceptions (1) compliance with law, (2) informed consent, (3) contract; s.29 intra-group policy or 'suitable protection measures'. The PDPC site (pdpc.or.th) returned HTTP 403; the PDPC notifications on ss.28-29 were not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:TH:residency:PDPA_TRANSFERS"}
+  - id: TH-CALENDAR
+    country: TH
+    topic: Business calendar and public holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TH, public), which lacks the 16 December 2026 special holiday, any 2027 special holiday and the Royal Ploughing Ceremony (13 May 2026; only in the package's `government` category, so it counts as a business day though government offices and Customs close). The package marks Khao Phansa (30 July 2026, 19 July 2027) as public; it may not be a bank holiday.
+    used_in: Business-day deadlines for Thailand.
+    why: A missing holiday puts a business-day deadline one day early (safe side) or wrongly counts a closed day.
+    source: "Bank of Thailand (https://www.bot.or.th/en/financial-institutions-holiday.html), read 2026-12-11: 'Wednesday 16th December 2026 has been declared an additional special holiday' for financial institutions. No Cabinet or Royal Gazette list for 2026 or 2027 could be read (the MFA holiday PDF was binary); other 2026 dates came from search results and the package only."
+    expert: customs broker
+    anchors:
+      - {data: "pack:TH:calendar"}
+  - id: TH-INVOICE-NUMBERING
+    country: TH
+    topic: Tax invoice numbering
+    assumed: The Revenue Code requires a serial number on a tax invoice but prescribes no format, length or gapless sequence.
+    used_in: Invoice numbering (CI); the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "RD Revenue Code s.86/4 (https://www.rd.go.th/english/37741.html), read 2026-12-11: particulars include 'serial number of tax invoice and, if any, of book'; s.86/5 lets the Director-General prescribe other particulars for some invoices."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/facts.py, text: "no statutory tax invoice number format"}
+  # --- end TH (#174)
+  # --- KR (#135)
+  - id: KR-BRN-CHECK-DIGIT
+    country: KR
+    topic: Business registration number check digit and bounds
+    assumed: The BRN is 10 digits with a weighted check digit (weights 1 3 7 1 3 7 1 3 5 plus floor(d9*5/10)) from Korean e-invoicing practice; a mismatch only warns. Tax office code below 101, business type 00 and serial 0000 only warn (bounds from secondary sources, unsourced); only the 10-digit length blocks, and that length is not cited from an official NTS page.
+    used_in: The company's BRN (tax id), printed on trade documents.
+    why: Bounds and check digit are unofficial so they never block; a wrong bound would otherwise refuse a real BRN.
+    source: "No NTS (nts.go.kr) page giving the layout or algorithm was read on 2026-12-11; type ranges differ across secondary sources."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "KR BRN office, type and serial bounds"}
+  - id: KR-CORPORATE-REGISTRATION-NUMBER
+    country: KR
+    topic: Corporate registration number shape and check digit
+    assumed: The corporate registration number is 13 digits (other lengths up to 20 digits only warn); the check digit (weights 1 2 alternating over 12 digits, mod 10) is from Korean software practice and only warns.
+    used_in: The CORPORATE_REGISTRATION_NUMBER tax id of Korean companies.
+    why: The length and check digit are unofficial so they never block.
+    source: "No official page giving the layout or algorithm was read on 2026-12-11."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "KR corporate registration number length"}
+  - id: KR-CUSTOMS-CLEARANCE-CODE
+    country: KR
+    topic: Customs clearance unique code format
+    assumed: The 통관고유부호 is accepted as free text (at most 64 characters).
+    used_in: The CUSTOMS_CLEARANCE_CODE company registration.
+    why: A wrong shape would refuse a real code; none is checked.
+    source: "UNI-PASS (https://unipass.customs.go.kr/csp/index.do), read 2026-12-11: lists the application and lookup services for the code; no format is stated on the page."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "customs clearance unique code format"}
+  - id: KR-BONDED-RECORDS
+    country: KR
+    topic: Bonded cargo record retention
+    assumed: Bonded cargo entry/exit, manifest and bonded transport records are kept 2 years from acceptance of the relevant declaration.
+    used_in: Retention of bonded records (no product document type maps to it yet).
+    why: Deleting too early breaks Customs Act art. 12.
+    source: "Customs Act Enforcement Decree art. 3(1) (https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=관세법+시행령&joNo=000300&mode=11), read 2026-12-11: 5 years import records, 3 years export and re-export records, 2 years bonded cargo, manifest and bonded transport records, each 'from acceptance of the relevant declaration'."
+    expert: customs broker
+    anchors:
+      - {data: "pack:KR:retention:BONDED_CUSTOMS_RECORDS"}
+  - id: KR-CALENDAR
+    country: KR
+    topic: Business calendar and public office holidays
+    assumed: Weekend Saturday and Sunday; holidays and substitute holidays from the holidays package (KR, default category), which holds 17 July (Constitution Day) and its 2027 substitute.
+    used_in: Business-day deadlines for South Korea (customs tickets later).
+    why: A missing holiday puts a business-day deadline one day early; an extra one puts it late.
+    source: "Regulation on Public Offices' Holidays arts. 2 and 3 (https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=관공서의+공휴일에+관한+규정&joNo=000200&mode=11), read 2026-12-11: art. 2 lists Sundays, national days, 1 Jan, Seollal and Chuseok (day before, day, day after), Buddha's Birthday, 1 May, 5 May, 6 Jun, 25 Dec, election days and government-designated days; art. 3 gives substitutes. Whether 17 July is listed was not visible. Ad hoc designated days are not in the package."
+    expert: customs broker
+    anchors:
+      - {data: "pack:KR:calendar"}
+  - id: KR-INVOICE-NUMBERING
+    country: KR
+    topic: Electronic tax invoice numbering
+    assumed: No numbering rule is modelled; the electronic tax invoice approval number is issued by the NTS system.
+    used_in: Invoice numbering (CI).
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "Not read: no official page on the approval number was opened on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/kr/facts.py, text: "no invoice numbering rule modelled"}
+  # --- end KR (#135)
+  # --- JP (#117)
+  - id: JP-QUALIFIED-INVOICE-NUMBER
+    country: JP
+    topic: Qualified invoice issuer registration number shape and check digit
+    assumed: The number is "T" + 13 digits (hint and block on shape). For a corporation the 13 digits are its Corporate Number, so the Corporate Number check digit is tried and a mismatch only warns (ChecksumStatus.UNOFFICIAL), because other businesses get 13 digits that are not Corporate Numbers.
+    used_in: The company's qualified invoice issuer number (tax id), printed on trade documents.
+    why: A wrong shape refuses a real registration number or accepts a typo printed on every invoice.
+    source: "NTA invoice publication site, What is a registration number (https://www.invoice-kohyo.nta.go.jp/about-toroku/index.html), read 2026-12-11: businesses with a Corporate Number have 'T' + Corporate Number (13 digits); others (sole proprietors, associations without legal personality) have 'T' + 13 digits that are not a My Number and do not repeat a Corporate Number. Search page (https://www.invoice-kohyo.nta.go.jp/): 'registration number (13 half-width digits, without the T)'. The Corporate Number check digit algorithm is NTA's (https://www.houjin-bangou.nta.go.jp/documents/checkdigit.pdf)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "T followed by 13 digits"}
+  - id: JP-NACCS-TRADER-CODE
+    country: JP
+    topic: NACCS importer/exporter code shape
+    assumed: The importer/exporter code (輸出入者コード) is kept as free text (up to 64 characters); no shape is checked.
+    used_in: The NACCS_TRADER_CODE company registration.
+    why: A guessed shape would refuse real codes; free text accepts a typo.
+    source: "No official page giving the code's shape was read (2026-12-11). The NTA pages that were readable that day did not describe it; customs.go.jp NACCS pages were not opened for this."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "no published shape for the NACCS importer/exporter code was read"}
+  - id: JP-CORPORATION-TAX-RETENTION
+    country: JP
+    topic: Retention of corporation tax books and documents
+    assumed: Blue-return corporations keep books and documents 7 years from the day two months after the end of the financial year (10 years for a year whose loss is carried forward), counted here from the annual return's due date plus the engine's margin year.
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes statutory records early or keeps them too long.
+    source: "Ministry of Finance Ordinance on the Corporation Tax Act, art. 59 and art. 26-3, as served by e-Gov (https://laws.e-gov.go.jp/law/340M50000040012), read 2026-12-11 through the e-Gov law-data API. White-return corporations were not checked."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:JP:retention:CORPORATION_TAX_BOOKS"}
+      - {data: "pack:JP:retention:CORPORATION_TAX_LOSS_YEAR_BOOKS"}
+  - id: JP-HOLIDAY-CALENDAR
+    country: JP
+    topic: National holidays 2026-2027 and the working week
+    assumed: Saturday and Sunday are the weekend; the 2026 and 2027 national holidays, substitute holidays included, are the Cabinet Office list, which the holidays package's default category matches in full. Customs and NACCS closing days beyond them are not modelled.
+    used_in: Business-day arithmetic for deadlines and due dates.
+    why: A missed holiday moves a deadline by a day.
+    source: "Cabinet Office, National holidays for 2026 and 2027 (https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html), read 2026-12-11, and its syukujitsu.csv for 2026-2027."
+    expert: customs broker
+    anchors:
+      - {data: "pack:JP:calendar"}
+  - id: JP-INVOICE-NUMBERING
+    country: JP
+    topic: Qualified invoice content and numbering
+    assumed: Japan has no statutory sequential invoice numbering rule that the product enforces; a qualified invoice carries the issuer's name and registration number, the date, the description, the amounts by tax rate with the applicable rate, the tax amount and the recipient's name.
+    used_in: Invoice numbering (CI) and the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out non-compliant.
+    source: "Consumption Tax Act art. 57-4(1) via e-Gov (https://laws.e-gov.go.jp/law/363AC0000000108), read 2026-12-11: lists those contents and no sequential number; the Enforcement Order and the invoice rules were not read for a numbering rule."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "no invoice numbering rule is modelled"}
+  # --- end JP (#117)
+  # --- SG (#160)
+  - id: SG-UEN-SHAPES
+    country: SG
+    topic: UEN shapes and check letter
+    assumed: A UEN is one of three shapes (business 8 digits + letter; local company 4-digit year 19xx/20xx + 5 digits + letter; other entity T, S or R + 2-digit year + 2 letters + 4 digits + letter); the check letter is not checked (ChecksumStatus.NONE, no published algorithm).
+    used_in: The company's UEN (tax id), printed on trade documents.
+    why: A wrong shape refuses a real UEN or accepts a typo printed on every invoice.
+    source: "Orchestrator research docs/product/research/global/asean.md Singapore row 1 (ACRA examples 53499999V, 201812121R, T18LL7777F, T20VC0001A; ACRA pages https://www.acra.gov.sg/resources/guides-forms/applying-for-special-uen/ and https://www.acra.gov.sg/register/variable-capital-company/registering-vcc/). Not read by this ticket: uen.gov.sg answered HTTP 403 and www.uen.gov.sg redirects to https://www.bizfile.gov.sg/ (2026-12-11). No check-letter algorithm found."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "the three UEN shapes are inferred"}
+  - id: SG-GST-REGISTRATION
+    country: SG
+    topic: GST registration number
+    assumed: A GST registration number is the UEN for companies; any other number is kept as free text with a warning (no published shape, so it is never refused).
+    used_in: The GST_REGISTRATION company registration, printed on trade documents.
+    why: A wrong shape refuses the number IRAS issued.
+    source: "Research row 1 (the UEN serves as the GST registration number for companies). No other shape is in the research: IRAS page https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/gst-registration/gst-registration-for-businesses answered HTTP 404 on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "GST number shape for registrants without a UEN"}
+      - {path: app/packs/sg/identity.py, text: "GST registration number is the UEN for companies"}
+  - id: SG-CUSTOMS-ACCOUNT
+    country: SG
+    topic: Customs Account
+    assumed: An activated Customs Account (TradeNet, by key personnel, with an IBG account or security) is required before any permit application; no number shape is published, so it is free text.
+    used_in: The CUSTOMS_ACCOUNT company registration.
+    why: A trader without an activated account cannot file a TradeNet permit.
+    source: "Research row 2 (https://www.customs.gov.sg/doing-business/getting-started/customs-registration-overview/ and https://www.customs.gov.sg/doing-business/import-operations/import-procedures/obtain-a-customs-import-permit/). Not read by this ticket: https://www.customs.gov.sg/businesses/getting-started/customs-account answered HTTP 404 on 2026-12-11."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "Customs Account activated in TradeNet"}
+  - id: SG-CUSTOMS-RECORDS
+    country: SG
+    topic: Customs trade documents retention
+    assumed: Trade documents are kept 5 years, counted from the end of the transaction (the later reading).
+    used_in: Retention of customs declarations, invoices and packing lists.
+    why: Deleting early breaks the Customs record-keeping duty.
+    source: "Research row 8 (https://www.customs.gov.sg/doing-business/export-operations/export-procedures/export-procedures-overview/): 'at least 5 years'. Page and Customs Act section not read by this ticket; the start event is not stated."
+    expert: customs broker
+    anchors:
+      - {data: "pack:SG:retention:CUSTOMS_DOCUMENTS"}
+  - id: SG-GST-RECORDS
+    country: SG
+    topic: GST records retention (GST Act s.46)
+    assumed: GST records are kept 5 years, counted from the end of the financial year (later than the accounting period the law is thought to name).
+    used_in: Retention of invoices, packing lists, payment advices and LCs.
+    why: Deleting early breaks the GST record-keeping duty.
+    source: "Research row 8: 5 years, GST Act s.46 (citation unverified); https://sso.agc.gov.sg/Act/GSTA1993 not read."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SG:retention:GST_RECORDS"}
+  - id: SG-INCOME-TAX-RECORDS
+    country: SG
+    topic: Income tax records retention (ITA s.67)
+    assumed: Income tax records are kept 6 years from the end of the financial year (5 years from the relevant Year of Assessment, which is the year after the basis period).
+    used_in: Retention of invoices, packing lists, payment advices and LCs.
+    why: Deleting early breaks the record-keeping duty.
+    source: "Research row 8: 5 years, Income Tax Act s.67 (citation unverified); https://sso.agc.gov.sg/Act/ITA1947 not read. Reviewer reading of IRAS: at least 5 years from the relevant YA, hence 6 years from the end of the financial year here."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SG:retention:INCOME_TAX_RECORDS"}
+  - id: SG-PDPA-TRANSFERS
+    country: SG
+    topic: PDPA transfer limitation (s.26)
+    assumed: Personal data may leave Singapore if the recipient is bound by legally enforceable obligations to a comparable standard; no data localisation.
+    used_in: Residency advice for Singapore workspaces (cell ap-1).
+    why: A wrong rule would block or wrongly allow transfers to the ap-1 cell.
+    source: "Research row 9 (2017 PDPC guideline chapter 19, https://www.pdpc.gov.sg/-/media/files/pdpc/pdf-files/advisory-guidelines/the-transfer-limitation-obligation---ch-19-(270717).pdf). Not read: https://www.pdpc.gov.sg/overview-of-pdpa/the-legislation/personal-data-protection-act returned no legal text on 2026-12-11."
+    expert: lawyer
+    anchors:
+      - {data: "pack:SG:residency:PDPA_TRANSFER_LIMITATION"}
+  - id: SG-CALENDAR
+    country: SG
+    topic: Business calendar and public holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (SG, default category), which matches MOM's lists for 2026 and 2027 including the Monday after a Sunday holiday.
+    used_in: Business-day deadlines for Singapore.
+    why: A missing holiday moves a business-day deadline; Islamic holiday dates can shift by a day.
+    source: "MOM public holidays (https://www.mom.gov.sg/employment-practices/public-holidays), read 2026-12-11: 2026: 1 Jan, 17-18 Feb, 21 Mar, 3 Apr, 1 May, 27 May, 31 May (Sun; Mon 1 Jun), 9 Aug (Sun; Mon 10 Aug), 8 Nov (Sun; Mon 9 Nov), 25 Dec; 2027: 1 Jan, 6-7 Feb (Mon 8 Feb), 10 Mar, 26 Mar, 1 May, 17 May, 20 May, 9 Aug, 28 Oct, 25 Dec. The page states the Monday rule per entry, not as a general rule. Saturday working for Customs not confirmed."
+    expert: customs broker
+    anchors:
+      - {data: "pack:SG:calendar"}
+  - id: SG-INVOICE-NUMBERING
+    country: SG
+    topic: Invoice numbering
+    assumed: No invoice numbering rule is modelled for Singapore.
+    used_in: Invoice numbering (CI).
+    why: A missed IRAS tax-invoice numbering requirement would let invoices go out non-compliant.
+    source: "Not found: the research states no rule; IRAS tax invoice pages not read (404 on 2026-12-11)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/facts.py, text: "no invoice numbering rule modelled"}
+  # --- end SG (#160)
+  # --- MY (#212)
+  - id: MY-TIN-SHAPE
+    country: MY
+    topic: LHDN TIN prefixes, length and check digit
+    assumed: "The TIN is a known letter prefix (IG individual; C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J, LE non-individual, plus E employer) and digits, at most 14 characters; a non-individual TIN ends in 0; no check digit is checked (ChecksumStatus.NONE). Whether IG TINs may end in any digit and whether E is a live prefix are not confirmed."
+    used_in: The company's and parties' TIN (tax id), printed on trade documents and MyInvois e-invoices.
+    why: A wrong prefix list refuses a real TIN or lets a typo onto every invoice.
+    source: "MyInvois SDK FAQ (https://sdk.myinvois.hasil.gov.my/faq/), read 2026-12-11: 'The new prefix for individual TIN is now IG'; 'Non-Individual TIN (with prefix C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J & LE)'; 'a maximum length of 14 characters including the prefix'; 'Non-Individual TIN always ends with zero 0'. The page states no check digit. E (employer) rests only on the research note (asean.md row 1) and is not on this page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): prefixes are the MyInvois FAQ's non-individual list"}
+  - id: MY-SSM-REGISTRATION
+    country: MY
+    topic: SSM business registration number shape
+    assumed: The SSM number is 12 digits since 11 October 2019; the older number (5 to 7 digits and a letter, such as 1312525-A) is still accepted, its shape assumed.
+    used_in: The SSM_REGISTRATION company registration.
+    why: A wrong shape refuses the number printed on the SSM certificate.
+    source: "SSM announcement (https://www.ssm.com.my/Lists/Announcement/AnnouncementDetails.aspx?ID=134), read 2026-12-11: '12 digit characters for company, business and Limited Liability Partnership beginning 11 October 2019'; example 201901000005 (1312525-A). The length of the transition period, the legacy shape and the entity-type digits were not stated."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): 12-digit shape (SSM notice)"}
+      - {path: app/packs/my/identity.py, text: "TODO(verify): the pre-2019 SSM number"}
+  - id: MY-DAGANG-MYTRADELINK
+    country: MY
+    topic: Dagang Net and MyTradeLink registrations
+    assumed: Applicants register with Dagang Net Technologies before applying for permits on MyTradeLink; both account ids are free text because no shape is published; whether e-declarations still go through Dagang Net (uCustoms status) is unknown.
+    used_in: The DAGANG_NET and MYTRADELINK company registrations.
+    why: A trader without either cannot file declarations or get permits.
+    source: "JKDM export procedure (https://www.customs.gov.my/en/business/import-export/export/export-procedure), read 2026-12-11: 'Semua permohonan permit boleh dibuat secara online melalui www.mytradelink.gov.my' and 'pemohon mesti mendaftar terlebih dahulu secara online dengan Dagang Net Technologies SdnBhd di www.dagangnet.com'. The page does not mention uCustoms."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): Dagang Net Technologies registration is required"}
+      - {path: app/packs/my/identity.py, text: "TODO(verify): MyTradeLink permit applications need"}
+  - id: MY-BUSINESS-RECORDS
+    country: MY
+    topic: Business records retention (ITA s.82(1)(a))
+    assumed: Business records are kept 7 years from the end of the year to which the income relates (counted from the end of the tax year, the calendar year); where no return was furnished, 7 years from the end of the year it is furnished (s.82(1A)).
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks s.82; the start event decides the earliest deletion date.
+    source: "Income Tax Act 1967 (https://www.hasil.gov.my/wp-content/uploads/20240521-akta-cukai-pendapatan-1967-akta-53.pdf), s.82, read 2026-12-11: '(1) ... every person carrying on a business (a) shall keep and retain in safe custody sufficient records for a period of seven years from the end of the year to which any income from that business relates ...'; '(1A) ... for a period of seven years after the end of the year in which the return is furnished.' Which document types count as records (s.82(9)) not checked."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MY:retention:BUSINESS_RECORDS"}
+  - id: MY-RECORDS-IN-MALAYSIA
+    country: MY
+    topic: Business records kept in Malaysia (ITA s.82(8))
+    assumed: Records relating to a business in Malaysia must be kept in Malaysia; the Director General's s.82(4) waiver covers s.82(1) only, not s.82(8), so no route for storing abroad is stated (ResidencyRule.authorisation is None). A Malaysian tenant's cell is my-1.
+    used_in: Residency advice for Malaysian workspaces; cell choice.
+    why: Hosting a Malaysian tenant's books outside Malaysia may breach s.82(8) (stop condition of #212).
+    source: "Income Tax Act 1967 (https://www.hasil.gov.my/wp-content/uploads/20240521-akta-cukai-pendapatan-1967-akta-53.pdf), s.82, read 2026-12-11: '(8) All records that relate to any business in Malaysia shall be kept and retained in Malaysia.'; '(4) The Director General may waive all or any of the provisions of subsection (1) in respect of any business or records or any class or description of business or records.' LHDN's interpretation (cloud storage, a local copy) not found."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MY:residency:ITA_RECORDS_IN_MALAYSIA"}
+  - id: MY-PDPA-TRANSFERS
+    country: MY
+    topic: PDPA cross-border transfers after Act A1727
+    assumed: The s.129(1) whitelist is deleted; transfers abroad are allowed where the destination has a substantially similar law or adequate protection, or under the s.129(3) exceptions; no data localisation. Commencement dates of the amended s.129 are not stated.
+    used_in: Residency advice for Malaysian workspaces.
+    why: If the amended s.129 is not yet in force, the old whitelist rule still applies.
+    source: "Personal Data Protection (Amendment) Act 2024, Act A1727 (https://www.pdp.gov.my/wp-content/uploads/2024/11/Act-A1727.pdf), read 2026-12-11: s.1(2) 'comes into operation on a date to be appointed by the Minister by notification in the Gazette and the Minister may appoint different dates for ... different provisions'; s.12 'Section 129 of the principal Act is amended (a) by deleting subsection (1)' and 'A data controller may transfer any personal data of a data subject to ...'. Commencement notices and Guideline 3/2025 not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:MY:residency:PDPA_TRANSFERS"}
+  - id: MY-CALENDAR
+    country: MY
+    topic: Business calendar and federal holidays 2026-2027
+    assumed: Weekend Saturday and Sunday; federal holidays from the holidays package (MY). Gaps - 1 Jan 2026, 8-9 Nov 2026 (Deepavali and its substitute) and 28 Oct 2027 (Deepavali) count as business days because the package holds them only as state holidays; packs cannot add dates yet (follow-up #970); state holidays and state weekends are not modelled.
+    used_in: Business-day deadlines for Malaysia (K1/K2 and later tickets).
+    why: A missing holiday puts a business-day deadline one day early; a state with another weekend differs.
+    source: "Ministry of Foreign Affairs, public holidays 2026 (https://www.kln.gov.my/web/nga_abuja/holidays), read 2026-12-11: 1 Jan, 17 Feb, 20 Mar, 1 May, 27 May, 31 May, 1 Jun, 17 Jun, 25 Aug, 31 Aug, 16 Sep, 8 Nov, 25 Dec (a list for the Abuja mission, not the gazette). 2027: the Prime Minister's Department list (kabinet.gov.my HKA_2027.pdf) did not load; dates taken from FMM circular GI/15/2026 (27 Aug 2026) quoting it: national days 6-7 Feb, 10-11 Mar, 1 May, 17 May, 20 May, 6-7 Jun, 15 Aug, 31 Aug, 16 Sep, 28 Oct, 25 Dec."
+    expert: customs broker
+    anchors:
+      - {data: "pack:MY:calendar"}
+  - id: MY-INVOICE-NUMBERING
+    country: MY
+    topic: Receipt and invoice numbering
+    assumed: No numbering pattern is modelled; ITA s.82(1)(b) requires a printed, serially numbered receipt above RM150,000 (goods) or RM100,000 (services) gross takings, but states no pattern; e-invoice numbering belongs to the MY money ticket.
+    used_in: Invoice numbering (CI).
+    why: A missed rule would let receipts go out unnumbered.
+    source: "Income Tax Act 1967 s.82(1)(b), read 2026-12-11 (URL as MY-BUSINESS-RECORDS): 'shall issue a printed receipt serially numbered for every sum received'; s.82(2A) lets an e-invoice replace it."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/facts.py, text: "no statutory invoice numbering pattern modelled"}
+  - id: MY-CUSTOMS-RECORDS
+    country: MY
+    topic: Customs record keeping for K1/K2 declarations
+    assumed: No JKDM retention period for declarations is modelled; only ITA s.82 applies.
+    used_in: Retention of customs declarations.
+    why: If the Customs Act 1967 sets a period, it is missing.
+    source: "Not found, 2026-12-11: the Customs Act was not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/facts.py, text: "no customs (JKDM) record-keeping period"}
+  # --- end MY (#212)
+  # --- VN identity and records (#189)
+  - id: VN-VNACCS-REGISTRATION
+    country: VN
+    topic: VNACCS/VCIS user and digital signature registration
+    assumed: A company registers its digital signature (from a licensed provider) on the customs portal, then registers as a VNACCS user and receives a Terminal ID and access key; the tax code identifies it. Both are free text here; the digital signature expires.
+    used_in: The VNACCS_REGISTRATION and DIGITAL_SIGNATURE company registrations and expiry reminders.
+    why: A lapsed signature or unregistered user can't file customs declarations.
+    source: "Customs portal guidance (customs.gov.vn, https://customs.gov.vn/index.jsp?cid=4960&pageId=3025), NOT opened: the URL was seen only in a search summary on 2026-12-11 (the page timed out): digital signature registered first, then user registration yields a Terminal ID and Terminal Access Key. Shape of the Terminal ID and the legal basis (Circular 38/2015/TT-BTC as amended) not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/vn/pack.py, text: "VNACCS user registration and digital signature"}
+  - id: VN-INVOICE-NUMBERING
+    country: VN
+    topic: E-invoice number and symbol
+    assumed: The invoice number has up to 8 digits, runs from 1 and restarts each year; the symbol isn't modelled.
+    used_in: Invoice numbering (CI) checks.
+    why: A wrong rule refuses valid numbers or lets an invalid one onto a legal invoice.
+    source: "Decree 254/2026/ND-CP (https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf): a scan with no text layer, not readable 2026-12-11. Web reports (secondary, not sources) cite 8 digits restarting at 1 each year and a 6-character symbol in Circular 91/2026/TT-BTC App. I."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:VN:numbering:CI:2026-07-01.."}
+  - id: VN-CALENDAR
+    country: VN
+    topic: Business calendar and public holidays 2026-2027
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (VN), which matches the official 2027 Tet (4-10 Feb) and National Day (2-5 Sep) breaks and the 24 Nov 2026 Culture Day; swapped working Saturdays aren't modelled.
+    used_in: Business-day deadlines for Vietnam.
+    why: A missed holiday or a Saturday that is a working day moves a deadline by a day.
+    source: "Government Office notice 10065/VPCP-KGVX of 2 Oct 2026 (https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/10065_vpcp-kgvx_02102026_1-signed.signed.pdf), PDF text layer garbled; dates read 2026-12-11 from the chinhphu.vn page quoting it (https://xaydungchinhsach.chinhphu.vn/lich-nghi-tet-nghi-le-2027-119261115134738791.htm): Tet 4-10 Feb 2027 (5 Tet days + 2 compensatory), National Day 2-5 Sep 2027, Hung Kings 16-18 Apr, 30 Apr-3 May, Culture Day 24 Nov. The 2026 Tet and National Day decisions and swap days were not read officially."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:VN:calendar"}
+  # --- end VN (#189)
+  # --- PH (#243)
+  - id: PH-TIN
+    country: PH
+    topic: "TIN shape and branch code"
+    assumed: "The BIR TIN is 9 digits plus a branch code of 3 digits (older, 000 head office) or 5 digits (newer, 00000); no check digit is published, so only the shape is checked."
+    used_in: "The company's TIN (tax id), printed on trade documents."
+    why: "A wrong branch-code length refuses a real TIN or accepts a typo printed on every invoice."
+    source: "BIR RMC 5-2021 Annex B (https://bir-cdn.bir.gov.ph/local/pdf/RMC%20No.%205-2021%20Annex%20B.pdf), seen in a search snippet on 2026-12-11, not opened in full: 'the nine (9)-digit Taxpayer Identification Number (TIN) with five (5)-digit Branch Code of the Seller'. BIR eBIRForms installation guide (https://bir-cdn.bir.gov.ph/BIR/pdf/eBIRForms_Package_Installation%20User%20Guide%20ver1.1%20(1).pdf), snippet: 'the branch code consists of five digits (i.e. 00000)'. Older BIR forms and eFPS help describe a 12-digit TIN with a 3-digit branch code, 'defaulted to 000'; some form guidance speaks of a 14-digit TIN. Whether 5 digits replaced 3 is not stated."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "PH TIN shape, 9 digits"}
+  - id: PH-BOC-ACCREDITATION
+    country: PH
+    topic: "BOC accreditation (CPRS)"
+    assumed: "Importers and exporters are accredited by the Bureau of Customs through the Client Profile Registration System (CPRS); accreditation lasts 3 years; the certificate number has no known shape (free text)."
+    used_in: "The BOC_ACCREDITATION company registration (expiry reminders), later PH customs declarations."
+    why: "A wrong validity period gives wrong renewal reminders; a client not accredited cannot file."
+    source: "BOC CAO 01-2026 (https://customs.gov.ph/wp-content/uploads/2026/04/2026CAO-01-2026.pdf), seen in a search snippet on 2026-12-11, not opened in full: accreditation 'three years from issuance', amending CAO 07-2022; the CPRS account is activated and a Certificate of Accreditation generated on approval. Exporters in economic zones register under CMO 09-2026 (https://customs.gov.ph/wp-content/uploads/2026/06/2026CMO-09-2026.pdf), snippet only. Whether accreditation applies to ordinary exporters is not confirmed."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "BOC accreditation through CPRS"}
+  - id: PH-SEC-REGISTRATION
+    country: PH
+    topic: "SEC registration"
+    assumed: "Companies are registered with the SEC; the registration number has no shape the pack checks (free text, no expiry)."
+    used_in: "The SEC_REGISTRATION company registration."
+    why: "A wrong assumption about the number or expiry misleads the registrations screen."
+    source: "Not read: sec.gov.ph was not opened on 2026-12-11; the ticket names SEC (companies) registration. Confirm the number printed on the certificate of incorporation and whether it expires."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "SEC registration number format"}
+  - id: PH-DTI-REGISTRATION
+    country: PH
+    topic: "DTI business name registration"
+    assumed: "Sole proprietors register a business name with the DTI (BNRS); the number is free text and the registration lapses (modelled as expiring, period not stated)."
+    used_in: "The DTI_REGISTRATION company registration (renewal reminders)."
+    why: "A wrong validity gives wrong or missing renewal reminders."
+    source: "Not read: bnrs.dti.gov.ph was not opened on 2026-12-11; the ticket names DTI (sole proprietors) registration. Confirm the certificate number, the validity period and the renewal rule."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "DTI business name registration number"}
+  - id: PH-INVOICE-NUMBERING
+    country: PH
+    topic: "Invoice numbering"
+    assumed: "Invoices carry a serial number and are registered with the BIR (authority to print / EIS); no other shape is known, so any trimmed non-empty number is accepted."
+    used_in: "Invoice numbering (CI) for Philippine tenants."
+    why: "A missed rule lets invoices go out with non-compliant numbers."
+    source: "BIR RMC 5-2021 Annex B (https://bir-cdn.bir.gov.ph/local/pdf/RMC%20No.%205-2021%20Annex%20B.pdf), search snippet only on 2026-12-11. Research asean.md Philippines row 5 (EIS, not verified)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ph/facts.py, text: "PH invoice numbering (BIR serially"}
+      - {data: "pack:PH:numbering:CI"}
+  - id: PH-BOOKS-RECORDS
+    country: PH
+    topic: "Books and records retention (NIRC s. 235, RR 17-2013 as amended by RR 5-2014)"
+    assumed: "Books of accounts, subsidiary books and other accounting records are kept 10 years from the day after the filing deadline (or the late filing date); hard copies the first 5 years, then electronic is enough."
+    used_in: "Retention of invoices and payment advices; workspace deletion."
+    why: "Deleting too early breaks the regulation; counting from the wrong event shortens the period."
+    source: "RR 5-2014 as reproduced by the Supreme Court e-library (https://elibrary.judiciary.gov.ph/thebookshelf/showdocsfriendly/10/78650), read 2026-12-11: 'for a period of ten (10) years reckoned from the day following the deadline in filing a return' or, 'if filed after the deadline, from the date of the filing of the return'; hard copies 'within the first five (5) years', thereafter 'only an electronic copy'; adopted 30 July 2014, filed 1 September 2014. The BIR's own copy was not found. RR 17-2013 (https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/10/67442), not opened. The research's '5 years' is the hard-copy part only."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:PH:retention:BOOKS_AND_RECORDS"}
+  - id: PH-DPA-2012
+    country: PH
+    topic: "Data Privacy Act 2012 cross-border position"
+    assumed: "No data localisation or transfer approval; s. 6 extraterritorial reach; s. 21 the controller stays accountable for transferred data."
+    used_in: "Residency and cell advice, data-processing terms for the workspace."
+    why: "A wrong reading blocks lawful overseas storage or lets a breach through."
+    source: "privacy.gov.ph Data Privacy Act page (https://privacy.gov.ph/data-privacy-act/) answered 403 on 2026-12-11; the rule is the research's reading (asean.md row 9)."
+    expert: lawyer
+    anchors:
+      - {data: "pack:PH:residency:DPA_2012"}
+  - id: PH-CALENDAR
+    country: PH
+    topic: "Public holidays 2026-2027"
+    assumed: "The regular holidays and special non-working days of Proclamation 1006 (2026) and 1427 (2027) as the holidays package lists them; special working days and local holidays are not modelled; weekend Saturday and Sunday."
+    used_in: "Business-day calculations for PH deadlines."
+    why: "A wrong holiday moves a customs or payment deadline."
+    source: "Official Gazette (https://www.officialgazette.gov.ph/2025/09/03/proclamation-no-1006-s-2025/ and https://www.officialgazette.gov.ph/section/proclamations/) answered 403 on 2026-12-11. The dates were read on a legal database's reproduction of the proclamations (not an official page) and are corroborated by the PCO release (https://mirror.pco.gov.ph/?p=197989); confirm against the Gazette text."
+    expert: customs broker
+    anchors:
+      - {data: "pack:PH:calendar"}
+  # --- end PH (#243)
+
+
+  # --- AU (#341)
+  - id: AU-ABN
+    country: AU
+    topic: ABN shape and check digits
+    assumed: The ABN is 11 digits; subtracting 1 from the first digit and weighting the digits 10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19 gives a sum divisible by 89. The type is ChecksumStatus.UNOFFICIAL until an expert upgrades it, so a mismatch is a warning, never a block.
+    used_in: The company's ABN (tax id), printed on trade documents; the GST registration and ICS client registration.
+    why: A wrong algorithm refuses a real ABN or accepts a typo printed on every invoice.
+    source: "ABR, Format of the ABN (https://abr.business.gov.au/Help/AbnFormat), read 2026-12-11: 'The 11 digit ABN is structured as a 9 digit identifier with two leading check digits. The leading check digits are derived using a modulus 89 (remainder after dividing by 89) calculation.' Steps: 'Subtract 1 from the first (left-most) digit of the ABN ... Multiply each of the digits in this new number by a weighting factor ... Sum the resulting 11 products ... Divide the sum total by 89 ... If the remainder is zero the number is a valid ABN.' Example 51 824 753 556: sum 534 = 6 x 89."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU ABN check-digit algorithm"}
+  - id: AU-ACN
+    country: AU
+    topic: ACN shape and check digit
+    assumed: The ACN is 9 digits; weights 8 to 1 on the first eight digits, check digit = 10 minus the sum modulo 10 (10 reads as 0). A mismatch is a warning.
+    used_in: The company's ACN (tax id).
+    why: A wrong algorithm warns on real ACNs or lets typos through.
+    source: "ASIC's ACN pages (https://asic.gov.au/for-business/registering-a-company/steps-to-register-a-company/australian-company-numbers/), read 2026-12-11, say what an ACN is and where it is displayed but do not give the algorithm. The algorithm (weights 8 to 1, complement to 10; example 004 085 616) is from third-party pages that cite ASIC (clearwater.com.au/code/acn, asicapi.com), not a primary source."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU ACN check-digit algorithm"}
+  - id: AU-CCID
+    country: AU
+    topic: Customs Client Identifier shape and check letter
+    assumed: A CCID is XXX9999999X (letters A C E F G H J K L M N P R T W X Y, digits 3 4 6 7 9) whose last letter is a check character (weighted sum modulo 17; a mismatch is a warning); a client without an ABN uses it in the ICS.
+    used_in: The ICS_CLIENT company registration.
+    why: A wrong shape refuses a real CCID or accepts a mistyped client id on customs entries.
+    source: "ABF, Customs Client ID Calculation Routines (https://www.abf.gov.au/sdg-subsite/Pages/Check-Digit-Algorithms/Customs-Client-ID-Calculation-Routines.aspx), read 2026-12-11: 'The format of the Customs Client Identifier (TYPE = CCID) shall be XXX9999999X, where X are alpha characters (excluding B, D, I, O, Q, S, U, V and Z) and 9 are numeric characters (excluding 0, 1, 2, 5 and 8). The final X is a check digit'; first identifiers AAA3333333A, AAA3333334N, 78125th AAC3333333F (all pass the pack's check). The page is for software developers; whether the ICS issues CCIDs of this shape today is not stated."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU CCID shape and check letter"}
+  - id: AU-GST-REGISTRATION
+    country: AU
+    topic: GST registration is held against the ABN
+    assumed: GST registration has no number of its own; the registration is recorded against the ABN, so the GST_REGISTRATION type checks an ABN.
+    used_in: The GST_REGISTRATION company registration and later AU tax-treatment rules.
+    why: Treating the ABN as the GST number is wrong if the ATO issues a separate identifier.
+    source: "Research east-asia-oceania.md section Australia (GST Act s 38-185 export rule read by the orchestrator). The ATO GST registration page (https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst) answered 403 on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "GST registration is held against the ABN"}
+  - id: AU-ICS-CLIENT
+    country: AU
+    topic: ICS client registration
+    assumed: A trader registers as a client in the Integrated Cargo System and is identified by an ABN, or by a CCID when it has none; the id is free of expiry.
+    used_in: The ICS_CLIENT company registration, and later the export and import declarations.
+    why: A wrong client id is refused on every customs lodgement.
+    source: "ABF form B319, Registering as a client in the Integrated Cargo System (https://www.abf.gov.au/form-listing/forms/b319.pdf), seen in a search result only on 2026-12-11, not opened; ABF export declaration page (https://www.abf.gov.au/importing-exporting-and-manufacturing/exporting/how-to-export/export-declaration) read 2026-12-11 does not name the client id. CCID page above: 'A CCID will be created by the Integrated Cargo System to identify persons or organisations which do not have or chose not to use an Australian Business Number (ABN).'"
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/identity.py, text: "ICS client registration with a CCID or an ABN"}
+  - id: AU-FISCAL-YEAR
+    country: AU
+    topic: Financial year
+    assumed: The Australian financial year runs 1 July to 30 June (fiscal_year_start_month 7).
+    used_in: Fiscal-year numbering of documents and reports.
+    why: A wrong start month mis-numbers every document series.
+    source: "Research east-asia-oceania.md section Australia row 8a (not fetched). No official page read on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/facts.py, text: "AU financial year runs 1 July to 30 June"}
+  - id: AU-INVOICE-NUMBERING
+    country: AU
+    topic: Tax invoice numbering
+    assumed: Australia has no statutory tax invoice numbering rule (a tax invoice is not needed for GST-free supplies).
+    used_in: Invoice numbering (CI); the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "Research east-asia-oceania.md section Australia row 5b (not fetched). The ATO tax invoice page was not readable (403) on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/facts.py, text: "Australia has no statutory tax invoice numbering rule"}
+  - id: AU-CUSTOMS-IMPORT-RECORDS
+    country: AU
+    topic: Customs record keeping, imports
+    assumed: Owners of imported goods keep commercial documents 5 years, counted from the import entry.
+    used_in: Retention of customs declarations, invoices and packing lists of imports; workspace deletion.
+    why: Deleting too early breaks Customs Act s 240 (30 penalty units).
+    source: "Customs Act 1901 s 240 (https://www.legislation.gov.au/C1901A00006/2022-01-01/2022-01-01/text/1/epub/OEBPS/document_2/document_2.html, compilation of 2022-01-01), read 2026-12-11: (1AA) 'until the end of the period of 5 years after the giving of the return'; (1B) '5 years from the time when the goods were imported into, or exported from, Australia'. A 2022 compilation, not the current one."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:retention:CUSTOMS_IMPORT_DOCUMENTS"}
+  - id: AU-CUSTOMS-EXPORT-RECORDS
+    country: AU
+    topic: Customs record keeping, exports
+    assumed: Owners of exported goods keep commercial documents 5 years after the goods were exported.
+    used_in: Retention of export declarations, invoices and packing lists; workspace deletion.
+    why: Deleting too early breaks Customs Act s 240 (30 penalty units).
+    source: "Customs Act 1901 s 240(1A) (https://www.legislation.gov.au/C1901A00006/2022-01-01/2022-01-01/text/1/epub/OEBPS/document_2/document_2.html), read 2026-12-11: 'for the period of 5 years after the time when the goods were exported from Australia.' A 2022 compilation."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:retention:CUSTOMS_EXPORT_DOCUMENTS"}
+  - id: AU-TAX-RECORDS
+    country: AU
+    topic: Tax record retention (ITAA 1936 s 262A)
+    assumed: Records of income and expenditure are kept 5 years, counted from the completion of the transactions (modelled as the transaction end).
+    used_in: Retention of invoices and payment advices; workspace deletion.
+    why: Deleting too early breaks s 262A.
+    source: "ATO record keeping page (https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/record-keeping-for-business) answered 403 on 2026-12-11; the 5 years come from the research (row 8c, ITAA 1936 s 262A), not read. s 262A counts from the completion of the transactions."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AU:retention:TAX_RECORDS"}
+  - id: AU-APP-8
+    country: AU
+    topic: Privacy Act APP 8 cross-border disclosure
+    assumed: No data localisation; before disclosing personal information overseas, take reasonable steps so the recipient does not breach the APPs (APP 8.1), accountable under s 16C unless an APP 8.2 exception applies.
+    used_in: Residency and cell advice, data-processing terms for the workspace.
+    why: A wrong reading either blocks overseas storage that is lawful or lets a breach through.
+    source: "OAIC APP guidelines chapter 8 (https://www.oaic.gov.au/privacy/australian-privacy-principles/australian-privacy-principles-guidelines/chapter-8-app-8-cross-border-disclosure-of-personal-information) answered 403 on 2026-12-11; the rule is the research's reading (row 9a, guidelines v1.3 Oct 2025). The small-business exemption (row 9b) is unverified."
+    expert: lawyer
+    anchors:
+      - {data: "pack:AU:residency:APP_8"}
+  - id: AU-CALENDAR
+    country: AU
+    topic: National public holidays 2026-2027
+    assumed: The national holidays are New Year's Day, Australia Day, Good Friday, Easter Monday, Anzac Day, Christmas Day and Boxing Day, as the holidays package lists them; state holidays are not modelled; the weekend is Saturday and Sunday.
+    used_in: Business-day calculations for AU deadlines.
+    why: A wrong holiday moves a customs or payment deadline.
+    source: "Fair Work Ombudsman public holidays (https://www.fairwork.gov.au/employment-conditions/public-holidays) and its 2026 and 2027 pages could not be read on 2026-12-11 (403 or timeout); australia.gov.au/public-holidays returned a shell page. The dates are the python-holidays 0.109 national set for AU."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:calendar"}
+  # --- end AU (#341)
+
+
+  # --- LK (#307)
+  - id: LK-TIN-SHAPE
+    country: LK
+    topic: Taxpayer Identification Number shape and check digit
+    assumed: The TIN is 9 digits with no check digit (format check only, ChecksumStatus.NONE).
+    used_in: The company's TIN (tax id), printed on trade documents; the first 9 digits of the VAT registration number.
+    why: A wrong shape refuses a real TIN or accepts a typo printed on every invoice.
+    source: "IRD Gazette Extraordinary 2481/22 (https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2481-22_E.pdf), read 2026-12-11: 'The Taxpayer Identification Number (TIN) of the supplier, consisting of nine (9) digits, issued by the Commissioner General of Inland Revenue'. No check digit is published on any page read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "9 digits with no published check digit"}
+  - id: LK-VAT-REGISTRATION
+    country: LK
+    topic: VAT registration for importers and exporters, and its number
+    assumed: A person importing or exporting goods for commercial purposes must be VAT registered; the VAT number is 13 digits (first 9 equal the TIN; permanent ends 7000, temporary 2525); only the length is checked. EximFlow only records the registration; nothing yet requires it.
+    used_in: The VAT_REGISTRATION company registration, printed on trade documents.
+    why: A wrong shape refuses the number on the IRD certificate; a missed obligation lets a trader ship without the registration Customs requires.
+    source: "Sri Lanka Customs e-Registration FAQ (https://www.customs.gov.lk/wp-content/uploads/2021/06/eReg-FAQs.pdf, 2021), read 2026-12-11: 'If you wish to import or export goods, you should have a valid VAT certificate. It may be either a temporary (ends with 2525) or a permanent (ends with 7000) VAT.' 'Characteristically, the 1st nine digits of the TIN and VAT should tally' 'The usual VAT certificate should contain a 13-digit number.' IRD notice SEC/PN/VAT/2026-03 (3 July 2026) restates the registration thresholds (LKR 15 million a quarter, LKR 60 million in twelve months). The 'mandatory for all commercial importers and exporters regardless of turnover' rule rests on research notes and secondary sources; no IRD or VAT Act text was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "VAT registration is mandatory for persons importing or exporting goods"}
+      - {path: app/packs/lk/identity.py, text: "TODO(verify): 13 digits, first 9 equal to the TIN"}
+  - id: LK-CUSTOMS-REGISTRATIONS
+    country: LK
+    topic: Customs e-Registration, ASYCUDA World user and Web VAT Database registrations
+    assumed: Each is a registration a trader holds with Sri Lanka Customs; none has a published number shape, so they are free text without expiry.
+    used_in: The CUSTOMS_E_REGISTRATION, ASYCUDA_USER and WEB_VAT_DATABASE company registrations.
+    why: Customs facilities are suspended without notice when the VAT certificate behind the registration expires; a wrong shape would refuse real numbers.
+    source: "Sri Lanka Customs Registration Guide (https://www.customs.gov.lk/services/registration-guide/), read 2026-12-11: lists 'ASYCUDA World Registration', 'Web VAT Database Registration' and the e-Registration portal ereg.customs.gov.lk. The e-Registration FAQ (eReg-FAQs.pdf) says 'If the VAT is expired, your Customs facilities will be suspended without notice'. Number shapes and validity were not found."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "number shape of the Customs e-Registration"}
+      - {path: app/packs/lk/identity.py, text: "ASYCUDA World user registration is free text"}
+      - {path: app/packs/lk/identity.py, text: "Web VAT Database registration is free text"}
+  - id: LK-BUSINESS-RECORDS
+    country: LK
+    topic: Business records retention (Inland Revenue Act s.120, VAT Act s.20)
+    assumed: Records and source documents are kept 5 years from the transaction date (longer until the assessment time limit); the VAT duplicate tax invoice (rule VAT_TAX_INVOICE) is kept 5 years after the end of its taxable period, modelled from the end of the tax year (later, so it keeps longer).
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks the Act; the VAT rule can run months longer than 5 years from the invoice.
+    source: "Inland Revenue Act No. 24 of 2017, consolidated up to 2025 (https://www.ird.gov.lk/en/publications/Acts_Income%20Tax_2017/IRA_Cons_Act_-_2025_Changes.pdf), read 2026-12-11, s.120(6): 'A person required to prepare or retain records of a transaction under this Act shall retain such records (a) for a period of five years from the date on which the transaction took place; or (b) for a period exceeding five years, until expiration of the time limit for assessment of tax for any tax period to which the records are relevant and until any related proceedings have been completed.' VAT Act No. 14 of 2002 consolidation 2014, s.20(4): 'the duplicate of such invoice shall be retained by the person who makes such supply for a period of five years after the expiry of the taxable period in which such invoice was issued.' The consolidation is from 2014; later amendments not read."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:LK:retention:BUSINESS_RECORDS"}
+      - {data: "pack:LK:retention:VAT_TAX_INVOICE"}
+  - id: LK-CUSTOMS-RECORDS
+    country: LK
+    topic: Customs record keeping for import and export declarations
+    assumed: No Customs Ordinance retention period for import and export declarations is modelled; only the Inland Revenue Act rule applies.
+    used_in: Retention of customs declarations.
+    why: If the Customs Ordinance or a Customs rule sets a period, it is missing.
+    source: "Not found, 2026-12-11: the customs.gov.lk pages read (registration guide, TIN/VAT/CHA unit, importing and exporting goods) state no record-keeping period; the Customs Ordinance text was not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/facts.py, text: "no Customs Ordinance record-keeping period"}
+  - id: LK-PDPA-TRANSFERS
+    country: LK
+    topic: PDPA cross-border transfers and localisation
+    assumed: Since Act No. 22 of 2025 a controller may transfer data abroad on compliance with Parts I and II and ss.20-25, the Authority's instruments, or a listed ground such as explicit consent; no data localisation for private controllers. Which Parts are in operation is not modelled.
+    used_in: "Residency advice for Sri Lankan workspaces (cell ap-1, a placeholder; the choice is the owner's)."
+    why: A transfer without the Authority's instruments would breach s.26.
+    source: "PDPA No. 9 of 2022 (https://www.dpa.gov.lk/acts/Data%20Protection%20Act%20SL%20-%20English%20(2).pdf), read 2026-12-11: original s.26(1) 'such personal data shall be processed only in Sri Lanka' for public authorities. Amendment Act No. 22 of 2025 s.10 (https://www.dpa.gov.lk/acts/22-2025_E_251104_201549%20(1).pdf), read 2026-12-11, replaces s.26: 'A controller or processor may engage in cross-border data flows, only where such controller or processor, ensures compliance with the provisions of Part I, Part II and sections 20, 21, 22, 23, 24 and 25' and adopts instruments specified by the Authority's directive, or on explicit consent (s.26(3)(a)) and other listed grounds. Operation dates not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:LK:residency:PDPA_TRANSFERS"}
+  - id: LK-CALENDAR
+    country: LK
+    topic: Business calendar, general and Poya holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (LK) for 2026 and none for 2027 (the package has no 2027 data); the 2027 dates are kept in app.packs.lk.facts.PUBLIC_HOLIDAYS but do not yet reach business-day maths.
+    used_in: Business-day deadlines for Sri Lanka (customs and later tickets).
+    why: A missing holiday puts a business-day deadline one day early (safe side); Saturday as a working day would move deadlines later.
+    source: "Gazette Extraordinary 2438/22 of 27 May 2025, Public and Bank Holidays 2026 (https://srilankamirror.com/media/wordpress/uploads/2025/05/5bbb0b29bc2aca2d7a08-2438-22_E.pdf, a copy of the Government Printer's gazette; the documents.gov.lk copy's URL could not be found, its links carry a timestamp), read 2026-12-11: 13 Poya days, 3 Jan, 1 Feb, 2 Mar, 1 Apr, 1 May (Vesak), 30 May (Adhi Poson), 29 Jun, 29 Jul, 27 Aug, 26 Sep, 25 Oct, 24 Nov, 23 Dec. Gazette Extraordinary 2493/05 of 16 June 2026, Public and Bank Holidays 2027 (https://documents.gov.lk/api/content-file-proxy?file=%2Fextra-gazette-content%2F2493-05_E_1784568247.pdf), read 2026-12-11: 12 Poya days, 22 Jan, 20 Feb, 22 Mar, 20 Apr, 19 May (Vesak), 18 Jun, 18 Jul, 16 Aug, 15 Sep, 15 Oct, 13 Nov, 13 Dec. The Labour Department (The Morning, 10 Apr 2026) says 2438/22 had not been amended. Saturday working for Customs not confirmed."
+    expert: customs broker
+    anchors:
+      - {data: "pack:LK:calendar"}
+      - {path: app/packs/lk/facts.py, text: "the `holidays` package has no Sri Lanka dates"}
+      - {path: app/packs/lk/facts.py, text: "swap for the documents.gov.lk copy of 2438/22"}
+  # --- end LK (#307)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
