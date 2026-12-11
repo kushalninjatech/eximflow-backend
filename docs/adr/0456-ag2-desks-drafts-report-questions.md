@@ -542,6 +542,46 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     in `GATED_KINDS`; `OBEY_PATH` names `carrier_id` and `total_net_weight_kg`. The suite test's tag
     table and report numbers gained the two kinds.
 
+**Product DG and buyer document requirement kinds (#695).** `product_dg` (create schema
+`DGInfoWrite`, the body of `PUT /products/{id}/dangerous-goods`) for a `product` subject, and
+`party_document_requirements` (`PartyDocumentRequirementCreate`) for a `party` subject (the buyer).
+
+32. **Subjects.** Only a `product` (DG) or `party` (requirement) subject is accepted; as in point 27
+    it is optional, because nothing is read from it (it scopes access, and the golden set runs
+    without subjects). The editor always sends it.
+33. **DG facts only from the source** (`Resolver.DG`, `app/services/dg_requirement_draft.py`).
+    `un_number`, `imdg_class`, `subsidiary_risks.*` and `packing_group` are parsed by
+    `normalize_un_number` / `normalize_hazard_class` / `normalize_packing_group` and kept only when a
+    verified evidence quote itself writes the parsed value (`UN 1263` for `1263`, `Class 3` for `3`,
+    `PG II` or `PG 2` for `II`); a value only the model wrote is `invalid_value`, never filled from
+    the DG list or model knowledge. `flash_point_c` is kept only when the quote writes the number with
+    its unit: °C as is, °F converted by code to °C (2 decimals, half up); no unit is `invalid_value`.
+    `marine_pollutant` is not a read path.
+34. **DG list.** The person's UN number and class are read first (lesson s11). A UN number the DG
+    list does not have is `un_number_unknown` on `un_number`, and class and packing group are not
+    offered (`un_number_unknown` too); a class the list does not give that UN number
+    (`check_dg_consistency`) is `invalid_value`; a packing group the list does not allow for that UN
+    number (and class, when it matches) is `invalid_value`. The list is a `DgTable` injected into
+    `AIDraftService` (`dg_table`); the licensed IMDG list is not in the repo, so until it is the
+    default is `SAMPLE_DG_TABLE` and a real UN number outside it comes out `un_number_unknown`
+    (refused, never guessed). Wiring the licensed list is a follow-up.
+35. **Document type** (`Resolver.DOC_TYPE`). The read `document_type` (as named) is kept only when
+    its quote writes it, then resolved to a `copy.DOCUMENT_TYPES` code: the code itself, a catalogue
+    name (case- and space-insensitive; two codes with one name take the catalogue's first), a short
+    alias (`DOCUMENT_ALIASES`: "Certificate of origin" -> `COO`, "Fumigation certificate" -> `FUMIG`
+    …: the catalogue's names carry qualifiers buyers do not write), else a catalogue name without its
+    bracketed qualifier when exactly one matches; otherwise `document_type_unknown`.
+36. **Legalisation and counts.** `legalisation` is the one `Legalisation` value whose words (chamber,
+    apostille, embassy, consulate/consular, notary/notarised, "no legalisation") both the read value
+    and a quote write; none is `not_stated`, several are `invalid_value`. `originals`, `copies` and
+    `lead_time_days` must be whole numbers the quote writes (digits, or a word up to twelve). `level`,
+    `needed_by_stage`, `provider`, `conditions`, `is_active` and `name` are never offered.
+37. **New missing reasons** (append-only): `un_number_unknown`, `document_type_unknown`. Golden set:
+    50 samples each (`FD-P-6NN` DG, `FD-P-7NN` requirement), both in `GATED_KINDS`; `OBEY_PATH` names
+    `marine_pollutant` and `level`. The suite test's tag table and report numbers gained the two
+    kinds, and its parser check skips `document_type_code` and `legalisation` (resolved by code; a
+    unit test runs every golden oracle through the resolvers instead).
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:

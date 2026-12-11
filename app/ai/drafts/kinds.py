@@ -30,9 +30,9 @@ from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
-from app.schemas.product import ProductCreate
+from app.schemas.product import DGInfoWrite, ProductCreate
 from app.schemas.shipment import BookingCreate
-from app.schemas.shipment_execution import PackingListWrite
+from app.schemas.shipment_execution import PackingListWrite, PartyDocumentRequirementCreate
 
 
 class DraftKind(StrEnum):
@@ -48,6 +48,8 @@ class DraftKind(StrEnum):
     COMPANY_PROFILE = "company_profile"
     SHIPMENT_BOOKING = "shipment_booking"  # --- #694
     PACKING_LIST = "packing_list"
+    PRODUCT_DG = "product_dg"  # --- #695
+    PARTY_DOCUMENT_REQUIREMENTS = "party_document_requirements"
 
 
 class Parser(StrEnum):
@@ -92,6 +94,9 @@ class Resolver(StrEnum):
     PORT_TIMES = "port_times"  # cut-offs, ETD (loading port zone) and ETA (discharge) to UTC
     SHIPMENT_LINES = "shipment_lines"  # packages.N.shipment_line_id from `line_ref`
     PACKING_ROWS = "packing_rows"  # gross below net, package ranges: both values invalid
+    # --- #695 product_dg and party_document_requirements
+    DG = "dg"  # UN number, class, PG parsed and checked against the DG list; °F converted
+    DOC_TYPE = "doc_type"  # document_type_code from the catalogue; legalisation and counts
 
 
 @dataclass(frozen=True, slots=True)
@@ -621,6 +626,92 @@ PACKING_LIST = KindSpec(
     resolvers=(Resolver.SHIPMENT_LINES, Resolver.PACKING_ROWS),
 )
 
+# --- #695 product_dg (subject: the product) and party_document_requirements (the buyer)
+MAX_SUBSIDIARY_RISKS = 3
+
+# Every DG fact is read from the source (SDS section 14), never filled from the DG list: the list
+# only checks what was read (`Resolver.DG`). `marine_pollutant` is never offered.
+PRODUCT_DG = KindSpec(
+    kind=DraftKind.PRODUCT_DG,
+    label="kind_product_dg",
+    create_schema=DGInfoWrite,
+    read_fields=(
+        ReadField("un_number", "un_number", hint="the UN number as printed, e.g. UN 1263"),
+        ReadField("proper_shipping_name", "proper_shipping_name", hint="the proper shipping name"),
+        ReadField(
+            "imdg_class", "imdg_class", hint="the primary hazard class or division, e.g. 3 or 2.1"
+        ),
+        ReadField(
+            "subsidiary_risks.*",
+            "subsidiary_risk",
+            hint="a subsidiary risk class, e.g. 8",
+        ),
+        ReadField("packing_group", "packing_group", Parser.UPPER, hint="I, II or III"),
+        ReadField(
+            "flash_point_c",
+            "flash_point_c",
+            Parser.DECIMAL,
+            hint="the flash point number as printed; the quote must include its unit (°C or °F)",
+        ),
+        ReadField("ems", "ems", hint="the EmS code, e.g. F-E, S-E"),
+    ),
+    form_fields=(
+        ("un_number", "un_number"),
+        ("proper_shipping_name", "proper_shipping_name"),
+        ("imdg_class", "imdg_class"),
+        ("subsidiary_risks.*", "subsidiary_risk"),
+        ("packing_group", "packing_group"),
+        ("flash_point_c", "flash_point_c"),
+        ("ems", "ems"),
+    ),
+    list_limits={"subsidiary_risks": MAX_SUBSIDIARY_RISKS},
+    resolvers=(Resolver.DG,),
+)
+
+# One draft is one requirement. `level`, `needed_by_stage`, `provider`, `conditions`, `is_active`
+# and `name` are never offered: the person decides them.
+PARTY_DOCUMENT_REQUIREMENTS = KindSpec(
+    kind=DraftKind.PARTY_DOCUMENT_REQUIREMENTS,
+    label="kind_party_document_requirements",
+    create_schema=PartyDocumentRequirementCreate,
+    read_fields=(
+        ReadField(
+            "document_type",
+            "document_type_code",
+            form="document_type_code",
+            hint="the document as the buyer names it, e.g. Certificate of origin",
+        ),
+        ReadField("originals", "originals", Parser.DECIMAL, hint="number of originals"),
+        ReadField("copies", "copies", Parser.DECIMAL, hint="number of copies"),
+        ReadField(
+            "legalisation",
+            "legalisation",
+            Parser.UPPER,
+            hint="who legalises it as written, e.g. chamber of commerce, embassy, apostille",
+        ),
+        ReadField("wording", "wording", hint="the wording the buyer wants on the document"),
+        ReadField("labelling", "labelling", hint="the labelling the buyer asks for"),
+        ReadField(
+            "lead_time_days",
+            "lead_time_days",
+            Parser.DECIMAL,
+            hint="the lead time in days, a whole number",
+        ),
+        ReadField("notes", "notes", hint="other instructions for this document"),
+    ),
+    form_fields=(
+        ("document_type_code", "document_type_code"),
+        ("originals", "originals"),
+        ("copies", "copies"),
+        ("legalisation", "legalisation"),
+        ("wording", "wording"),
+        ("labelling", "labelling"),
+        ("lead_time_days", "lead_time_days"),
+        ("notes", "notes"),
+    ),
+    resolvers=(Resolver.DOC_TYPE,),
+)
+
 KINDS: dict[DraftKind, KindSpec] = {
     s.kind: s
     for s in (
@@ -635,6 +726,8 @@ KINDS: dict[DraftKind, KindSpec] = {
         COMPANY_PROFILE,
         SHIPMENT_BOOKING,
         PACKING_LIST,
+        PRODUCT_DG,
+        PARTY_DOCUMENT_REQUIREMENTS,
     )
 }
 

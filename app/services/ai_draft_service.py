@@ -100,6 +100,7 @@ from app.schemas.ai_draft import (
 from app.schemas.price_list import PriceLookupQuery, PriceMatchRead
 from app.services.ai_usage_emitters import ai_draft
 from app.services.ai_usage_service import UsageMeter
+from app.services.dg_requirement_draft import dg_values, requirement_values
 from app.services.document_render_service import words_from_json
 from app.services.lc_application_draft import ImportPOFacts, import_po_terms, load_import_po
 from app.services.price_list_service import PriceListService
@@ -112,6 +113,7 @@ from app.services.shipment_draft import (
     shipment_lines,
 )
 from app.services.subject_access import SubjectAccess
+from app.validators.dg import SAMPLE_DG_TABLE, DgTable
 from app.validators.hs import format_hs_code, normalize_hs_code
 
 log = get_logger(__name__)
@@ -144,6 +146,9 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     # #694: a booking or packing list is drafted for a shipment (ports, lines, current booking).
     DraftKind.SHIPMENT_BOOKING: frozenset({SubjectType.SHIPMENT}),
     DraftKind.PACKING_LIST: frozenset({SubjectType.SHIPMENT}),
+    # #695: DG data is drafted for its product; a document requirement for its buyer.
+    DraftKind.PRODUCT_DG: frozenset({SubjectType.PRODUCT}),
+    DraftKind.PARTY_DOCUMENT_REQUIREMENTS: frozenset({SubjectType.PARTY}),
 }
 _ORDER_KINDS = frozenset({DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER})
 # --- #97 product: the facts sent to `hs_suggest`, the confidence cap and the suggestions kept.
@@ -289,6 +294,11 @@ def _message_label(m: MessageFacts) -> str:
 
 
 class AIDraftService:
+    # #695: the DG list UN numbers, classes and packing groups are checked against. The licensed
+    # IMDG list is not in the repo yet; until it is injected, `SAMPLE_DG_TABLE` is the only list,
+    # so a UN number outside it is `un_number_unknown` (never offered, never guessed).
+    _dg_table: DgTable = SAMPLE_DG_TABLE
+
     def __init__(
         self,
         ctx: TenantContext,
@@ -306,6 +316,7 @@ class AIDraftService:
         ocr_languages: str = "eng",
         hs_reader: HsSuggestReader | None = None,
         hs_suggest_enabled: bool = False,
+        dg_table: DgTable | None = None,
     ) -> None:
         self._ctx = ctx
         self._sessions = sessions
@@ -321,6 +332,8 @@ class AIDraftService:
         self._ocr_languages = ocr_languages
         self._hs_reader = hs_reader
         self._hs_enabled = hs_suggest_enabled
+        if dg_table is not None:
+            self._dg_table = dg_table
 
     def _access(self, s: DbSession) -> SubjectAccess:
         return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
@@ -810,6 +823,10 @@ class AIDraftService:
                     loaded.shipment, reading.offers, offers, current, spec.list_limits["packages"]
                 )
             )
+        if Resolver.DG in spec.resolvers:
+            gaps.extend(dg_values(offers, current, self._dg_table))
+        if Resolver.DOC_TYPE in spec.resolvers:
+            gaps.extend(requirement_values(offers, current))
         if Resolver.NO_BANK_DETAILS in spec.resolvers:
             for path, o in list(offers.items()):
                 if checks.has_bank_details(o.value):

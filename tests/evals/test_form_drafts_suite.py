@@ -48,6 +48,8 @@ def test_every_required_tag_is_covered() -> None:
         "company_profile": set(),
         "shipment_booking": {"no_port_zone"},
         "packing_list": {"gross_below_net"},
+        "product_dg": {"un_unknown"},
+        "party_document_requirements": {"doc_unknown"},
     }
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
@@ -80,6 +82,8 @@ def test_expected_values_match_the_parsers() -> None:
                 want = s.expected[form]
                 if form.endswith(("tax_ids.0.value", "tax_ids.0.type")):
                     continue  # the country pack normalises these (next test)
+                if form in ("document_type_code", "legalisation"):
+                    continue  # resolved by code from the name read (#695: its own unit test)
                 assert m._same(form, got, want), (
                     s.id,
                     path,
@@ -182,6 +186,8 @@ def test_metrics_compute_exact_numbers() -> None:
             result("company_profile", grade("legal_name", 0.95)),
             result("shipment_booking", grade("booking_number", 0.95)),
             result("packing_list", grade("shipping_marks", 0.95)),
+            result("product_dg", grade("un_number", 0.95)),
+            result("party_document_requirements", grade("originals", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0
