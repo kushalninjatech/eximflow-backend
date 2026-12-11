@@ -24,6 +24,7 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party
+from app.models.payments import Invoice
 from app.models.product import Product
 from app.models.reference import HsHeading, Port
 from app.models.shipment import Booking, Shipment, ShipmentLine
@@ -129,6 +130,16 @@ class ShipmentFacts:
     booking_id: uuid.UUID | None  # the current booking
     carrier_id: uuid.UUID | None
     forwarder_id: uuid.UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceFacts:
+    """The invoice a credit or debit note is drafted for (#697): only its currency is used."""
+
+    id: uuid.UUID
+    ref: str | None
+    currency: str
+    status: str
 
 
 class DraftSourceRepository:
@@ -248,6 +259,12 @@ class DraftSourceRepository:
             so.id, so.ref, so.customer_id, so.currency, so.incoterm, so.incoterm_place,
             so.payment_terms, lines,
         )  # fmt: skip
+
+    async def invoice(self, invoice_id: uuid.UUID) -> InvoiceFacts | None:
+        inv = await self.db.get(Invoice, invoice_id)
+        if inv is None:
+            return None
+        return InvoiceFacts(inv.id, inv.ref, inv.currency, inv.status)
 
     async def _port(self, unlocode: str | None) -> PortFacts | None:
         if not unlocode:

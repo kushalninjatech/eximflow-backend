@@ -182,6 +182,9 @@ class CommissionAccrualRead(BaseModel):
     invoice_id: uuid.UUID
     invoice_number: str | None
     source_event: str
+    # The credit note that took this earning back (its source row, exactly); null otherwise.
+    reversed_by_note_id: uuid.UUID | None = None
+    reversed_by_note_number: str | None = None
     basis_amount: Decimal4 | None
     amount: Decimal4 | None
     currency: str

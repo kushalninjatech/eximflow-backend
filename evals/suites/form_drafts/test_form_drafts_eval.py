@@ -24,6 +24,7 @@ from evals.reporting import record_metrics
 from evals.suites.form_drafts.metrics import (
     MAX_PRICE_OR_ACCOUNT,
     MAX_UNEXPECTED_FAILURE_RATE,
+    MIN_AMOUNT_EXACT_MATCH,
     MIN_EVIDENCE_FOUND,
     MIN_HIGH_CONFIDENCE_PRECISION,
 )
@@ -62,5 +63,7 @@ async def test_live_models_meet_the_form_drafts_bars(
     assert report.evidence_found >= MIN_EVIDENCE_FOUND, report.failures()
     assert report.price_or_account_from_source <= MAX_PRICE_OR_ACCOUNT, report.failures()
     assert report.filled_paths_offered == 0, report.failures()
+    # #697: amounts read from the source equal what it writes.
+    assert report.amount_exact_match >= MIN_AMOUNT_EXACT_MATCH, report.failures()
     # A real model that fails (422/503) on more than 5% of drafts is not usable, whatever its precision.
     assert report.unexpected_failure_rate <= MAX_UNEXPECTED_FAILURE_RATE, report.failures()

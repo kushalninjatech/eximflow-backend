@@ -349,6 +349,10 @@ async def test_list_rows_carry_names_booking_and_value(
     assert row["value_amount"] == "45000.5000"
     assert row["value_currency"] == "USD"
     assert (await client.get(URL, headers=ws.headers())).json()["groups"] is None
+    # #1031: the row carries the same origin_country as the detail read.
+    assert row["origin_country"] == "IN"
+    detail = (await client.get(f"{URL}/{s['id']}", headers=ws.headers())).json()
+    assert row["origin_country"] == detail["origin_country"]
 
 
 async def test_list_filters(client: httpx.AsyncClient, ws: Workspace) -> None:

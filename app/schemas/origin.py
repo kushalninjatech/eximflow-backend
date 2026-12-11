@@ -17,6 +17,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model
 from app.core.rules_constants import FactStatus
 
 # Re-exported for the endpoints (which never import rules or models directly).
+from app.rules.origin.model import HsEdition as HsEdition
 from app.rules.origin.model import OriginResult as OriginResult
 from app.rules.origin.model import OriginStatus as OriginStatus
 from app.rules.origin.model import PriceBasis as PriceBasis
@@ -174,3 +175,9 @@ class OriginAgreementRead(BaseModel):
     # Per-party entry into force (null = not in force for that party); unlisted parties use
     # `effective_from`.
     party_entry_into_force: dict[str, date | None]
+    # The HS edition the agreement's rules are written in (#943); worksheet codes are HS 2022,
+    # and one amended since this edition is refused (422 `origin_hs_edition_changed`).
+    hs_edition: HsEdition
+    # HS chapters (2 digits, sorted) whose products get no value de minimis (#944): the agreement
+    # gives them weight-based textile tolerances, which aren't applied.
+    de_minimis_excluded_chapters: list[str]

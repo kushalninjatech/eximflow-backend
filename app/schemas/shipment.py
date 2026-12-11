@@ -1052,6 +1052,7 @@ class ShipmentRow(BaseModel):
     customer_id: uuid.UUID
     entity_id: uuid.UUID | None = None
     customer_name: str | None
+    origin_country: str | None = None
     destination_country: str
     pol: str | None
     pod: str | None
