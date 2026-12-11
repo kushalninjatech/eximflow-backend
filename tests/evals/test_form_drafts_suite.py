@@ -189,6 +189,8 @@ def test_metrics_compute_exact_numbers() -> None:
             result("packing_list", grade("shipping_marks", 0.95)),
             result("product_dg", grade("un_number", 0.95)),
             result("party_document_requirements", grade("originals", 0.95)),
+            result("credit_note", grade("kind", 0.95)),
+            result("price_list", grade("currency", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0

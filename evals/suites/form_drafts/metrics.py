@@ -280,10 +280,7 @@ class FormDraftsReport:
 
     @property
     def high_confidence_precision(self) -> float:
-        """The minimum over the gated kinds the run holds (every kind in a real run: a kind whose
-        drafts all failed still scores 0)."""
-        ran = [k for k in GATED_KINDS if any(r.kind == k for r in self.results)]
-        return min(self.precision(k) for k in ran or GATED_KINDS)
+        return min(self.precision(k) for k in GATED_KINDS)
 
     def amount_match(self, kind: str | None = None) -> float:
         """#697: offered amount fields (answered gated drafts, any confidence) equal to the

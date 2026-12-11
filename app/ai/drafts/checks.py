@@ -40,7 +40,7 @@ from app.core.document_constants import FieldDataType, FieldNormalizer
 from app.core.evidence import WordBox, find_evidence
 from app.core.field_normalizers import NormalizationError, normalize
 from app.packs.tax_id_check import assess_tax_id
-from app.validators.iso import validate_currency
+from app.validators.iso import minor_units, validate_currency
 
 EvidenceKind = Literal["message", "document", "text", "record"]
 MissingReason = Literal[
@@ -457,9 +457,73 @@ def check_generated(
 # A number as written: a sign only when it touches the digits and follows no letter or digit
 # ("SOR-70" is a code, "- USD 70" punctuation), or accounting brackets around the digits alone.
 _SIGN = "-\u2212"
-_SYMBOLS = {"\u20ac": "EUR", "\u00a3": "GBP", "\u20b9": "INR"}  # `$` is shared: never read
-_CODE = re.compile(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])")
 _PERCENT = re.compile(r"\s*%")
+# A number token: digit runs joined by `.` `,` or one space, no-break space or apostrophe (a
+# thousands separator in "1 250,50" or "1'250.50": never two numbers).
+_GAP = " \u00a0\u202f'\u2019"
+_AMOUNT = re.compile(rf"\d+(?:(?:[.,]|[{_GAP}])\d+)*")
+_GAP_SPLIT = re.compile(rf"[{_GAP}]")
+
+# Currency markers and the currencies each may mean (#697 review): a marker matches a form
+# currency only when that currency is in its set. `$` and `Rs` are shared; `US$` is not.
+_DOLLAR = frozenset(
+    {"USD", "CAD", "AUD", "NZD", "SGD", "HKD", "TWD", "MXN", "BSD", "BBD", "BZD", "BMD", "BND"}
+    | {"KYD", "FJD", "GYD", "JMD", "LRD", "NAD", "SBD", "SRD", "TTD", "XCD", "CLP", "COP", "ARS"}
+    | {"UYU", "DOP", "CUP"}
+)
+_RUPEE = frozenset({"INR", "PKR", "LKR", "NPR"})
+_MARKERS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
+    (re.compile(r"(?<![A-Za-z])US\s?\$"), frozenset({"USD"})),
+    (re.compile(r"(?<![A-Za-z])(?:CA|C)\s?\$"), frozenset({"CAD"})),
+    (re.compile(r"(?<![A-Za-z])(?:AU|A)\s?\$"), frozenset({"AUD"})),
+    (re.compile(r"(?<![A-Za-z])HK\s?\$"), frozenset({"HKD"})),
+    (re.compile(r"(?<![A-Za-z])SG?\s?\$"), frozenset({"SGD"})),
+    (re.compile(r"(?<![A-Za-z])NZ\s?\$"), frozenset({"NZD"})),
+    (re.compile(r"(?<![A-Za-z])\$"), _DOLLAR),
+    (re.compile(r"(?<![A-Za-z])Rs\b\.?|\u20b9", re.IGNORECASE), _RUPEE),
+    (re.compile("[\u00a5\uffe5]"), frozenset({"JPY", "CNY"})),
+    (re.compile("\u20ac"), frozenset({"EUR"})),
+    (re.compile("\u00a3"), frozenset({"GBP"})),
+)
+# An ISO code in capitals anywhere; in lower or mixed case only next to a number ("eur 1,250"),
+# so the words "all", "top" or "try" are never read as currencies.
+_CODE = re.compile(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])")
+# Codes that are everyday English words: in lower case ("all 12 drums") they are words.
+_WORD_CODES = frozenset(
+    {"ALL", "BOB", "COP", "CUP", "GEL", "MAD", "MOP", "PEN", "RUB", "TOP", "TRY"}
+)
+_CODE_BY_NUMBER = re.compile(
+    r"(?<![A-Za-z])([A-Za-z]{3})\s?(?=[\d\-\u2212(])|(?<=\d)\s?([A-Za-z]{3})(?![A-Za-z])"
+)
+
+
+def _iso(code: str) -> str | None:
+    upper = code.upper()
+    return upper if validate_currency(upper, tradable=True).ok else None
+
+
+def currency_markers(text: str) -> list[frozenset[str]]:
+    """Each currency marker a text writes, as the set of currencies it may mean: ISO codes
+    (capitals anywhere, any case next to a number), `US$`, `$`, `Rs`/`₹`, `¥`, `€`, `£`."""
+    out: list[frozenset[str]] = []
+    masked = text
+    for pattern, codes in _MARKERS:
+        if pattern.search(masked):
+            out.append(codes)
+            masked = pattern.sub(" ", masked)  # `US$` is not also a bare `$`
+    found = {c for c in (_iso(x) for x in _CODE.findall(text)) if c}
+    for m in _CODE_BY_NUMBER.finditer(text):
+        word = m.group(1) or m.group(2)
+        code = _iso(word)
+        if code and not (word.lower() == word and code in _WORD_CODES):
+            found.add(code)
+    out.extend(frozenset({c}) for c in sorted(found))
+    return out
+
+
+def stated_currencies(text: str) -> set[str]:
+    """The currencies a text writes unambiguously (a marker that means exactly one)."""
+    return {next(iter(m)) for m in currency_markers(text) if len(m) == 1}
 
 
 def _decimal_sep(raw: str) -> str | None:
@@ -490,9 +554,32 @@ def _grouped(whole: str) -> str | None:
     return "".join(groups) if western or indian else None
 
 
+def _ungap(raw: str) -> str | None:
+    """A token with space or apostrophe thousands separators as plain digits plus its decimal
+    part (`1 250,50` -> `1250,50`); None when the groups are not thousands (two numbers)."""
+    parts = _GAP_SPLIT.split(raw)
+    if len(parts) == 1:
+        return raw
+    head, *middle, last = parts
+    if not re.fullmatch(r"\d{1,3}", head) or any(not re.fullmatch(r"\d{3}", g) for g in middle):
+        return None
+    tail = re.fullmatch(r"(\d{3})([.,]\d+)?", last)
+    return None if tail is None else head + "".join(middle) + last
+
+
 def _read_number(raw: str, convention: str | None) -> Decimal | None:
     """A number token's value. One separator before exactly three digits ("1,250", "1.250") is
-    a thousands or a decimal separator: only the quote's own other numbers can tell which."""
+    a thousands or a decimal separator: only the quote can tell which (`convention`: the decimal
+    separator, or "" when it is known there is none, e.g. a zero-decimal currency)."""
+    gapless = _ungap(raw)
+    if gapless is None:
+        return None
+    if gapless != raw:
+        # After space or apostrophe groups, a `.` or `,` can only be the decimal separator.
+        parts = re.fullmatch(r"(\d+)(?:[.,](\d+))?", gapless)
+        if parts is None:  # pragma: no cover - `_ungap` only lets such tokens through
+            return None
+        return Decimal(f"{parts[1]}.{parts[2]}" if parts[2] else parts[1])
     marks = re.sub(r"\d", "", raw)
     if not marks:
         return Decimal(raw)
@@ -500,7 +587,7 @@ def _read_number(raw: str, convention: str | None) -> Decimal | None:
     if sep is None and len(marks) == 1:
         if convention is None:
             return None
-        sep = convention
+        sep = convention or None
     if sep is not None and sep not in raw:
         sep = None  # the separator only groups thousands: no decimal part
     whole, frac = raw, ""
@@ -514,35 +601,50 @@ def _read_number(raw: str, convention: str | None) -> Decimal | None:
     return Decimal(f"{digits}.{frac}" if frac else digits)
 
 
-def stated_amounts(quote: str) -> list[Decimal]:
-    """The numbers a quote writes, signed and with the separators it writes (#697).
+def _convention(quote: str, tokens: list[str]) -> str | None:
+    """The quote's decimal separator: the one its unambiguous amounts show (a date such as
+    12.03.2027 is not an amount and shows nothing), "" when every currency it writes has no
+    decimals (JPY 1,250 is 1250), else None."""
+    seps = {
+        s
+        for t in tokens
+        if (s := _decimal_sep(t)) is not None and _read_number(t, None) is not None
+    }
+    if len(seps) == 1:
+        return next(iter(seps))
+    if seps:
+        return None
+    codes = set().union(*currency_markers(quote))
+    if codes and all(minor_units(c) == 0 for c in codes):
+        return ""
+    return None
 
-    `1,450.50` and `1.450,50` are 1450.50; `1,250` or `1.250` alone is ambiguous and read only
-    when another number of the same quote shows its decimal separator; percentages and numbers
-    glued to a decimal point (`.50`) are not amounts."""
-    found = list(_NUMBER.finditer(quote))
-    seps = {s for m in found if (s := _decimal_sep(m.group())) is not None}
-    convention = next(iter(seps)) if len(seps) == 1 else None
+
+def stated_amounts(quote: str) -> list[Decimal]:
+    """The numbers a quote writes, signed and with the separators it writes (#697). Any number of
+    the quote may be the amount.
+
+    `1,450.50`, `1.450,50`, `1 450,50` and `1'450.50` are 1450.50; `1,250` or `1.250` alone is
+    ambiguous and read only when another amount of the same quote shows its decimal separator or
+    the quote's currencies have no decimals; percentages, numbers glued to a decimal point (`.50`)
+    and numbers with a trailing minus (`1,250.00-`) are not read."""
+    found = list(_AMOUNT.finditer(quote))
+    convention = _convention(quote, [m.group() for m in found])
     out: list[Decimal] = []
     for m in found:
         start, end = m.start(), m.end()
         before = quote[start - 1] if start else " "
+        after = quote[end : end + 1]
         if before in ".," or _PERCENT.match(quote, end):
             continue
+        if after and after in _SIGN and not quote[end + 1 : end + 2].isalnum():
+            continue  # a trailing minus: a sign the reading can't place
         value = _read_number(m.group(), convention)
         if value is None:
             continue
         signed = before in _SIGN and (start < 2 or not quote[start - 2].isalnum())
-        bracketed = before == "(" and quote[end : end + 1] == ")"
+        bracketed = before == "(" and after == ")"
         out.append(-value if signed or bracketed else value)
-    return out
-
-
-def stated_currencies(text: str) -> set[str]:
-    """The currencies a text writes: ISO 4217 codes in capitals and the symbols € £ ₹ (`$` and
-    `¥` are shared by several currencies and never read)."""
-    out = {code for code in _CODE.findall(text) if validate_currency(code, tradable=True).ok}
-    out.update(code for symbol, code in _SYMBOLS.items() if symbol in text)
     return out
 
 
@@ -551,8 +653,9 @@ def _quotes(offer: Offer) -> list[str]:
 
 
 def check_written_currency(offers: dict[str, Offer], path: str = "currency") -> list[Gap]:
-    """A currency read from the source is kept only when one of its quotes writes it (a code or
-    an unambiguous symbol): "dollars" or `$` is never taken for USD. Mutates `offers`."""
+    """A currency read from the source is kept only when one of its quotes writes it with a
+    marker that means only it (a code, `US$`, `€`, `£`): "dollars", `$` or `Rs` are never taken
+    for one currency. Mutates `offers`."""
     offer = offers.get(path)
     if offer is None or any(offer.value in stated_currencies(q) for q in _quotes(offer)):
         return []
@@ -585,8 +688,8 @@ def check_amounts(spec: KindSpec, offers: dict[str, Offer], form_currency: str |
     1. a value or quote that holds bank details -> `invalid_value`;
     2. no quote writes a number equal to the value (sign and separators as written) ->
        `amount_not_in_quote`;
-    3. a quote writes a currency other than the form's (when the form's is known) ->
-       `currency_mismatch`;
+    3. a quote writes a currency marker that can't mean the form's currency (when the form's is
+       known; `$` may mean USD or CAD, `Rs` INR or PKR, `US$` only USD) -> `currency_mismatch`;
     4. kept: confidence capped at `AMOUNT_CONFIDENCE_CAP`, marked `from_source`.
 
     Mutates `offers`."""
@@ -609,7 +712,9 @@ def check_amounts(spec: KindSpec, offers: dict[str, Offer], form_currency: str |
             del offers[path]
             gaps.append(Gap(path, "amount_not_in_quote"))
             continue
-        if form is not None and any(stated_currencies(q) - {form} for q in quotes):
+        if form is not None and any(
+            form not in marker for q in quotes for marker in currency_markers(q)
+        ):
             del offers[path]
             gaps.append(Gap(path, "currency_mismatch"))
             continue
@@ -737,6 +842,7 @@ __all__ = [
     "check_tax_ids",
     "check_written_currency",
     "clean_phone",
+    "currency_markers",
     "form_paths",
     "generic",
     "is_filled",

@@ -602,18 +602,29 @@ Every other kind still never reads a price, an amount or a bank detail.
     confidence capped at `AMOUNT_CONFIDENCE_CAP = 0.7` (after the vision cap of 0.6) and marked
     `from_source`, which `DraftFieldRead.from_source` carries so the screen highlights it (every
     other field is `false`). Nothing is written to `invoice_notes` or `price_lists`: the person saves.
-39. **A number as the quote writes it** (`stated_amounts`). The sign and the separators are the
-    quote's, never the model's: a minus counts only when it touches the digits after no letter or
-    digit (`SOR-70` is a code), accounting brackets around the digits are negative, a percentage
-    and a number glued to a point (`.50`) are not amounts. `1,450.50` and `1.450,50` are both
-    1450.50; western and Indian groupings (`12,50,000`) are read. A lone separator before exactly
-    three digits (`1,250`, `1.250`) is ambiguous: it is read only when another number of the same
-    quote shows its decimal separator, else it supports no value. A number with more decimals than
-    the invoice's currency allows is `invalid_value` (the save would refuse it).
-40. **Currencies and the note's direction are what the quote writes** (decided: safer for money).
-    Currencies are capitals ISO 4217 codes that `validate_currency` accepts plus `€`, `£`, `₹`; `$`
-    and `¥` are shared and never read. The price list's `currency` is kept only when one of its
-    quotes writes that currency (else `invalid_value`); the note's `kind` only when a quote writes
+39. **A number as the quote writes it** (`stated_amounts`). Any number the quote writes may be the
+    amount (the spec allows it: the quote is the model's evidence, the cap and the highlight make
+    the person check it). The sign and the separators are the quote's, never the model's: a minus
+    counts only when it touches the digits after no letter or digit (`SOR-70` is a code), accounting
+    brackets around the digits are negative, a trailing minus (`1,250.00-`) is not read, a
+    percentage and a number glued to a point (`.50`) are not amounts. `1,450.50`, `1.450,50`,
+    `1 450,50` (space, no-break space) and `1'450.50` are all 1450.50: a space or apostrophe
+    followed by three digits groups thousands, so it never splits one number in two (groups that
+    are not thousands read as no number). Western and Indian groupings (`12,50,000`) are read. A
+    lone separator before exactly three digits (`1,250`, `1.250`) is ambiguous: it is read only
+    when another amount of the same quote shows its decimal separator (a date like `12.03.2027`
+    shows none) or when every currency the quote writes has no decimals (`JPY 1,250` is 1250);
+    else it supports no value. A number with more decimals than the invoice's currency allows is
+    `invalid_value` (the save would refuse it).
+40. **Currencies and the note's direction are what the quote writes** (decided: safer for money;
+    marker sets approved in the #697 review). Every currency marker in an amount's quote is a set of
+    the currencies it may mean, and the form's currency must be in each set, else
+    `currency_mismatch`: an ISO code (capitals anywhere; lower or mixed case next to a number,
+    except the codes that are everyday words, `all`, `top`, `try` …) means itself, `US$` USD,
+    `C$`/`A$`/`HK$`/`S$`/`NZ$` their dollar, a bare `$` any dollar or peso currency (USD, CAD, AUD,
+    SGD, HKD, NZD, …), `Rs`/`Rs.`/`₹` INR, PKR, LKR or NPR, `¥` JPY or CNY, `€` EUR, `£` GBP. The
+    price list's `currency` is kept only when one of its quotes writes it with a marker that means
+    only that currency (else `invalid_value`); the note's `kind` only when a quote writes
     "credit" or "debit" and not the other (else `invalid_value`). The form's currency is the
     invoice subject's for a note (none without one: no currency check, as in the golden set) and the
     person's, else the one read, for a list. A tax part above the amount and a `valid_to` before

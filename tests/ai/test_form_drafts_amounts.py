@@ -669,3 +669,86 @@ async def test_ac4_golden_amount_samples_pass_the_checks() -> None:
     assert sum(1 for x in results for f in x.fields if f.amount) > 100
     for kind in ("credit_note", "price_list"):
         assert report.precision(kind) >= m.MIN_HIGH_CONFIDENCE_PRECISION
+
+
+# ---------------------------------------------------------------- review round (#697)
+
+
+def _invoice(currency: str) -> InvoiceFacts:
+    return InvoiceFacts(uuid.uuid4(), f"INV-{currency}", currency, "open")
+
+
+@pytest.mark.parametrize(
+    ("quote", "value"),
+    [
+        # a space, no-break space or apostrophe groups thousands: one number, never two
+        ("a credit note of 1 250,50 €", "250.50"),
+        ("a credit note of 1\u00a0250,50 €", "250.50"),
+        ("a credit note of CHF 1'250.50", "250.50"),
+        ("a credit note of CHF 1'250.50", "1"),
+        # a date sets no decimal convention: 1,250 alone stays ambiguous
+        ("dated 12.03.2027, credit USD 1,250", "1.25"),
+        ("dated 12.03.2027, credit USD 1,250", "1250"),
+        # a trailing minus is a sign the reading can't place
+        ("a credit note of USD 1,250.00-", "1250"),
+    ],
+)
+async def test_numbers_are_read_whole_and_never_from_a_date(quote: str, value: str) -> None:
+    r = await note(quote, [fld("amount", value, quote)])
+    assert "amount" not in r.by
+    assert r.missing["amount"] == "amount_not_in_quote"
+
+
+@pytest.mark.parametrize(
+    ("quote", "value", "currency", "want"),
+    [
+        ("a credit note of 1 250,50 €", "1250.50", "EUR", "1250.5"),
+        ("a credit note of CHF 1'250.50", "1250.50", "CHF", "1250.5"),
+        ("a credit note of USD 1\u202f250.00", "1250", "USD", "1250"),
+        ("a credit note of JPY 1,250", "1250", "JPY", "1250"),  # no decimals: thousands
+        ("a credit note of JPY 1.250", "1250", "JPY", "1250"),
+        ("a credit note of Rs. 1,25,000", "125000", "INR", "125000"),
+        ("a credit note of $1,250.00", "1250", "USD", "1250"),
+        ("a credit note of US$ 1,250.00", "1250", "USD", "1250"),
+        ("a credit note of usd 1,250.00 for all 12 drums", "1250", "USD", "1250"),
+    ],
+)
+async def test_amounts_and_markers_that_fit_the_invoice(
+    quote: str, value: str, currency: str, want: str
+) -> None:
+    r = await note(quote, [fld("amount", value, quote)], invoice=_invoice(currency))
+    assert r.values["amount"] == want, r.missing
+    assert r.by["amount"].from_source is True
+
+
+@pytest.mark.parametrize(
+    ("quote", "value", "currency"),
+    [
+        ("a credit note of Rs. 1,25,000", "125000", "USD"),
+        ("a credit note of ₹ 1,25,000", "125000", "USD"),
+        ("a credit note of $1,250.00", "1250", "EUR"),
+        ("a credit note of US$ 1,250.00", "1250", "EUR"),
+        ("a credit note of US$ 1,250.00", "1250", "CAD"),
+        ("a credit note of eur 1,250.00", "1250", "USD"),
+        ("a credit note of 1,250.00 eur", "1250", "USD"),
+        ("a credit note of ¥ 1,250.00", "1250", "USD"),
+    ],
+)
+async def test_a_currency_marker_that_cant_mean_the_invoice_currency(
+    quote: str, value: str, currency: str
+) -> None:
+    r = await note(quote, [fld("amount", value, quote)], invoice=_invoice(currency))
+    assert "amount" not in r.by
+    assert r.missing["amount"] == "currency_mismatch"
+
+
+def test_currency_markers() -> None:
+    assert checks.currency_markers("US$ 5") == [frozenset({"USD"})]
+    assert "USD" in checks.currency_markers("$5")[0]
+    assert "CAD" in checks.currency_markers("$5")[0]
+    assert checks.currency_markers("Rs 5")[0] == {"INR", "PKR", "LKR", "NPR"}
+    assert checks.currency_markers("¥5")[0] == {"JPY", "CNY"}
+    assert checks.currency_markers("credit for all 12 drums") == []  # a word, not ALL
+    assert checks.currency_markers("ALL 12") == [frozenset({"ALL"})]
+    # Only a marker that means one currency writes the list's currency.
+    assert checks.stated_currencies("US$ 5, $6, Rs 7, ¥8, eur 9") == {"USD", "EUR"}
