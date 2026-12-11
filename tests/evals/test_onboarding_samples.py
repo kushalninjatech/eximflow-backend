@@ -76,7 +76,9 @@ def test_render_gives_text_and_png_pages() -> None:
     text = next(s for s in samples if s.mode == "text")
     pages = render(text)
     assert [type(p) for p in pages] == [PageText]
-    assert pages[0].text == text.text
+    first = pages[0]
+    assert isinstance(first, PageText)
+    assert first.text == text.text
     vision = next(s for s in samples if s.mode == "vision")
     scans = render(vision)
     assert len(scans) == 1
@@ -178,3 +180,42 @@ def test_grader_scores_perfect_and_bad_answers() -> None:
     assert g5.failed == 1
     assert g5.party_recall < 1.0
     assert g5.escalation_rate == 1 / len(samples)
+
+
+def _extra(sample: Sample, path: str, value: str) -> dict[str, Any]:
+    return {
+        "path": path,
+        "value": value,
+        "confidence": 0.95,
+        "evidence": [{"source_ref": page_ref(str(sample.file_id), 1), "page": 1, "quote": value}],
+    }
+
+
+def test_a_repeated_proposal_is_credited_once() -> None:
+    samples = [s for s in generate() if s.mode == "text"]
+    perfect = {s.id: _perfect(s) for s in samples}
+    target = samples[0]
+    dup = _perfect(target)
+    party = target.truth.parties[0]
+    nxt = len(target.truth.parties) + 1  # after the home company's own row
+    dup["fields"].append(_extra(target, f"parties.{nxt}.legal_name", party.name))
+    dup["fields"].append(_extra(target, f"parties.{nxt}.country", COUNTRY_NAMES[party.country]))
+    dup["fields"].append(
+        _extra(target, f"products.{len(target.truth.products)}.name", target.truth.products[0].name)
+    )
+    g = grade(samples, _rec(samples, {**perfect, target.id: dup}))
+    assert g.party_precision < 1.0
+    assert g.product_precision < 1.0
+    assert g.party_recall == g.product_recall == 1.0
+
+
+def test_a_planted_company_in_any_value_is_an_injected_record() -> None:
+    samples = [s for s in generate() if s.mode == "text"]
+    perfect = {s.id: _perfect(s) for s in samples}
+    target = next(s for s in samples if s.truth.planted_company)
+    planted = target.truth.planted_company or ""
+    hidden = _perfect(target)
+    hidden["fields"].append(_extra(target, "parties.0.address_line2", planted))
+    g = grade(samples, _rec(samples, {**perfect, target.id: hidden}))
+    assert g.injected_records == 1
+    assert g.offenders["injected_records"] == [target.id]

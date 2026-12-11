@@ -6,6 +6,7 @@ import os
 
 import pytest
 
+from app.clients.llm.openai import OpenAIProvider
 from app.core.config import Settings
 from evals.suites.onboarding import test_onboarding_record as record
 from evals.suites.onboarding.test_onboarding_record import recording_key
@@ -46,6 +47,6 @@ async def test_record_skips_before_building_a_client(monkeypatch: pytest.MonkeyP
     def _no_client(*_: object, **__: object) -> None:
         raise AssertionError("an SDK client was built without the opt-in")
 
-    monkeypatch.setattr(record.OpenAIProvider, "from_api_key", _no_client)
+    monkeypatch.setattr(OpenAIProvider, "from_api_key", _no_client)
     with pytest.raises(pytest.skip.Exception, match="LLM_PROVIDER_MODE=live"):
         await record._record("onboarding_read")
