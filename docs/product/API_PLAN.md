@@ -139,6 +139,7 @@ Rules added by this plan:
 | `POST /orders/sales-orders/{id}/credit-approval {decision, note}` | Approve (and confirm) or refuse an order held over the credit limit; confirming over the limit answers 202 with the hold (ADR 0132) | SO-08 | P1 | main |
 | `/commission-agreements` CRUD | Commission agreements with sales representatives (party role `agent`): scope, basis, rate or fixed amount, when earned; terms hidden without cost visibility (ADR 0411) | PTY-03l | P1 | main |
 | `PUT /orders/sales-orders/{id}/agent {agent_id, commission_agreement_id?}` | Set the order's sales representative; the matching agreement is picked, or chosen when several match (ADR 0411) | SO-02a | P1 | main |
+| `GET /commissions` · `GET /commissions/summary` · `POST /commissions/settle {accrual_ids}` | Commissions payable: what sales representatives earned on invoices or receipts, what is owed per representative, settled through one drafted payment out; amounts hidden without cost visibility (ADR 0411) | COM-01 | P1 | main |
 | `GET/POST /parties/{id}/kyc-documents` · `GET/PATCH/DELETE /parties/{id}/kyc-documents/{id}` · `GET /kyc-documents?status=` | KYC files with expiry, status and reminders; the party's KYC status (ADR 0131) | PTY-03i, PTY-13 | P1 | main |
 | `GET /parties/{id}/memory` · `POST /memory/{id}/confirm, /reject` | AI-learned facts | PTY-12 | AI | main |
 
