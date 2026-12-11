@@ -13,8 +13,10 @@ from collections.abc import Sequence
 
 from sqlalchemy import func, select
 
+from app.core.constants import TradeDirection  # --- #639
 from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import InvoiceStatus
+from app.core.shipment_constants import TripLeg  # --- #639
 from app.models.company import CompanyRegistration  # --- #340
 from app.models.customs import CustomsDeclaration
 from app.models.gov_file import GovFileRun
@@ -141,15 +143,27 @@ class GovFileRepository(BaseRepository[GovFileRun]):
         return {d.shipment_id: d for d in (await self.db.execute(stmt)).scalars()}
 
     async def inland_trips(self, shipment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, InlandTrip]:
-        """Each shipment's first inland trip."""
+        """Each shipment's first inland trip; for an export shipment, its latest pre-carriage trip
+        when it has one (#639: the trip to the port of exit)."""
         if not shipment_ids:
             return {}
         stmt = (
-            select(InlandTrip)
+            select(InlandTrip, Shipment.trade_direction)
+            .join(Shipment, Shipment.id == InlandTrip.shipment_id)
             .where(InlandTrip.shipment_id.in_(list(shipment_ids)))
             .order_by(InlandTrip.created_at.desc(), InlandTrip.id.desc())
         )
-        return {t.shipment_id: t for t in (await self.db.execute(stmt)).scalars()}
+        first: dict[uuid.UUID, InlandTrip] = {}
+        pre_carriage: dict[uuid.UUID, InlandTrip] = {}
+        for trip, direction in (await self.db.execute(stmt)).tuples():
+            first[trip.shipment_id] = trip  # newest first, so the oldest is left
+            if (
+                direction == TradeDirection.EXPORT.value
+                and trip.leg == TripLeg.PRE_CARRIAGE.value
+                and trip.shipment_id not in pre_carriage
+            ):
+                pre_carriage[trip.shipment_id] = trip  # newest first, so the latest is kept
+        return {**first, **pre_carriage}
 
     # --- #340 checking a response row's seller
     async def registered_tax_ids(self, entity_id: uuid.UUID, type_code: str) -> set[str]:
