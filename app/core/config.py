@@ -507,6 +507,13 @@ class Settings(BaseSettings):
     zoho_client_secret: SecretStr | None = None
     # --- end #335
 
+    # --- #337 QuickBooks Online OAuth client (developer.intuit.com; unavailable while unset). The
+    # environment is the default for a connection whose token blob does not name one.
+    quickbooks_client_id: str | None = None
+    quickbooks_client_secret: SecretStr | None = None
+    quickbooks_environment: Literal["sandbox", "production"] = "production"
+    # --- end #337
+
     # --- #214 share links
     # Where the web app is served: share links are `{web_app_url}/s/{token}` (ADR 0391).
     web_app_url: str = "http://localhost:3000"

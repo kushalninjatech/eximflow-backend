@@ -14,6 +14,7 @@ import httpx
 
 from app.clients.accounting.base import AccountingProvider
 from app.clients.accounting.fake import FakeAccountingProvider
+from app.clients.accounting.quickbooks import QuickBooksProvider
 from app.clients.accounting.zoho_books import CredentialsCallback, ZohoBooksProvider
 from app.core.accounting_constants import AccountingProviderKey, AccountingProviderMode
 from app.core.config import Settings, get_settings
@@ -43,6 +44,26 @@ def _zoho_provider(
 # --- end #335
 
 
+# --- #337 QuickBooks Online
+def _quickbooks_provider(
+    settings: Settings, on_credentials_refreshed: CredentialsCallback | None
+) -> QuickBooksProvider:
+    if not settings.quickbooks_client_id or settings.quickbooks_client_secret is None:
+        raise ConfigError(
+            "QuickBooks is unavailable: QUICKBOOKS_CLIENT_ID / QUICKBOOKS_CLIENT_SECRET not set."
+        )
+    return QuickBooksProvider(
+        httpx.AsyncClient(timeout=30.0),
+        client_id=settings.quickbooks_client_id,
+        client_secret=settings.quickbooks_client_secret.get_secret_value(),
+        default_environment=settings.quickbooks_environment,
+        on_credentials_refreshed=on_credentials_refreshed,
+    )
+
+
+# --- end #337
+
+
 def build_accounting_provider(
     settings: Settings,
     provider: AccountingProviderKey,
@@ -59,6 +80,8 @@ def build_accounting_provider(
         return _fake(provider)
     if provider is AccountingProviderKey.ZOHO_BOOKS:
         return _zoho_provider(settings, on_credentials_refreshed)
+    if provider is AccountingProviderKey.QUICKBOOKS:
+        return _quickbooks_provider(settings, on_credentials_refreshed)
     # TODO(verify): the Zoho Books, Xero and QuickBooks Online adapters (E10 adapter tickets).
     raise ConfigError(f"No accounting adapter for {provider.value!r} in this build yet.")
 
