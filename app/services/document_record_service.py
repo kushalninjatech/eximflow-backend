@@ -36,6 +36,7 @@ from app.core.exceptions import (
     ValidationFailedError,
 )
 from app.core.http import ensure_version
+from app.core.permissions import Permission
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.document import Document
@@ -143,6 +144,10 @@ class DocumentRecordService:
             cursor=cursor,
             limit=limit,
             hide_cost=not cost_documents_visible(self._access.policy),
+            # --- #258 bank statement files are for finance readers
+            hide_types=()
+            if Permission.FINANCE_READ in self._access.permissions
+            else ("BANK_STATEMENT",),
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 
@@ -380,7 +385,10 @@ class DocumentRecordService:
 
     async def _require(self, document_id: uuid.UUID, *, lock: bool = False) -> Document:
         doc = await self._r.documents.get_doc(document_id, lock=lock)
-        if doc is None:
+        if doc is None or (
+            doc.document_type_code == "BANK_STATEMENT"  # --- #258
+            and Permission.FINANCE_READ not in self._access.permissions
+        ):
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )

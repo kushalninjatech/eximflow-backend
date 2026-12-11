@@ -116,6 +116,11 @@ def _init_process(**_: Any) -> None:
 
     install_component_demand()
     # --- end #674
+    # --- #260 commissions payable: accrued, taken back and settled by invoice and payment events.
+    from app.services.commission_hooks import install as install_commission_hooks
+
+    install_commission_hooks()
+    # --- end #260
     _ensure_vector_collections()
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
 

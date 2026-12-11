@@ -510,10 +510,12 @@ async def import_statement(
     currency: Annotated[CurrencyCode | None, Form()] = None,
     service: PaymentService = Depends(get_payment_service),
 ) -> StatementImportResult:
-    """A bank statement (CSV or MT940): each credit becomes a payment to match; lines already
-    recorded are skipped. `currency` is used when a CSV has no currency column."""
+    """A bank statement (CSV, MT940 or CAMT.053): each credit becomes a payment to match; lines
+    already recorded are skipped. `currency` is used when a CSV has no currency column. The file
+    and every line are also kept as a bank statement (`statement_id`); the same file again
+    returns its statement with `already_imported`."""
     data = await read_capped(file, get_settings().statement_max_bytes)
-    return await service.import_statement(data, default_currency=currency)
+    return await service.import_statement(data, default_currency=currency, filename=file.filename)
 
 
 @payments_router.get(

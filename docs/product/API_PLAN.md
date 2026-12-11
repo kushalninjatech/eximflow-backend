@@ -139,6 +139,7 @@ Rules added by this plan:
 | `POST /orders/sales-orders/{id}/credit-approval {decision, note}` | Approve (and confirm) or refuse an order held over the credit limit; confirming over the limit answers 202 with the hold (ADR 0132) | SO-08 | P1 | main |
 | `/commission-agreements` CRUD | Commission agreements with sales representatives (party role `agent`): scope, basis, rate or fixed amount, when earned; terms hidden without cost visibility (ADR 0411) | PTY-03l | P1 | main |
 | `PUT /orders/sales-orders/{id}/agent {agent_id, commission_agreement_id?}` | Set the order's sales representative; the matching agreement is picked, or chosen when several match (ADR 0411) | SO-02a | P1 | main |
+| `GET /commissions` · `GET /commissions/summary` · `POST /commissions/settle {accrual_ids}` | Commissions payable: what sales representatives earned on invoices or receipts, what is owed per representative, settled through one drafted payment out; amounts hidden without cost visibility (ADR 0411) | COM-01 | P1 | main |
 | `GET/POST /parties/{id}/kyc-documents` · `GET/PATCH/DELETE /parties/{id}/kyc-documents/{id}` · `GET /kyc-documents?status=` | KYC files with expiry, status and reminders; the party's KYC status (ADR 0131) | PTY-03i, PTY-13 | P1 | main |
 | `GET /parties/{id}/memory` · `POST /memory/{id}/confirm, /reject` | AI-learned facts | PTY-12 | AI | main |
 
@@ -278,6 +279,7 @@ Rules added by this plan:
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
+| `POST /customs-declarations/proposals {document_id}` | Propose the export declaration from the filed shipping bill's document (read or typed fields): a `create` body or an `update` with only the differing fields, each value's source field, what wasn't read, the pack's issues and the mismatches with the invoice (IGST refund flag); writes nothing, no AI (#648, ADR 0720) | CUS-04 | C4 | main |
 
 ## 9. Letters of credit and bank (K)
 
@@ -344,7 +346,9 @@ Rules added by this plan:
 | `GET/POST /payments` · `GET /payments/{id}` | Payments received | RCP-01/02 | C5 | main |
 | `GET /payments/{id}/suggestions` · `POST /payments/{id}/allocate` | Allocation, including suggested matches | RCP-03 | C5 | main |
 | `DELETE /payments/{id}/allocations/{aid}` | Undo an allocation | RCP-03 | C5 | main |
-| `POST /payments/statements` | Upload a bank statement (CSV, MT940) | RCP-02 | C5 | main |
+| `POST /payments/statements` | Upload a bank statement (CSV, MT940, CAMT.053); the file and every line are kept as a bank statement (`statement_id`) | RCP-02 | C5 | main |
+| `GET /bank-statements` · `GET /bank-statements/{id}` | Kept bank statements with reconciliation status and lines (ADR 0374) | RCP-02 | C5 | main |
+| `GET /bank-statements/{id}/lines/{line_id}/suggestions` · `POST …/match` · `POST …/ignore` · `POST …/unmatch` | Suggest and confirm a debit against a recorded payment out; ignore a line with a reason; undo (ADR 0374) | RCP-02 | C5 | main |
 | `GET /payments/ageing?group_by=buyer&currency=` | Ageing buckets in FC and base | AGE-01, RPT-06 | C5 | main |
 | `GET /reminders` · `POST /invoices/{id}/reminders` | Due and overdue list; create a reminder | REM-01 | C5 | main |
 | `GET/PUT /payments/settings` | Bank charges tolerance, reminder ladder | SET (money) | C5 | main |
@@ -372,6 +376,7 @@ Rules added by this plan:
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims; a filed shipping bill opens them and fills `claimed_amount` (`claimed_amount_source` person/declaration, #703) | INC-01/02 | C6 | main |
 | `POST /tax-returns/uploads` · `GET /tax-returns/uploads` · `GET /tax-returns/uploads/{upload_id}/lines` · `GET /tax-returns/checks` | IGST refund pre-check: GSTR-1 Table 6A uploaded per GSTIN and period (versioned), matched field by field to the open IGST refund claims' shipping bills (#864; never filed) | INC-04 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
+| `GET /scrips/sales` · `GET /scrips/summary` · `POST /scrips/{id}/movements/{movement_id}/receipts` · `DELETE /scrips/{id}/movements/{movement_id}/receipts/{receipt_id}` | Scrip sales: payment due, money received matched to receipts, unpaid sales, register report with average discount (#868) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
 | `GET/POST /export-licences` | Export licence register (ADR 0284): holder entity, regime, authority, number, kind (individual, global, general such as an OGEL or GAET), validity, value and quantity caps with balances, status (valid, expired, exhausted, not yet valid); filters `regime`, `valid_on`, `q` | ECL-01 | P1 | main |

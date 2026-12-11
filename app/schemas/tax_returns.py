@@ -54,6 +54,17 @@ class TaxReturnMatchStatus(StrEnum):
     MISMATCH = "mismatch"
     MISSING_FROM_RETURN = "missing_from_return"
     NOT_IN_RECORDS = "not_in_records"
+    # #919: the claim's GSTIN has no upload for the period.
+    NO_RETURN_UPLOADED = "no_return_uploaded"
+
+
+class GstinSource(StrEnum):
+    """Where a claim's exporter GSTIN came from (#919), in order of preference."""
+
+    SHIPPING_BILL = "shipping_bill"
+    INVOICE_LOCATION = "invoice_location"
+    ONLY_REGISTRATION = "only_registration"
+    POOLED = "pooled"  # unknown: matched against every upload of the entity
 
 
 class TaxReturnFieldDiff(BaseModel):
@@ -76,9 +87,14 @@ class TaxReturnCheckRow(BaseModel):
     invoice_number: str | None
     line: TaxReturnLineRead | None
     diffs: list[TaxReturnFieldDiff]  # empty unless status is mismatch
+    # #919: the GSTIN the row was checked under and where it came from (None for a return line
+    # not in our records).
+    gstin: str | None = None
+    gstin_source: GstinSource | None = None
 
 
 class TaxReturnCheckCounts(BaseModel):
+    # `no_return_uploaded` rows (#919) are not counted here: the counts keep their #864 shape.
     matched: int
     mismatch: int
     missing_from_return: int
@@ -89,8 +105,12 @@ class TaxReturnCheckRead(BaseModel):
     kind_code: str
     period: str
     entity_id: uuid.UUID
-    tax_id: str | None
-    upload: TaxReturnUploadRead | None  # the current version; None: nothing uploaded
+    tax_id: str | None  # the GSTIN asked for, else the one upload's; None with several
+    # #919: as `tax_id`; `gstin_source` is the one source every claim shares, else None.
+    gstin: str | None = None
+    gstin_source: GstinSource | None = None
+    upload: TaxReturnUploadRead | None  # the newest current version; None: nothing uploaded
+    uploads: list[TaxReturnUploadRead] = []  # every current upload checked (one per GSTIN)
     counts: TaxReturnCheckCounts
-    # Order: mismatch, missing_from_return, not_in_records, matched; then declaration number.
+    # Order: mismatch, missing_from_return, no_return_uploaded, not_in_records, matched; then declaration number.
     rows: list[TaxReturnCheckRow]
