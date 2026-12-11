@@ -122,5 +122,6 @@ async def get_tax_return_check(
 
     An entity with several tax ids (a GSTIN per state): each claim is checked against the upload
     of its own exporter tax id (`gstin`, `gstin_source` on each row); a claim whose tax id has no
-    upload is `no_return_uploaded`; `tax_id` limits the check to one."""
+    upload is `no_return_uploaded`; `tax_id` limits the check to one and leaves out pooled claims
+    (claims whose GSTIN is unknown)."""
     return await service.check(kind_code, period, entity_id, tax_id)

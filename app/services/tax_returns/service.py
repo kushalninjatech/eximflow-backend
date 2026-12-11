@@ -129,10 +129,12 @@ def _resolve_gstin(
     registrations: list[tuple[str, uuid.UUID | None]],
 ) -> tuple[str | None, GstinSource]:
     """The claim's exporter tax id and where it came from (#919): the shipping bill's declared
-    one, the registration of the branch its invoice bills from, the entity's only registration,
+    one when it is a live registration of the entity (another company's or a mistyped one is
+    ignored), the registration of the branch its invoice bills from, the entity's only registration,
     else unknown (pooled)."""
-    if candidate.gstin:
-        return candidate.gstin, GstinSource.SHIPPING_BILL
+    declared = candidate.gstin.strip().upper() if candidate.gstin else None
+    if declared and any(n == declared for n, _ in registrations):
+        return declared, GstinSource.SHIPPING_BILL
     at_branch = [n for n, loc in registrations if loc == open_claim.bill_from_location_id]
     if open_claim.bill_from_location_id is not None and len(at_branch) == 1:
         return at_branch[0], GstinSource.INVOICE_LOCATION
@@ -396,6 +398,7 @@ class TaxReturnService:
                 period=period,
                 entity_id=entity,
                 tax_id=wanted,
+                gstin=wanted,
                 upload=None,
                 counts=TaxReturnCheckCounts(
                     matched=0, mismatch=0, missing_from_return=0, not_in_records=0

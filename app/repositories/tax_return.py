@@ -58,23 +58,6 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
-    async def current_for_entity(
-        self, *, entity_id: uuid.UUID, kind_code: str, period: str
-    ) -> TaxReturnUpload | None:
-        """The entity's newest current upload of the kind and period."""
-        stmt = (
-            select(TaxReturnUpload)
-            .where(
-                TaxReturnUpload.entity_id == entity_id,
-                TaxReturnUpload.kind_code == kind_code,
-                TaxReturnUpload.period == period,
-                TaxReturnUpload.superseded_at.is_(None),
-            )
-            .order_by(TaxReturnUpload.created_at.desc(), TaxReturnUpload.id.desc())
-            .limit(1)
-        )
-        return (await self.db.execute(stmt)).scalar_one_or_none()
-
     async def current_for_entity_all(
         self, *, entity_id: uuid.UUID, kind_code: str, period: str, tax_id: str | None = None
     ) -> builtins.list[TaxReturnUpload]:

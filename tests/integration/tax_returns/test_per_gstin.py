@@ -24,6 +24,7 @@ from tests.integration.tax_returns.test_tax_returns_api import (
     igst_claim,
     line_for,
     register,
+    second_entity,
     upload,
 )
 from tests.packs.gstr1_samples import GSTIN, OTHER_GSTIN, dump, gstr1
@@ -171,3 +172,59 @@ async def test_check_url_is_unchanged(client: httpx.AsyncClient, ws: Workspace) 
     )
     assert r.status_code == 200
     assert API in CHECKS
+
+
+async def test_declared_gstin_must_be_a_registration_of_the_entity(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await register(ws, GSTIN)
+    await register(ws, OTHER_GSTIN)
+    a = await igst_claim(client, ws)
+    b = await igst_claim(client, ws, issue_date="2026-11-10", sb_date="2026-11-12")
+    await declare_gstin(ws, a, THIRD_GSTIN)  # not ours
+    await declare_gstin(ws, b, GSTIN)
+    ok(await upload(client, ws.headers(), dump(gstr1(line_for(a), line_for(b)))), 201)
+    rows = by_claim(await check(client, ws.headers()))
+    # a's declared GSTIN is ignored: no branch, two registrations -> pooled, matched anywhere.
+    assert (rows[a["claim"]["id"]]["status"], rows[a["claim"]["id"]]["gstin_source"]) == (
+        "matched",
+        "pooled",
+    )
+    assert rows[b["claim"]["id"]]["gstin_source"] == "shipping_bill"
+    # Another entity's GSTIN is no better.
+    other = await second_entity(client, ws)
+    await register(ws, THIRD_GSTIN, entity_id=other)
+    rows = by_claim(await check(client, ws.headers()))
+    assert rows[a["claim"]["id"]]["gstin_source"] == "pooled"
+
+
+async def test_declared_gstin_is_normalised(client: httpx.AsyncClient, ws: Workspace) -> None:
+    await register(ws, GSTIN)
+    await register(ws, OTHER_GSTIN)
+    a = await igst_claim(client, ws)
+    await declare_gstin(ws, a, f"  {OTHER_GSTIN.lower()} ")
+    ok(await upload(client, ws.headers(), dump(gstr1(line_for(a), gstin=OTHER_GSTIN))), 201)
+    [row] = (await check(client, ws.headers()))["rows"]
+    assert (row["status"], row["gstin"], row["gstin_source"]) == (
+        "matched",
+        OTHER_GSTIN,
+        "shipping_bill",
+    )
+
+
+async def test_pooled_claim_matching_nothing_is_missing(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await register(ws, GSTIN)
+    await register(ws, OTHER_GSTIN)
+    a = await igst_claim(client, ws)
+    ok(await upload(client, ws.headers(), dump(gstr1(gstin=OTHER_GSTIN))), 201)
+    [row] = (await check(client, ws.headers()))["rows"]
+    assert (row["status"], row["gstin_source"]) == ("missing_from_return", "pooled")
+    assert row["claim_id"] == a["claim"]["id"]
+
+
+async def test_tax_id_without_upload_echoes_it(client: httpx.AsyncClient, ws: Workspace) -> None:
+    await register(ws, GSTIN)
+    result = await check(client, ws.headers(), tax_id=GSTIN.lower())
+    assert (result["tax_id"], result["gstin"], result["rows"]) == (GSTIN, GSTIN, [])
