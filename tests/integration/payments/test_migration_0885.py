@@ -72,5 +72,7 @@ async def test_upgrade_downgrade(private_stack: PrivateStack) -> None:
     assert script is not None
     below = script.down_revision
     assert isinstance(below, str)
+    # Step down to 0885 first: migrations re-chained on top of it come off before it does.
+    await asyncio.to_thread(command.downgrade, cfg, "0885")
     await asyncio.to_thread(command.downgrade, cfg, below)
     assert await _flags(engine) is None

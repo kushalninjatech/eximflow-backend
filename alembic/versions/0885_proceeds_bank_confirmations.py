@@ -1,7 +1,7 @@
 """proceeds bank confirmations: the bank's own view of an export shipping bill
 
 Revision ID: 0885
-Revises: 0876
+Revises: 0884
 Create Date: 2026-12-12
 
 Written by hand (ticket #884, ADR 0375 "Bank confirmation (#884)").
@@ -25,7 +25,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0885"
-down_revision: str | None = "0876"
+down_revision: str | None = "0884"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
