@@ -105,6 +105,8 @@ async def test_upload_blocks_mismatched_and_missing_claims(
     october = await igst_claim(client, ws, issue_date="2026-10-30", sb_date="2026-11-02")
     await eligible(client, ws, a, b, c, october)
     before = {m["claim"]["id"]: len(await audits(ws, m)) for m in (a, b, c, october)}
+    # Earlier blockers (the EGM pending before it was filed) raised their own events.
+    events = {m["claim"]["id"]: await blocked_events(ws, m) for m in (a, b, c, october)}
 
     ok(
         await upload(
@@ -138,12 +140,12 @@ async def test_upload_blocks_mismatched_and_missing_claims(
         summaries = await audits(ws, made)
         assert len(summaries) == before[made["claim"]["id"]] + 1
         assert summaries[-1].endswith(f"re-checked: {RECHECKED}"), summaries[-1]
-        assert await blocked_events(ws, made) == 1
+        assert await blocked_events(ws, made) == events[made["claim"]["id"]] + 1
     # Another period's claim and the matched claim: untouched.
     await eligible(client, ws, c, october)
     for made in (c, october):
         assert len(await audits(ws, made)) == before[made["claim"]["id"]]
-        assert await blocked_events(ws, made) == 0
+        assert await blocked_events(ws, made) == events[made["claim"]["id"]]
     # A blocked claim can't be moved to claimed.
     r = await client.patch(
         f"{INCENTIVES}/{got_a['id']}",
@@ -179,11 +181,12 @@ async def test_same_file_reevaluates_nothing(client: httpx.AsyncClient, ws: Work
     blocked = await get_claim(client, ws, a)
     assert codes(blocked) == {MISMATCH}
     count = len(await audits(ws, a))
+    raised = await blocked_events(ws, a)
     again = ok(await upload(client, ws.headers(), data), 200)
     assert again["version"] == 1
     assert len(await audits(ws, a)) == count
     assert (await get_claim(client, ws, a))["version"] == blocked["version"]
-    assert await blocked_events(ws, a) == 1
+    assert await blocked_events(ws, a) == raised
 
 
 # ---------------------------------------------------------------- AC4: our side fixed
