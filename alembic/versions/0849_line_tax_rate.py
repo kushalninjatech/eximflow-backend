@@ -1,7 +1,7 @@
 """line tax rate: `tax_rate_pct` on shipment and sales order lines
 
 Revision ID: 0849
-Revises: 0835
+Revises: 0845
 Create Date: 2026-12-11
 
 Ticket #640, ADR 0745.
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0849"
-down_revision: str | None = "0835"
+down_revision: str | None = "0845"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
