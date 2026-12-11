@@ -4713,7 +4713,7 @@ items:
     assumed: "The regular holidays and special non-working days of Proclamation 1006 (2026) and 1427 (2027) as the holidays package lists them; special working days and local holidays are not modelled; weekend Saturday and Sunday."
     used_in: "Business-day calculations for PH deadlines."
     why: "A wrong holiday moves a customs or payment deadline."
-    source: "Official Gazette (https://www.officialgazette.gov.ph/2025/09/03/proclamation-no-1006-s-2025/ and https://www.officialgazette.gov.ph/section/proclamations/) answered 403 on 2026-12-11. The dates were read on a legal database's reproduction of the proclamations (not an official page); its 2027 list shows Chinese New Year, Black Saturday, All Souls' Day and Christmas Eve under 'Special (Working)', unlike 2026, which needs checking."
+    source: "Official Gazette (https://www.officialgazette.gov.ph/2025/09/03/proclamation-no-1006-s-2025/ and https://www.officialgazette.gov.ph/section/proclamations/) answered 403 on 2026-12-11. The dates were read on a legal database's reproduction of the proclamations (not an official page) and are corroborated by the PCO release (https://mirror.pco.gov.ph/?p=197989); confirm against the Gazette text."
     expert: customs broker
     anchors:
       - {data: "pack:PH:calendar"}

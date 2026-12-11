@@ -97,7 +97,8 @@ def test_ac3_records_calendar() -> None:
                date(2026, 12, 25), date(2026, 12, 30), date(2026, 8, 21), date(2026, 12, 8)},
         2027: {date(2027, 1, 1), date(2027, 3, 25), date(2027, 3, 26), date(2027, 4, 9),
                date(2027, 6, 12), date(2027, 8, 30), date(2027, 11, 30), date(2027, 12, 25),
-               date(2027, 12, 30), date(2027, 12, 8)},
+               date(2027, 12, 30), date(2027, 12, 8), date(2027, 2, 6),
+               date(2027, 3, 27), date(2027, 11, 2), date(2027, 12, 24)},
     }.items():  # fmt: skip
         cal = pack.calendar_on(date(year, 6, 1))
         assert cal is not None

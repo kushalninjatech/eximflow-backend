@@ -131,7 +131,8 @@ CALENDAR: Final = (
             "day.",
             "2027 (Proclamation 1427, signed 8 September 2026): regular holidays 1 Jan, 25 Mar, "
             "26 Mar, 9 Apr, 1 May, 12 Jun, last Monday of August (30 Aug), 30 Nov, 25 Dec, 30 "
-            "Dec; special non-working days 21 Aug, 1 Nov, 8 Dec, 31 Dec.",
+            "Dec; special non-working days 21 Aug, 1 Nov, 8 Dec, 31 Dec and, additionally, 6 Feb, "
+            "27 Mar, 2 Nov, 24 Dec. 25 Feb (EDSA) is a special working day.",
             "Eid'l Fitr and Eid'l Adha are set by separate proclamations; the holidays package "
             "estimates them. Local special days (cities, provinces) are not modelled.",
         ),
@@ -141,12 +142,10 @@ CALENDAR: Final = (
             what=(
                 "officialgazette.gov.ph answered 403 on 2026-12-11. The dates are from a "
                 "reproduction of Proclamation 1006 (2026) and 1427 (2027) on a legal database "
-                "(not an official page) and match the holidays package. The 2027 reproduction "
-                "lists Chinese New Year (6 Feb), Black Saturday (27 Mar), All Souls' Day (2 Nov) "
-                "and Christmas Eve (24 Dec) under 'Special (Working)' while the package, and the "
-                "2026 proclamation, treat such days as special non-working: confirm their 2027 "
-                "type. Confirm every date against the Gazette text. The package carries all of "
-                "them as public holidays, so special working days (25 Feb) are not in it."
+                "(not an official page), corroborated by the Presidential Communications Office "
+                "release https://mirror.pco.gov.ph/?p=197989, and match the holidays package. "
+                "Confirm every date against the Gazette text. The package carries all of them "
+                "as public holidays, so special working days (25 Feb) are not in it."
             ),
         ),
     ),
