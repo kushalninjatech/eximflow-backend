@@ -213,6 +213,27 @@ async def test_fixing_our_record_clears_on_next_evaluation(
     assert (fixed["status"], fixed["blockers"]) == ("eligible", [])
 
 
+async def test_customs_refresh_keeps_the_blocker(client: httpx.AsyncClient, ws: Workspace) -> None:
+    """Every re-evaluation carries the pre-check (review fix): a customs event on the bill
+    re-evaluates the claim from the customs hook, and a note-only write re-evaluates it again;
+    neither drops the tax-return blocker."""
+    await register(ws, GSTIN)
+    a = await igst_claim(client, ws)
+    ok(await upload(client, ws.headers(), dump(gstr1(line_for(a, inum="EXP/26-27/14")))), 201)
+    assert codes(await get_claim(client, ws, a)) == {MISMATCH}
+    ok(await event(client, ws, a["sb"]["id"], "amendment", ref="AMD-1"), 201)
+    after_customs = await get_claim(client, ws, a)
+    assert (after_customs["status"], codes(after_customs)) == ("blocked", {MISMATCH})
+    noted = ok(
+        await client.patch(
+            f"{INCENTIVES}/{after_customs['id']}",
+            json={"notes": "Asked the CA to amend GSTR-1"},
+            headers=if_match(ws.headers(), after_customs["version"]),
+        )
+    )
+    assert (noted["status"], codes(noted)) == ("blocked", {MISMATCH})
+
+
 # ---------------------------------------------------------------- AC5: no data, no block
 
 
