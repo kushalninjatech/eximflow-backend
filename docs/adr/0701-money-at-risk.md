@@ -114,3 +114,34 @@ new alert kinds and no Approvals drafts.
    Audit subject `bank_charge_tariff`; events `bank_charge_tariff.created` / `.archived`.
 5. **The pre-check reason.** The `refund_held` sentence takes a `reason` param, empty today; #864
    fills it with its shipping-bill vs GSTR-1 mismatch.
+
+## #876 bank charge disputes
+
+Orchestrator s18 decisions (2026-12-11), recorded by #876:
+
+1. **One live answer per receipt.** New entity-scoped table `bank_charge_disputes` (not columns on
+   `payments_received`): `outcome` `refunded` (with `refunded_amount > 0`) or `declined` (no
+   amount), `answered_on` (the refund credit or the refusal), `bank_reference`, `notes`; the
+   receipt's currency copied at insert; `entity_id` from the receipt by the `set_entity_id`
+   trigger. Answers are immutable: archive one (`If-Match`) and record a new one. Routes
+   `GET/POST /payments/{payment_id}/charge-disputes`, `DELETE …/{dispute_id}`; errors
+   `no_bank_charges`, `refund_above_charges`, `dispute_exists`, `already_archived`. Audit subject
+   `bank_charge_dispute`; events `bank_charge_dispute.recorded` / `.archived`.
+2. **What may be recorded.** Any receipt in the caller's scope with `bank_charges > 0` (no tariff
+   or open finding needed). A refund is in the receipt's currency, never converted, and at most its
+   bank charges; a refund of 0 is `declined`.
+3. **Listing.** `bank_overcharge` lists only receipts without a live answer (`NOT EXISTS` in
+   `charged_receipts`, so the `MAX_PER_SOURCE` cap counts open receipts only).
+4. **Resolution.** A `bank_overcharge` row no longer produced resolves from the receipt's live
+   answer: refunded → `recovered` with `recovered_amount = min(refunded_amount, last_amount)`
+   (money refunded beyond the overcharge was not the item; partial refunds are `recovered` with
+   the partial amount); declined → `lost`; no answer → `cleared` (as #672). Never `lost` without a
+   record.
+5. **Late answers re-resolve.** Every snapshot re-checks every resolved `bank_overcharge` row whose
+   item is not produced against the receipt's live answer, and updates the ones whose resolution or
+   recovered amount differs (`resolved_on` = today): a late refund turns `cleared` into
+   `recovered`, an archived answer turns `recovered`/`lost` back into `cleared`. Rows still produced
+   are left to the upsert (it reopens them). The pass is skipped while the kind hit its cap (a row
+   past the cap may still be live), as `to_resolve` does for open rows.
+6. **Out of scope.** No accounting entry, no change to `payments_received` (an imported refund
+   credit is a separate receipt), no alert kind, no Approvals draft (#671 drafts the letter).
