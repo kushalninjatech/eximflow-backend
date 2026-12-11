@@ -326,11 +326,11 @@ async def test_ac4_pending_approvals_and_tolerance_count(
 async def _payable_in_other_entity(
     client: httpx.AsyncClient, ws: Workspace
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
-    """A payable presentation in the default entity whose drafted payment is in entity B, and a
-    finance member limited to B."""
+    """A payable presentation of an LC (without a purchase order) in entity B, set payable by a
+    caller working in the default entity: the drafted payment is in B (#962). Plus a finance
+    member limited to B."""
     lc = await issued_lc(client, ws)
     p = await _accepted(client, ws, lc)
-    payable = ok(await act(client, ws, p, "payable", {"due_date": "2027-05-11"}))
     entity_b = ok(
         await client.post(
             f"{API}/entities",
@@ -345,14 +345,28 @@ async def _payable_in_other_entity(
         ),
         201,
     )["id"]
-    # The payment's own rules check its purchase order in the payer's entities, so the moved
-    # payment carries none (the hook matches on amount, currency and supplier only).
+    # #962: the LC has no purchase order, so nothing but the LC says which entity the payment
+    # belongs to. The LC and the presentation are in entity B, the caller works in the default
+    # entity: the payment must land in B (it used to land in the caller's entity).
     await sql(
         ws,
-        "UPDATE outgoing_payments SET entity_id = :e, purchase_order_id = NULL WHERE id = :i",
-        e=uuid.UUID(entity_b),
+        "UPDATE letters_of_credit SET purchase_order_id = NULL WHERE id = :i",
+        i=uuid.UUID(lc["id"]),
+    )
+    for table, key in (("letters_of_credit", lc["id"]), ("lc_presentations_received", p["id"])):
+        await sql(
+            ws,
+            f"UPDATE {table} SET entity_id = :e WHERE id = :i",
+            e=uuid.UUID(entity_b),
+            i=uuid.UUID(key),
+        )
+    payable = ok(await act(client, ws, p, "payable", {"due_date": "2027-05-11"}))
+    [(pay_entity, pay_po)] = await sql(
+        ws,
+        "SELECT entity_id, purchase_order_id FROM outgoing_payments WHERE id = :i",
         i=uuid.UUID(payable["outgoing_payment_id"]),
     )
+    assert (str(pay_entity), pay_po) == (entity_b, None)
     member = await ws.add_member(Role.FINANCE)
     me = ok(await client.get(f"{API}/me", headers=member))
     rows = ok(await client.get(f"{API}/workspace/members", headers=ws.headers()))
@@ -364,7 +378,7 @@ async def _payable_in_other_entity(
             headers=ws.headers(),
         )
     )
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
     return (
         payable,
         ok(await client.get(f"{OUTGOING}/{payable['outgoing_payment_id']}", headers=member)),
@@ -386,7 +400,7 @@ async def test_ac5_payment_recorded_by_another_entitys_member_pays_the_presentat
     paid = await get(client, ws, p)
     assert (paid["status"], paid["outgoing_payment_id"]) == ("paid", payment["id"])
     assert "lc_presentation_received.paid" in await events(ws, p["id"])
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
 
 
 async def test_ac5_payment_cancelled_by_another_entitys_member_reverts(
@@ -415,7 +429,7 @@ async def test_ac5_payment_cancelled_by_another_entitys_member_reverts(
         None,
     )
     assert (await events(ws, p["id"]))[-1] == "lc_presentation_received.reverted"
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
 
 
 # ---------------------------------------------------------------- AC6

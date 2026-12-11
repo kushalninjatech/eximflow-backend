@@ -95,6 +95,16 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #243 PH pack (TIN: 9 digits + 3- or 5-digit branch, no check digit)
+    ("PH", "TIN", _fixed("123-456-789-000"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #243
+    # --- #341 AU pack (ABN and ACN check digits are UNOFFICIAL until an expert upgrades them)
+    ("AU", "ABN", _fixed("51 824 753 556"), TaxIdStatus.FORMAT_CHECKED),
+    ("AU", "ACN", _fixed("004 085 616"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #341
+    # --- #307 LK pack (TIN: 9 digits, no check digit)
+    ("LK", "TIN", _fixed("123456789"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #307
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -153,6 +163,16 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #243 PH pack
+    ("PH", "TIN", "123456789"),
+    # --- end #243
+    # --- #341 AU pack
+    ("AU", "ABN", "5182475355"),
+    ("AU", "ACN", "00408561"),
+    # --- end #341
+    # --- #307 LK pack
+    ("LK", "TIN", "12345678"),
+    # --- end #307
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -172,6 +192,10 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #189 VN pack (MST check digit unofficial)
     ("VN", "MST", synth.mst, _bump_last_digit),
     # --- end #189
+    # --- #341 AU pack
+    ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
+    ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
+    # --- end #341
 ]
 
 

@@ -268,9 +268,15 @@ class OutgoingPaymentService:
 
     # ================================================================ writes
 
-    async def create(self, data: OutgoingPaymentCreate) -> OutgoingPaymentRead:
+    async def create(
+        self, data: OutgoingPaymentCreate, *, entity_id: uuid.UUID | None = None
+    ) -> OutgoingPaymentRead:
+        """`entity_id` puts the payment in that legal entity (#962: a liability that belongs to
+        another record's entity); omitted, the database picks the caller's entity."""
         self._ensure_visible()
         values = data.model_dump(exclude={"record"})
+        if entity_id is not None:
+            values["entity_id"] = entity_id
         payment = OutgoingPayment(
             id=new_id(),
             tenant_id=self._ctx.tenant_id,
