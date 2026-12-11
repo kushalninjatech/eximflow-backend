@@ -1,7 +1,7 @@
 """company registrations: is_primary, one primary per entity, country and type
 
 Revision ID: 0842
-Revises: 0835
+Revises: 0820
 Create Date: 2026-12-11
 
 Ticket #921. A service bill has no purchase order, so a multi-state entity's Tally purchase
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0842"
-down_revision: str | None = "0835"
+down_revision: str | None = "0820"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
