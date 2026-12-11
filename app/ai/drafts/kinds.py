@@ -31,6 +31,8 @@ from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
 from app.schemas.product import ProductCreate
+from app.schemas.shipment import BookingCreate
+from app.schemas.shipment_execution import PackingListWrite
 
 
 class DraftKind(StrEnum):
@@ -44,6 +46,8 @@ class DraftKind(StrEnum):
     LC_APPLICATION = "lc_application"  # --- #200
     REGISTRATION = "registration"
     COMPANY_PROFILE = "company_profile"
+    SHIPMENT_BOOKING = "shipment_booking"  # --- #694
+    PACKING_LIST = "packing_list"
 
 
 class Parser(StrEnum):
@@ -60,6 +64,8 @@ class Parser(StrEnum):
     DOMAIN = "domain"
     URL = "url"
     MULTILINE = "multiline"  # keeps line breaks (a message text)
+    # #694: a date and time as written; code reads it in the port's time zone (`local_time`).
+    LOCAL_DATETIME = "local_datetime"
 
 
 class Resolver(StrEnum):
@@ -81,6 +87,11 @@ class Resolver(StrEnum):
     # --- #693 registration and company profile
     REGISTRATION = "registration"  # type_code / number checked by the country pack, document_id
     NO_BANK_DETAILS = "no_bank_details"  # a profile text that holds bank details is not offered
+    # --- #694 shipment_booking and packing_list
+    BOOKING_PARTIES = "booking_parties"  # carrier_id / forwarder_id: the person's or the booking's
+    PORT_TIMES = "port_times"  # cut-offs, ETD (loading port zone) and ETA (discharge) to UTC
+    SHIPMENT_LINES = "shipment_lines"  # packages.N.shipment_line_id from `line_ref`
+    PACKING_ROWS = "packing_rows"  # gross below net, package ranges: both values invalid
 
 
 @dataclass(frozen=True, slots=True)
@@ -464,6 +475,152 @@ COMPANY_PROFILE = KindSpec(
     resolvers=(Resolver.NO_BANK_DETAILS,),
 )
 
+# --- #694 shipment_booking and packing_list (subject: the shipment)
+MAX_PACKING_ROWS = 33  # 15 paths a row: the model chooses among at most 500 (selector.MAX_CHOICES)
+
+_CUTOFF_HINT = "date and time as written in the source, with the year and any zone it states"
+SHIPMENT_BOOKING = KindSpec(
+    kind=DraftKind.SHIPMENT_BOOKING,
+    label="kind_shipment_booking",
+    create_schema=BookingCreate,
+    read_fields=(
+        ReadField("booking_number", "booking_number", hint="the carrier's booking number"),
+        ReadField(
+            "booking_request_ref", "booking_request_ref", hint="the booking request reference"
+        ),
+        ReadField("vessel_name", "vessel_name", hint="the vessel's name"),
+        ReadField("vessel_imo", "vessel_imo", hint="the vessel's IMO number, 7 digits"),
+        ReadField("voyage_no", "voyage_no", hint="the voyage number"),
+        ReadField("service_code", "service_code", hint="the service or loop code"),
+        ReadField("etd", "etd", Parser.LOCAL_DATETIME, hint=f"departure, {_CUTOFF_HINT}"),
+        ReadField("eta", "eta", Parser.LOCAL_DATETIME, hint=f"arrival, {_CUTOFF_HINT}"),
+        ReadField(
+            "si_cutoff", "si_cutoff", Parser.LOCAL_DATETIME, hint=f"SI cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "vgm_cutoff", "vgm_cutoff", Parser.LOCAL_DATETIME, hint=f"VGM cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "doc_cutoff",
+            "doc_cutoff",
+            Parser.LOCAL_DATETIME,
+            hint=f"documents cut-off, {_CUTOFF_HINT}",
+        ),
+        ReadField(
+            "cy_cutoff", "cy_cutoff", Parser.LOCAL_DATETIME, hint=f"CY cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "dg_cutoff", "dg_cutoff", Parser.LOCAL_DATETIME, hint=f"DG cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "empty_pickup_depot",
+            "empty_pickup_depot",
+            hint="where the empty container is picked up",
+        ),
+        ReadField(
+            "free_days_origin",
+            "free_days_origin",
+            Parser.DECIMAL,
+            hint="free days at origin, a whole number",
+        ),
+        ReadField(
+            "free_days_destination",
+            "free_days_destination",
+            Parser.DECIMAL,
+            hint="free days at destination, a whole number",
+        ),
+    ),
+    # `carrier_id` and `forwarder_id` are never read: the person's, or the current booking's.
+    form_fields=(
+        ("carrier_id", "carrier_id"),
+        ("forwarder_id", "forwarder_id"),
+        ("booking_number", "booking_number"),
+        ("booking_request_ref", "booking_request_ref"),
+        ("vessel_name", "vessel_name"),
+        ("vessel_imo", "vessel_imo"),
+        ("voyage_no", "voyage_no"),
+        ("service_code", "service_code"),
+        ("etd", "etd"),
+        ("eta", "eta"),
+        ("si_cutoff", "si_cutoff"),
+        ("vgm_cutoff", "vgm_cutoff"),
+        ("doc_cutoff", "doc_cutoff"),
+        ("cy_cutoff", "cy_cutoff"),
+        ("dg_cutoff", "dg_cutoff"),
+        ("empty_pickup_depot", "empty_pickup_depot"),
+        ("free_days_origin", "free_days_origin"),
+        ("free_days_destination", "free_days_destination"),
+    ),
+    resolvers=(Resolver.BOOKING_PARTIES, Resolver.PORT_TIMES),
+)
+
+_PACK_ROWS = (
+    (
+        "packages.*.package_from",
+        "pack_from",
+        Parser.DECIMAL,
+        "first package number, a whole number",
+    ),
+    ("packages.*.package_to", "pack_to", Parser.DECIMAL, "last package number, a whole number"),
+    (
+        "packages.*.package_type",
+        "pack_type",
+        Parser.UPPER,
+        "the package type code, e.g. BG, CT, PX",
+    ),
+    ("packages.*.marks", "pack_marks", Parser.MULTILINE, "the marks on these packages"),
+    ("packages.*.batch", "pack_batch", Parser.TEXT, "the batch or lot number"),
+    (
+        "packages.*.quantity_per_package",
+        "pack_quantity",
+        Parser.DECIMAL,
+        "goods quantity per package",
+    ),
+    ("packages.*.quantity_unit", "pack_quantity_unit", Parser.UPPER, "the unit of that quantity"),
+    ("packages.*.net_weight_per_package", "pack_net", Parser.DECIMAL, "net weight per package"),
+    (
+        "packages.*.gross_weight_per_package",
+        "pack_gross",
+        Parser.DECIMAL,
+        "gross weight per package",
+    ),
+    ("packages.*.weight_unit", "pack_weight_unit", Parser.UPPER, "the weight unit, e.g. KGM"),
+    ("packages.*.length", "pack_length", Parser.DECIMAL, "package length"),
+    ("packages.*.width", "pack_width", Parser.DECIMAL, "package width"),
+    ("packages.*.height", "pack_height", Parser.DECIMAL, "package height"),
+    (
+        "packages.*.dimension_unit",
+        "pack_dimension_unit",
+        Parser.UPPER,
+        "the dimension unit, e.g. CMT",
+    ),
+)
+
+# Totals (`total_net_weight_kg`, `total_gross_weight_kg`, `total_volume_m3`) and `override_reason`
+# are not read paths: the packing-list service computes them with `packing_math`.
+PACKING_LIST = KindSpec(
+    kind=DraftKind.PACKING_LIST,
+    label="kind_packing_list",
+    create_schema=PackingListWrite,
+    read_fields=(
+        ReadField(
+            "packages.*.line_ref",
+            "pack_line",
+            form="packages.*.shipment_line_id",
+            hint="the product or line as the packing list names it (name, SKU)",
+        ),
+        *(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PACK_ROWS),
+        ReadField("shipping_marks", "shipping_marks", Parser.MULTILINE, hint="the shipping marks"),
+    ),
+    form_fields=(
+        ("packages.*.shipment_line_id", "pack_line"),
+        *((p, k) for p, k, _, _ in _PACK_ROWS),
+        ("shipping_marks", "shipping_marks"),
+    ),
+    list_limits={"packages": MAX_PACKING_ROWS},
+    resolvers=(Resolver.SHIPMENT_LINES, Resolver.PACKING_ROWS),
+)
+
 KINDS: dict[DraftKind, KindSpec] = {
     s.kind: s
     for s in (
@@ -476,6 +633,8 @@ KINDS: dict[DraftKind, KindSpec] = {
         PRODUCT,
         REGISTRATION,
         COMPANY_PROFILE,
+        SHIPMENT_BOOKING,
+        PACKING_LIST,
     )
 }
 
