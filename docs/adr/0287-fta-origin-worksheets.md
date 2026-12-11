@@ -134,3 +134,27 @@ inputs carry HS 2022 codes. Part 1 refuses where an amended code could give a fa
   `origin_hs_edition_changed` (`details.agreement_code`, `details.index` for an input). `RVC` and
   `WO` rules don't read input codes, so their inputs aren't checked. A stored worksheet the check
   refuses gets the 422 on its next update or confirm. HS 2028 is out of scope.
+
+## Amendment (#944, 2026-12)
+
+Several agreements don't apply their general value tolerance to textile and apparel products (HS
+chapters 50-63); they give them weight tolerances on the basic textile materials instead. Part 1
+fails safe: an excluded chapter gets no value tolerance. Part 2 (the weight tolerances, which need
+each input's weight and a migration) is a follow-up.
+
+- **Data.** `Agreement.de_minimis_excluded_chapters` (sorted 2-digit strings; YAML may write a
+  `"50-63"` range, expanded on load; a bad or reversed range, a repeat or a value outside 01-97 is
+  refused). Listing chapters sets `de_minimis_excluded_chapters_checked`. `GET /origin/agreements`
+  returns the list.
+- **Engine.** `Agreement.de_minimis_for(hs_code)` is 0 in an excluded chapter, else
+  `de_minimis_pct`; the tariff-shift branch and `OriginResult.de_minimis_pct` use it, so the result
+  never shows a tolerance it didn't apply. When an excluded product has an input that fails the
+  shift, the explanation says why no tolerance applied (`ORIGIN_RESULT["de_minimis_excluded"]`).
+- **Guard.** An agreement with a PSR line in chapters 50-63 loads only if that chapter is excluded
+  or `de_minimis_excluded_chapters_checked` is true ("textile lines need
+  de_minimis_excluded_chapters"), so no textile line is loaded under an unread tolerance article.
+- **Shipped.** EU-KR-FTA (Protocol Art. 5(3)), EU-VN-FTA (Protocol 1 Art. 5(3)(b)) and EU-JP-EPA
+  (Art. 3.6(1)(b)) exclude 50-63. IN-EFTA-TEPA excludes none (Annex 2.A Art. 4(2) has no chapter
+  exception; checked, `to_verify` against India's CBIC notification). RCEP, CPTPP, USMCA and
+  GB-JP-CEPA are unchanged (not checked; none loads a textile line) until a follow-up adds their
+  exclusions.
