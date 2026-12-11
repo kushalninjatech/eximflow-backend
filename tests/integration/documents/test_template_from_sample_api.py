@@ -195,7 +195,7 @@ async def test_a_pdf_sample_becomes_an_inactive_template(
     assert template["source_generated"] is True
     assert template["is_active"] is False
     assert template["is_default"] is False
-    assert template["variant"] == f"sample-{uuid.UUID(got['id']).hex[:6]}"
+    assert template["variant"] == f"sample-{uuid.UUID(got['id']).hex[-6:]}"
     assert template["name"] == "Al Noor Trading invoice format"
     assert_passes_333(template)
     labels = {i["label"] for b in template["layout"]["blocks"] for i in b["items"]}

@@ -148,7 +148,7 @@ class TemplateSampleService:
                     template = await self._templates(s).create(
                         DocumentTemplateCreate(
                             document_type_code=doc_type,
-                            variant=f"sample-{run_id.hex[:6]}",
+                            variant=f"sample-{run_id.hex[-6:]}",
                             locale=data.locale,
                             name=self._name(data, loaded.doc),
                             layout=outcome.layout,
@@ -156,13 +156,20 @@ class TemplateSampleService:
                             is_default=False,
                         )
                     )
-                except (UnprocessableError, ConflictError) as exc:
+                except UnprocessableError as exc:
                     # Checked by `complete` already; kept as a failed run, never half-saved.
                     outcome = _Outcome(
                         TemplateSampleStatus.FAILED,
                         unmapped=outcome.unmapped,
                         error_code="template_refused",
                         message=exc.message,
+                    )
+                except ConflictError:
+                    # The variant comes from the run's random id bits: a clash is not expected.
+                    outcome = _Outcome(
+                        TemplateSampleStatus.FAILED,
+                        unmapped=outcome.unmapped,
+                        error_code="template_exists",
                     )
             row = await self._store(s, run_id, data, loaded, result, outcome, template)
             read = self._read(row, template)

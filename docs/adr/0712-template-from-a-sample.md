@@ -43,7 +43,7 @@ document holds everything needed to draft that data.
    `draft_failed` with the reason. No template is saved for a failed run.
 7. **Saving.** Through `DocumentTemplateService.create` with the layout (source generation, sandbox
    check, audit are #333's), `is_active = false`, `is_default = false`, variant
-   `sample-<first 6 hex of the run id>`, name from the request or "From sample: <file name>".
+   `sample-<last 6 hex of the run id>` (the random end of the UUIDv7: its first hex digits are a timestamp, so two samples drafted within a minute would collide), name from the request or "From sample: <file name>".
    Nothing is ever activated here: the person finishes and switches it on in the designer (the
    manual twin, hard rule 12). Preview with `template_id` refuses an inactive template, unchanged.
 8. **The run** (`template_sample_runs`, migration 0725, forced RLS): document, type, locale, status,
