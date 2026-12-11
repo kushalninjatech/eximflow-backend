@@ -240,6 +240,10 @@ def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() 
     `to_verify` until an expert signs it off (AE, CA, MX, ZA left on 2026-12-04, EG on 2026-12-05,
     BD on 2026-12-11, VN on 2026-12-11 (#189); GB, BR, TR, SA were never on it)."""
     for code in ("CN", "JP", "KR", "TH", "ID", "KE", "NG", "MA"):  # fmt: skip
+
+
+    BD on 2026-12-11; GB, BR, TR, SA were never on it)."""
+    for code in ("CN", "JP", "KR", "VN", "TH", "ID", "KE", "NG", "MA"):  # fmt: skip
         for fact in get_pack(code).facts():
             if fact.status is FactStatus.TO_VERIFY:
                 assert isinstance(fact, RetentionRule), (code, fact)
