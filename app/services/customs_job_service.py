@@ -192,6 +192,7 @@ class CustomsJobService:
                     document_type_code=CHECKLIST_DOCUMENT_TYPE, shipment_id=shipment.id
                 ),
                 file,
+                renderable_only=True,
             )
             doc_id = stored.document.id
         else:

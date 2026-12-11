@@ -7,6 +7,7 @@ bank / DGFT; declaration problems become correction requests to the customs brok
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from app.packs.base import (
@@ -16,7 +17,7 @@ from app.packs.base import (
     StageRecorder,
 )
 from app.packs.in_.ebrc import EBRC_FORMAT
-from app.packs.in_.remittance import PERIODS
+from app.packs.in_.remittance import PERIODS, REMITTANCE
 from app.packs.incentives import (
     declaration_required,
     declared_value_matches,
@@ -61,12 +62,37 @@ DECLARATION_ONLY = (SB_REQUIRED,)
 DECLARATION_FIELDS = ("invoice_value", "invoice_currency")
 
 
+_IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+_AD_CODE = re.compile(r"^[A-Z0-9]{1,7}$")
+_PORT_CODE = re.compile(r"^[A-Z0-9]{1,6}$")
+
+
 def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
     """Fields the exporter (or the bank) enters for the e-BRC.
-    TODO(verify): field list against the current DGFT e-BRC upload schema. The spec v1.3 §4.3
-    (read 2026-12-09) also asks for port code, IFSC, AD code, IRM number and date, purpose code
-    and GST invoice details, and not for buyer name or country."""
-    return {
+
+    Meanings of the IRM keys follow the DGFT eBRC technical specification v1.3, §4.3 "Invoice IRM
+    Mapping Message" (https://content.dgft.gov.in/Website/eBRC%20Technical%20Specs%20Bulk%20Generation.pdf,
+    read 2026-12-11): `port_code` = portCode (port of the shipping bill, 6 characters),
+    `irm_number` = irmNumber (50), `irm_date` = irmDt (the IRM's date as shared by the bank in
+    DGFT; the spec writes ddMMyyyy, drafted here as ISO), `irm_ifsc_code` = irmIfscCode (11),
+    `irm_ad_code` = irmAdCode (7), `irm_currency` = irmFCC (3), `irm_mapped_amount` =
+    mappedIRMAmountFCC, `irm_purpose_code` = irmPurposeCode (5). A value that fails its shape is
+    left out and its key listed in `fields_to_check` (order: IFSC, AD code, port code, purpose
+    code); the port code is also listed when one IRM's lines name different ports. A purpose
+    code that isn't eligible for the certificate is kept and listed. Missing values are simply None.
+    TODO(verify): which IRM date irmDt means (issue date or remittance date: the spec only says
+    "same as IRM shared by bank in DGFT"; the issue date is used first), and the list of fields
+    against the current DGFT upload schema. Not drafted (no data): isGstAvail and the GST invoice
+    number/date, billNo, isVostro, isThirdPartyExport and the deductions; buyer name and country
+    are kept though §4.3 doesn't ask for them."""
+    checks: dict[str, str | None] = {
+        "port_code": _shaped(f.port_code, _PORT_CODE),
+        "irm_ifsc_code": _shaped(f.remittance_bank_code, _IFSC),
+        "irm_ad_code": _shaped(f.remittance_branch_code, _AD_CODE),
+    }
+    purpose = f.remittance_purpose_code
+    irm_date = f.remittance_issue_date or f.remittance_date
+    draft: dict[str, str | None] = {
         "shipping_bill_number": f.declaration_ref,
         "shipping_bill_date": f.declaration_date.isoformat() if f.declaration_date else None,
         "invoice_number": f.invoice_ref,
@@ -80,7 +106,36 @@ def ebrc_draft(f: RealisationFacts) -> dict[str, str | None]:
         "fira_number": f.bank_advice_ref,
         "buyer_name": f.buyer_name,
         "buyer_country": f.buyer_country,
+        "port_code": checks["port_code"],
+        "irm_number": f.remittance_reference,
+        "irm_date": irm_date.isoformat() if irm_date else None,
+        "irm_ifsc_code": checks["irm_ifsc_code"],
+        "irm_ad_code": checks["irm_ad_code"],
+        "irm_currency": f.remittance_currency,
+        "irm_mapped_amount": (
+            f"{f.remittance_mapped_amount:f}" if f.remittance_mapped_amount is not None else None
+        ),
+        "irm_purpose_code": purpose,
     }
+    to_check = [
+        key
+        for key, value in (
+            ("irm_ifsc_code", f.remittance_bank_code),
+            ("irm_ad_code", f.remittance_branch_code),
+            ("port_code", f.port_code),
+        )
+        if value is not None and checks[key] is None
+    ]
+    if f.port_code_conflict and "port_code" not in to_check:
+        to_check.append("port_code")
+    if purpose is not None and not REMITTANCE.certificate_eligible(purpose):
+        to_check.append("irm_purpose_code")
+    draft["fields_to_check"] = ",".join(to_check) or None
+    return draft
+
+
+def _shaped(value: str | None, pattern: re.Pattern[str]) -> str | None:
+    return value if value is not None and pattern.match(value) else None
 
 
 REALISATION = RealisationScheme(
@@ -210,3 +265,40 @@ REQUEST_RULES = (
 
 REALISATION = _dataclasses.replace(REALISATION, requests=REQUEST_RULES)
 # --- end #283
+
+
+# --- #865 export proceeds countdown
+# The RBI caution list, read on rbi.org.in on 2026-12-11:
+# - FEMA 23(R)/2026-RB Reg 13 ("Unrealised exports"): proceeds unrealised for more than one
+#   year from the due date of realisation (or the AD bank's extended period) restrict further
+#   exports to full advance or an irrevocable LC. Its proviso keeps exporters already on the
+#   Caution List on 30-09-2026 under the orders of Reg 16 of the 2015 Regulations; it states no
+#   number of days after which an exporter is caution-listed.
+# - A.P. (DIR Series) Circular No. 03 (RBI/2020-21/50) of 09-10-2020: the Reserve Bank
+#   caution-lists an exporter on the AD bank's recommendation (adverse notice of an agency,
+#   exporter not traceable, no genuine efforts to realise); no period is stated.
+# So no threshold is carried: the countdown shows `overdue`, never `caution`, for India.
+from app.packs.base import CautionRule  # noqa: E402
+
+RBI_CAUTION_LISTING_2020 = "https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978"
+CAUTION_ACCESSED = _date(2026, 12, 11)
+
+# TODO(verify): RBI caution-list threshold for unrealised export proceeds; no official source
+# states a number of days (FEMA 23(R)/2026-RB Reg 13, RBI circular of 09-10-2020).
+CAUTION = CautionRule(
+    label="RBI caution list",
+    after_days_overdue=None,
+    sources=(FEMA_2026, RBI_CAUTION_LISTING_2020),
+    accessed_on=CAUTION_ACCESSED,
+    verify="RBI caution-list threshold for unrealised export proceeds: no official number of "
+    "days found; the AD bank recommends caution-listing case by case",
+    notes=(
+        "FEMA 23(R)/2026-RB Reg 13: proceeds unrealised more than one year past the due date "
+        "restrict further exports to full advance or an irrevocable letter of credit.",
+        "The Reserve Bank caution-lists an exporter on the AD bank's recommendation; no number "
+        "of days is published.",
+    ),
+)
+
+REALISATION = _dataclasses.replace(REALISATION, caution=CAUTION, declaration_bank_field="ad_code")
+# --- end #865
