@@ -2618,6 +2618,12 @@ async def get_incentive_service(
     approvals: ApprovalService = Depends(get_approval_service),
     features: AIFeatureService = Depends(get_ai_feature_service),
 ) -> IncentiveService:
+    # --- #881 pre-check blockers
+    from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
+    from app.services.tax_returns.precheck import RefundPrecheck
+    from app.services.tax_returns.service import TaxReturnService
+
+    # --- end #881
     repos, lookups, signals = _payment_parts(db, ctx)
     return IncentiveService(
         ctx,
@@ -2629,6 +2635,17 @@ async def get_incentive_service(
         draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
         shipping_bills=get_shipping_bills(db, ctx),
         relief_ledger=get_relief_ledger(db, ctx),  # #297 relief ledgers (ADR 0376)
+        precheck=RefundPrecheck(
+            TaxReturnService(
+                ctx,
+                TaxReturnRepository(db),
+                TaxReturnLineRepository(db),
+                LegalEntityRepository(db),
+                get_shipping_bills(db, ctx),
+                AuditRepository(db),
+                EventRepository(db),
+            )
+        ),  # --- #881
     )
 
 
