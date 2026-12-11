@@ -396,6 +396,8 @@ from app.core.constants import AppEnv  # noqa: E402
 from app.core.problem_codes import GLOBAL_CODES, declared  # noqa: E402
 
 PROBLEM_CODE_UNDECLARED = "problem_code_undeclared"
+# The English problem titles by error class, for the OpenAPI examples (`app/api/openapi.py`).
+PROBLEM_TITLES_EN: dict[ErrorClass, str] = _TITLES
 
 
 def _check_problem_code(request: Request, exc: AppError) -> JSONResponse | None:

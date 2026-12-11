@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
 
-from app.core import exceptions
+from app.core import exceptions, problem_codes
 from app.core.config import get_settings
 from app.core.constants import AppEnv
 from app.core.exceptions import (
@@ -241,7 +241,9 @@ def test_problems_rejects_bad_declarations(build: Any, match: str) -> None:
         build()
 
 
-def test_problems_edge_cases() -> None:
+def test_problems_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The codes made up here register in the package's definitions: keep them out of it.
+    monkeypatch.setattr(problem_codes, "_DEFINITIONS", dict(problem_codes._DEFINITIONS))
     assert problems() == {PROBLEM_CODES_EXTENSION: []}
     assert declared(problems()) == frozenset()
     assert declared(None) is None
@@ -253,6 +255,12 @@ def test_problems_edge_cases() -> None:
         ("line_packed_twice", 409),
         ("line_packed_twice", 422),
     ]
+    assert problem_codes.definition("line_packed_twice", 409) == twice
+
+
+def test_edge_cases_leave_no_definitions_behind() -> None:
+    assert problem_codes.definition("line_packed_twice", 409) is None
+    assert problem_codes.definition("line_packed_twice", 422) is None
 
 
 # --- AC5 / AC6: throwaway routes on the test app

@@ -21,7 +21,7 @@ from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
 from app.api.deps import get_current_user
 from app.core.constants import ErrorClass
-from app.core.exceptions import _TITLES, PROBLEM_BASE, PROBLEM_MEDIA_TYPE
+from app.core.exceptions import PROBLEM_BASE, PROBLEM_MEDIA_TYPE, PROBLEM_TITLES_EN
 from app.core.problem_codes import (
     GLOBAL_PROBLEM_CODES_EXTENSION,
     PROBLEM_CODES_EXTENSION,
@@ -158,7 +158,7 @@ def _problem_code_examples(path: str, op: dict[str, Any], responses: dict[str, A
             "summary": entry["description"],
             "value": {
                 "type": PROBLEM_BASE + error_class.value,
-                "title": _TITLES[error_class],
+                "title": PROBLEM_TITLES_EN[error_class],
                 "status": status,
                 "instance": path,
                 "details": {"code": entry["code"], **example},
