@@ -176,7 +176,8 @@ async def test_agreements_list_their_hs_edition(
 ) -> None:
     r = await client.get(AGREEMENTS, headers=ws.headers())
     assert r.status_code == 200, r.text
-    assert {a["code"]: a["hs_edition"] for a in r.json()} == {"SYNTH-FTA": "HS2022"}
+    # The test catalog holds the synthetic agreement (no field: HS 2022) and the shipped ones.
+    assert {a["code"]: a["hs_edition"] for a in r.json()}["SYNTH-FTA"] == "HS2022"
 
     production = production_agreements()
     app.dependency_overrides[get_origin_agreements] = lambda: production
