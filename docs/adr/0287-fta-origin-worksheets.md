@@ -91,3 +91,25 @@ obtained, with de minimis). Today this lives in spreadsheets. The result must be
 - v1 limits: no FX conversion of inputs, no check that the product is made in a party country, no
   cost visibility rule on input values (anyone with `trade:read` sees them), no `DELETE` route,
   no certificates of origin (E08).
+
+## Amendment (#739, 2026-12)
+
+- **Price bases.** An agreement lists the price bases it measures value on
+  (`price_bases`, default `[EXW, FOB]`). A worksheet on another basis is refused (422
+  `origin_price_basis_not_accepted`); the engine raises `PriceBasisNotAcceptedError` too, as
+  defence in depth (`evaluate(..., price_basis=EXW)` by default). EU-KR-FTA and EU-VN-FTA accept
+  `[EXW]` only.
+- **FOB uplift.** `fob_rvc_uplift_pct` (default 0, only with FOB accepted) is added to every RVC
+  threshold (`RVC`, `CTH_OR_RVC`) on an FOB worksheet, capped at 100; the result shows the raised
+  threshold and says why. De minimis is not adjusted. IN-EFTA-TEPA uses 5 (Appendix 2.A.1 note 9).
+- **Per-party entry into force.** `party_entry_into_force` maps alpha-2 party countries (never a
+  region code) to the date the agreement applies for them (not before `effective_from`); `null`
+  means not in force for that party. Unlisted parties use `effective_from`. CPTPP and RCEP carry
+  dates from official sources, or `null` where none could be confirmed.
+- **Trading pair.** A worksheet stores `exporting_country` and `importing_country` (nullable,
+  migration 0820). On create the exporter defaults to the workspace's country when it is a party.
+  A given country must be a party (`origin_country_not_party`); when the agreement has per-party
+  dates both are required (`origin_trading_parties_required`), a `null` party is refused
+  (`origin_party_not_in_force`), and the validity start must be on or after the latest of
+  `effective_from` and both parties' dates (`origin_agreement_not_in_force`). Existing worksheets
+  are not backfilled; one the new rules refuse gets the 422 on its next update or confirm.

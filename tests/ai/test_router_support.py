@@ -262,6 +262,30 @@ def test_ordinary_trade_numbers_are_kept(text: str) -> None:
     assert result.text == text
 
 
+def test_ibans_with_valid_checksum_still_redacted_and_bad_ones_not() -> None:
+    for good in ("GB82 WEST 1234 5698 7654 32", "DE89 3704 0044 0532 0130 00"):
+        assert redact_text(f"pay {good} now").redacted
+    assert not redact_text("pay GB82 WEST 1234 5698 7654 33 now").redacted
+
+
+def test_untrusted_data_delimiter_lines_are_never_redacted() -> None:
+    import secrets
+
+    from app.ai.readers.base import CLOSE_TAG, OPEN_TAG
+
+    # IBAN-valid-looking ids are rare, so force the worst case too: an id that IS a valid IBAN.
+    ids = [secrets.token_hex(8) for _ in range(1000)] + ["GB82WEST12345698765432"]
+    for nonce in ids:
+        start = f'{OPEN_TAG} id={nonce} source="doc:x" kind="image">>>'
+        end = f"{CLOSE_TAG} id={nonce}>>>"
+        text = f"{start}\nbody DE89 3704 0044 0532 0130 00\n{end}"
+        out = redact_text(text).text
+        lines = out.split("\n")
+        assert lines[0] == start
+        assert lines[2] == end
+        assert "[IBAN REDACTED]" in lines[1]
+
+
 def test_redaction_counts_each_kind() -> None:
     result = redact_text("IBAN DE89370400440532013000; acct 12345678; card 4111111111111111")
     assert result.counts == {"iban": 1, "account_number": 1, "card_number": 1}
