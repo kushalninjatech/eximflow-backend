@@ -95,6 +95,10 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #212 MY pack (TIN: prefix + digits, no check digit)
+    ("MY", "TIN", _fixed("C2584563200"), TaxIdStatus.FORMAT_CHECKED),
+    ("MY", "TIN", _fixed("IG12345678901"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #212
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -153,6 +157,9 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #212 MY pack
+    ("MY", "TIN", "X123"),
+    # --- end #212
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
