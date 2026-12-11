@@ -266,7 +266,7 @@ async def test_additions_in_the_declaration_currency_are_converted(
             "insurance": {"amount": "1", "currency": "INR"},
         },
     )
-    r = await compute(client, ws, did)
+    r = await compute(client, ws, did, version=2)
     assert (r.status_code, code(r)) == (422, "customs_value_currency")
 
 
@@ -497,7 +497,7 @@ async def test_two_writers_with_the_same_etag_the_second_gets_412(
     stale_compute = await compute(client, ws, did, version=1)
     assert stale_compute.status_code == 412
     # the declaration itself carries the new version
-    got = await client.get(f"{URL}/{did}", headers=ws.headers())
+    got = await client.get(f"{URL}/{did}/duties", headers=ws.headers())
     assert got.headers["ETag"] == 'W/"2"'
 
 
