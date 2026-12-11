@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -24,6 +25,7 @@ from app.clients.scanning.base import VirusScanner
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.constants import AuditAction, TaskQueueName
+from app.core.copy import stored_only_uploads as _stored_only_copy  # noqa: F401  (#812 keys)
 from app.core.document_constants import (
     OTHER_DOCUMENT_TYPE,
     DocumentSource,
@@ -39,7 +41,13 @@ from app.core.exceptions import (
     UnsupportedMediaTypeError,
     ValidationFailedError,
 )
-from app.core.files import safe_filename, sha256_hex, sniff_mime
+from app.core.files import (
+    STORED_ONLY_MIME_TYPES,
+    safe_filename,
+    sha256_hex,
+    sniff_mime,
+    sniff_stored_mime,
+)
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
@@ -73,6 +81,11 @@ _EXTENSIONS = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
     "image/tiff": ".tif",
+    "image/heic": ".heic",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.ms-outlook": ".msg",
+    "message/rfc822": ".eml",
 }
 
 
@@ -146,7 +159,9 @@ class DocumentService:
 
     # ---------------------------------------------------------------- upload
 
-    async def upload(self, meta: DocumentUploadMeta, file: UploadedFile) -> DocumentUploadResult:
+    async def upload(
+        self, meta: DocumentUploadMeta, file: UploadedFile, *, renderable_only: bool = False
+    ) -> DocumentUploadResult:
         data = file.data
         if not data:
             raise BadRequestError(copy.DOCUMENTS["empty_file"])
@@ -154,12 +169,18 @@ class DocumentService:
             raise PayloadTooLargeError(
                 copy.DOCUMENTS["too_large"].format(limit_mb=self._settings.max_bytes // 2**20)
             )
-        mime = sniff_mime(data)
+        mime = (
+            sniff_mime(data)
+            if renderable_only
+            else await asyncio.to_thread(sniff_stored_mime, data)
+        )
         if mime is None:
+            key = "unsupported_type" if renderable_only else "unsupported_upload_type"
             raise UnsupportedMediaTypeError(
-                copy.DOCUMENTS["unsupported_type"],
+                copy.DOCUMENTS[key],
                 context={"declared": file.content_type},
             )
+        stored_only = mime in STORED_ONLY_MIME_TYPES
         filename = safe_filename(file.filename, fallback="document" + _EXTENSIONS[mime])
         sha = sha256_hex(data)
         scan = await self._scanner.scan(data, filename)
@@ -214,7 +235,8 @@ class DocumentService:
                 mime_type=mime,
                 size_bytes=len(data),
                 original_filename=filename,
-                render_status=RenderStatus.PENDING.value,
+                render_status=(RenderStatus.FAILED if stored_only else RenderStatus.PENDING).value,
+                render_error=copy.DOCUMENTS["no_preview"] if stored_only else None,
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
             )
@@ -246,7 +268,8 @@ class DocumentService:
                 "shipment_id": str(doc.shipment_id) if doc.shipment_id else None,
             },
         )
-        await self._enqueue_render(doc.id)
+        if not stored_only:
+            await self._enqueue_render(doc.id)
         await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=read, created=True)
 
@@ -604,9 +627,15 @@ class DocumentService:
     async def download_url(self, document_id: uuid.UUID) -> SignedUrlRead:
         doc = await self._require(document_id)
         ttl = self._settings.signed_url_ttl
-        url = await self._storage.signed_url(
-            self._ctx, doc.storage_key, ttl, download_name=doc.original_filename
-        )
+        name = doc.original_filename
+        if doc.mime_type in STORED_ONLY_MIME_TYPES:
+            # The sniffing of these types is loose: the extension we serve is the one we detected.
+            name = (
+                name.rsplit(".", 1)[0] + _EXTENSIONS[doc.mime_type]
+                if "." in name
+                else (name + _EXTENSIONS[doc.mime_type])
+            )
+        url = await self._storage.signed_url(self._ctx, doc.storage_key, ttl, download_name=name)
         return SignedUrlRead(url=url, expires_at=clock.now() + ttl)
 
     async def page_image_url(self, document_id: uuid.UUID, page_number: int) -> SignedUrlRead:
@@ -626,6 +655,8 @@ class DocumentService:
         """Queue rendering again for a document whose pages are missing (failed, or the queue was
         down). A document already rendered or rendering is left as it is."""
         doc = await self._require(document_id, lock=True)
+        if doc.mime_type in STORED_ONLY_MIME_TYPES:
+            return DocumentRead.model_validate(doc)
         if doc.render_status in (RenderStatus.PENDING, RenderStatus.FAILED):
             doc.render_status = RenderStatus.PENDING.value
             doc.render_error = None
