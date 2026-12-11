@@ -271,3 +271,8 @@ DEFAULT_SERIES["realisation_request_letter"] = ("RRL/{fy}/{seq:4}", NumberingRes
 DEFAULT_SERIES["customs_broker_authority"] = ("CBA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 DEFAULT_SERIES["ad_bank_letter"] = ("ADL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 # --- end #680
+
+
+# --- #258 bank statements as records (ADR 0374)
+DEFAULT_SERIES["bank_statement"] = ("BST/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #258
