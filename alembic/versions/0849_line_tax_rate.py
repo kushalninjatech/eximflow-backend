@@ -36,7 +36,7 @@ def upgrade() -> None:
     for table in TABLES:
         op.add_column(table, sa.Column(COLUMN, sa.Numeric(7, 4), nullable=True))
         op.create_check_constraint(
-            f"ck_{table}_{COLUMN}_range",
+            op.f(f"ck_{table}_{COLUMN}_range"),
             table,
             f"{COLUMN} IS NULL OR ({COLUMN} >= 0 AND {COLUMN} <= 100)",
         )
@@ -44,5 +44,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for table in reversed(TABLES):
-        op.drop_constraint(f"ck_{table}_{COLUMN}_range", table, type_="check")
+        op.drop_constraint(op.f(f"ck_{table}_{COLUMN}_range"), table, type_="check")
         op.drop_column(table, COLUMN)
