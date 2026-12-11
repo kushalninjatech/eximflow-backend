@@ -237,9 +237,10 @@ def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() 
     edition) wasn't stated, and it says so.
 
     A pack leaves this list when its Deep tickets start: TICKET_STANDARD §10 makes every new fact
-    `to_verify` until an expert signs it off (AE, CA, MX, ZA left on 2026-12-04, EG on 2026-12-05, KR on 2026-12-11;
-    GB, BR, TR, SA were never on it)."""
-    for code in ("CN", "JP", "VN", "TH", "ID", "KE", "NG", "MA", "BD"):  # fmt: skip
+    `to_verify` until an expert signs it off (AE, CA, MX, ZA left on 2026-12-04, EG on 2026-12-05,
+    BD on 2026-12-11, VN on 2026-12-11 (#189), JP on 2026-12-11 (#117), KR on 2026-12-11 (#135); GB,
+    BR, TR, SA were never on it)."""
+    for code in ("CN", "TH", "ID", "KE", "NG", "MA"):  # fmt: skip
         for fact in get_pack(code).facts():
             if fact.status is FactStatus.TO_VERIFY:
                 assert isinstance(fact, RetentionRule), (code, fact)
