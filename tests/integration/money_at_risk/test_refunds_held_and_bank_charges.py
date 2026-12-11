@@ -329,8 +329,15 @@ async def test_ac3_tariffs_api(client: httpx.AsyncClient, ws: Workspace) -> None
     assert again.json()["details"]["code"] == "already_archived"
     listed = ok(await client.get(tariffs_url(acc), headers=finance))
     assert later["id"] not in {t["id"] for t in listed}
+    # Archived tariffs are for owners and admins (#1014): finance gets 403.
+    denied = await client.get(
+        tariffs_url(acc), params={"include_archived": "true"}, headers=finance
+    )
+    assert denied.status_code == 403, denied.text
     every = ok(
-        await client.get(tariffs_url(acc), params={"include_archived": "true"}, headers=finance)
+        await client.get(
+            tariffs_url(acc), params={"include_archived": "true"}, headers=ws.headers()
+        )
     )
     archived = next(t for t in every if t["id"] == later["id"])
     assert archived["archived_at"] is not None

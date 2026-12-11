@@ -19,6 +19,7 @@ from app.core.access_constants import (
     RegistrationStatus,
 )
 from app.core.payment_terms import TermComponent, components_problem
+from app.core.refund_account_constants import RefundAccountStatus
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -275,6 +276,12 @@ class CompanyBankAccountRead(_BankRead):
     kind: BankAccountKind
     ad_code: str | None
     entity_id: uuid.UUID | None = None
+    # --- #880 refund account: what a person saw on the authority's portal (IN: ICEGATE / PFMS);
+    # set through PUT /bank-accounts/{id}/refund-status, never through create / update.
+    refund_account_status: RefundAccountStatus = RefundAccountStatus.NONE
+    refund_account_checked_on: date | None = None
+    refund_account_note: str | None = None
+    # --- end #880
     # --- #883 bank advice chase
     bank_party_id: uuid.UUID | None = None
     # --- end #883

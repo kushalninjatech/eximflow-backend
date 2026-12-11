@@ -302,6 +302,43 @@ def _no_overlap(windows: Sequence[ClaimWindow], what: str) -> None:
             raise ValueError(f"{what} windows overlap")
 
 
+# --- #880 refund account
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PayoutAccountRule:
+    """The account the authority pays a programme's refund into must be registered with it and
+    validated by its payment system (IN: ICEGATE incentive account, validated by PFMS). A person
+    records what they saw; only an explicit "not validated" blocks the programme's claims."""
+
+    label: str
+    authority: str
+    # Where the person sees the status (IN: ICEGATE "IEC wise PFMS invalidated A/Cs" report).
+    where_to_check: str
+    # The blocker message shown on the claim.
+    blocked_message: str
+    # The account currency the rule applies to (IN: "INR"); None = any.
+    currency: str | None
+    sources: tuple[str, ...]
+    accessed_on: date
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("label", "authority", "where_to_check", "blocked_message"):
+            if not str(getattr(self, name)).strip():
+                raise ValueError(f"a payout account rule needs a {name}")
+        if not self.sources:
+            raise ValueError("a payout account rule cites its sources")
+        if not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("payout account rule sources are https links")
+        if not self.verified and not (self.verify or "").strip():
+            raise ValueError("an unverified payout account rule says what to verify")
+        if self.currency is not None and not re.fullmatch(r"[A-Z]{3}", self.currency):
+            raise ValueError("a payout account rule's currency is an ISO 4217 code")
+
+
+# --- end #880
+
+
 @dataclass(frozen=True, slots=True)
 class IncentiveProgram:
     """A refund, drawback, incentive or relief a pack offers (ADR 0045, ADR 0126): its rules,
@@ -334,6 +371,10 @@ class IncentiveProgram:
     # opens the claim; the fact holding the claimed amount in the declaration's base currency.
     opened_by_fact: str | None = field(default=None, kw_only=True)
     claimed_amount_fact: str | None = field(default=None, kw_only=True)
+    # --- #880 refund account: the account the refund is paid into must be validated (IN: IGST
+    # refund into the ICEGATE incentive account, validated by PFMS); None = no such rule.
+    payout_account: PayoutAccountRule | None = field(default=None, kw_only=True)
+    # --- end #880
 
     def __post_init__(self) -> None:
         if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:

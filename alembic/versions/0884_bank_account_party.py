@@ -1,7 +1,7 @@
 """bank account party: the bank party behind a company bank account
 
 Revision ID: 0884
-Revises: 0876
+Revises: 0771
 Create Date: 2026-12-12
 
 Ticket #883 (export proceeds part 2, ADR 0456 "Bank advice chase (#883)").
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0884"
-down_revision: str | None = "0876"
+down_revision: str | None = "0771"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

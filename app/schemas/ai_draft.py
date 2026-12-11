@@ -104,6 +104,10 @@ class DraftMissingRead(BaseModel):
         "purchase_order_not_priced",
         "registration_type_unknown",
         "registration_invalid",
+        # --- #694 shipment_booking and packing_list
+        "port_timezone_unknown",
+        "ambiguous_date",
+        "no_shipment_line",
     ]
 
 

@@ -67,6 +67,8 @@ async def test_upgrade_downgrade(private_stack: PrivateStack) -> None:
     assert script is not None
     below = script.down_revision
     assert isinstance(below, str)
+    # Step down to 0884 first: migrations re-chained on top of it come off before it does.
+    await asyncio.to_thread(command.downgrade, cfg, "0884")
     await asyncio.to_thread(command.downgrade, cfg, below)
     assert "bank_party_id" not in await _names(engine, COLUMNS)
     assert "fk_company_bank_accounts_bank_party_id_parties" not in await _names(engine, FKS)

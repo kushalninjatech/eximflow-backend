@@ -89,3 +89,26 @@ class StandardCodeRepository:
 
     async def country_exists(self, iso2: str) -> bool:
         return await self._has(Country, iso2)
+
+
+# --- #894 custom package types
+
+from collections.abc import Sequence  # noqa: E402
+
+
+async def custom_package_type_entries(
+    db: AsyncSession, codes: Sequence[str]
+) -> builtins.list[MasterListEntry]:
+    """Custom package types of the session's tenant with these codes, live and archived
+    (ordered by code, live first, then archived_at descending)."""
+    if not codes:
+        return []
+    stmt = (
+        select(MasterListEntry)
+        .where(
+            MasterListEntry.kind == EntryKind.PACKAGE_TYPE.value,
+            MasterListEntry.code.in_(builtins.list(codes)),
+        )
+        .order_by(MasterListEntry.code, MasterListEntry.archived_at.desc().nulls_first())
+    )
+    return builtins.list((await db.execute(stmt)).scalars())

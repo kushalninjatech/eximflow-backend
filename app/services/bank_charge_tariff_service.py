@@ -19,12 +19,14 @@ from app.core.copy.bank_charge_tariffs import BANK_CHARGE_TARIFF
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
 from app.core.money_at_risk_constants import BANK_CHARGE_TARIFF_SUBJECT
+from app.core.permissions import Permission
 from app.core.tenancy import TenantContext
 from app.models.bank_charge_tariff import BankChargeTariff
 from app.models.company import CompanyBankAccount
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.bank_charge_tariff import BankChargeTariffRepository
 from app.schemas.bank_charge_tariff import BankChargeTariffCreate, BankChargeTariffRead
+from app.services.record_support import ensure_can_see_archived
 
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
@@ -75,8 +77,10 @@ class BankChargeTariffService:
         tariffs: BankChargeTariffRepository,
         audit: AuditRepository,
         events: EventRepository,
+        permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
+        self._permissions = permissions
         self._tariffs = tariffs
         self._audit = audit
         self._events = events
@@ -84,6 +88,7 @@ class BankChargeTariffService:
     async def list(
         self, bank_account_id: uuid.UUID, *, include_archived: bool = False
     ) -> builtins.list[BankChargeTariffRead]:
+        ensure_can_see_archived(self._permissions, include_archived)
         await self._account(bank_account_id)
         rows = await self._tariffs.for_account(bank_account_id, include_archived=include_archived)
         return [BankChargeTariffRead.model_validate(r) for r in rows]
