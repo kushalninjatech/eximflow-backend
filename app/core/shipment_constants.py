@@ -379,6 +379,11 @@ class ViewPage(StrEnum):
     # --- #873 cases view page
     CASES = "cases"
     # --- end #873
+    # --- #979 returns, guarantees and job-work list pages (FE #147, #146, #148)
+    RETURNS = "returns"
+    GUARANTEES = "guarantees"
+    JOB_WORK = "job-work"
+    # --- end #979
 
 
 class ViewLayout(StrEnum):
