@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
@@ -25,6 +25,7 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.copy import scrip_sales as copy_sales
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -40,6 +41,8 @@ from app.models.scrip import (
     Scrip,
     ScripMovement,
     ScripMovementKind,
+    ScripSalePaymentStatus,
+    ScripSaleReceipt,
     ScripStatus,
     scrip_timer_key,
 )
@@ -54,12 +57,17 @@ from app.schemas.scrip import (
     ScripCreate,
     ScripMovementRead,
     ScripRead,
+    ScripSaleRead,
+    ScripSaleReceiptCreate,
+    ScripSummary,
     ScripTransfer,
     ScripUpdate,
     ScripUtilise,
 )
+from app.services import scrip_sales
+from app.services.money_support import payment_status
 from app.services.payments.money import fits_minor_unit, fmt
-from app.services.payments_support import pack_for, tenant_today, tenant_zone
+from app.services.payments_support import PAYMENT, pack_for, tenant_today, tenant_zone
 from app.validators.iso import validate_currency
 
 log = get_logger("scrips")
@@ -370,6 +378,8 @@ class ScripService:
         self._check_date(scrip, on)
         self._check_movement(scrip, data.amount)
         self._check_amount(data.price, scrip.currency)
+        due = await self._check_sale(data, on)
+        status = scrip_sales.sale_payment_status(data.price, ZERO, tracked=True)
         movement = await self._r.scrips.add_movement(
             ScripMovement(
                 id=new_id(),
@@ -380,6 +390,10 @@ class ScripService:
                 on=on,
                 counterparty=data.counterparty,
                 price=data.price,
+                buyer_party_id=data.buyer_party_id,
+                payment_due_on=due,
+                received_amount=ZERO,
+                payment_status=status.value,
                 created_by=self._ctx.actor_id,
             )
         )
@@ -412,6 +426,13 @@ class ScripService:
             raise ConflictError(
                 copy.SCRIPS["movement_reversed"], details={"code": "movement_reversed"}
             )
+        if movement.kind == ScripMovementKind.TRANSFER.value and scrip_sales.live(
+            (await self._r.scrips.receipts([scrip.id])).get(movement.id, [])
+        ):
+            raise ConflictError(
+                copy.SCRIPS["scrip_sale_has_receipts"],
+                details={"code": "scrip_sale_has_receipts"},
+            )
         ensure_version(expected_version, scrip.version)
         before = _snapshot(scrip)
         movement.reversed_at = clock.now()
@@ -443,6 +464,251 @@ class ScripService:
             movement_kind=movement.kind,
         )
         return await self._fresh(scrip)
+
+    # ---------------------------------------------------------------- sale payments (#868)
+
+    async def _check_sale(self, data: ScripTransfer, on: date) -> date:
+        """The buyer exists and the payment isn't due before the sale; returns the due date."""
+        if data.buyer_party_id is not None and not await self._r.scrips.party_exists(
+            data.buyer_party_id
+        ):
+            raise _unprocessable("party_not_found")
+        due = data.payment_due_on or on
+        if due < on:
+            raise _unprocessable("payment_due_before_sale")
+        return due
+
+    async def _sale(
+        self, scrip_id: uuid.UUID, movement_id: uuid.UUID
+    ) -> tuple[Scrip, ScripMovement]:
+        scrip = await self._writable(scrip_id)
+        movement = await self._r.scrips.movement(scrip.id, movement_id, lock=True)
+        if movement is None:
+            raise NotFoundError(copy.SCRIPS["movement_not_found"])
+        if movement.kind != ScripMovementKind.TRANSFER.value:
+            raise _unprocessable("not_a_sale")
+        return scrip, movement
+
+    async def record_receipt(
+        self,
+        scrip_id: uuid.UUID,
+        movement_id: uuid.UUID,
+        data: ScripSaleReceiptCreate,
+        *,
+        expected_version: int,
+    ) -> ScripRead:
+        """Money received for a sale, optionally matched to a bank receipt in Payments (which
+        then holds that much of it: it can't also be applied to an invoice)."""
+        scrip, movement = await self._sale(scrip_id, movement_id)
+        if movement.reversed_at is not None:
+            raise ConflictError(
+                copy.SCRIPS["movement_reversed"], details={"code": "movement_reversed"}
+            )
+        ensure_version(expected_version, scrip.version)
+        assert movement.price is not None
+        today = tenant_today(await self._tenant())
+        received_on = data.received_on or today
+        if received_on > today:
+            raise _unprocessable("receipt_date_future")
+        self._check_amount(data.amount, scrip.currency)
+        left = movement.price - movement.received_amount
+        if data.amount > left:
+            raise _unprocessable(
+                "exceeds_sale_outstanding", outstanding=fmt(max(left, ZERO), scrip.currency)
+            )
+        payment = None
+        if data.payment_id is not None:
+            payment = await self._r.scrips.payment(data.payment_id, lock=True)
+            if payment is None:
+                raise _unprocessable("payment_not_found")
+            if payment.currency != scrip.currency:
+                raise _unprocessable(
+                    "payment_currency_mismatch", currency=scrip.currency, other=payment.currency
+                )
+            room = payment.amount - payment.allocated_amount
+            if data.amount > room:
+                raise _unprocessable(
+                    "exceeds_payment_available", available=fmt(room, payment.currency)
+                )
+        before = _sale_snapshot(movement)
+        scrip_before = _snapshot(scrip)
+        receipt = await self._r.scrips.add_receipt(
+            ScripSaleReceipt(
+                id=new_id(),
+                tenant_id=self._ctx.tenant_id,
+                scrip_id=scrip.id,
+                movement_id=movement.id,
+                amount=data.amount,
+                received_on=received_on,
+                payment_id=data.payment_id,
+                reference=data.reference,
+                created_by=self._ctx.actor_id,
+            )
+        )
+        await self._resettle(movement, scrip)
+        allocated_before = payment.allocated_amount if payment is not None else ZERO
+        if payment is not None:
+            payment.allocated_amount += data.amount
+            payment.status = payment_status(payment).value
+            payment.version += 1
+            payment.updated_by = self._ctx.actor_id
+        scrip.version += 1
+        scrip.updated_by = self._ctx.actor_id
+        await self._r.scrips.flush()
+        changes = changes_between(scrip_before, _snapshot(scrip))
+        changes.update(changes_between(before, _sale_snapshot(movement)))
+        changes["receipt"] = {"from": None, "to": str(receipt.id)}
+        changes["receipt_amount"] = {"from": None, "to": f"{data.amount.normalize():f}"}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=copy.SCRIPS["sale_payment_recorded"].format(
+                number=scrip.number,
+                amount=fmt(data.amount, scrip.currency),
+                counterparty=movement.counterparty,
+            )[:500],
+            changes=changes,
+        )
+        if payment is not None:
+            await self._payment_audit(
+                payment,
+                allocated_before,
+                scrip,
+                receipt,
+                summary=copy.SCRIPS["payment_used_for_scrip_sale"].format(
+                    amount=fmt(data.amount, scrip.currency), number=scrip.number
+                ),
+            )
+        await self._event(
+            scrip,
+            "scrip.sale_payment_recorded",
+            movement_id=str(movement.id),
+            receipt_id=str(receipt.id),
+            payment_status=movement.payment_status,
+        )
+        return await self._fresh(scrip)
+
+    async def reverse_receipt(
+        self,
+        scrip_id: uuid.UUID,
+        movement_id: uuid.UUID,
+        receipt_id: uuid.UUID,
+        *,
+        reason: str,
+        expected_version: int,
+    ) -> ScripRead:
+        """Undo a receipt entered by mistake: it stays listed with the reason, the sale's
+        totals come back and a matched bank receipt gets its amount back."""
+        reason = reason.strip()
+        if not reason:
+            raise _unprocessable("reversal_reason")
+        scrip, movement = await self._sale(scrip_id, movement_id)
+        receipt = await self._r.scrips.receipt(movement.id, receipt_id, lock=True)
+        if receipt is None:
+            raise NotFoundError(copy.SCRIPS["receipt_not_found"])
+        if receipt.reversed_at is not None:
+            raise ConflictError(
+                copy.SCRIPS["receipt_reversed"], details={"code": "receipt_reversed"}
+            )
+        ensure_version(expected_version, scrip.version)
+        payment = None
+        if receipt.payment_id is not None:
+            payment = await self._r.scrips.payment(receipt.payment_id, lock=True)
+            assert payment is not None  # FK RESTRICT
+        before = _sale_snapshot(movement)
+        scrip_before = _snapshot(scrip)
+        receipt.reversed_at = clock.now()
+        receipt.reversal_reason = reason
+        await self._r.scrips.flush()
+        await self._resettle(movement, scrip)
+        allocated_before = payment.allocated_amount if payment is not None else ZERO
+        if payment is not None:
+            payment.allocated_amount -= receipt.amount
+            payment.status = payment_status(payment).value
+            payment.version += 1
+            payment.updated_by = self._ctx.actor_id
+        scrip.version += 1
+        scrip.updated_by = self._ctx.actor_id
+        await self._r.scrips.flush()
+        changes = changes_between(scrip_before, _snapshot(scrip))
+        changes.update(changes_between(before, _sale_snapshot(movement)))
+        changes["reversed_receipt"] = {"from": None, "to": str(receipt.id)}
+        changes["receipt_amount"] = {"from": f"{receipt.amount.normalize():f}", "to": None}
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=scrip.id,
+            summary=copy.SCRIPS["sale_payment_reversed"].format(
+                number=scrip.number,
+                amount=fmt(receipt.amount, scrip.currency),
+                counterparty=movement.counterparty,
+                reason=reason,
+            )[:500],
+            changes=changes,
+        )
+        if payment is not None:
+            await self._payment_audit(
+                payment,
+                allocated_before,
+                scrip,
+                receipt,
+                summary=copy.SCRIPS["payment_released_from_scrip_sale"].format(
+                    amount=fmt(receipt.amount, scrip.currency),
+                    number=scrip.number,
+                    reason=reason,
+                )[:300],
+            )
+        await self._event(
+            scrip,
+            "scrip.sale_payment_reversed",
+            movement_id=str(movement.id),
+            receipt_id=str(receipt.id),
+            payment_status=movement.payment_status,
+        )
+        return await self._fresh(scrip)
+
+    async def _resettle(self, movement: ScripMovement, scrip: Scrip) -> None:
+        """`received_amount` and `payment_status` from the live receipts (never incremented in
+        place). Once a receipt is recorded a sale stays tracked, with a due date."""
+        assert movement.price is not None
+        receipts = (await self._r.scrips.receipts([scrip.id])).get(movement.id, [])
+        received = sum((r.amount for r in scrip_sales.live(receipts)), ZERO)
+        tracked = bool(receipts) or movement.payment_status != ScripSalePaymentStatus.NOT_TRACKED
+        movement.received_amount = received
+        movement.payment_status = scrip_sales.sale_payment_status(
+            movement.price, received, tracked=tracked
+        ).value
+        if tracked and movement.payment_due_on is None:
+            movement.payment_due_on = movement.on
+        await self._r.scrips.flush()
+
+    async def _payment_audit(
+        self,
+        payment: Any,
+        allocated_before: Decimal,
+        scrip: Scrip,
+        receipt: ScripSaleReceipt,
+        *,
+        summary: str,
+    ) -> None:
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=PAYMENT,
+            subject_id=payment.id,
+            summary=summary[:500],
+            changes={
+                "allocated_amount": {
+                    "from": f"{allocated_before:f}",
+                    "to": f"{payment.allocated_amount:f}",
+                },
+                "scrip_id": str(scrip.id),
+                "receipt_id": str(receipt.id),
+            },
+        )
 
     # ---------------------------------------------------------------- write helpers
 
@@ -605,6 +871,65 @@ class ScripService:
         )
         return Page(items=await self._reads(rows), next_cursor=next_cursor)
 
+    async def sales(
+        self,
+        *,
+        statuses: Sequence[ScripSalePaymentStatus] | None,
+        buyer_party_id: uuid.UUID | None,
+        due_before: date | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> Page[ScripSaleRead]:
+        """Live sales of live scrips, due soonest first. A sale recorded before payments were
+        tracked is listed only when `not_tracked` is asked for."""
+        wanted = statuses or [
+            ScripSalePaymentStatus.UNPAID,
+            ScripSalePaymentStatus.PART_PAID,
+            ScripSalePaymentStatus.PAID,
+        ]
+        rows, next_cursor = await self._r.scrips.sales(
+            statuses=[s.value for s in wanted],
+            buyer_party_id=buyer_party_id,
+            due_before=due_before,
+            cursor=cursor,
+            limit=limit,
+        )
+        today = tenant_today(await self._tenant())
+        pack = pack_for(await self._tenant())
+        items = []
+        for movement, scrip in rows:
+            program = pack.incentive_program(scrip.programme_code)
+            name = short_name(program) if program is not None else scrip.programme_code
+            items.append(scrip_sales.sale_read(movement, scrip, name, today))
+        return Page(items=items, next_cursor=next_cursor)
+
+    async def summary(
+        self,
+        *,
+        issued_from: date | None,
+        issued_to: date | None,
+        programme_code: str | None,
+    ) -> ScripSummary:
+        """Scrips issued, used, sold and lapsed with what the sales fetched, per programme and
+        currency, over live scrips."""
+        totals, sales, received = await self._r.scrips.summary_rows(
+            issued_from=issued_from,
+            issued_to=issued_to,
+            programme_code=programme_code.strip().upper() if programme_code else None,
+        )
+        pack = pack_for(await self._tenant())
+
+        def name(code: str) -> str:
+            program = pack.incentive_program(code)
+            return short_name(program) if program is not None else code
+
+        return ScripSummary(
+            as_of=tenant_today(await self._tenant()),
+            issued_from=issued_from,
+            issued_to=issued_to,
+            lines=scrip_sales.summary_lines(totals, sales, received, name),
+        )
+
     async def _fresh(self, scrip: Scrip) -> ScripRead:
         await self._r.scrips.flush()
         await self._r.scrips.refresh(scrip)
@@ -616,13 +941,14 @@ class ScripService:
             return []
         ids = [r.id for r in rows]
         movements = await self._r.scrips.movements(ids)
+        receipts = await self._r.scrips.receipts(ids)
         links = await self._r.scrips.links(ids)
         pack = pack_for(await self._tenant())
         out: builtins.list[ScripRead] = []
         for r in rows:
             program = pack.incentive_program(r.programme_code)
             name = short_name(program) if program is not None else r.programme_code
-            out.append(_read(r, name, movements.get(r.id, []), links.get(r.id, [])))
+            out.append(_read(r, name, movements.get(r.id, []), links.get(r.id, []), receipts))
         return out
 
 
@@ -645,8 +971,39 @@ async def emit_event(
     )
 
 
-def _movement(m: ScripMovement) -> ScripMovementRead:
+def _sale_snapshot(m: ScripMovement) -> dict[str, Any]:
+    """The audited part of a sale: what was received and whether it is paid."""
+    return {
+        "received_amount": f"{m.received_amount.normalize():f}",
+        "payment_status": m.payment_status,
+        "payment_due_on": m.payment_due_on.isoformat() if m.payment_due_on else None,
+    }
+
+
+def _movement(m: ScripMovement, receipts: Sequence[ScripSaleReceipt] = ()) -> ScripMovementRead:
+    sale: dict[str, Any] = {}
+    if m.kind == ScripMovementKind.TRANSFER.value and m.price is not None:
+        status = ScripSalePaymentStatus(m.payment_status) if m.payment_status else None
+        sale = {
+            "buyer_party_id": m.buyer_party_id,
+            "discount_pct": scrip_sales.discount_pct(m.amount, m.price),
+            "payment_due_on": m.payment_due_on,
+            "received_amount": m.received_amount,
+            "outstanding_amount": (
+                scrip_sales.outstanding(m.price, m.received_amount, status)
+                if status is not None
+                else None
+            ),
+            "payment_status": status,
+            "payment_status_label": (
+                copy_sales.SCRIP_SALE_PAYMENT_STATUS_LABELS[status.value]
+                if status is not None
+                else None
+            ),
+            "receipts": [scrip_sales.receipt_read(r) for r in receipts],
+        }
     return ScripMovementRead(
+        **sale,
         id=m.id,
         kind=ScripMovementKind(m.kind),
         kind_label=copy.SCRIP_MOVEMENT_LABELS[m.kind],
@@ -669,6 +1026,7 @@ def _read(
     programme_name: str,
     movements: Sequence[ScripMovement],
     links: Sequence[tuple[uuid.UUID, Decimal | None]],
+    receipts: Mapping[uuid.UUID, Sequence[ScripSaleReceipt]] | None = None,
 ) -> ScripRead:
     credited = [amount for _, amount in links if amount is not None]
     discount = sum(
@@ -696,10 +1054,11 @@ def _read(
         status_label=copy.SCRIP_STATUS_LABELS[s.status],
         incentive_ids=[claim_id for claim_id, _ in links],
         credited_total=sum(credited, ZERO) if links else None,
-        movements=[_movement(m) for m in movements],
+        movements=[_movement(m, (receipts or {}).get(m.id, ())) for m in movements],
         transfer_discount=discount,
         notes=s.notes,
         amounts_visible=True,
         version=s.version,
         created_at=s.created_at,
+        sale_outstanding=scrip_sales.sale_outstanding(movements),
     )

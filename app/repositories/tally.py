@@ -1109,6 +1109,18 @@ class TallyPurchaseRepository:
         )
         return [(str(n), loc) for n, loc in (await self.db.execute(stmt)).all()]
 
+    async def primary_gstin(self, entity_id: uuid.UUID) -> str | None:
+        """The number of the entity's live Indian GSTIN marked primary, if one is."""
+        stmt = select(CompanyRegistration.number).where(
+            CompanyRegistration.entity_id == entity_id,
+            CompanyRegistration.country == "IN",
+            CompanyRegistration.type_code == "GSTIN",
+            CompanyRegistration.is_primary.is_(True),
+            CompanyRegistration.archived_at.is_(None),
+        )
+        number = (await self.db.execute(stmt)).scalar_one_or_none()
+        return str(number) if number is not None else None
+
     async def bill_ids(self, *, sync_from: date | None) -> builtins.list[uuid.UUID]:
         """Approved, partly paid and paid bills with no live purchase item for their current
         approval (a bill approved again after an earlier voucher is a candidate again)."""

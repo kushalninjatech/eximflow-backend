@@ -62,6 +62,7 @@ from app.schemas.rule_pack import (
     RuleSuggestionRead,
     RuleSuggestionReject,
 )
+from app.services.tenant_time import tenant_today
 
 SUBJECT = "rule_pack"
 SUGGESTION = "rule_suggestion"
@@ -360,9 +361,6 @@ class RulePackService:
 
     async def preview(self, facts: ShipmentFacts) -> RequiredDocumentsPreview:
         if facts.on_date is None:
-            # Local import: payments_support pulls in the shipment services, which import this module.
-            from app.services.payments_support import tenant_today
-
             tenant = await TenantRepository(self._packs.db).get(self._ctx.tenant_id)
             facts = facts.model_copy(update={"on_date": tenant_today(tenant)})
         source, snapshots = await self.snapshots()

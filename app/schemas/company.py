@@ -112,6 +112,8 @@ class RegistrationCreate(_RegistrationDates):
     document_id: uuid.UUID | None = None
     # Default: the pack's choice for this type (IEC and GSTIN print; AD codes don't).
     print_on_documents: bool | None = None
+    # Make it the entity's primary registration of its type; clears the previous one.
+    is_primary: bool = False
     notes: Annotated[str, Field(max_length=2000)] | None = None
     # The legal entity that holds it (default: the location's entity, else the caller's) and the
     # branch, plant or warehouse it belongs to (ADR 0130). With a location, the country defaults
@@ -131,6 +133,7 @@ class RegistrationUpdate(_RegistrationDates):
     scope: ShortText | None = None
     document_id: uuid.UUID | None = None
     print_on_documents: bool | None = None
+    is_primary: bool | None = None
     notes: Annotated[str, Field(max_length=2000)] | None = None
 
     @model_validator(mode="after")
@@ -156,6 +159,7 @@ class RegistrationRead(BaseModel):
     days_to_expiry: int | None = None
     document_id: uuid.UUID | None
     print_on_documents: bool
+    is_primary: bool = False
     notes: str | None
     # A warning-level finding of the pack validator (e.g. an unofficial check digit).
     warning: str | None = None

@@ -522,6 +522,18 @@ items:
     anchors:
       - {path: app/packs/in_/compose_forms.py, text: "the AD bank letters (bill submission, IRM realisation, EDPMS closure)"}
   # --- end #680
+  # --- #648 shipping bill proposal: what holds up the IGST refund
+  - id: IN-IGST-REFUND-MATCH
+    country: IN
+    topic: Shipping bill fields matched with the GST invoice for the IGST refund (SB005)
+    assumed: "Only the invoice number is matched: an SB whose invoice number differs from the GST invoice (as declared in GSTR-1) gets SB005 and its IGST refund is held up. The invoice date and the IGST amount are not treated as refund-blocking differences."
+    used_in: Shipping bill proposal mismatches (`blocks_igst_refund`, app/packs/in_/customs.py IGST_REFUND_MATCH_FIELDS).
+    why: A refund-blocking difference shown as harmless (or the reverse) costs the exporter the IGST refund, which can't be fixed by amending the SB once the EGM is filed.
+    source: "Chennai Customs (CBIC), IGST Refund Response/Error Codes and Rectification procedure, Aug 2025 (https://chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: 'SB005 - Invalid Invoice Number: This common error arises when the invoice number declared in the Invoice Table in the SB does not match the one declared in GSTR-1 for the same supply ... If the SB itself contains the wrong invoice number, no amendment is possible once the EGM is filed.' SB000 is given when 'GSTIN, SB number, and Invoice Number match'; SB001 is the SB number, SB003 the GSTIN against the GST returns. No mention of the invoice date or IGST amount being matched; the CBIC circulars on SB005 (5/2018, 15/2018-Customs) were not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "the fields ICES matches for the IGST refund"}
+  # --- end #648
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
@@ -4295,10 +4307,10 @@ items:
   - id: ORIGIN-RCEP
     country: global
     topic: RCEP starter rules of origin
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only. One date (2023-01-01) for all 15 signatories although entry into force differs by Party (later Parties include PH, 2023-06-02; MM disputed; per-Party dates not read from an official source). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
-    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; rows extracted by script, not yet checked line by line by a person."
+    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; per-Party dates: RCEP Secretariat, List of RCEP Parties Implementing the Agreement (https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf), read 2026-12-11 (ASEAN Secretariat notices unreadable, bot check); rows extracted by script, not yet checked line by line by a person."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
@@ -4325,7 +4337,7 @@ items:
   - id: ORIGIN-EU-VN-FTA
     country: EU
     topic: EU-Viet Nam FTA starter rules of origin
-    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price."
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). price_bases [EXW]: a worksheet on an FOB price is refused (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
@@ -4335,7 +4347,7 @@ items:
   - id: ORIGIN-EU-KR-FTA
     country: EU
     topic: EU-Korea FTA starter rules of origin
-    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
@@ -4345,7 +4357,7 @@ items:
   - id: ORIGIN-IN-EFTA-TEPA
     country: IN
     topic: India-EFTA TEPA starter rules of origin
-    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price (on an FOB price note 9 makes the VNM limit 5 points stricter, which the engine doesn't apply)."
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). price_bases [EXW, FOB] with fob_rvc_uplift_pct 5: on an FOB price every RVC threshold is 5 points higher (note 9 makes the VNM limit 5 points stricter), capped at 100 (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
@@ -4365,13 +4377,14 @@ items:
   - id: ORIGIN-CPTPP
     country: global
     topic: CPTPP starter rules of origin
-    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. One date (2018-12-30) for all Parties although later Parties joined later (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12, UK 2024-12-15). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/cptpp.yaml, text: "starter rules of origin for CPTPP (#153)"}
+      - {path: app/rules/origin/agreements/cptpp.yaml, text: "CPTPP per-party dates (#739)"}
   # --- end #153
 
   # --- #335 Zoho Books adapter (ADR 0395)
@@ -4391,6 +4404,43 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "refresh as a form body"}
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
+
+  # --- #337 QuickBooks Online adapter (ADR 0395)
+  - id: ENG-QUICKBOOKS
+    country: global
+    topic: QuickBooks Online API details the documentation pages could not settle
+    assumed: Read on 2026-12-11 from Intuit's sample code and search excerpts (the developer site renders with JavaScript, so its pages came back empty). Open - the 21-character limit of PaymentRefNum, how a credit memo is applied to an invoice (a zero-total Payment linking both), delete rather than void for credit memos and payments, "Object Not Found" being error code 610, and how a US company's automated sales tax can carry our tax (only non-taxable lines are sent).
+    used_in: QuickBooks Online sync of invoices, credit notes, payments and voids.
+    why: A wrong link or void leaves a credit or payment in the customer's books that EximFlow cancelled; a wrong tax code books tax wrongly.
+    source: Intuit QuickBooks Online Accounting API reference (developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice, creditmemo, payment) and a sandbox company.
+    expert: tax adviser
+    anchors:
+      - {path: app/clients/accounting/quickbooks.py, text: "PaymentRefNum is limited to 21"}
+      - {path: app/clients/accounting/quickbooks.py, text: "US automated sales tax computes"}
+      - {path: app/clients/accounting/quickbooks.py, text: "a credit memo is applied to an invoice"}
+      - {path: app/clients/accounting/quickbooks.py, text: "credit memos and payments are removed"}
+      - {path: app/clients/accounting/quickbooks.py, text: "Object Not Found"}
+      - {path: app/clients/accounting/quickbooks.py, text: "QuickBooks has no bank-charge field"}
+  # --- end #337
+
+  # --- #336 Xero adapter (ADR 0395)
+  - id: ENG-XERO
+    country: global
+    topic: Xero API details the published reference leaves open
+    assumed: Read on 2026-12-11 against Xero's Accounting OpenAPI document; the developer pages are browser-rendered, so the figures only they state came from search snippets. Open - the rate limits (60 a minute, 5000 a day, 5 at once), the 30 minute access token and 30 minute refresh-token grace period, that GET /Payments accepts where=Reference, the wording of Xero's error for an organisation without multi-currency (we also check GET /Currencies first), how bank charges are booked (payments with charges are refused), CurrencyRate precision beyond 6 decimals (rates that would drift over 0.01% are refused), and the duplicate contact-name error wording.
+    used_in: Xero sync of contacts, invoices, credit notes and payments.
+    why: A wrong rate direction, account or charge posting books money wrongly in the customer's books.
+    source: Xero Accounting API reference (developer.xero.com, XeroAPI/Xero-OpenAPI) and a demo organisation.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/xero.py, text: "access tokens last 30 minutes"}
+      - {path: app/clients/accounting/xero.py, text: "that `where=Reference"}
+      - {path: app/clients/accounting/xero.py, text: "the wording Xero uses for an organisation"}
+      - {path: app/clients/accounting/xero.py, text: "Xero's payment has no bank-charge field"}
+      - {path: app/clients/accounting/xero.py, text: "the limits (60 a minute, 5000 a day per tenant"}
+      - {path: app/clients/accounting/xero.py, text: "Xero's CurrencyRate precision"}
+      - {path: app/clients/accounting/xero.py, text: "the wording of Xero's duplicate-name error"}
+  # --- end #336
 
   # --- #654 Tally purchase vouchers (ADR 0732)
   - id: IN-TALLY-GST-SPLIT
@@ -4633,6 +4683,18 @@ items:
     anchors:
       - {path: docs/adr/0217-*.md, text: "`TODO(verify)`: a fixture per OS × three locales"}
   # --- end ADR 0217
+  # --- #865 export proceeds countdown
+  - id: IN-CAUTION-LIST
+    country: IN
+    topic: RBI caution list for unrealised export proceeds
+    assumed: No official source states after how many days overdue an exporter is caution-listed, so the IN pack carries no threshold and the export proceeds countdown shows `overdue`, never `caution`.
+    used_in: Export proceeds countdown per shipping bill (RLS-01, risk band `caution`).
+    why: If RBI or the AD banks apply a number of days, bills past it would show only `overdue` instead of the caution-list risk.
+    source: "FEMA 23(R)/2026-RB as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-11: Reg 13 restricts further exports to full advance or an irrevocable LC when proceeds stay unrealised more than one year past the due date; its proviso keeps exporters already on the Caution List on 30-09-2026 under the 2015 orders; no caution-listing period. A.P. (DIR Series) Circular No. 03 of 09-10-2020 (https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978), read 2026-12-11: caution-listing by the Reserve Bank on the AD bank's recommendation; no period stated. A banker confirms how AD banks recommend caution-listing today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
+  # --- end #865
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN

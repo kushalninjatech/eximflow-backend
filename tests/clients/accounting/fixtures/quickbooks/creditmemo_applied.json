@@ -1,0 +1,1 @@
+{"CreditMemo": {"Id": "201", "SyncToken": "1", "DocNumber": "EXP-CN-0004", "TotalAmt": 100.00, "Balance": 0, "LinkedTxn": [{"TxnId": "301", "TxnType": "Payment"}]}}
