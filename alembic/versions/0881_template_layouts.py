@@ -1,7 +1,7 @@
 """document templates keep the designer's layout as data
 
 Revision ID: 0881
-Revises: 0872
+Revises: 0899
 Create Date: 2026-12-11
 
 Ticket #333. `document_templates` gains `layout` (jsonb) and `layout_version`; when a layout is set the
@@ -17,7 +17,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0881"
-down_revision: str | None = "0872"
+down_revision: str | None = "0899"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

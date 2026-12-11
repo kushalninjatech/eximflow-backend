@@ -16,6 +16,14 @@ from fastapi import APIRouter, Depends, Header, Query, Response, status
 from app.api.deps import get_interaction_service
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
+from app.core.problem_codes import problems
+from app.core.problem_codes.interactions import (
+    INTERACTION_ARCHIVED,
+    INTERACTION_EDIT_WINDOW_CLOSED,
+    INTERACTION_NOT_AUTHOR,
+    NEXT_STEP_AT_REQUIRED,
+)
+from app.core.problem_codes.records import COSTS_HIDDEN, SUBJECT_ARCHIVED
 from app.core.record_constants import InteractionKind
 from app.core.subjects import SubjectType
 from app.schemas.pagination import Page
@@ -37,7 +45,10 @@ def _etag(response: Response, read: InteractionRead) -> InteractionRead:
     "",
     response_model=InteractionRead,
     status_code=status.HTTP_201_CREATED,
-    openapi_extra=screens("ENQ-05", "INB-05"),
+    openapi_extra={
+        **screens("ENQ-05", "INB-05"),
+        **problems(NEXT_STEP_AT_REQUIRED, SUBJECT_ARCHIVED, COSTS_HIDDEN),
+    },
 )
 async def log_interaction(
     body: InteractionCreate, response: Response, service: Service
@@ -49,7 +60,7 @@ async def log_interaction(
     "",
     response_model=Page[InteractionRead],
     summary="Interactions on a record, or mine across records, newest first",
-    openapi_extra=screens("ENQ-05", "INB-05"),
+    openapi_extra={**screens("ENQ-05", "INB-05"), **problems(COSTS_HIDDEN)},
 )
 async def list_interactions(
     service: Service,
@@ -90,7 +101,7 @@ async def list_interactions(
     "/{interaction_id}",
     response_model=InteractionRead,
     summary="One logged interaction",
-    openapi_extra=screens("ENQ-05", "INB-05"),
+    openapi_extra={**screens("ENQ-05", "INB-05"), **problems(COSTS_HIDDEN)},
 )
 async def get_interaction(
     interaction_id: uuid.UUID, response: Response, service: Service
@@ -102,7 +113,16 @@ async def get_interaction(
     "/{interaction_id}",
     response_model=InteractionRead,
     summary="Correct a logged interaction (its author, within 7 days)",
-    openapi_extra=screens("ENQ-05", "INB-05"),
+    openapi_extra={
+        **screens("ENQ-05", "INB-05"),
+        **problems(
+            INTERACTION_NOT_AUTHOR,
+            INTERACTION_EDIT_WINDOW_CLOSED,
+            INTERACTION_ARCHIVED,
+            SUBJECT_ARCHIVED,
+            COSTS_HIDDEN,
+        ),
+    },
 )
 async def update_interaction(
     interaction_id: uuid.UUID,
@@ -119,7 +139,10 @@ async def update_interaction(
     "/{interaction_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Archive a logged interaction (its follow-up task stays)",
-    openapi_extra=screens("ENQ-05", "INB-05"),
+    openapi_extra={
+        **screens("ENQ-05", "INB-05"),
+        **problems(INTERACTION_NOT_AUTHOR, INTERACTION_ARCHIVED, COSTS_HIDDEN),
+    },
 )
 async def archive_interaction(
     interaction_id: uuid.UUID, service: Service, if_match: IfMatch = None

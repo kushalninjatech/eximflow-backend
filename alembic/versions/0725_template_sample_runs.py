@@ -1,7 +1,7 @@
 """template from a sample: the runs
 
 Revision ID: 0725
-Revises: 0881
+Revises: 0887
 Create Date: 2026-12-12
 
 Written by hand (ticket #662, ADR 0712).
@@ -26,7 +26,7 @@ from sqlalchemy.dialects import postgresql
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0725"
-down_revision: str | None = "0881"
+down_revision: str | None = "0887"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

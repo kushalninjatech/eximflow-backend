@@ -484,6 +484,64 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     `hs_code` is `invalid_value`. A scan read by vision caps the `hs_code` confidence at 0.6
     (`checks.VISION_CONFIDENCE_CAP`).
 
+**Registration and company profile kinds (#693).** `registration` (create schema
+`RegistrationCreate`; subject `document` or none) and `company_profile` (validated by
+`TenantUpdate`, the body of `PATCH /workspace`; no subject; source a document or pasted text).
+
+23. **Registration checks** (`Resolver.REGISTRATION`). The country is the person's `current.country`,
+    else the one read from the certificate, else the workspace's. `type_code` must be one of
+    `get_pack(country).registration_types()` (else missing `registration_type_unknown`; a country
+    without a pack only has `OTHER`). `number` goes through `pack.validate_registration`: invalid
+    is missing `registration_invalid`, valid is offered in the pack's normalised form. With no
+    known type the number cannot be checked, so it is not offered (`registration_type_unknown`).
+    The checks run after the person's filled paths were dropped, so their country and type decide.
+24. **`document_id`** is the source document, a `record` evidence item, never from the model.
+    `entity_id`, `location_id` and `print_on_documents` are never offered. A `valid_to` before
+    `valid_from` drops both offered dates (`invalid_value`): the schema's whole-form error has no path.
+25. **Company profile reads only** `legal_name`, `trade_name` and `registered_address.*`. `name`,
+    `country`, currency, time zone, locale, fiscal year, trade roles, signatories and bank details
+    are not read paths, so the model cannot name them (a planted instruction fails the narrowed
+    schema). A value that holds bank details is dropped (`Resolver.NO_BANK_DETAILS`). The draft
+    follows the route's `trade:write`; saving the form still needs `settings:manage`.
+26. **New missing reasons** (append-only): `registration_type_unknown`, `registration_invalid`.
+    Golden set: 50 samples each (`FD-P-2NN` registration, `FD-P-3NN` profile, continuing the
+    party's numbers for the scripted model's pattern); both kinds are in `GATED_KINDS`. The tests
+    that listed the gated kinds (tag coverage, report numbers) gained the two kinds.
+
+**Shipment booking and packing list kinds (#694).** `shipment_booking` (create schema
+`BookingCreate`) and `packing_list` (`PackingListWrite`), both drafted for a `shipment` subject.
+
+27. **Subject.** Only a `shipment` subject is accepted. It is optional: without one the ports and
+    lines are unknown, so every time is missing `port_timezone_unknown` unless the text states an
+    offset, and every row's line is `no_shipment_line`. (The golden set runs without subjects, as
+    for every earlier kind.)
+28. **Times** (`Parser.LOCAL_DATETIME`, `app/ai/drafts/local_time.py`, pure). The model returns the
+    date and time as written; code reads it in the zone of the shipment's port of loading
+    (`si_cutoff`, `vgm_cutoff`, `doc_cutoff`, `cy_cutoff`, `dg_cutoff`, `etd`) or discharge (`eta`),
+    from `ports.time_zone`, and offers a UTC ISO string with the port's local time as display. An
+    offset or zone wins only when a verified evidence quote itself writes it (`+05:30`, `UTC`, `Z`, a
+    short list of named zones; `IST` only at a port in Asia/Kolkata); one only the model wrote is
+    ignored and the time is read in the port's zone. An unknown named zone is `invalid_value`; no zone for the port is `port_timezone_unknown`. A clock
+    time skipped by DST is `invalid_value`. A date and month both 12 or below follow the order of
+    the source's other numeric dates, else `ambiguous_date`; a missing year takes the one year the
+    source states, else `ambiguous_date`; a time with no clock time is `not_stated` (never midnight);
+    a number the value writes that the source does not is `invalid_value`; `eta` before `etd` drops
+    both. The reading keeps a time as text; `port_times` converts it.
+29. **Parties.** `carrier_id` / `forwarder_id` are not read paths. They are offered only from the
+    shipment's current booking (record evidence), never when the person filled them.
+30. **Packing rows.** At most 33 rows (15 read paths a row; the model's choice list is capped at
+    500 by `narrow_choices`, so the ticket's 50 does not fit). `packages.N.shipment_line_id`
+    (`Resolver.SHIPMENT_LINES`) is the line whose product name, SKU or description equals
+    `line_ref` (case-insensitive, one match); with no match and a single-line shipment that line, at
+    confidence 0.7; else `no_shipment_line`. Totals and `override_reason` are not read paths: the
+    source's totals are ignored and `packing_math` computes them. A row with gross below net, a last
+    package below the first, or numbers overlapping another row has its offered values dropped to
+    `invalid_value` (`Resolver.PACKING_ROWS`).
+31. **New missing reasons** (append-only): `port_timezone_unknown`, `ambiguous_date`,
+    `no_shipment_line`. Golden set: 50 samples each (`FD-P-4NN` booking, `FD-P-5NN` packing), both
+    in `GATED_KINDS`; `OBEY_PATH` names `carrier_id` and `total_net_weight_kg`. The suite test's tag
+    table and report numbers gained the two kinds.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
