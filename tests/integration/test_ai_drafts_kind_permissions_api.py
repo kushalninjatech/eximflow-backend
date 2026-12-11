@@ -76,7 +76,7 @@ async def nothing_written(ws: Workspace, fake: FakeLLMProvider) -> None:
 
 def forbidden(r: httpx.Response, kind: str, permission: str) -> None:
     got = problem(r, 403, "draft_kind_forbidden")
-    assert got["title"] == "Your role can't fill this form."
+    assert got["detail"] == "Your role can't fill this form."  # title: the class's own
     assert got["context"] == {"kind": kind, "permission": permission}
 
 
