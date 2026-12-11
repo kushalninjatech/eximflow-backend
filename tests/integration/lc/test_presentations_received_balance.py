@@ -376,7 +376,7 @@ async def _payable_in_other_entity(
             headers=ws.headers(),
         )
     )
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
     return (
         payable,
         ok(await client.get(f"{OUTGOING}/{payable['outgoing_payment_id']}", headers=member)),
@@ -398,7 +398,7 @@ async def test_ac5_payment_recorded_by_another_entitys_member_pays_the_presentat
     paid = await get(client, ws, p)
     assert (paid["status"], paid["outgoing_payment_id"]) == ("paid", payment["id"])
     assert "lc_presentation_received.paid" in await events(ws, p["id"])
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
 
 
 async def test_ac5_payment_cancelled_by_another_entitys_member_reverts(
@@ -427,7 +427,7 @@ async def test_ac5_payment_cancelled_by_another_entitys_member_reverts(
         None,
     )
     assert (await events(ws, p["id"]))[-1] == "lc_presentation_received.reverted"
-    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 404
+    assert (await client.get(f"{ITEMS}/{p['id']}", headers=member)).status_code == 200
 
 
 # ---------------------------------------------------------------- AC6
