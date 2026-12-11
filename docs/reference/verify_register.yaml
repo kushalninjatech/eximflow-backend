@@ -4698,6 +4698,80 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- TW (#144)
+  - id: TW-UBN-CHECK
+    country: TW
+    topic: Unified Business Number shape and check rule
+    assumed: The UBN is 8 digits, multipliers 1 2 1 2 1 2 4 1, digit sums of the products added, the total divisible by 5 (a 7th digit of 7 counts 28 as 1 or 0); a mismatch warns and never blocks (ChecksumStatus.UNOFFICIAL).
+    used_in: The company's UBN (tax id), printed on trade documents.
+    why: A wrong rule refuses real numbers or accepts typos printed on every invoice.
+    source: "FIA notice (https://www.fia.gov.tw/singlehtml/3?cntId=c4d9cff38c8642ef8872774ee9987283), read 2026-12-11: 'check logic changes from divisible by 10 to divisible by 5 (檢查邏輯由可被「10」整除改為可被「5」整除)'; attachment (https://www.fia.gov.tw/download/ff9c37611e9e46dab952676d24dc0b67): weights 1 2 1 2 1 2 4 1, 04595257 gives Z=40, 04595252 gives Z=35, and for 7 as the 7th digit 'take 1 or 0, either sum divisible by 5' (10458575, 10458574, 10458570). Notice dated ROC 110-12-22; the effective date for issuing new numbers ('from April 2023') is as stated there."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/tw/identity.py, text: "TODO(verify): UBN check rule"}
+  - id: TW-BOFT-REGISTRATION
+    country: TW
+    topic: BOFT importer/exporter registration
+    assumed: The registration is made in the BOFT 出進口廠商登記 system; its number shape and validity are not stated, so it is free text without expiry.
+    used_in: The BOFT_REGISTRATION company registration.
+    why: A wrong shape refuses the real number; a missed expiry leaves a lapsed registration unnoticed.
+    source: "BOFT 廠商登記 page (https://www.trade.gov.tw/Pages/List.aspx?nodeid=4365), read 2026-12-11: English-name pre-check, new registration, changes and certificates in the system; 'after approval the data is published online and sent to Customs'. No number shape or validity found. The Regulations Governing Registration of Importers and Exporters (law.moj.gov.tw, pcode J0090006) were unreachable."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/identity.py, text: "TODO(verify): BOFT importer/exporter"}
+  - id: TW-RECORD-RETENTION
+    country: TW
+    topic: Retention of books and vouchers
+    assumed: Books 10 years and vouchers 5 years after the fiscal-year closing procedures; counted here from the annual return due date, which falls later.
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks the rule.
+    source: "Rules for Tax Authorities' Management of Business Accounting Books and Vouchers (https://law-out.mof.gov.tw/LawContent.aspx?id=FL005942), read 2026-12-11: art. 26 books 'at least 10 years after the closing procedures'; art. 27 vouchers 'at least 5 years', permanent-keep vouchers and unsettled matters excluded. The Business Entity Accounting Act and Business Tax Act were not opened."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TW:retention:ACCOUNTING_BOOKS"}
+      - {data: "pack:TW:retention:ACCOUNTING_VOUCHERS"}
+  - id: TW-CUSTOMS-RECORDS
+    country: TW
+    topic: Customs record keeping and uniform invoice retention
+    assumed: No separate customs period and no uniform-invoice-only period is modelled; the voucher rule applies.
+    used_in: Retention of customs declarations and uniform invoices.
+    why: If the Customs Act or Business Tax Act sets a longer period, it is missing.
+    source: "Not found, 2026-12-11: the Uniform Invoice Use Regulations (law-out.mof.gov.tw FL006084) set no retention period; the Customs Act was not opened."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/tw/facts.py, text: "TODO(verify): no customs record-keeping"}
+      - {path: app/packs/tw/facts.py, text: "TODO(verify): no uniform-invoice retention"}
+  - id: TW-UNIFORM-INVOICE-NUMBER
+    country: TW
+    topic: Uniform invoice number shape
+    assumed: A uniform invoice number is a 2-letter track and 8 digits; no format is enforced on commercial invoices.
+    used_in: Invoice numbering (CI) and validate_uniform_invoice_number.
+    why: A wrong shape refuses real invoices.
+    source: "MOF upload guideline 營業稅電子資料申報繳稅作業要點 art. 22(4), 2013 text (https://law-out.mof.gov.tw/LawContentHistory.aspx?hid=931), read 2026-12-11: '發票字軌為二位文字，發票號碼為八位數字'. Who allocates the tracks was not stated; the Uniform Invoice Use Regulations (FL006084) do not state the format."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TW:numbering:CI"}
+  - id: TW-PDPA-TRANSFERS
+    country: TW
+    topic: PDPA cross-border transfers and localisation
+    assumed: No data localisation; art. 21 lets the competent authority restrict a non-government body's transfers abroad on stated grounds.
+    used_in: Residency advice for Taiwan workspaces (cell ap-1).
+    why: A restriction on the receiving country would bar transfers to the ap-1 cell.
+    source: "Personal Data Protection Act art. 21 (https://law.moj.gov.tw/eng/LawClass/LawAll.aspx?PCode=I0050021): not opened (connection failed 2026-12-11; the NDC English copy returned 403). Art. 21 was seen only in a web search result snippet."
+    expert: lawyer
+    anchors:
+      - {data: "pack:TW:residency:PDPA_TRANSFERS"}
+  - id: TW-CALENDAR
+    country: TW
+    topic: Business calendar and holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TW); no make-up working Saturday in 2026 or 2027.
+    used_in: Business-day deadlines for Taiwan.
+    why: A missing holiday puts a business-day deadline a day early; a make-up Saturday missed would move it later.
+    source: "DGPA government office calendars ROC 115 (https://www.dgpa.gov.tw/information?uid=30&pid=12573) and 116 (https://www.dgpa.gov.tw/information?uid=30&pid=12982), xlsx files read 2026-12-11. Weekday holidays 2026: 1 Jan, 16-20 Feb, 27 Feb, 3 Apr, 6 Apr, 1 May, 19 Jun, 25 Sep, 28 Sep, 9 Oct, 26 Oct, 25 Dec; 2027: 1 Jan, 4-5 Feb, 8-10 Feb, 1 Mar, 5-6 Apr, 30 Apr, 9 Jun, 15 Sep, 28 Sep, 11 Oct, 25 Oct, 24 Dec, 31 Dec. All are in the holidays package 0.109. No Saturday is a working day. Customs and banks not checked."
+    expert: customs broker
+    anchors:
+      - {data: "pack:TW:calendar"}
+  # --- end TW (#144)
   # --- #174 TH identity and records
   - id: TH-TIN-CHECK-DIGIT
     country: TH

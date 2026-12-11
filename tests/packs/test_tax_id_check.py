@@ -21,6 +21,11 @@ from app.validators.codes import ValidationCode
 from tests.packs import synth
 from tests.packs.pack_baseline import NO_PACK_CODES
 
+
+def _tw_ubn_any(rng: random.Random) -> str:
+    return rng.choice((synth.tw_ubn_not_seven, synth.tw_ubn_with_seven))(rng)
+
+
 type Gen = Callable[[random.Random], str]
 
 
@@ -95,6 +100,10 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #144 TW pack (UBN: divisible by 5, UNOFFICIAL)
+    ("TW", "UBN", _tw_ubn_any, TaxIdStatus.FORMAT_CHECKED),
+    ("TW", "UBN", _fixed("10458574"), TaxIdStatus.FORMAT_CHECKED),  # 7th digit 7
+    # --- end #144
     # --- #135 KR pack (corporate registration number: unofficial check digit)
     ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, TaxIdStatus.FORMAT_CHECKED),
     # --- end #135
@@ -181,6 +190,10 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #144 TW pack
+    ("TW", "UBN", "1234567"),
+    ("TW", "UBN", "1234567A"),
+    # --- end #144
     # --- #135 KR pack
     # --- end #135
     # --- #117 JP pack
@@ -217,6 +230,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #144 TW pack (the FIA divisible-by-5 rule, not an official check digit)
+    ("TW", "UBN", synth.tw_ubn_not_seven, _bump_last_digit),
+    # --- end #144
     # --- #174 TH pack: the 13-digit TIN check digit is not published
     ("TH", "TIN", synth.th_tin, _bump_last_digit),
     ("TH", "TIN", _fixed("0105556012341"), _bump_last_digit),
