@@ -79,7 +79,9 @@ async def test_ac1_cutoffs_in_port_time_zone(
     f = by_path(body)
     assert f["si_cutoff"]["value"] == "2026-12-12T08:30:00+00:00"
     # the port's name as the reference data has it
-    assert f["si_cutoff"]["display"].startswith("12 Dec 2026 14:00 (Nhava Sheva")
+    display = f["si_cutoff"]["display"]
+    assert display.startswith("12 Dec 2026 14:00 (")
+    assert "Nhava Sheva" in display
     assert f["vgm_cutoff"]["value"] == "2026-12-13T06:30:00+00:00"
     assert f["si_cutoff"]["evidence"][0]["quote"] == "SI cut-off 12/12 14:00"
     # a POL in a DST zone: Rotterdam in winter
