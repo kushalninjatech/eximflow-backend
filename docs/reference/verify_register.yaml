@@ -241,10 +241,10 @@ items:
   - id: IN-WORKING-WEEK
     country: IN
     topic: Working week
-    assumed: Saturday and Sunday are the weekend; public holidays come from python-holidays (IN).
+    assumed: "Saturday and Sunday are the weekend; public holidays are those of Central Government administrative offices in Delhi/New Delhi (DoPT annual O.M.): python-holidays (IN) plus the pack's differences for 2026 (Id-ul-Zuha 28 May, not 27 May) and 2027 (Holi 23 Mar, not 22 Mar; Mahavir Jayanti 19 Apr; 14 Apr a working day)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: "The official working week and public holiday list for customs and banks.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "The official working week and public holiday list for customs and banks.; DoPT O.M. F.No.12/2/2023-JCA of 3 July 2025, Annexure-I, 2026 list (https://roup.esic.gov.in/attachments/circularfile/DOPR_Office_Memorandum_English_1764568540.pdf, ESIC copy), DoPT O.M. F.No.12/4/2020-JCA of 9 April 2026, 14 April 2026 a holiday throughout India (https://www.icmr.gov.in/icmrobject/uploads/Circular/1775813407_drbmambedkarjayanti2026.pdf, ICMR copy), PIB 22 May 2026, Id-ul-Zuha moved to 28 May 2026 for Delhi/New Delhi (https://www.pib.gov.in/PressReleasePage.aspx?PRID=2264022), DoPT O.M. F.No.12/2/2023-JCA of 16 July 2026, Annexure-I, 2027 list (https://utilities.cept.gov.in/dop/pdfbind.ashx?id=15435, Department of Posts copy), all read 2026-12-11; the DoPT site itself (dopt.gov.in) did not serve the files to automated reads, so ministry copies were used. To confirm: that the Delhi/New Delhi list is the right national calendar for customs and banks (port-city state holidays are workspace overrides); moon-sighting changes to Id-ul-Fitr, Id-ul-Zuha, Muharram and Id-e-Milad (none found for 2026 other than Id-ul-Zuha); whether 14 April 2027 is declared a holiday as in 2026; the Delhi-only closure on 11 September 2026 (BRICS summit) is not treated as a holiday.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
     expert: customs broker
     anchors:
       - {data: "pack:IN:calendar"}
@@ -321,6 +321,98 @@ items:
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "the error shape of a refused request in the bulk download"}
       - {path: app/packs/in_/gov_files.py, text: "IRP status codes in the signed JSON besides"}
+  # --- #677 IRP e-invoice upload file
+  - id: IN-EINV-UPLOAD-FILE
+    country: IN
+    topic: "IRP bulk-upload JSON for exports and SEZ supplies"
+    assumed: "The bulk file is a JSON array of documents shaped by the IRP schema, Version 1.1 (TranDtls, DocDtls, SellerDtls, BuyerDtls, ItemList, ValDtls, and ExpDtls for exports); the supply type is EXPWOP, EXPWP, SEZWOP or SEZWP from the export treatment and the buyer country; a direct-export buyer is URP with POS and state code 96 and PIN 999999."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "A file the IRP refuses means retyping every invoice; a wrong supply type registers the wrong tax treatment."
+    source: "https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) sheets Schema, Validations, Sample JSON; https://einv-apisandbox.nic.in/version1.03/generate-irn.html schema and validations; https://einvoice1.gst.gov.in/Documents/UserManual_BulkE_invoiceGenerationtool.pdf pp.5-8; all read 2026-12-11. Check by uploading a synthetic file on the IRP trial portal."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:gov_file:IN_EINVOICE_JSON"}
+  - id: IN-EINV-UPLOAD-SEZWP
+    country: IN
+    topic: "SEZ with payment supply type"
+    assumed: "A supply to an SEZ unit on payment of IGST is SEZWP."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "The IRP may expect SEZWPA or SEZWPNA instead and refuse SEZWP."
+    source: "https://einv-apisandbox.nic.in/version1.03/generate-irn.html says \"SEZWP is bifurcated into SEZ with payment authorized(SEZWPA) and SEZ with payment not authorized(SEZWPNA)\" while its SupTyp enum still holds SEZWP; read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "SEZWP is bifurcated into SEZWPA and SEZWPNA"}
+  - id: IN-EINV-UPLOAD-RATES
+    country: IN
+    topic: "GST rates the IRP accepts"
+    assumed: "Any rate from 0 to 999.999 with at most 3 decimals is accepted except 0.5% (withdrawn); the line rate is written as is, never rounded to a neighbour."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "A rate the IRP does not allow makes it refuse the document."
+    source: "https://einv-apisandbox.nic.in/version1.03/generate-irn.html (\"Only the allowed tax rates will be accepted\", \"Tax rate 0.5% is withdrawn\"); the list itself is under Tax Rates on https://einvoice1.gst.gov.in/Others/MasterCodes, behind a captcha, not read; 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the IRP's full list of allowed GST rates"}
+  - id: IN-EINV-UPLOAD-UQC
+    country: IN
+    topic: "Rec 20 to GST unit code (UQC) table"
+    assumed: "KGM-KGS, GRM-GMS, TNE-TON, MTQ-CBM, LTR-LTR, MLT-MLT, MTR-MTR, CMT-CMS, KMT-KME, YRD-YDS, GLL-UGS, H87-PCS, C62-UNT, PR-PRS, DZN-DOZ, GRO-GRS; other units have no UQC and are refused, never sent as OTH. TNE could also be MTS (METRIC TON)."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677). Reused by the e-way bill file (#639)."
+    why: "A wrong UQC misstates the quantity on the registered invoice."
+    source: "https://einvoice1.gst.gov.in/Others/MasterCodes UQC Codes, read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "TNE maps to TON"}
+  - id: IN-EINV-UPLOAD-FX
+    country: IN
+    topic: "Rupee rate for a foreign-currency e-invoice"
+    assumed: "Rupee values are the invoice amounts times the INR rate booked on the invoice (the rate the person approved)."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "GST valuation may require another rate (CGST Rules r.34), which changes the taxable value and IGST."
+    source: "https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) (TotInvVal and AssAmt are rupee values); the rate rule (CGST Rules r.34) not read; 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the rate GST valuation needs for a foreign-currency invoice"}
+  - id: IN-EINV-UPLOAD-ROUNDING
+    country: IN
+    topic: "Rounding of e-invoice values"
+    assumed: "Amounts round half up to 2 decimals and quantities and unit prices to 3 (the schema widths); totals are sums of the rounded line values."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "Values outside the IRP tolerance are refused."
+    source: "https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) E-Invoice Attributes (number widths); https://einv-apisandbox.nic.in/version1.03/generate-irn.html Calculation of Values (a tolerance, no rounding rule); read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the IRP's rounding rule"}
+  - id: IN-EINV-UPLOAD-SEZ-STATE
+    country: IN
+    topic: "POS and state code of an SEZ buyer"
+    assumed: "For SEZWOP and SEZWP the buyer state code and POS are the first two digits of the SEZ unit GSTIN."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "The IRP refuses a state code or POS it does not expect."
+    source: "https://einv-apisandbox.nic.in/version1.03/generate-irn.html (only exports are exempt from the GSTIN state-code match) against https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) Validations item 16 (SEZ: state code and POS 96); read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "Pos and Stcd for an SEZ buyer"}
+  - id: IN-EINV-UPLOAD-SERVICE
+    country: IN
+    topic: "Goods or service flag on e-invoice lines"
+    assumed: "Every line is goods (IsServc N); EximFlow holds no goods/service flag on a line."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "A service line marked as goods is refused, or registered with the wrong nature."
+    source: "https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) Validations on items 2, 3 and 5; read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "IsServc is \"N\" on every line"}
+  - id: IN-EINV-UPLOAD-FC-TOTAL
+    country: IN
+    topic: "Invoice total in the foreign currency"
+    assumed: "TotInvValFc is the sum of the line amounts in the invoice currency, without IGST, and is left out for an INR invoice."
+    used_in: "IRP e-invoice upload file (IN_EINVOICE_JSON, #677)."
+    why: "A wrong foreign-currency total misstates the invoice value the buyer is billed."
+    source: "https://einvoice1.gst.gov.in/Documents/EINVOICE_SCHEMA.xlsx (V 1.3.1) ValDtls.TotInvValFc \"Final Invoice Value in Additional Currency\" (optional, no rule given); read 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "whether TotInvValFc includes the IGST"}
+  # --- end #677
   # --- #645 India certificates of origin (ADR 0713)
   - id: IN-COO-NONPREF
     country: IN
@@ -893,13 +985,14 @@ items:
   - id: AE-WORKING-WEEK
     country: AE
     topic: Working week
-    assumed: Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); holidays come from python-holidays (AE).
+    assumed: "Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); public holidays are the Cabinet Resolution No. 27 of 2024 list (u.ae) as python-holidays (AE) dates them, which matches the 2026 federal announcements; days the federal government closed beyond that list (25 May and 4 Dec 2026) stay business days; 2027 Islamic holidays are python-holidays' estimates (no official 2027 list yet)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04.
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04 and 2026-12-11 (holidays by Hijri date, no Gregorian dates; 'National Day - 2 and 3 December (2 days)'). FAHR 2026 announcements for the federal government, read 2026-12-11: New Year Thursday 1 January (https://www.fahr.gov.ae/en/news/fahr-announces-new-year-2026-holiday-for-the-federal-government/), Eid Al Fitr 19-22 March (Circular No. 2 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/02/Circular-No.-2-of-2026-Regarding-the-Eid-Al-Fitr-Holiday-for-the-Year-1447H.pdf), Arafat Day and Eid Al Adha 25-29 May (https://www.fahr.gov.ae/en/news/the-federal-authority-for-human-resources-announces-the-eid-al-adha-holiday-for-the-federal-government-from-may-25-29-2026/), Prophet's Birthday Friday 28 August (Circular No. 11 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/08/Circular-No.-11-of-2026-Regarding-The-Holiday-of-the-Prophet-Mohammads-Birthday-1448-AH.pdf), Eid Al Etihad 2-4 December (https://www.fahr.gov.ae/en/news/federal-government-holiday-for-the-uaes-55th-eid-al-etihad-to-run-from-2-to-4-december-2026/). To confirm: which of 25-29 May are the resolution's Arafat Day and Eid Al Adha days (python-holidays: 26-29 May; private-sector reports say 26-29 May but mohre.gov.ae did not answer); the 2026 Hijri New Year date (python-holidays 15 June; no official announcement was read); whether federal-only days (25 May, 4 Dec 2026) should count for customs deadlines; the 2027 dates once announced."
     expert: customs broker
     anchors:
       - {data: "pack:AE:calendar:2022-01-01.."}
+      - {path: app/packs/ae/facts.py, text: "TODO(verify): AE federal holiday days beyond the u.ae list"}
   - id: AE-RECORDS-LANGUAGE
     country: AE
     topic: Language of tax records
@@ -5547,6 +5640,18 @@ items:
     anchors:
       - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
   # --- end #348
+  # --- #880 refund account
+  - id: IN-IGST-REFUND-ACCOUNT
+    country: IN
+    topic: IGST refund bank account (ICEGATE incentive account validated by PFMS)
+    assumed: "IGST refunds are paid only into the INR bank account registered on ICEGATE for export incentives once PFMS has validated it; the exporter sees the status in ICEGATE's 'IEC wise PFMS invalidated A/Cs' report. The INR currency is inferred (an Indian account for a rupee refund; no page states it) and the report name comes from a 2020 notice."
+    used_in: Refund account status on company bank accounts (SET-04) and the `refund_bank_not_validated` blocker on open IGST refund claims (INC-04).
+    why: If the currency or report name is wrong, the status can't be set on the right account or people look for the status in the wrong place; a missed PFMS rejection means a refund that never arrives.
+    source: "Chennai Customs, IGST Refund Response/Error Codes and Rectification procedure (https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: under SB000, SBs 'may appear in the Temporary IGST Scroll but not in the Final Scroll if ... The IEC's account is not validated by PFMS.' Bangalore City Customs Public Notice 45/2020 of 04.09.2020 (https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf), read 2026-12-11: 'account details already registered with the department are being verified by PFMS'; the IEC holder 'can check the PFMS verification status after registering themselves on ICEGATE' in the 'IEC wise PFMS invalidated A/Cs report'; IEC users add/update the 'Bank A/c for Export Promotion Incentive (IGST Refund)' themselves, 'exactly matching to the details in their actual bank account'. A customs broker confirms the account currency and the report's current name on ICEGATE."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
+  # --- end #880
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

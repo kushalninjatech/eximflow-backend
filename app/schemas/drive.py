@@ -116,6 +116,12 @@ class DriveUploadRead(BaseModel):
     created_at: datetime
 
 
+class ShipmentDriveSyncUpdate(StrictModel):
+    """Change only the keep-in-sync flag; nothing is proposed or uploaded."""
+
+    keep_in_sync: bool
+
+
 class ShipmentDriveSyncRead(BaseModel):
     id: uuid.UUID
     shipment_id: uuid.UUID
@@ -127,6 +133,9 @@ class ShipmentDriveSyncRead(BaseModel):
     uploads: list[DriveUploadRead]
     # Saves waiting for a person in Approvals.
     pending_approval_ids: list[uuid.UUID]
+    version: int
+    # False when the sync's connection is archived (disconnected or replaced).
+    connection_live: bool
 
 
 class ShipmentDriveSyncStarted(BaseModel):

@@ -5,9 +5,10 @@ from __future__ import annotations
 import builtins
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, select, update
 
 from app.models.ai_suggestion import AISuggestion, AISuggestionStatus
+from app.models.letter_of_credit import LetterOfCredit
 from app.repositories.base import BaseRepository
 
 
@@ -22,9 +23,20 @@ class AISuggestionRepository(BaseRepository[AISuggestion]):
         status: str | None,
         cursor: str | None,
         limit: int | None,
+        hidden_lc_role: str | None = None,
     ) -> tuple[builtins.list[AISuggestion], str | None]:
-        """Newest first, of the given subject types only."""
+        """Newest first, of the given subject types only. `hidden_lc_role` (#200): leave out the
+        suggestions on letters of credit of that role (import LCs for a member without finance
+        read, ADR 0397 §6)."""
         stmt = select(AISuggestion).where(AISuggestion.subject_type.in_(subject_types))
+        if hidden_lc_role is not None:
+            hidden = select(LetterOfCredit.id).where(LetterOfCredit.role == hidden_lc_role)
+            stmt = stmt.where(
+                ~and_(
+                    AISuggestion.subject_type == LC_SUBJECT,
+                    AISuggestion.subject_id.in_(hidden),
+                )
+            )
         if subject_id is not None:
             stmt = stmt.where(AISuggestion.subject_id == subject_id)
         if status is not None:
@@ -54,3 +66,12 @@ class AISuggestionRepository(BaseRepository[AISuggestion]):
             .returning(AISuggestion.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    # --- #200 role-aware LC suggestions (ADR 0397 §6)
+    async def lc_role(self, lc_id: uuid.UUID) -> str | None:
+        """The role of the letter of credit a suggestion is on (None when there is none)."""
+        stmt = select(LetterOfCredit.role).where(LetterOfCredit.id == lc_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+
+LC_SUBJECT = "letter_of_credit"
