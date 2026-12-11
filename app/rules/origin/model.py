@@ -72,6 +72,15 @@ class PriceBasis(StrEnum):
     FOB = "FOB"
 
 
+class HsEdition(StrEnum):
+    """The HS edition an agreement's product-specific rules are written in."""
+
+    HS2007 = "HS2007"
+    HS2012 = "HS2012"
+    HS2017 = "HS2017"
+    HS2022 = "HS2022"
+
+
 class OriginStatus(StrEnum):
     PASS = "pass"  # noqa: S105 - an outcome, not a password
     FAIL = "fail"
@@ -142,6 +151,8 @@ class Agreement(_Frozen):
     # Per-party entry into force (alpha-2 countries of `parties`); null = not in force for that
     # party. A party not listed uses `effective_from`.
     party_entry_into_force: dict[str, date | None] = Field(default_factory=dict)
+    # The HS edition of `psr` (#943); worksheet codes are HS 2022.
+    hs_edition: HsEdition = HsEdition.HS2022
 
     @field_validator("parties", "cumulation", mode="before")
     @classmethod
