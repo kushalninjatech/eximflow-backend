@@ -1,6 +1,6 @@
 """Record live `hs_suggest` answers on the golden set (#696). Run by the owner, never in CI:
 
-    LLM_PROVIDER_MODE=live uv run python -m evals.suites.classification.record [--limit N]
+    uv run python -m evals.suites.classification.record --live [--limit N]
 
 Uses the provider keys of the environment (`.env`), the real `ModelRouter` (low-cost primary,
 frontier escalation) and `HsSuggestReader`, one item at a time. Writes `recorded/hs_suggest.json`
@@ -20,20 +20,24 @@ from pathlib import Path
 
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.router.config import get_router_config
-from app.clients.llm.factory import build_llm_providers
 from app.core import clock
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from evals.suites.classification.metrics import load_golden
 from evals.suites.classification.runner import NODE, live_router, run_items
 
 RECORDED = Path(__file__).parent / "recorded" / "hs_suggest.json"
 TASK = "hs_suggest"
+KEY_FIELDS = ("anthropic_api_key", "openai_api_key", "google_api_key", "jev_api_key")
+
+
+def has_provider_key(settings: Settings) -> bool:
+    """Any LLM provider key set (no SDK client is built to find out)."""
+    return any(getattr(settings, name) is not None for name in KEY_FIELDS)
 
 
 def record(limit: int | None, out: Path) -> int:
-    settings = get_settings()
-    if settings.llm_provider_mode != "live" or not build_llm_providers(settings):
-        print("recording needs LLM_PROVIDER_MODE=live and a provider key", file=sys.stderr)  # noqa: T201
+    if not has_provider_key(get_settings()):
+        print("recording needs a provider key in the environment", file=sys.stderr)  # noqa: T201
         return 2
     items = load_golden(limit=limit)
     report, records = asyncio.run(run_items(items, live_router()))
@@ -61,7 +65,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=None, help="only the first N items")
     parser.add_argument("--out", type=Path, default=RECORDED)
+    parser.add_argument(
+        "--live", action="store_true", help="required: call the real providers (costs money)"
+    )
     args = parser.parse_args(argv)
+    if not args.live:
+        print("refusing to record without --live (calls real models)", file=sys.stderr)  # noqa: T201
+        return 2
     return record(args.limit, args.out)
 
 

@@ -5,7 +5,8 @@ and the tariff country), through a `ModelRouter`, so the low-cost primary, its f
 (#615) and schema validation all apply. Two routers:
 
 - `scripted_router`: fake providers answer each item from its expected HS-6 (plus two wrong
-  headings). `misread` mode corrupts one item in ten (every code wrong, low confidence, so the
+  headings). `misread` mode corrupts the first item and every tenth one, slightly more than one
+  in ten, so the run falls under the 0.9 bar (every code wrong, low confidence, so the
   router escalates and the frontier answer is just as wrong), to prove the grader can fail.
 - `live_router`: the real providers (`-m eval`, costs money). Never in CI or hermetic tests.
 
@@ -90,7 +91,7 @@ def oracle_answer(item: GoldenItem, *, wrong: bool = False) -> dict[str, Any]:
 def oracle_responder(
     items: Sequence[GoldenItem], mode: Mode = "exact"
 ) -> Callable[[LLMRequest], ScriptItem]:
-    """Finds the item by its product text in the facts block. In `misread` mode every tenth item
+    """Finds the item by its product text in the facts block. In `misread` mode the first item and every tenth item
     (by golden-set position) is answered wrongly, on the low-cost call and on the escalation.
     The model sees the text after the router's redaction (an account-like token is masked), so the
     item is looked up by its redacted text."""
@@ -102,7 +103,7 @@ def oracle_responder(
         if hit is None:
             return {"suggestions": []}  # an unknown input never gets a made-up answer
         n = position[hit]
-        wrong = mode == "misread" and n % MISREAD_EVERY == MISREAD_EVERY - 1
+        wrong = mode == "misread" and (n == 0 or n % MISREAD_EVERY == MISREAD_EVERY - 1)
         return oracle_answer(items[n], wrong=wrong)
 
     return respond

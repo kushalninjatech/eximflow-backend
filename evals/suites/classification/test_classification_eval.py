@@ -5,7 +5,7 @@
 Two tests, both `-m eval` (the nightly runs them; CI's hermetic suite never does):
 
 - `test_recorded_hs_suggestions_meet_the_gate` grades the committed recording
-  (`recorded/hs_suggest.json`, written by `python -m evals.suites.classification.record`) with no
+  (`recorded/hs_suggest.json`, written by `python -m evals.suites.classification.record --live`) with no
   network; skipped while there is no recording.
 - `test_live_hs_suggestions_meet_the_gate` calls the real providers (costs money, about USD 0.001
   per item on the low-cost primary); skipped unless `LLM_PROVIDER_MODE=live` with a provider key.
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.eval
 
 def test_recorded_hs_suggestions_meet_the_gate(golden: tuple[GoldenItem, ...]) -> None:
     if not RECORDED.exists():
-        pytest.skip("no recording yet: python -m evals.suites.classification.record")
+        pytest.skip("no recording yet: python -m evals.suites.classification.record --live")
     data = json.loads(RECORDED.read_text("utf-8"))
     report = grade_records(golden, data["items"])
     print(report.summary())  # noqa: T201 - the eval's output is its report

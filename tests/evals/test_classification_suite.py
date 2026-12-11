@@ -8,8 +8,10 @@ import re
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
+from pydantic import SecretStr
 
 from app.ai.evals.evaluate import evaluate_job
 from app.ai.evals.gates import EvalLevel, GateStatus, load_gates
@@ -22,10 +24,13 @@ from app.ai.evals.results import (
     dump_results,
     parse_results,
 )
+from app.clients.llm import factory as llm_factory
 from app.core import clock
+from app.core.config import Settings, get_settings
 from evals import nightly
 from evals.reporting import METRICS_ENV, ROOT, read_metrics, record_metrics
 from evals.suites.classification import metrics as m
+from evals.suites.classification import record, runner
 from evals.suites.classification.runner import run_items, scripted_router
 
 GATES = load_gates(ROOT / "evals" / "gates.yaml")
@@ -121,11 +126,12 @@ async def test_ac2_scripted_and_misread() -> None:
     misread, _ = await run_items(ITEMS, scripted_router(ITEMS, "misread"))
     print(misread.summary().splitlines()[0])  # noqa: T201 - the scripted run's metrics line
     assert misread.top3_accuracy <= 0.95
-    assert misread.top3_accuracy == pytest.approx(0.9)
+    # The first item and every tenth one are wrong: 449 of 500, just under the 0.9 bar.
+    assert misread.top3_accuracy == pytest.approx(449 / 500)
+    assert not misread.passes()
+    assert _gate(misread.as_metrics()) is GateStatus.NOT_MET
     # The wrong answers are low-confidence: the router escalated them to the frontier tier.
-    assert misread.escalation_rate == pytest.approx(0.1)
-    worse = dict(misread.as_metrics(), top3_accuracy=misread.top3_accuracy - 0.002)
-    assert _gate(worse) is GateStatus.NOT_MET
+    assert misread.escalation_rate == pytest.approx(51 / 500)
     # A failing eval run is not met whatever it measured.
     assert _gate(misread.as_metrics(), SuiteStatus.FAILED) is GateStatus.NOT_MET
 
@@ -259,3 +265,50 @@ async def test_ac5_results_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert check.metric == "top3_accuracy"
     assert check.measured == 1.0
     assert check.holds
+
+
+# ---------------------------------------------------------------- the owner-run recorder
+
+
+def _never(*_: object, **__: object) -> NoReturn:
+    raise AssertionError("the recorder built a provider")
+
+
+@pytest.fixture
+def no_providers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Any provider, router or run the recorder would start fails the test; returns an out path."""
+    monkeypatch.setattr(record, "live_router", _never)
+    monkeypatch.setattr(record, "run_items", _never)
+    monkeypatch.setattr(runner, "get_llm_providers", _never)
+    monkeypatch.setattr(llm_factory, "build_llm_providers", _never)
+    return tmp_path / "hs_suggest.json"
+
+
+def _settings(**keys: str | None) -> Settings:
+    base = get_settings()
+    update: dict[str, object] = dict.fromkeys(record.KEY_FIELDS)
+    update.update({k: SecretStr(v) if v else None for k, v in keys.items()})
+    return base.model_copy(update=update)
+
+
+def test_recorder_refuses_without_live_flag(
+    monkeypatch: pytest.MonkeyPatch, no_providers: Path
+) -> None:
+    monkeypatch.setattr(record, "get_settings", lambda: _settings(google_api_key="fake-key"))
+    assert record.main([]) == 2
+    assert record.main(["--out", str(no_providers), "--limit", "1"]) == 2
+    assert not no_providers.exists()
+
+
+def test_recorder_refuses_without_a_provider_key(
+    monkeypatch: pytest.MonkeyPatch, no_providers: Path
+) -> None:
+    monkeypatch.setattr(record, "get_settings", _settings)
+    assert record.main(["--live", "--out", str(no_providers)]) == 2
+    assert not no_providers.exists()
+
+
+def test_provider_key_check_reads_settings_only() -> None:
+    assert not record.has_provider_key(_settings())
+    for name in record.KEY_FIELDS:
+        assert record.has_provider_key(_settings(**{name: "fake-key"}))

@@ -69,4 +69,4 @@ item format keeps `source: "eu_ebti"` for a later addition (country `EU`, CN 8 d
 
 Re-run the same steps with a later ruling-number range and a new access date, keep the rules
 above, and re-run the hermetic test. Then re-record live answers
-(`python -m evals.suites.classification.record`, see `evals/suites/classification/record.py`).
+(`uv run python -m evals.suites.classification.record --live`, see `evals/suites/classification/record.py`).
