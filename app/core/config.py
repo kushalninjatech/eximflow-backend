@@ -507,6 +507,11 @@ class Settings(BaseSettings):
     zoho_client_secret: SecretStr | None = None
     # --- end #335
 
+    # --- #336 Xero OAuth client (developer.xero.com; provider unavailable while unset)
+    xero_client_id: str | None = None
+    xero_client_secret: SecretStr | None = None
+    # --- end #336
+
     # --- #214 share links
     # Where the web app is served: share links are `{web_app_url}/s/{token}` (ADR 0391).
     web_app_url: str = "http://localhost:3000"

@@ -1,0 +1,14 @@
+{
+  "ErrorNumber": 10,
+  "Type": "ValidationException",
+  "Message": "A validation exception occurred",
+  "Elements": [
+    {
+      "ValidationErrors": [
+        {
+          "Message": "Due date must be on or after the invoice date"
+        }
+      ]
+    }
+  ]
+}

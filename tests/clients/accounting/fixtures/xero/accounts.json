@@ -1,0 +1,22 @@
+{
+  "Accounts": [
+    {
+      "Code": "200",
+      "Name": "Sales",
+      "Type": "REVENUE",
+      "Status": "ACTIVE"
+    },
+    {
+      "Code": "090",
+      "Name": "Business Bank Account",
+      "Type": "BANK",
+      "Status": "ACTIVE"
+    },
+    {
+      "Code": "201",
+      "Name": "Old",
+      "Type": "REVENUE",
+      "Status": "ARCHIVED"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "ErrorNumber": 10,
+  "Type": "ValidationException",
+  "Message": "A validation exception occurred",
+  "Elements": [
+    {
+      "ValidationErrors": [
+        {
+          "Message": "Organisation is not subscribed to currency 'USD'"
+        }
+      ]
+    }
+  ]
+}
