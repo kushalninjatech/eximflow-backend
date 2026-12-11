@@ -450,7 +450,7 @@ async def test_ac5_totals_dashboard_and_filter(client: httpx.AsyncClient, ws: Wo
     # 18,450 + 21.35 x 84.10 = 20,245.535, rounded to the base currency's minor unit.
     assert d["total"]["base"] == "20245.5400"
     by_kind = {i["kind"]: i for i in d["items"]}
-    assert by_kind["bank_overcharge"]["base_amount"] == "1795.5350"
+    assert by_kind["bank_overcharge"]["base_amount"] == "1795.5400"  # #661 rounds base to 2 dp
     assert [k["kind"] for k in d["kinds"]] == NINE
     assert [k["count"] for k in d["kinds"]] == [0] * 7 + [1, 1]
     assert next(k for k in d["kinds"] if k["kind"] == "bank_overcharge")["label"] == (
