@@ -59,6 +59,7 @@ def apply_overrides(base: CountryCalendar, rows: Sequence[OverrideRow]) -> Count
         extra_holidays=base.extra_holidays | extra,
         removed_holidays=base.removed_holidays | removed,
         holidays_known=base.holidays_known,
+        holiday_categories=base.holiday_categories,
     )
 
 

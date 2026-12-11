@@ -278,7 +278,7 @@ _EXISTING_US_CONSTANTS = (
     "ECFR", "TRADE_RECORDS", "DCS_LEGEND", "TAX_TREATMENTS", "RETENTION", "CUSTOMS_VALUE_RULES",
     "ADVANCE_FILINGS", "CALENDAR", "RESIDENCY",
 )  # fmt: skip
-_EXISTING_US_DIGEST = "c81235571215d31b73332bf20b8aab07bb4c10ac0f1dea14b9a398640a6e343c"
+_EXISTING_US_DIGEST = "74b62b86dc7f3e72b91392e65b894fa3e08886553c98d0d82b1c4fe0e2527848"  # #818: CalendarFacts gained holiday_categories (approved)
 
 
 def test_ac5_existing_facts_unchanged() -> None:
