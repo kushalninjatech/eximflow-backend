@@ -519,7 +519,10 @@ class DriveService:
         if sync.enabled == data.keep_in_sync:
             return await self._read(sync)
         if data.keep_in_sync:
-            await self._live(sync.connection_id)
+            # An archived (disconnected or replaced) connection can only be turned off.
+            found = await self._r.connections.by_ids([sync.connection_id])
+            if not found or found[0].archived_at is not None:
+                raise _problem(ConflictError, "not_connected")
         shipment = await self._r.lookups.shipment(shipment_id)
         if shipment is None:  # pragma: no cover - access just found it
             raise NotFoundError(copy.DRIVES["shipment_not_found"])
