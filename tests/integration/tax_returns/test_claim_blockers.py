@@ -6,6 +6,7 @@ on our side, clears it. Never on missing data. Synthetic data only (GSTINs from
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -16,11 +17,14 @@ from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
 from tests.integration.conftest import Workspace, WorkspaceFactory
+from tests.integration.customs.conftest import event
 from tests.integration.masters.support import member_headers
 from tests.integration.payments.money_support import ctx, rows
 from tests.integration.payments.support import API, INCENTIVES, NOW, if_match, ok
 from tests.integration.tax_returns.test_tax_returns_api import (
-    igst_claim,
+    igst_claim as filed_claim,
+)
+from tests.integration.tax_returns.test_tax_returns_api import (
     line_for,
     register,
     second_entity,
@@ -38,6 +42,17 @@ RECHECKED = "GSTR-1 (Table 6A exports) for 2026-11 uploaded"
 def frozen() -> Iterator[None]:
     with clock.frozen_at(NOW):  # 2026-12-01: November 2026 is the last full month
         yield
+
+
+async def igst_claim(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> dict[str, Any]:
+    """An IGST refund claim whose shipping bill has its LEO and EGM on file: nothing but the
+    pre-check can block it."""
+    made = await filed_claim(client, ws, **kw)
+    filed = date.fromisoformat(made["sb"]["declaration_date"])
+    sb_id = made["sb"]["id"]
+    ok(await event(client, ws, sb_id, "leo", on=filed + timedelta(days=1)), 201)
+    sb = ok(await event(client, ws, sb_id, "egm", on=filed + timedelta(days=2), ref="EGM-1"), 201)
+    return {**made, "sb": sb}
 
 
 async def get_claim(client: httpx.AsyncClient, ws: Workspace, made: dict[str, Any]) -> Any:
@@ -233,7 +248,7 @@ async def test_cancelled_declaration_no_precheck_blocker(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     await register(ws, GSTIN)
-    a = await igst_claim(client, ws)
+    a = await filed_claim(client, ws)  # filed, not yet cleared: it can be cancelled
     r = await client.post(
         f"{API}/customs-declarations/{a['sb']['id']}/transitions",
         json={"to": "cancelled", "reason": "Raised in error"},
