@@ -131,7 +131,6 @@ def test_shipped_price_bases_and_party_dates() -> None:
     assert rcep.party_entry_into_force == {"ID": date(2023, 1, 2), "PH": date(2023, 6, 2)}
     assert rcep.in_force_from("MM") == date(2023, 1, 1)
 
-
     # No official per-party date could be read: refused rather than guessed.
     assert rcep.party_entry_into_force == {"ID": None, "PH": None, "MM": None}
 
