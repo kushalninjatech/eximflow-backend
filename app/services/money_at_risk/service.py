@@ -611,6 +611,8 @@ async def late_bank_answers(
         await repo.resolve_many(ids, resolution, today)
         counts[resolution] = len(ids)
     return LateAnswers(counts, amounts)
+
+
 # --- end #876
 
 
