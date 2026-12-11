@@ -1,7 +1,7 @@
 """saved views and view preferences accept the igst-check and commissions pages
 
 Revision ID: 0903
-Revises: 0887
+Revises: 0886
 Create Date: 2026-12-12
 
 Written by hand (ticket #1029, the pattern of migration 0300).
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0903"
-down_revision: str | None = "0887"
+down_revision: str | None = "0886"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
