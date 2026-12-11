@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.shipment_constants import TripLeg, TripStatus
@@ -30,6 +30,11 @@ class InlandTrip(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, V
             "transporter_party_id IS NOT NULL OR transporter_name IS NOT NULL",
             name="has_transporter",
         ),
+        # #639: the trip's destination address, pack-neutral (an ISO 3166-2 subdivision code).
+        CheckConstraint(
+            "to_region IS NULL OR to_region ~ '^[A-Z]{2}-[A-Z0-9]{1,3}$'", name="to_region_format"
+        ),
+        CheckConstraint("distance_km IS NULL OR distance_km >= 0", name="distance_km_non_negative"),
     )
 
     shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id"), index=True)
@@ -55,6 +60,12 @@ class InlandTrip(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, V
         String(16), default=TripStatus.PLANNED.value, server_default=text("'planned'")
     )
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # #639: where the trip ends (a port of exit, an ICD ...), typed by the person: the postal code,
+    # the ISO 3166-2 subdivision ("IN-GJ") and the road distance. Which permit needs them, and the
+    # country's own shapes, are pack data (the IN e-way bill file checks a 6-digit PIN).
+    to_postal_code: Mapped[str | None] = mapped_column(String(16), default=None)
+    to_region: Mapped[str | None] = mapped_column(String(6), default=None)
+    distance_km: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
 class InlandTripContainer(TenantMixin, Base):

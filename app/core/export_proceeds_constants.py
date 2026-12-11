@@ -43,3 +43,16 @@ class NextAction(StrEnum):
 EXPORT_PROCEEDS_SCAN: Final = 2000
 # The starting value of a drafted extension's new date (the person edits it; not a rule).
 DRAFT_EXTENSION_DAYS: Final = 90
+
+
+# --- #884 bank confirmation
+class BankProceedsStatus(StrEnum):
+    """The bank's own view of a shipping bill, recorded by a person (IN: EDPMS at the AD bank)."""
+
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+BANK_CONFIRMED: Final = "export_proceeds.bank_confirmed"
+BANK_CONFIRMATION_SUBJECT: Final = "proceeds_bank_confirmation"
+# --- end #884

@@ -62,6 +62,38 @@ class CautionRuleRead(BaseModel):
     verify: str | None
 
 
+# --- #884 bank confirmation
+from datetime import datetime  # noqa: E402
+from typing import Annotated  # noqa: E402
+
+from pydantic import Field  # noqa: E402
+
+from app.core.export_proceeds_constants import BankProceedsStatus  # noqa: E402
+from app.schemas.common import StrictModel  # noqa: E402
+
+
+class ProceedsBankConfirmationWrite(StrictModel):
+    """The bank's own view of the shipping bill, as a person read it (IN: EDPMS)."""
+
+    bank_status: BankProceedsStatus
+    # The day they checked; not after the workspace's today.
+    confirmed_on: date
+    note: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ProceedsBankConfirmationRead(BaseModel):
+    declaration_id: uuid.UUID
+    bank_status: BankProceedsStatus
+    confirmed_on: date
+    note: str | None
+    version: int
+    updated_at: datetime
+    updated_by: uuid.UUID | None
+
+
+# --- end #884
+
+
 class ExportProceedsRow(BaseModel):
     declaration_id: uuid.UUID
     shipping_bill_number: str
@@ -86,6 +118,11 @@ class ExportProceedsRow(BaseModel):
     next_stage: str | None
     open_requests: list[OpenRequestRef]
     request_drafts: list[RequestDraft]
+    # --- #884 bank confirmation
+    # The bank's view recorded by a person, and whether it disagrees with our records.
+    bank_confirmation: ProceedsBankConfirmationRead | None = None
+    differs_from_records: bool = False
+    # --- end #884
 
 
 class BandOutstanding(BaseModel):
