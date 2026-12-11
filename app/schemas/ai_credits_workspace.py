@@ -11,6 +11,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.core.ai_credits import CreditEntryKind, CreditRequestStatus, CreditState
+from app.core.ai_features import FeatureReason
 from app.core.ai_usage import Meter, MeterUnit
 from app.schemas.common import StrictModel
 
@@ -32,6 +33,9 @@ class CreditStatusRead(BaseModel):
     # True when running out of credits stops the AI. Always false until the credit policy
     # (#741) sets it; the banners for "low" and "paused" show only when it is true.
     pauses_at_zero: bool = False
+    # Why AI is paused by a usage limit right now: credits_exhausted, credits_cap_reached or
+    # allowance_exhausted. The same reason /ai/features reports. None when nothing is paused.
+    paused_reason: FeatureReason | None = None
 
 
 class CreditMeterUsage(BaseModel):

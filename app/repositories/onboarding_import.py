@@ -12,8 +12,9 @@ from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, String, func, literal, select, union_all, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -21,11 +22,15 @@ from app.core.onboarding_constants import FileStatus, ProposalKind, ProposalStat
 from app.core.pagination import CursorValue
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
+from app.models.company import CompanyBankAccount, CompanyRegistration
+from app.models.numbering import NumberingSeries
 from app.models.onboarding_import import (
     OnboardingImport,
     OnboardingImportFile,
     OnboardingProposal,
 )
+from app.models.party import Party
+from app.models.product import Product
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 
@@ -196,6 +201,47 @@ class OnboardingProposalRepository(BaseRepository[OnboardingProposal]):
             (ProposalKind(k), ProposalStatus(s)): int(n)
             for k, s, n in (await self.db.execute(stmt)).all()
         }
+
+    async def record_labels(
+        self, refs: Collection[tuple[str, uuid.UUID]]
+    ) -> dict[tuple[str, uuid.UUID], str]:
+        """The display name of each (record type, id) a proposal links to or created, in one
+        statement (#1044). RLS hides other workspaces' records; a record not found, or of a type
+        not known here, is left out."""
+        wanted: dict[str, set[uuid.UUID]] = {}
+        for record_type, record_id in refs:
+            wanted.setdefault(record_type, set()).add(record_id)
+        parts: list[Select[Any]] = []
+        for record_type, ids in sorted(wanted.items()):
+            source = _LABEL_SOURCES.get(record_type)
+            if source is None:
+                continue
+            id_col, label = source
+            parts.append(
+                select(
+                    literal(record_type, String).label("record_type"),
+                    id_col.label("record_id"),
+                    label.label("label"),
+                ).where(id_col.in_(sorted(ids)))
+            )
+        if not parts:
+            return {}
+        stmt = parts[0] if len(parts) == 1 else union_all(*parts)
+        rows = (await self.db.execute(stmt)).all()
+        return {(str(t), rid): str(lbl) for t, rid, lbl in rows if lbl}
+
+
+# The column that names each record type a proposal links to (the same labels accepting returns).
+_LABEL_SOURCES: dict[str, tuple[Any, Any]] = {
+    ProposalKind.PARTY.value: (Party.id, Party.legal_name),
+    ProposalKind.PRODUCT.value: (Product.id, Product.name),
+    ProposalKind.COMPANY_REGISTRATION.value: (
+        CompanyRegistration.id,
+        CompanyRegistration.type_code + literal(" ") + CompanyRegistration.number,
+    ),
+    ProposalKind.COMPANY_BANK_ACCOUNT.value: (CompanyBankAccount.id, CompanyBankAccount.label),
+    ProposalKind.NUMBERING_SERIES.value: (NumberingSeries.id, NumberingSeries.key),
+}
 
 
 @dataclass(frozen=True)

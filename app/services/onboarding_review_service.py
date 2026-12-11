@@ -282,14 +282,15 @@ class OnboardingReviewService:
             last = key(rows[-1])
             next_cursor = encode_cursor((last[0], last[1], last[2]))
         names = await self._filenames(onboarding_import_id)
-        return Page(items=[self._read(r, names) for r in rows], next_cursor=next_cursor)
+        labels = await self._labels(rows)
+        return Page(items=[self._read(r, names, labels) for r in rows], next_cursor=next_cursor)
 
     async def get(
         self, onboarding_import_id: uuid.UUID, proposal_id: uuid.UUID
     ) -> OnboardingProposalRead:
         await self._batch(onboarding_import_id)
         row = await self._proposal(onboarding_import_id, proposal_id, lock=False)
-        return self._read(row, await self._filenames(onboarding_import_id))
+        return await self._read_one(row, onboarding_import_id)
 
     # ================================================================ edit
 
@@ -350,7 +351,7 @@ class OnboardingReviewService:
             subject_id=row.id,
             payload={"fields": fields},
         )
-        return self._read(row, await self._filenames(onboarding_import_id))
+        return await self._read_one(row, onboarding_import_id)
 
     # ================================================================ decisions
 
@@ -368,7 +369,7 @@ class OnboardingReviewService:
         self._ensure_kind(row)
         ensure_version(parse_if_match(if_match), row.version)
         outcome = await self._accept(batch.home_country, row, as_new=data.as_new)
-        return self._read(row, await self._filenames(onboarding_import_id), outcome.record)
+        return await self._read_one(row, onboarding_import_id, outcome.record)
 
     async def reject(
         self, onboarding_import_id: uuid.UUID, proposal_id: uuid.UUID, *, if_match: str | None
@@ -378,7 +379,7 @@ class OnboardingReviewService:
         self._ensure_open(batch, row)
         ensure_version(parse_if_match(if_match), row.version)
         await self._reject(row)
-        return self._read(row, await self._filenames(onboarding_import_id))
+        return await self._read_one(row, onboarding_import_id)
 
     async def decide(self, onboarding_import_id: uuid.UUID, data: ProposalsDecide) -> DecideResults:
         """The decision for each id in its own savepoint: one refused proposal doesn't undo the
@@ -788,10 +789,33 @@ class OnboardingReviewService:
         self._cache.filenames[onboarding_import_id] = names
         return names
 
+    async def _labels(self, rows: Sequence[OnboardingProposal]) -> dict[tuple[str, uuid.UUID], str]:
+        """The display names of the records these proposals duplicate or created, in one query
+        for the whole page (#1044). A record gone or in another workspace has no label."""
+        refs: set[tuple[str, uuid.UUID]] = set()
+        for row in rows:
+            if row.duplicate_of_id is not None and row.duplicate_of_type:
+                refs.add((row.duplicate_of_type, row.duplicate_of_id))
+            if row.created_record_id is not None and row.created_record_type:
+                refs.add((row.created_record_type, row.created_record_id))
+        if not refs:
+            return {}
+        return await self._repos.proposals.record_labels(refs)
+
+    async def _read_one(
+        self,
+        row: OnboardingProposal,
+        onboarding_import_id: uuid.UUID,
+        record: RecordRef | None = None,
+    ) -> OnboardingProposalRead:
+        filenames = await self._filenames(onboarding_import_id)
+        return self._read(row, filenames, await self._labels([row]), record)
+
     def _read(
         self,
         row: OnboardingProposal,
         filenames: Mapping[uuid.UUID, str],
+        labels: Mapping[tuple[str, uuid.UUID], str],
         record: RecordRef | None = None,
     ) -> OnboardingProposalRead:
         bank = ProposalKind(row.kind) in BANK_KINDS and not self._reveal
@@ -819,7 +843,11 @@ class OnboardingReviewService:
             created = (
                 record
                 if record is not None and record.id == row.created_record_id
-                else RecordRef(type=row.created_record_type, id=row.created_record_id)
+                else RecordRef(
+                    type=row.created_record_type,
+                    id=row.created_record_id,
+                    label=labels.get((row.created_record_type, row.created_record_id)),
+                )
             )
         return OnboardingProposalRead(
             id=row.id,
@@ -836,7 +864,11 @@ class OnboardingReviewService:
             errors=[FieldIssue.model_validate(e) for e in row.errors or []],
             warnings=[FieldIssue.model_validate(w) for w in row.warnings or []],
             duplicate_of=(
-                RecordRef(type=row.duplicate_of_type, id=row.duplicate_of_id)
+                RecordRef(
+                    type=row.duplicate_of_type,
+                    id=row.duplicate_of_id,
+                    label=labels.get((row.duplicate_of_type, row.duplicate_of_id)),
+                )
                 if row.duplicate_of_id is not None and row.duplicate_of_type
                 else None
             ),

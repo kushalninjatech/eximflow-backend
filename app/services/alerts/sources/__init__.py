@@ -12,3 +12,8 @@ from app.services.alerts.sources import money as _money  # noqa: F401
 
 # --- #661 money at risk: incentives not claimed, scrips expiring
 from app.services.alerts.sources import money_at_risk as _money_at_risk  # noqa: F401
+
+# --- #885 caution alert: unrealised proceeds near the regulator's limit
+from app.services.alerts.sources import proceeds_caution as _proceeds_caution  # noqa: F401
+
+# --- end #885

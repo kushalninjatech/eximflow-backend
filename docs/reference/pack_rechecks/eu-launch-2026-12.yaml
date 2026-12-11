@@ -1295,3 +1295,26 @@ rows:
   action: table_only
   note: The union intra-EU legend is one of the two accepted forms; the export legend is allowed but not
     required.
+- state: NL
+  fact: calendar:NL
+  field: extra_holidays[0].day
+  value_before: ''
+  value_after: '2026-05-05'
+  source: https://www.rijksoverheid.nl/onderwerpen/arbeidsovereenkomst-en-cao/vraag-en-antwoord/officiele-feestdagen
+  source_title: 'Rijksoverheid, officiële feestdagen 2026: Bevrijdingsdag dinsdag 5 mei 2026'
+  read_on: 2026-12-12
+  changed: true
+  action: added
+  register_id: EU-NL-CALENDAR
+  note: '#997: python-holidays holds Liberation Day only in its optional category outside lustrum years.'
+- state: NL
+  fact: calendar:NL
+  field: extra_holidays[1].day
+  value_before: ''
+  value_after: '2027-05-05'
+  source: https://www.rijksoverheid.nl/onderwerpen/arbeidsovereenkomst-en-cao/vraag-en-antwoord/officiele-feestdagen
+  source_title: 'Rijksoverheid, officiële feestdagen 2027: Bevrijdingsdag woensdag 5 mei 2027'
+  read_on: 2026-12-12
+  changed: true
+  action: added
+  register_id: EU-NL-CALENDAR

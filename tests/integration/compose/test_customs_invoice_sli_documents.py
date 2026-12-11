@@ -185,6 +185,7 @@ async def test_customs_invoice_needs_values(client: httpx.AsyncClient, ws: Works
     )
     assert r.status_code == 409, r.text
     assert "Give every line of the shipment a value first." in r.text
+    assert r.json()["details"]["code"] == "unvalued_lines"
 
 
 async def test_a_sales_order_alone_is_refused(client: httpx.AsyncClient, ws: Workspace) -> None:

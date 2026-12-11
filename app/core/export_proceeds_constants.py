@@ -56,3 +56,14 @@ class BankProceedsStatus(StrEnum):
 BANK_CONFIRMED: Final = "export_proceeds.bank_confirmed"
 BANK_CONFIRMATION_SUBJECT: Final = "proceeds_bank_confirmation"
 # --- end #884
+
+
+# --- #885 caution alert
+class CautionRiskReason(StrEnum):
+    """Which of the pack's limits a shipping bill is near or past."""
+
+    CAUTION_LIST = "caution_list"
+    RESTRICTION = "restriction"
+
+
+# --- end #885

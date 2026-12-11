@@ -280,7 +280,55 @@ class ReportScheduleRunner:
                 "report_schedule_run_failed", schedule_id=str(schedule.id), trigger=trigger.value
             )
             outcome = _Outcome(ScheduleRunStatus.FAILED, error=ScheduleRunError.RENDER_FAILED)
-        return await self._finish(schedule, run_id, trigger, scheduled_for, outcome)
+        snapshot = _schedule_state(schedule)
+        try:
+            async with self._uow.savepoint():
+                return await self._finish(schedule, run_id, trigger, scheduled_for, outcome)
+        except Exception:
+            if reraise:
+                raise
+            # The savepoint took back anything `_finish` queued (no email goes out for a run
+            # that is recorded as failed); the schedule object is put back before the retry.
+            log.exception(
+                "report_schedule_finish_failed", schedule_id=str(schedule.id), trigger=trigger.value
+            )
+            _restore_schedule_state(schedule, snapshot)
+        return await self._finish_failed(schedule, run_id, trigger, scheduled_for)
+
+    async def _finish_failed(
+        self,
+        schedule: ReportSchedule,
+        run_id: uuid.UUID,
+        trigger: ScheduleRunTrigger,
+        scheduled_for: datetime | None,
+    ) -> ScheduleRunRead:
+        """The minimal record of a run whose `_finish` failed: a `render_failed` run row, the
+        schedule's run fields and the next slot, so the timer is not left parked on the old one.
+        No file, no email, no audit."""
+        now = clock.now()
+        run = await self._schedules.add_run(
+            ReportScheduleRun(
+                id=run_id,
+                tenant_id=schedule.tenant_id,
+                schedule_id=schedule.id,
+                ran_at=now,
+                status=ScheduleRunStatus.FAILED.value,
+                recipient_count=0,
+                row_count=None,
+                file_name=None,
+                error=ScheduleRunError.RENDER_FAILED.value,
+                trigger=trigger.value,
+                scheduled_for=scheduled_for,
+            )
+        )
+        schedule.last_run_at = now
+        schedule.last_run_status = ScheduleRunStatus.FAILED.value
+        if trigger is ScheduleRunTrigger.SCHEDULE and scheduled_for is not None:
+            schedule.next_run_at = next_slot(cadence_of(schedule), scheduled_for, now)
+        await self._schedules.flush()
+        if trigger is ScheduleRunTrigger.SCHEDULE:
+            await arm_schedule(self._uow.timers, schedule, cancel_others=False)
+        return run_read(run)
 
     async def _creator_policy(self, schedule: ReportSchedule) -> AccessPolicy:
         """The creator's access now (custom role included), not when they made the schedule."""
@@ -529,6 +577,26 @@ class ReportScheduleRunner:
                 "reason": ScheduleRunError.CREATOR_NO_ACCESS.value,
             },
         )
+
+
+def _schedule_state(schedule: ReportSchedule) -> dict[str, Any]:
+    """The fields `_finish` writes on the schedule, to put back if it fails."""
+    return {
+        k: getattr(schedule, k)
+        for k in (
+            "status",
+            "next_run_at",
+            "last_run_at",
+            "last_run_status",
+            "version",
+            "updated_by",
+        )
+    }
+
+
+def _restore_schedule_state(schedule: ReportSchedule, state: Mapping[str, Any]) -> None:
+    for key, value in state.items():
+        setattr(schedule, key, value)
 
 
 def _run_fields(schedule: ReportSchedule) -> dict[str, Any]:
