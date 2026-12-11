@@ -206,12 +206,12 @@ async def test_ac2_fob_declared_under_a_cif_pack_needs_freight_and_insurance(
     missing = await compute(client, ws, did)
     assert missing.status_code == 422
     assert code(missing) == "customs_value_addition_missing"
-    assert "freight" in missing.json()["message"]
+    assert "freight" in missing.json()["detail"]
     # insurance still missing: it is named
     await set_data(ws, did, {"freight": {"amount": "50000", "currency": "INR"}})
     still = await compute(client, ws, did)
     assert code(still) == "customs_value_addition_missing"
-    assert "insurance" in still.json()["message"]
+    assert "insurance" in still.json()["detail"]
     await set_data(
         ws,
         did,
@@ -257,7 +257,7 @@ async def test_additions_in_the_declaration_currency_are_converted(
         },
     )
     result = await ok(await compute(client, ws, did))
-    assert result["lines"][0]["customs_value"] == "95950.0000"  # 84,500 + 8,450 + 1,000
+    assert result["lines"][0]["customs_value"] == "93950.0000"  # 84,500 + 8,450 + 1,000
     await set_data(
         ws,
         did,
@@ -287,8 +287,8 @@ async def test_ac3_a_missing_rate_names_the_line_and_the_levy(
     assert r.status_code == 422
     assert code(r) == "levy_rate_missing"
     body = r.json()
-    assert "Line 1" in body["message"]
-    assert "BCD" in body["message"]
+    assert "Line 1" in body["detail"]
+    assert "BCD" in body["detail"]
     assert body["details"]["levy"] == "BCD"
     assert body["details"]["line_no"] == 1
     # nothing was stored
@@ -430,7 +430,7 @@ async def test_ac7_a_pack_without_a_customs_value_rule(
     did, [line_id] = await boe(client, ws, country="ZZ", rates={"BCD": "5"})
     r = await compute(client, ws, did)
     assert (r.status_code, code(r)) == (422, "customs_value_rule_missing")
-    assert "no import valuation yet" in r.json()["message"]
+    assert "no import valuation yet" in r.json()["detail"]
     p = await put(client, ws, did, line_id, "BCD", "1")
     assert (p.status_code, code(p)) == (422, "customs_value_rule_missing")
     # the stored read has nothing to show but doesn't fail
