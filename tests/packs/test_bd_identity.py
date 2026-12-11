@@ -122,7 +122,9 @@ def test_ac1_tax_ids(raw: str, value: str) -> None:
     assert get_pack("BD").validate_tax_id("ETIN", raw).value == value
 
 
-@pytest.mark.parametrize("raw", ["12345678901", "1234567890123", "12345678901A", "ABCDEFGHIJKL"])
+@pytest.mark.parametrize(
+    "raw", ["12345678901", "1234567890123", "12345678901A", "ABCDEFGHIJKL", "12345678901234"]
+)
 def test_ac1_etin_bad_shapes(raw: str) -> None:
     bad = validate_etin(raw)
     assert (bad.ok, bad.code) == (False, ValidationCode.TAX_ID_FORMAT)
@@ -144,7 +146,9 @@ def test_ac1_bin(raw: str, value: str) -> None:
     assert (ok.ok, ok.value, ok.warnings) == (True, value, ())
 
 
-@pytest.mark.parametrize("raw", ["12345678", "12345678901", "00012345601011", "00012345601AB"])
+@pytest.mark.parametrize(
+    "raw", ["12345678", "12345678901", "00012345601011", "00012345601AB", "1234567890"]
+)
 def test_ac1_bin_bad_shapes(raw: str) -> None:
     bad = validate_bin(raw)
     assert (bad.ok, bad.code) == (False, ValidationCode.TAX_ID_FORMAT)

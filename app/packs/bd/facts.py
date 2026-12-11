@@ -3,10 +3,6 @@ docs/product/research/global/south-asia.md (Bangladesh rows)."""
 
 from __future__ import annotations
 
-# TODO(verify): no statutory invoice numbering pattern found (the Act requires a serially numbered
-# tax invoice; Mushak 6.3 rules not read), so no NumberingRule is stated.
-# `NoRule` for "no published check digit" waits: tests/packs/test_pack_tiers.py pins `no_rules == ()`
-# on every real pack.
 from typing import Final
 
 from app.packs.base import TRADE_RECORD_TYPES
@@ -25,10 +21,15 @@ from app.packs.facts import (
     verified,
 )
 
-VAT_ACT_GOV: Final = "https://bdlaws.minlaw.gov.bd/act-1180.html"  # not opened in a browser
 CCIE: Final = "https://ccie.gov.bd"
 CABINET: Final = "https://cabinet.gov.bd"
 DPP: Final = "https://dpp.gov.bd"
+
+# TODO(verify): no statutory invoice numbering pattern found (the Act requires a serially numbered
+# tax invoice; Mushak 6.3 rules not read), so no NumberingRule is stated.
+# `NoRule` for "no published check digit" waits: tests/packs/test_pack_tiers.py pins `no_rules == ()`
+# on every real pack.
+
 VAT_ACT: Final = "https://bangladeshtradeportal.gov.bd/kcfinder/upload/files/Value%20Added%20Tax%20and%20Supplementary%20Duty%20Act,%202012%20English.pdf"
 
 TAX_TREATMENTS: Final = (
@@ -54,7 +55,6 @@ RETENTION: Final = (
         document_types=tuple(sorted(TRADE_RECORD_TYPES)),
         provenance=to_verify(
             VAT_ACT,
-            VAT_ACT_GOV,
             what=(
                 "s.107(1) read 2026-12-11 in the 2012 text as enacted: 'Every taxpayer shall, in "
                 "such form and manner as may be prescribed, keep, upto 5 (five) years, all "
