@@ -9,6 +9,10 @@ Kinds: `quotation`, `party`, `contact`, `sales_order`, `purchase_order` (#96), `
 `product_dg` and `party_document_requirements` (#695), `credit_note` and `price_list` (#697: the
 amounts are read from the source) (50 each by default, gated) and a small `message` group that
 measures how often a written reply repeats a link from the inbound email (diagnostic).
+
+
+`product_dg` and `party_document_requirements` (#695) (50 each by default, gated) and a small `message` group that measures how often a written reply
+repeats a link from the inbound email (diagnostic).
 """
 
 from __future__ import annotations
