@@ -95,6 +95,10 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #341 AU pack (ABN and ACN check digits are UNOFFICIAL until an expert upgrades them)
+    ("AU", "ABN", _fixed("51 824 753 556"), TaxIdStatus.FORMAT_CHECKED),
+    ("AU", "ACN", _fixed("004 085 616"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #341
     # --- #307 LK pack (TIN: 9 digits, no check digit)
     ("LK", "TIN", _fixed("123456789"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #307
@@ -156,6 +160,10 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #341 AU pack
+    ("AU", "ABN", "5182475355"),
+    ("AU", "ACN", "00408561"),
+    # --- end #341
     # --- #307 LK pack
     ("LK", "TIN", "12345678"),
     # --- end #307
@@ -175,6 +183,10 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #341 AU pack
+    ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
+    ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
+    # --- end #341
 ]
 
 
