@@ -4,7 +4,8 @@ A kind names the form the draft fills and splits its paths in two:
 
 - **read paths**: what the model may read from the source, as strings with a verbatim quote. The
   per-call output schema is narrowed to exactly these (`narrow_choices`), so the model cannot
-  name a price, an id or a bank field at all;
+  name a price, an id or a bank field at all (#697: `credit_note` and `price_list` alone read
+  amounts, `ReadField.amount`, under the guard of `checks.check_amounts`);
 - **form paths**: what the editor receives. Most are read paths as they are; the rest are filled
   by code from records (`customer_id`, `product_id`, `unit_price` …), never from the model.
 
@@ -17,20 +18,28 @@ Pure: no database, no router.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core import copy
+from app.core.permissions import Permission
 from app.schemas.auth import TenantUpdate
+from app.schemas.common import StrictModel
 from app.schemas.company import RegistrationCreate
 from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
-from app.schemas.product import ProductCreate
+from app.schemas.payments import InvoiceNoteCreate
+from app.schemas.price_list import PriceListCreate, PriceListLineWrite
+from app.schemas.product import DGInfoWrite, ProductCreate
+from app.schemas.sales import CostSheetLineIn, LongNote, ResponseLineIn
+from app.schemas.shipment import BookingCreate
+from app.schemas.shipment_execution import PackingListWrite, PartyDocumentRequirementCreate
 
 
 class DraftKind(StrEnum):
@@ -44,6 +53,14 @@ class DraftKind(StrEnum):
     LC_APPLICATION = "lc_application"  # --- #200
     REGISTRATION = "registration"
     COMPANY_PROFILE = "company_profile"
+    SHIPMENT_BOOKING = "shipment_booking"  # --- #694
+    PACKING_LIST = "packing_list"
+    PRODUCT_DG = "product_dg"  # --- #695
+    PARTY_DOCUMENT_REQUIREMENTS = "party_document_requirements"
+    CREDIT_NOTE = "credit_note"  # --- #697
+    PRICE_LIST = "price_list"
+    COST_SHEET = "cost_sheet"  # --- #878
+    COUNTER_OFFER = "counter_offer"
 
 
 class Parser(StrEnum):
@@ -60,6 +77,9 @@ class Parser(StrEnum):
     DOMAIN = "domain"
     URL = "url"
     MULTILINE = "multiline"  # keeps line breaks (a message text)
+    # #694: a date and time as written; code reads it in the port's time zone (`local_time`).
+    LOCAL_DATETIME = "local_datetime"
+    LOWER = "lower"  # #697: collapsed whitespace, lower-cased (a credit note's kind)
 
 
 class Resolver(StrEnum):
@@ -81,6 +101,16 @@ class Resolver(StrEnum):
     # --- #693 registration and company profile
     REGISTRATION = "registration"  # type_code / number checked by the country pack, document_id
     NO_BANK_DETAILS = "no_bank_details"  # a profile text that holds bank details is not offered
+    # --- #694 shipment_booking and packing_list
+    BOOKING_PARTIES = "booking_parties"  # carrier_id / forwarder_id: the person's or the booking's
+    PORT_TIMES = "port_times"  # cut-offs, ETD (loading port zone) and ETA (discharge) to UTC
+    SHIPMENT_LINES = "shipment_lines"  # packages.N.shipment_line_id from `line_ref`
+    PACKING_ROWS = "packing_rows"  # gross below net, package ranges: both values invalid
+    # --- #695 product_dg and party_document_requirements
+    DG = "dg"  # UN number, class, PG parsed and checked against the DG list; °F converted
+    DOC_TYPE = "doc_type"  # document_type_code from the catalogue; legalisation and counts
+    # --- #878 cost_sheet and counter_offer: lines.N -> the quotation's own line id
+    QUOTATION_LINE = "quotation_line"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +121,8 @@ class ReadField:
     # The form path the value lands on when it differs (`lines.*.product` -> description).
     form: str | None = None
     hint: str = ""  # what the path means, for the prompt
+    # #697: the value is an amount read from the source (`checks.check_amounts` guards it).
+    amount: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +133,9 @@ class KindSpec:
     read_fields: tuple[ReadField, ...]
     # Form paths (with `*`) and their label keys, in form order.
     form_fields: tuple[tuple[str, str], ...]
+    # #879: the permission of the route that saves the kind's form (its manual twin); drafting
+    # the kind needs it (`AIDraftService.create`, `kinds(permissions)`). No default.
+    permission: Permission
     list_limits: Mapping[str, int] = field(default_factory=dict)
     resolvers: tuple[Resolver, ...] = ()
     # The values are written by the model (a message), not read from the source (#604).
@@ -111,6 +146,10 @@ class KindSpec:
         for f in self.read_fields:
             out.extend(expand(f.pattern, self.list_limits))
         return out
+
+    def amount_patterns(self) -> frozenset[str]:
+        """The read patterns whose values are amounts from the source (#697)."""
+        return frozenset(f.pattern for f in self.read_fields if f.amount)
 
     def read_field(self, path: str) -> ReadField | None:
         pattern = generic(path)
@@ -166,6 +205,7 @@ MAX_EMAIL_DOMAINS = 5
 
 QUOTATION = KindSpec(
     kind=DraftKind.QUOTATION,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_quotation",
     create_schema=QuotationCreate,
     read_fields=(
@@ -207,6 +247,7 @@ QUOTATION = KindSpec(
 
 PARTY = KindSpec(
     kind=DraftKind.PARTY,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_party",
     create_schema=PartyCreate,
     read_fields=(
@@ -233,6 +274,7 @@ PARTY = KindSpec(
 
 CONTACT = KindSpec(
     kind=DraftKind.CONTACT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_contact",
     create_schema=ContactCreate,
     read_fields=(
@@ -253,6 +295,7 @@ CONTACT = KindSpec(
 
 MESSAGE = KindSpec(
     kind=DraftKind.MESSAGE,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_message",
     create_schema=MessageCreate,
     read_fields=(
@@ -288,6 +331,7 @@ _ORDER_LINE_FORM = (
 
 SALES_ORDER = KindSpec(
     kind=DraftKind.SALES_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_sales_order",
     create_schema=SalesOrderCreate,
     read_fields=(
@@ -326,6 +370,7 @@ SALES_ORDER = KindSpec(
 
 PURCHASE_ORDER = KindSpec(
     kind=DraftKind.PURCHASE_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_purchase_order",
     create_schema=PurchaseOrderCreate,
     read_fields=(
@@ -360,6 +405,7 @@ PURCHASE_ORDER = KindSpec(
 # --- #97 product
 PRODUCT = KindSpec(
     kind=DraftKind.PRODUCT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_product",
     create_schema=ProductCreate,
     read_fields=(
@@ -408,6 +454,7 @@ PRODUCT = KindSpec(
 # --- #693 registration and company_profile
 REGISTRATION = KindSpec(
     kind=DraftKind.REGISTRATION,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_registration",
     create_schema=RegistrationCreate,
     read_fields=(
@@ -457,11 +504,352 @@ _PROFILE_READ = (
 # `trade_roles`, `signatories` or a bank detail (bank accounts are their own form, ADR 0079).
 COMPANY_PROFILE = KindSpec(
     kind=DraftKind.COMPANY_PROFILE,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_company_profile",
     create_schema=TenantUpdate,
     read_fields=tuple(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PROFILE_READ),
     form_fields=tuple((p, k) for p, k, _, _ in _PROFILE_READ),
     resolvers=(Resolver.NO_BANK_DETAILS,),
+)
+
+# --- #694 shipment_booking and packing_list (subject: the shipment)
+MAX_PACKING_ROWS = 33  # 15 paths a row: the model chooses among at most 500 (selector.MAX_CHOICES)
+
+_CUTOFF_HINT = "date and time as written in the source, with the year and any zone it states"
+SHIPMENT_BOOKING = KindSpec(
+    kind=DraftKind.SHIPMENT_BOOKING,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_shipment_booking",
+    create_schema=BookingCreate,
+    read_fields=(
+        ReadField("booking_number", "booking_number", hint="the carrier's booking number"),
+        ReadField(
+            "booking_request_ref", "booking_request_ref", hint="the booking request reference"
+        ),
+        ReadField("vessel_name", "vessel_name", hint="the vessel's name"),
+        ReadField("vessel_imo", "vessel_imo", hint="the vessel's IMO number, 7 digits"),
+        ReadField("voyage_no", "voyage_no", hint="the voyage number"),
+        ReadField("service_code", "service_code", hint="the service or loop code"),
+        ReadField("etd", "etd", Parser.LOCAL_DATETIME, hint=f"departure, {_CUTOFF_HINT}"),
+        ReadField("eta", "eta", Parser.LOCAL_DATETIME, hint=f"arrival, {_CUTOFF_HINT}"),
+        ReadField(
+            "si_cutoff", "si_cutoff", Parser.LOCAL_DATETIME, hint=f"SI cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "vgm_cutoff", "vgm_cutoff", Parser.LOCAL_DATETIME, hint=f"VGM cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "doc_cutoff",
+            "doc_cutoff",
+            Parser.LOCAL_DATETIME,
+            hint=f"documents cut-off, {_CUTOFF_HINT}",
+        ),
+        ReadField(
+            "cy_cutoff", "cy_cutoff", Parser.LOCAL_DATETIME, hint=f"CY cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "dg_cutoff", "dg_cutoff", Parser.LOCAL_DATETIME, hint=f"DG cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "empty_pickup_depot",
+            "empty_pickup_depot",
+            hint="where the empty container is picked up",
+        ),
+        ReadField(
+            "free_days_origin",
+            "free_days_origin",
+            Parser.DECIMAL,
+            hint="free days at origin, a whole number",
+        ),
+        ReadField(
+            "free_days_destination",
+            "free_days_destination",
+            Parser.DECIMAL,
+            hint="free days at destination, a whole number",
+        ),
+    ),
+    # `carrier_id` and `forwarder_id` are never read: the person's, or the current booking's.
+    form_fields=(
+        ("carrier_id", "carrier_id"),
+        ("forwarder_id", "forwarder_id"),
+        ("booking_number", "booking_number"),
+        ("booking_request_ref", "booking_request_ref"),
+        ("vessel_name", "vessel_name"),
+        ("vessel_imo", "vessel_imo"),
+        ("voyage_no", "voyage_no"),
+        ("service_code", "service_code"),
+        ("etd", "etd"),
+        ("eta", "eta"),
+        ("si_cutoff", "si_cutoff"),
+        ("vgm_cutoff", "vgm_cutoff"),
+        ("doc_cutoff", "doc_cutoff"),
+        ("cy_cutoff", "cy_cutoff"),
+        ("dg_cutoff", "dg_cutoff"),
+        ("empty_pickup_depot", "empty_pickup_depot"),
+        ("free_days_origin", "free_days_origin"),
+        ("free_days_destination", "free_days_destination"),
+    ),
+    resolvers=(Resolver.BOOKING_PARTIES, Resolver.PORT_TIMES),
+)
+
+_PACK_ROWS = (
+    (
+        "packages.*.package_from",
+        "pack_from",
+        Parser.DECIMAL,
+        "first package number, a whole number",
+    ),
+    ("packages.*.package_to", "pack_to", Parser.DECIMAL, "last package number, a whole number"),
+    (
+        "packages.*.package_type",
+        "pack_type",
+        Parser.UPPER,
+        "the package type code, e.g. BG, CT, PX",
+    ),
+    ("packages.*.marks", "pack_marks", Parser.MULTILINE, "the marks on these packages"),
+    ("packages.*.batch", "pack_batch", Parser.TEXT, "the batch or lot number"),
+    (
+        "packages.*.quantity_per_package",
+        "pack_quantity",
+        Parser.DECIMAL,
+        "goods quantity per package",
+    ),
+    ("packages.*.quantity_unit", "pack_quantity_unit", Parser.UPPER, "the unit of that quantity"),
+    ("packages.*.net_weight_per_package", "pack_net", Parser.DECIMAL, "net weight per package"),
+    (
+        "packages.*.gross_weight_per_package",
+        "pack_gross",
+        Parser.DECIMAL,
+        "gross weight per package",
+    ),
+    ("packages.*.weight_unit", "pack_weight_unit", Parser.UPPER, "the weight unit, e.g. KGM"),
+    ("packages.*.length", "pack_length", Parser.DECIMAL, "package length"),
+    ("packages.*.width", "pack_width", Parser.DECIMAL, "package width"),
+    ("packages.*.height", "pack_height", Parser.DECIMAL, "package height"),
+    (
+        "packages.*.dimension_unit",
+        "pack_dimension_unit",
+        Parser.UPPER,
+        "the dimension unit, e.g. CMT",
+    ),
+)
+
+# Totals (`total_net_weight_kg`, `total_gross_weight_kg`, `total_volume_m3`) and `override_reason`
+# are not read paths: the packing-list service computes them with `packing_math`.
+PACKING_LIST = KindSpec(
+    kind=DraftKind.PACKING_LIST,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_packing_list",
+    create_schema=PackingListWrite,
+    read_fields=(
+        ReadField(
+            "packages.*.line_ref",
+            "pack_line",
+            form="packages.*.shipment_line_id",
+            hint="the product or line as the packing list names it (name, SKU)",
+        ),
+        *(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PACK_ROWS),
+        ReadField("shipping_marks", "shipping_marks", Parser.MULTILINE, hint="the shipping marks"),
+    ),
+    form_fields=(
+        ("packages.*.shipment_line_id", "pack_line"),
+        *((p, k) for p, k, _, _ in _PACK_ROWS),
+        ("shipping_marks", "shipping_marks"),
+    ),
+    list_limits={"packages": MAX_PACKING_ROWS},
+    resolvers=(Resolver.SHIPMENT_LINES, Resolver.PACKING_ROWS),
+)
+
+# --- #695 product_dg (subject: the product) and party_document_requirements (the buyer)
+MAX_SUBSIDIARY_RISKS = 3
+
+# Every DG fact is read from the source (SDS section 14), never filled from the DG list: the list
+# only checks what was read (`Resolver.DG`). `marine_pollutant` is never offered.
+PRODUCT_DG = KindSpec(
+    kind=DraftKind.PRODUCT_DG,
+    permission=Permission.MASTER_WRITE,  # --- #879
+    label="kind_product_dg",
+    create_schema=DGInfoWrite,
+    read_fields=(
+        ReadField("un_number", "un_number", hint="the UN number as printed, e.g. UN 1263"),
+        ReadField("proper_shipping_name", "proper_shipping_name", hint="the proper shipping name"),
+        ReadField(
+            "imdg_class", "imdg_class", hint="the primary hazard class or division, e.g. 3 or 2.1"
+        ),
+        ReadField(
+            "subsidiary_risks.*",
+            "subsidiary_risk",
+            hint="a subsidiary risk class, e.g. 8",
+        ),
+        ReadField("packing_group", "packing_group", Parser.UPPER, hint="I, II or III"),
+        ReadField(
+            "flash_point_c",
+            "flash_point_c",
+            Parser.DECIMAL,
+            hint="the flash point number as printed; the quote must include its unit (°C or °F)",
+        ),
+        ReadField("ems", "ems", hint="the EmS code, e.g. F-E, S-E"),
+    ),
+    form_fields=(
+        ("un_number", "un_number"),
+        ("proper_shipping_name", "proper_shipping_name"),
+        ("imdg_class", "imdg_class"),
+        ("subsidiary_risks.*", "subsidiary_risk"),
+        ("packing_group", "packing_group"),
+        ("flash_point_c", "flash_point_c"),
+        ("ems", "ems"),
+    ),
+    list_limits={"subsidiary_risks": MAX_SUBSIDIARY_RISKS},
+    resolvers=(Resolver.DG,),
+)
+
+# One draft is one requirement. `level`, `needed_by_stage`, `provider`, `conditions`, `is_active`
+# and `name` are never offered: the person decides them.
+PARTY_DOCUMENT_REQUIREMENTS = KindSpec(
+    kind=DraftKind.PARTY_DOCUMENT_REQUIREMENTS,
+    permission=Permission.MASTER_WRITE,  # --- #879
+    label="kind_party_document_requirements",
+    create_schema=PartyDocumentRequirementCreate,
+    read_fields=(
+        ReadField(
+            "document_type",
+            "document_type_code",
+            form="document_type_code",
+            hint="the document as the buyer names it, e.g. Certificate of origin",
+        ),
+        ReadField("originals", "originals", Parser.DECIMAL, hint="number of originals"),
+        ReadField("copies", "copies", Parser.DECIMAL, hint="number of copies"),
+        ReadField(
+            "legalisation",
+            "legalisation",
+            Parser.UPPER,
+            hint="who legalises it as written, e.g. chamber of commerce, embassy, apostille",
+        ),
+        ReadField("wording", "wording", hint="the wording the buyer wants on the document"),
+        ReadField("labelling", "labelling", hint="the labelling the buyer asks for"),
+        ReadField(
+            "lead_time_days",
+            "lead_time_days",
+            Parser.DECIMAL,
+            hint="the lead time in days, a whole number",
+        ),
+        ReadField("notes", "notes", hint="other instructions for this document"),
+    ),
+    form_fields=(
+        ("document_type_code", "document_type_code"),
+        ("originals", "originals"),
+        ("copies", "copies"),
+        ("legalisation", "legalisation"),
+        ("wording", "wording"),
+        ("labelling", "labelling"),
+        ("lead_time_days", "lead_time_days"),
+        ("notes", "notes"),
+    ),
+    resolvers=(Resolver.DOC_TYPE,),
+)
+
+# --- #697 credit_note (subject: the invoice, a document or none) and price_list. The only kinds
+# whose amounts are read from the source (owner decision B, 2026-12-09): each amount must be a
+# number its quote writes, in the form's currency, confidence capped (`checks.check_amounts`).
+MAX_PRICE_LIST_LINES = 30
+
+CREDIT_NOTE = KindSpec(
+    kind=DraftKind.CREDIT_NOTE,
+    permission=Permission.FINANCE_WRITE,  # --- #879
+    label="kind_credit_note",
+    create_schema=InvoiceNoteCreate,
+    read_fields=(
+        ReadField(
+            "kind",
+            "note_kind",
+            Parser.LOWER,
+            hint="credit or debit: credit lowers what the buyer owes, debit raises it",
+        ),
+        ReadField(
+            "amount",
+            "amount",
+            Parser.DECIMAL,
+            hint="the total of the note as written, a number",
+            amount=True,
+        ),
+        ReadField(
+            "tax_amount",
+            "tax_amount",
+            Parser.DECIMAL,
+            hint="the tax part of the note, if stated",
+            amount=True,
+        ),
+        ReadField("reason", "reason", hint="why the note is issued, in the source's words"),
+        ReadField("note_date", "note_date", Parser.DATE, hint="the date of the note"),
+    ),
+    form_fields=(
+        ("kind", "note_kind"),
+        ("amount", "amount"),
+        ("tax_amount", "tax_amount"),
+        ("reason", "reason"),
+        ("note_date", "note_date"),
+    ),
+)
+
+
+class PriceListDraftLine(PriceListLineWrite):
+    """A price list line as the editor holds it: `description` is the catalogue name it shows
+    (never sent to the API)."""
+
+    description: str | None = None
+
+
+class PriceListDraftForm(PriceListCreate):
+    """The price list editor's header and grid in one form (two requests when saved)."""
+
+    lines: list[PriceListDraftLine] = Field(default_factory=list, max_length=MAX_PRICE_LIST_LINES)
+
+
+# `buyer_ids`, `countries`, `notes`, `packing_id` and quantity breaks are never drafted. Prices are
+# read from the sheet, never from an existing list (no `Resolver.PRICE_LIST`).
+PRICE_LIST = KindSpec(
+    kind=DraftKind.PRICE_LIST,
+    permission=Permission.MASTER_WRITE,  # --- #879
+    label="kind_price_list",
+    create_schema=PriceListDraftForm,
+    read_fields=(
+        ReadField("name", "list_name", hint="the price list's name or title"),
+        ReadField("currency", "currency", Parser.CURRENCY, hint="the currency of the prices"),
+        ReadField("incoterm", "incoterm", Parser.UPPER, hint="the Incoterms 2020 code"),
+        ReadField("incoterm_place", "incoterm_place", hint="the named place of the Incoterm"),
+        ReadField("valid_from", "valid_from", Parser.DATE, hint="the date the prices start"),
+        ReadField("valid_to", "valid_to", Parser.DATE, hint="the date the prices end"),
+        ReadField(
+            "lines.*.product",
+            "description",
+            form="lines.*.description",
+            hint="the product as the sheet names it (name, grade, SKU)",
+        ),
+        ReadField("lines.*.unit", "unit", Parser.UPPER, hint="the unit the price is per"),
+        ReadField("lines.*.moq", "moq", Parser.DECIMAL, hint="minimum order quantity, a number"),
+        ReadField(
+            "lines.*.unit_price",
+            "unit_price",
+            Parser.DECIMAL,
+            hint="the price per unit as written, a number",
+            amount=True,
+        ),
+    ),
+    form_fields=(
+        ("name", "list_name"),
+        ("currency", "currency"),
+        ("incoterm", "incoterm"),
+        ("incoterm_place", "incoterm_place"),
+        ("valid_from", "valid_from"),
+        ("valid_to", "valid_to"),
+        ("lines.*.product_id", "product_id"),
+        ("lines.*.description", "description"),
+        ("lines.*.unit", "unit"),
+        ("lines.*.moq", "moq"),
+        ("lines.*.unit_price", "unit_price"),
+    ),
+    list_limits={"lines": MAX_PRICE_LIST_LINES},
+    resolvers=(Resolver.CATALOGUE,),
 )
 
 KINDS: dict[DraftKind, KindSpec] = {
@@ -476,6 +864,12 @@ KINDS: dict[DraftKind, KindSpec] = {
         PRODUCT,
         REGISTRATION,
         COMPANY_PROFILE,
+        SHIPMENT_BOOKING,
+        PACKING_LIST,
+        PRODUCT_DG,
+        PARTY_DOCUMENT_REQUIREMENTS,
+        CREDIT_NOTE,
+        PRICE_LIST,
     )
 }
 
@@ -486,6 +880,7 @@ KINDS: dict[DraftKind, KindSpec] = {
 # come from the PO by code (`Resolver.IMPORT_PO`). The form is `LCCreate` with role applicant.
 LC_APPLICATION = KindSpec(
     kind=DraftKind.LC_APPLICATION,
+    permission=Permission.FINANCE_WRITE,  # --- #879
     label="kind_lc_application",
     create_schema=LCCreate,
     read_fields=(
@@ -531,6 +926,143 @@ LC_APPLICATION = KindSpec(
 )
 KINDS[DraftKind.LC_APPLICATION] = LC_APPLICATION
 # --- end #200
+
+
+# --- #878 cost_sheet and counter_offer (subject: the quotation, a document or none). Amounts read
+# from the source under `checks.check_amounts` (owner decision B, 2026-12-09); each drafted line is
+# mapped to the quotation's own line by code (`Resolver.QUOTATION_LINE`), never by the model.
+MAX_QUOTATION_RESPONSE_LINES = 30
+
+
+class CostSheetDraftLine(CostSheetLineIn):
+    """A cost sheet line as the editor holds it: the quotation line may be unresolved, and the
+    editor shows the line's description (never sent to the API)."""
+
+    quotation_line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CostSheetDraftForm(StrictModel):
+    """Only the cost sheet's lines are drafted: margin, Incoterm, elements, FX rates, incentives,
+    `apply_to_quotation` and `target_unit_price` (a price to the buyer) never are."""
+
+    lines: list[CostSheetDraftLine] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+class ResponseLineDraft(ResponseLineIn):
+    """A buyer's answer on one line as the editor holds it (`ResponseLineIn`'s counter check
+    still runs)."""
+
+    line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CounterOfferDraftForm(StrictModel):
+    """The buyer's response: `received_at` and `channel` are never drafted."""
+
+    note: LongNote | None = None
+    lines: list[ResponseLineDraft] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+_LINE_PRODUCT = ReadField(
+    "lines.*.product",
+    "description",
+    form="lines.*.description",
+    hint="the product or item the cost is for, as written",
+)
+
+COST_SHEET = KindSpec(
+    kind=DraftKind.COST_SHEET,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_cost_sheet",
+    create_schema=CostSheetDraftForm,
+    read_fields=(
+        _LINE_PRODUCT,
+        ReadField(
+            "lines.*.unit_cost",
+            "unit_cost",
+            Parser.DECIMAL,
+            hint="the cost per unit as written, a number",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.packing_cost",
+            "packing_cost",
+            Parser.DECIMAL,
+            hint="the packing cost per unit, if stated",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.cost_currency",
+            "cost_currency",
+            Parser.CURRENCY,
+            hint="the currency of the costs",
+        ),
+    ),
+    form_fields=(
+        ("lines.*.quotation_line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.unit_cost", "unit_cost"),
+        ("lines.*.packing_cost", "packing_cost"),
+        ("lines.*.cost_currency", "cost_currency"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+
+COUNTER_OFFER = KindSpec(
+    kind=DraftKind.COUNTER_OFFER,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_counter_offer",
+    create_schema=CounterOfferDraftForm,
+    read_fields=(
+        ReadField("note", "response_note", hint="the buyer's overall answer in their words"),
+        ReadField(
+            "lines.*.product",
+            "description",
+            form="lines.*.description",
+            hint="the product or line the answer is about, as written",
+        ),
+        ReadField(
+            "lines.*.decision",
+            "decision",
+            Parser.LOWER,
+            hint="accepted, rejected or counter, for this line",
+        ),
+        ReadField(
+            "lines.*.counter_unit_price",
+            "counter_unit_price",
+            Parser.DECIMAL,
+            hint="the price per unit the buyer proposes, as written",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.counter_quantity",
+            "counter_quantity",
+            Parser.DECIMAL,
+            hint="the quantity the buyer proposes, a number",
+        ),
+        ReadField("lines.*.note", "line_note", hint="what the buyer says about this line"),
+    ),
+    form_fields=(
+        ("note", "response_note"),
+        ("lines.*.line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.decision", "decision"),
+        ("lines.*.counter_unit_price", "counter_unit_price"),
+        ("lines.*.counter_quantity", "counter_quantity"),
+        ("lines.*.note", "line_note"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+KINDS[DraftKind.COST_SHEET] = COST_SHEET
+KINDS[DraftKind.COUNTER_OFFER] = COUNTER_OFFER
+# --- end #878
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

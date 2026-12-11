@@ -64,10 +64,11 @@ class DocumentReissueService:
         unchanged: list[uuid.UUID] = []
         for item in items:
             document = item.document
-            if not flags.get(document.id, (False, []))[0] or not document.is_current:
+            # The item's `out_of_date` flag: issued, current and changed (`reissuable`, #1045).
+            if not flags.get(document.id, (False, []))[0]:
                 continue
             found = await self._r.generated.by_document(document.id)
-            if found is None or found.status != GeneratedStatus.ISSUED.value:
+            if found is None:
                 continue
             # The same path as the single route: entity scope and cost visibility apply.
             old = await self._compose.reissue_source(found.id)

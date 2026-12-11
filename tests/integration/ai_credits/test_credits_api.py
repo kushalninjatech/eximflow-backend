@@ -54,6 +54,7 @@ async def test_status_not_metered(client: httpx.AsyncClient, ws: Workspace) -> N
         "cycle_credited": None,
         "open_request": None,
         "pauses_at_zero": False,
+        "paused_reason": None,
     }
 
 

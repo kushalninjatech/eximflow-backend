@@ -99,6 +99,14 @@ class ReportScheduleRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         enum_check("status", ScheduleRunStatus),
         enum_check("trigger", ScheduleRunTrigger),
         Index("ix_report_schedule_runs_schedule", "schedule_id", text("ran_at DESC")),
+        # One scheduled run per slot (#281): a timer delivered twice never sends twice.
+        Index(
+            "ux_report_schedule_runs_slot",
+            "schedule_id",
+            "scheduled_for",
+            unique=True,
+            postgresql_where=text("trigger = 'schedule'"),
+        ),
     )
 
     schedule_id: Mapped[uuid.UUID] = mapped_column(
@@ -111,3 +119,5 @@ class ReportScheduleRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     file_name: Mapped[str | None] = mapped_column(String(200), default=None)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     trigger: Mapped[str] = mapped_column(String(8))
+    # The slot a scheduled run was for (#281); null for a person's "Send now".
+    scheduled_for: Mapped[datetime | None] = mapped_column(default=None)

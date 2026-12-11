@@ -481,6 +481,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_inbound_parking_timers(registry)
     # --- end #730
+    # --- #281 schedule runs: a report schedule's slot is due (ADR 0393 "Runs").
+    from app.services.report_schedule_runner import register_report_schedule_timers
+
+    register_report_schedule_timers(registry)
+    # --- end #281
     return registry
 
 

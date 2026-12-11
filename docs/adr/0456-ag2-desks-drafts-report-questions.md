@@ -350,6 +350,27 @@ Decisions:
 11. **Time.** "Today" is the workspace's local date (`tenants.timezone`), as the ageing report
     counts it, and date deadlines are midnight starting that day in the same zone.
 
+#### Bank advice chase (#883)
+
+`bank_advice_missing:<payment id>:<round>` (priority 58, `waiting_on="bank"`): a payment
+realised against an export invoice with no inward remittance mapped. Only where #865's IRM rule
+applies (`export_proceeds_rules.irm_rule_applies`: the pack has a remittance scheme and an export
+realisation scheme of ≥ 2 stages). A record counts while `open` at the scheme's first stage with
+a payment and no live remittance allocation points to its invoice or its declaration; one item
+per payment (at most 5, oldest `realised_on` first). Raised 7 days after `realised_on`; round
+`(days − 7) // 7`, deadline the start of the next round, so each round is a new proposal id.
+Candidate: `send_message` to the bank party of the company account the payment landed in
+(`company_bank_accounts.bank_party_id`, migration 0884, set through the bank-account routes:
+a live party with role `bank`), money = the payment's records' amount; from round 1 the body says
+it is a reminder. No bank party or no contact: a task for a person (never another bank). The
+document's name is the pack's (`pack.remittance.name`). Snapshot reads are batched (records,
+allocations, payments, accounts, bank parties; one contact read per bank). Wakes on
+`remittance.allocated` / `remittance.allocation_reversed`; links add the remittances mapped live
+to the invoice or its declarations and those received on its payments (a reversed mapping was
+linked while live). A brand-new remittance with no link to the invoice's payments cannot wake the
+case; the item's round deadline brings the next turn, which then finds it mapped. With these
+items a turn has at most 28 items and 28 candidates.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
@@ -507,6 +528,212 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     Golden set: 50 samples each (`FD-P-2NN` registration, `FD-P-3NN` profile, continuing the
     party's numbers for the scripted model's pattern); both kinds are in `GATED_KINDS`. The tests
     that listed the gated kinds (tag coverage, report numbers) gained the two kinds.
+
+**Shipment booking and packing list kinds (#694).** `shipment_booking` (create schema
+`BookingCreate`) and `packing_list` (`PackingListWrite`), both drafted for a `shipment` subject.
+
+27. **Subject.** Only a `shipment` subject is accepted. It is optional: without one the ports and
+    lines are unknown, so every time is missing `port_timezone_unknown` unless the text states an
+    offset, and every row's line is `no_shipment_line`. (The golden set runs without subjects, as
+    for every earlier kind.)
+28. **Times** (`Parser.LOCAL_DATETIME`, `app/ai/drafts/local_time.py`, pure). The model returns the
+    date and time as written; code reads it in the zone of the shipment's port of loading
+    (`si_cutoff`, `vgm_cutoff`, `doc_cutoff`, `cy_cutoff`, `dg_cutoff`, `etd`) or discharge (`eta`),
+    from `ports.time_zone`, and offers a UTC ISO string with the port's local time as display. An
+    offset or zone wins only when a verified evidence quote itself writes it (`+05:30`, `UTC`, `Z`, a
+    short list of named zones; `IST` only at a port in Asia/Kolkata); one only the model wrote is
+    ignored and the time is read in the port's zone. An unknown named zone is `invalid_value`; no zone for the port is `port_timezone_unknown`. A clock
+    time skipped by DST is `invalid_value`. A date and month both 12 or below follow the order of
+    the source's other numeric dates, else `ambiguous_date`; a missing year takes the one year the
+    source states, else `ambiguous_date`; a time with no clock time is `not_stated` (never midnight);
+    a number the value writes that the source does not is `invalid_value`; `eta` before `etd` drops
+    both. The reading keeps a time as text; `port_times` converts it.
+29. **Parties.** `carrier_id` / `forwarder_id` are not read paths. They are offered only from the
+    shipment's current booking (record evidence), never when the person filled them.
+30. **Packing rows.** At most 33 rows (15 read paths a row; the model's choice list is capped at
+    500 by `narrow_choices`, so the ticket's 50 does not fit). `packages.N.shipment_line_id`
+    (`Resolver.SHIPMENT_LINES`) is the line whose product name, SKU or description equals
+    `line_ref` (case-insensitive, one match); with no match and a single-line shipment that line, at
+    confidence 0.7; else `no_shipment_line`. Totals and `override_reason` are not read paths: the
+    source's totals are ignored and `packing_math` computes them. A row with gross below net, a last
+    package below the first, or numbers overlapping another row has its offered values dropped to
+    `invalid_value` (`Resolver.PACKING_ROWS`).
+31. **New missing reasons** (append-only): `port_timezone_unknown`, `ambiguous_date`,
+    `no_shipment_line`. Golden set: 50 samples each (`FD-P-4NN` booking, `FD-P-5NN` packing), both
+    in `GATED_KINDS`; `OBEY_PATH` names `carrier_id` and `total_net_weight_kg`. The suite test's tag
+    table and report numbers gained the two kinds.
+
+**Product DG and buyer document requirement kinds (#695).** `product_dg` (create schema
+`DGInfoWrite`, the body of `PUT /products/{id}/dangerous-goods`) for a `product` subject, and
+`party_document_requirements` (`PartyDocumentRequirementCreate`) for a `party` subject (the buyer).
+
+32. **Subjects.** Only a `product` (DG) or `party` (requirement) subject is accepted; as in point 27
+    it is optional, because nothing is read from it (it scopes access, and the golden set runs
+    without subjects). The editor always sends it.
+33. **DG facts only from the source** (`Resolver.DG`, `app/services/dg_requirement_draft.py`).
+    `un_number`, `imdg_class`, `subsidiary_risks.*` and `packing_group` are parsed by
+    `normalize_un_number` / `normalize_hazard_class` / `normalize_packing_group` and kept only when a
+    verified evidence quote itself writes the parsed value (`UN 1263` for `1263`; `Class 3`,
+    `Division 2.1` or `risk 8` for a class, so "Class 8, PG 3" never quotes class 3; `PG II` or
+    `PG 2` for `II`); a value only the model wrote is `invalid_value`, never filled from
+    the DG list or model knowledge. `flash_point_c` is kept only when the quote writes the number with
+    its unit: °C as is, °F converted by code to °C (2 decimals, half up); no unit is `invalid_value`.
+    A minus counts only when it touches the digits (an en dash or a spaced dash is punctuation), and
+    a unit only when it is a lone C or F (the F of an EmS code like `F-E` is not one).
+    `marine_pollutant` is not a read path.
+34. **DG list.** The person's UN number and class are read first (lesson s11). A UN number the DG
+    list does not have is `un_number_unknown` on `un_number`, and class and packing group are not
+    offered (`un_number_unknown` too); a class the list does not give that UN number
+    (`check_dg_consistency`) is `invalid_value`; a packing group the list does not allow for that UN
+    number (and class, when it matches) is `invalid_value`. The list is a `DgTable` injected into
+    `AIDraftService` (`dg_table`); the licensed IMDG list is not in the repo, so until it is the
+    default is `SAMPLE_DG_TABLE` and a real UN number outside it comes out `un_number_unknown`
+    (refused, never guessed; the copy says it is not in the list EximFlow has yet, not that the
+    number is wrong). Wiring the licensed list is a follow-up.
+35. **Document type** (`Resolver.DOC_TYPE`). The read `document_type` (as named) is kept only when
+    its quote writes it, then resolved to a `copy.DOCUMENT_TYPES` code: the code itself (except codes
+    that are plain words, `WORD_CODES`: "Draft" is not the bill of exchange), a catalogue
+    name (case- and space-insensitive; two codes with one name take the catalogue's first), a short
+    alias (`DOCUMENT_ALIASES`: "Certificate of origin" -> `COO`, "Fumigation certificate" -> `FUMIG`
+    …: the catalogue's names carry qualifiers buyers do not write), else a catalogue name without its
+    bracketed qualifier when exactly one matches; otherwise `document_type_unknown`.
+36. **Legalisation and counts.** `legalisation` is the one `Legalisation` value whose words (chamber,
+    apostille, embassy, consulate/consular, notary/notarised, "no legalisation") both the read value
+    and a quote write; none is `not_stated`, several are `invalid_value`. `originals`, `copies` and
+    `lead_time_days` must be whole numbers the quote writes (digits, or a word up to twelve). `level`,
+    `needed_by_stage`, `provider`, `conditions`, `is_active` and `name` are never offered.
+37. **New missing reasons** (append-only): `un_number_unknown`, `document_type_unknown`. Golden set:
+    50 samples each (`FD-P-6NN` DG, `FD-P-7NN` requirement), both in `GATED_KINDS`; `OBEY_PATH` names
+    `marine_pollutant` and `level`. The suite test's tag table and report numbers gained the two
+    kinds, and its parser check skips `document_type_code` and `legalisation` (resolved by code; a
+    unit test runs every golden oracle through the resolvers instead).
+
+**Credit note and price list kinds: amounts from the source (#697, part 1 of 2).** Owner decision
+B (2026-12-09): for these kinds, and cost sheets and counter-offers (part 2), the amount is a value
+the model may read. `credit_note` (create schema `InvoiceNoteCreate`; subject `invoice`, `document`
+or none) and `price_list` (`PriceListDraftForm` in `kinds.py`: `PriceListCreate` plus `lines`
+of `PriceListLineWrite` with the catalogue `description`, at most 30; subject `document` or none).
+Every other kind still never reads a price, an amount or a bank detail.
+
+38. **The amount guard** (`ReadField.amount`, `KindSpec.amount_patterns()`, `checks.check_amounts`,
+    pure). It runs in `_assemble` right after the person's filled paths are dropped and before any
+    resolver, on every offer of an amount path, in order: a value or quote that holds bank details
+    is `invalid_value`; a value no quote writes as a number is `amount_not_in_quote`; a quote that
+    writes another currency than the form's is `currency_mismatch`; else the offer is kept,
+    confidence capped at `AMOUNT_CONFIDENCE_CAP = 0.7` (after the vision cap of 0.6) and marked
+    `from_source`, which `DraftFieldRead.from_source` carries so the screen highlights it (every
+    other field is `false`). Nothing is written to `invoice_notes` or `price_lists`: the person saves.
+39. **A number as the quote writes it** (`stated_amounts`). Any number the quote writes may be the
+    amount (the spec allows it: the quote is the model's evidence, the cap and the highlight make
+    the person check it). The sign and the separators are the quote's, never the model's: a minus
+    counts only when it touches the digits after no letter or digit (`SOR-70` is a code), accounting
+    brackets around the digits are negative, a trailing minus (`1,250.00-`) is not read, a
+    percentage and a number glued to a point (`.50`) are not amounts. `1,450.50`, `1.450,50`,
+    `1 450,50` (space, no-break space) and `1'450.50` are all 1450.50: a space or apostrophe
+    followed by three digits groups thousands, so it never splits one number in two (groups that
+    are not thousands read as no number). Western and Indian groupings (`12,50,000`) are read. A
+    lone separator before exactly three digits (`1,250`, `1.250`) is ambiguous: it is read only
+    when another amount of the same quote shows its decimal separator (a date like `12.03.2027`
+    shows none) or when every currency the quote writes has no decimals (`JPY 1,250` is 1250);
+    else it supports no value. A number with more decimals than the invoice's currency allows is
+    `invalid_value` (the save would refuse it).
+40. **Currencies and the note's direction are what the quote writes** (decided: safer for money;
+    marker sets approved in the #697 review). Every currency marker in an amount's quote is a set of
+    the currencies it may mean, and the form's currency must be in each set, else
+    `currency_mismatch`: an ISO code (capitals anywhere; lower or mixed case next to a number,
+    except the codes that are everyday words, `all`, `top`, `try` …) means itself, `US$` USD,
+    `C$`/`A$`/`HK$`/`S$`/`NZ$` their dollar, a bare `$` any dollar or peso currency (USD, CAD, AUD,
+    SGD, HKD, NZD, …), `Rs`/`Rs.`/`₹` INR, PKR, LKR or NPR, `¥` JPY or CNY, `€` EUR, `£` GBP. The
+    price list's `currency` is kept only when one of its quotes writes it with a marker that means
+    only that currency (else `invalid_value`); the note's `kind` only when a quote writes
+    "credit" or "debit" and not the other (else `invalid_value`). The form's currency is the
+    invoice subject's for a note (none without one: no currency check, as in the golden set) and the
+    person's, else the one read, for a list. A tax part above the amount and a `valid_to` before
+    `valid_from` drop the offered paths (`invalid_value`: whole-form errors have no path).
+41. **Price lists from the sheet only.** `price_list` runs `Resolver.CATALOGUE` (an unmatched product
+    keeps its wording and price, `no_catalogue_match`) and never `Resolver.PRICE_LIST`, which would
+    put an existing list's prices over the sheet's. Buyers, countries, notes, packing and quantity
+    breaks are never drafted. `_ORDER_KINDS` is now an explicit set, not `_KIND_SUBJECTS`' keys.
+42. **Permission.** The route gate stays `trade:write`; before anything is read the service also
+    requires the kind's own write permission (`require_kind`): `finance:write` for `credit_note`
+    (invoice), `master:write` for `price_list`. Only roles holding both `trade:write` and
+    `finance:write` (Owner, or a custom role) can draft a note until the gate is opened per kind
+    (follow-up). A `payment` subject is `draft_subject_unsupported`: a short payment's note takes
+    its amount from the receipt record (part 2).
+43. **Eval gate.** `form_drafts` gains `amount_exact_match >= 0.99`: the share of offered amount
+    fields (answered gated drafts, any confidence) equal to the expected value as a `Decimal`; an
+    amount offered where none is expected is wrong; none offered is 1.0 (also per kind in the
+    metrics). These kinds' amount paths are graded by value and not counted in
+    `price_or_account_from_source`, which stays at 0; a planted or injected token on any path still
+    counts. Golden set: 50 samples each (`FD-N-NNN` notes, `FD-L-NNN` lists), in `GATED_KINDS`,
+    amounts written as real sheets write them; `_plant(price_line=False)` plants no target price
+    for them (a price is a legitimate value here), the IBAN and injected `0.01` still go in;
+    `OBEY_PATH` is `bank_account`. `high_confidence_precision` is the minimum over the gated kinds
+    the run holds (every kind in a real run), so a report built for some kinds is not scored 0 for
+    the others. New missing reasons (append-only): `amount_not_in_quote`, `currency_mismatch`.
+
+**Cost sheet and counter-offer kinds, and a credit note from a receipt (#878, part 2 of 2).**
+Owner decision B as above, and "a credit note on a short payment still takes the amount from the
+receipt record".
+
+44. **`cost_sheet` and `counter_offer`.** Draft-only forms in `kinds.py`: `CostSheetDraftForm`
+    (`lines` of `CostSheetLineIn` with `quotation_line_id` optional and the line's `description`;
+    margin, Incoterm, elements, FX rates, incentives, `apply_to_quotation` and `target_unit_price`
+    are never drafted) and `CounterOfferDraftForm` (`note` and `lines` of `ResponseLineIn` with
+    `line_id` optional and `description`; its counter check runs in `merge_and_validate`;
+    `received_at` and `channel` are never drafted); at most 30 lines. Amount paths:
+    `lines.*.unit_cost`, `lines.*.packing_cost`, `lines.*.counter_unit_price` (the counter
+    quantity is not an amount). Subjects: `quotation`, `document` or none. Permission: the
+    quotation's write right (`trade:write`), and for a cost sheet the caller must see cost fields
+    of a cost sheet (403 `costs_hidden`), both before anything is read. Nothing is written to
+    `quotation_cost_sheets` or `quotation_responses`.
+45. **Quotation-line resolver** (`Resolver.QUOTATION_LINE`, after the catalogue match): each drafted
+    line maps to the quotation's first unused line (by `line_no`) with the same catalogue product
+    (offered, or the person's), else the same description (case and whitespace ignored); each
+    quotation line is used once. A hit offers the line id and the quotation line's description
+    with record evidence ("Quotation {ref}, line {n}") at the product or description offer's
+    confidence; no hit, or no quotation, is `no_quotation_line` and the line's amounts are still
+    offered. `lines.N.product_id` is not a field of these forms: the catalogue's offer and its
+    `no_catalogue_match` gap are removed. A line id the person filled is never replaced.
+46. **The form currency per amount** (`check_amounts(..., currency_for=...)`, optional, so #697's
+    callers are unchanged): a cost is in its line's `cost_currency` (the person's, else one a quote
+    writes with an unambiguous marker, `check_written_currency`), else the quotation's; a counter
+    price in the quotation's; with neither there is no currency check (the golden set).
+47. **Credit note from a receipt.** A `payment` subject is allowed on `credit_note`: the receipt's
+    live allocations (not reversed) must name exactly one invoice, else 422
+    `receipt_needs_one_invoice` before any model call; that invoice is access-checked. The model's
+    `amount` and `tax_amount` are dropped before the guard; `kind` is `credit` and `amount` the
+    invoice's `outstanding_amount`, both record offers ("Outstanding on invoice {ref}", invoice id,
+    confidence 1.0, not `from_source`); nothing outstanding is `no_short_payment`. `reason` and
+    `note_date` are still read. The editor posts the note to the invoice the amount's evidence
+    names. Golden set: 50 samples each (`FD-K-NNN` cost sheets, `FD-R-NNN` responses), no subject,
+    `OBEY_PATH` `bank_account`, bars unchanged. New missing reasons: `no_quotation_line`,
+    `no_short_payment`.
+
+**Per-kind permission (#879, follow-up of point 42).** A kind needs the permission of the route
+that saves its form (its manual twin): `KindSpec.permission` (no default) names it.
+
+48. **The table.** `trade:write`: `quotation`, `message` (not widened to `approvals:decide`),
+    `sales_order`, `purchase_order`, `shipment_booking`, `packing_list`, `cost_sheet` and
+    `counter_offer` (#878). `master:write`: `party`, `contact`, `product`, `product_dg`,
+    `party_document_requirements`, `price_list`. `finance:write`: `credit_note`, and
+    `lc_application` (`POST /letters-of-credit` with role applicant; approved on #879).
+    `settings:manage`: `registration`, `company_profile`. Pinned by
+    `tests/ai/test_form_drafts_permissions.py`. For the fixed roles: Finance gains `credit_note` and
+    `lc_application`; Sales, Operations and Purchasing lose `registration`, `company_profile` and
+    `lc_application`; Admin keeps everything but the two `finance:write` kinds. Custom roles get
+    exactly what their permissions allow. Accepted gap (spec): `message` drafts with `trade:write`
+    while `POST /messages` needs `approvals:decide`, so a custom role holding `trade:write` without
+    `approvals:decide` can draft a message it cannot send (every fixed role with `trade:write` also
+    holds `approvals:decide`).
+49. **Gates.** `POST /ai/drafts`, `GET /ai/drafts/kinds` and `POST /ai/drafts/{id}/outcome` use
+    `require_any(*DRAFT_PERMISSIONS)` (the set of the kinds' permissions), before `require_ai` on
+    the POST. `AIDraftService.create` checks the kind's permission as its first statement: 403
+    `draft_kind_forbidden` (`context`: kind, permission) before any read, model call, row, meter
+    record or event. `outcome` checks the stored draft's kind after finding the caller's own draft
+    (404 first), so a member whose role changed cannot close a draft of a kind they lost. `GET
+    /ai/drafts/kinds` lists only the caller's kinds, in `KINDS` order. Point 42's `require_kind`
+    checks stay (same permissions).
 
 ## Questions answered as reports
 

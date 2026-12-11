@@ -30,7 +30,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import JsonValue
 
@@ -61,6 +61,7 @@ from app.core.exceptions import (
     AppError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     UnprocessableError,
     UpstreamUnavailableError,
 )
@@ -77,9 +78,12 @@ from app.repositories.activity import EventRepository
 from app.repositories.ai_draft import (
     AIDraftRepository,
     DraftSourceRepository,
+    InvoiceFacts,
     MessageFacts,
     OrderFacts,
+    QuotationLineFacts,
     RequirementFacts,
+    ShipmentFacts,
 )
 from app.repositories.intake import CatalogueItem, IntakeRepositories
 from app.repositories.letter_of_credit import LCTradeRepository
@@ -99,12 +103,22 @@ from app.schemas.ai_draft import (
 from app.schemas.price_list import PriceLookupQuery, PriceMatchRead
 from app.services.ai_usage_emitters import ai_draft
 from app.services.ai_usage_service import UsageMeter
+from app.services.cost_visibility import costs_hidden
+from app.services.dg_requirement_draft import dg_values, requirement_values
 from app.services.document_render_service import words_from_json
 from app.services.lc_application_draft import ImportPOFacts, import_po_terms, load_import_po
+from app.services.payments.money import fits_minor_unit, fmt
 from app.services.price_list_service import PriceListService
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import SEMANTIC_MIN_SCORE, exact_match
+from app.services.shipment_draft import (
+    booking_parties,
+    packing_rows,
+    port_times,
+    shipment_lines,
+)
 from app.services.subject_access import SubjectAccess
+from app.validators.dg import SAMPLE_DG_TABLE, DgTable
 from app.validators.hs import format_hs_code, normalize_hs_code
 
 log = get_logger(__name__)
@@ -134,8 +148,35 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     # #693: a certificate is a document (or pasted text); the company profile has no subject.
     DraftKind.REGISTRATION: frozenset({SubjectType.DOCUMENT}),
     DraftKind.COMPANY_PROFILE: frozenset(),
+    # #694: a booking or packing list is drafted for a shipment (ports, lines, current booking).
+    DraftKind.SHIPMENT_BOOKING: frozenset({SubjectType.SHIPMENT}),
+    DraftKind.PACKING_LIST: frozenset({SubjectType.SHIPMENT}),
+    # #695: DG data is drafted for its product; a document requirement for its buyer.
+    DraftKind.PRODUCT_DG: frozenset({SubjectType.PRODUCT}),
+    DraftKind.PARTY_DOCUMENT_REQUIREMENTS: frozenset({SubjectType.PARTY}),
+    # #697: a note for its invoice (the form's currency) or from a document; a price list from a
+    # document. #878: a note from a receipt (a short payment: the amount from the record).
+    DraftKind.CREDIT_NOTE: frozenset(
+        {SubjectType.INVOICE, SubjectType.DOCUMENT, SubjectType.PAYMENT}
+    ),
+    DraftKind.PRICE_LIST: frozenset({SubjectType.DOCUMENT}),
+    # --- #878: a cost sheet or the buyer's response for its quotation (or from a document).
+    DraftKind.COST_SHEET: frozenset({SubjectType.QUOTATION, SubjectType.DOCUMENT}),
+    DraftKind.COUNTER_OFFER: frozenset({SubjectType.QUOTATION, SubjectType.DOCUMENT}),
 }
+# --- #878: the kinds whose lines map to the quotation's own lines, and the line-id field.
+_QUOTATION_LINE_PATH: dict[DraftKind, str] = {
+    DraftKind.COST_SHEET: "quotation_line_id",
+    DraftKind.COUNTER_OFFER: "line_id",
+}
+# Explicit (#697): not derived from `_KIND_SUBJECTS`, which now holds non-order kinds too.
 _ORDER_KINDS = frozenset({DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER})
+# #697: the record kind a draft kind needs write access to, checked before anything is read (the
+# route gate stays `trade:write`).
+_KIND_WRITE: dict[DraftKind, SubjectType] = {
+    DraftKind.CREDIT_NOTE: SubjectType.INVOICE,  # finance:write
+    DraftKind.PRICE_LIST: SubjectType.PRICE_LIST,  # master:write
+}
 # --- #97 product: the facts sent to `hs_suggest`, the confidence cap and the suggestions kept.
 _HS_FACT_PATHS = (
     "name",
@@ -154,8 +195,13 @@ MAX_SCAN_PAGES = MAX_VISION_PAGES
 SourceMode = Literal["text", "ocr", "vision"]
 
 
-def kinds() -> list[AIDraftKindRead]:
-    """Every kind with its form paths (static)."""
+# --- #879: the permissions that may draft at least one kind (the routes' gate).
+DRAFT_PERMISSIONS: Final = frozenset(spec.permission for spec in KINDS.values())
+
+
+def kinds(permissions: frozenset[Permission] | None = None) -> list[AIDraftKindRead]:
+    """The kinds with their form paths, in `KINDS` order: every kind when `permissions` is None,
+    else only those whose save permission the set holds (#879)."""
     return [
         AIDraftKindRead(
             kind=spec.kind,
@@ -166,7 +212,21 @@ def kinds() -> list[AIDraftKindRead]:
             ],
         )
         for spec in KINDS.values()
+        if permissions is None or spec.permission in permissions
     ]
+
+
+def _kind_forbidden(spec: KindSpec | None, kind: str = "") -> AppError:
+    """403 `draft_kind_forbidden` (#879): the caller cannot save this kind's form, or the kind is
+    not one `KINDS` knows (a stored draft of a retired kind: refused, never skipped)."""
+    return PermissionDeniedError(
+        copy.AI_DRAFTS["kind_forbidden"],
+        details={"code": "draft_kind_forbidden"},
+        context={
+            "kind": spec.kind.value if spec is not None else kind,
+            "permission": spec.permission.value if spec is not None else None,
+        },
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +271,17 @@ class _Loaded:
     import_po: ImportPOFacts | None = None
     # --- #693: the source document (registration kind: `document_id`, record evidence).
     document: tuple[uuid.UUID, str] | None = None
+    # --- #694: the shipment subject, and the whole source text (year and day/month order of a
+    # time as written).
+    shipment: ShipmentFacts | None = None
+    source_text: str = ""
+    # --- #697: the invoice a credit or debit note is for (its currency guards the amounts).
+    invoice: InvoiceFacts | None = None
+    # --- #878: the quotation a cost sheet or buyer's response is for, with its lines; and
+    # whether a credit note is drafted from a receipt (its amount comes from the invoice).
+    quotation: OrderFacts | None = None
+    quotation_lines: list[QuotationLineFacts] = field(default_factory=list)
+    receipt: bool = False
 
 
 @dataclass(slots=True)
@@ -275,6 +346,11 @@ def _message_label(m: MessageFacts) -> str:
 
 
 class AIDraftService:
+    # #695: the DG list UN numbers, classes and packing groups are checked against. The licensed
+    # IMDG list is not in the repo yet; until it is injected, `SAMPLE_DG_TABLE` is the only list,
+    # so a UN number outside it is `un_number_unknown` (never offered, never guessed).
+    _dg_table: DgTable = SAMPLE_DG_TABLE
+
     def __init__(
         self,
         ctx: TenantContext,
@@ -292,6 +368,7 @@ class AIDraftService:
         ocr_languages: str = "eng",
         hs_reader: HsSuggestReader | None = None,
         hs_suggest_enabled: bool = False,
+        dg_table: DgTable | None = None,
     ) -> None:
         self._ctx = ctx
         self._sessions = sessions
@@ -307,6 +384,8 @@ class AIDraftService:
         self._ocr_languages = ocr_languages
         self._hs_reader = hs_reader
         self._hs_enabled = hs_suggest_enabled
+        if dg_table is not None:
+            self._dg_table = dg_table
 
     def _access(self, s: DbSession) -> SubjectAccess:
         return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
@@ -315,6 +394,8 @@ class AIDraftService:
 
     async def create(self, data: AIDraftCreate) -> AIDraftRead:
         spec = spec_for(data.kind)
+        if spec.permission not in self._permissions:  # --- #879: before any read or model call
+            raise _kind_forbidden(spec)
         current = data.current
         channel = _channel(current) if spec.kind is DraftKind.MESSAGE else None
         # A WhatsApp message has no subject: not asked for, not offered, not missing.
@@ -367,6 +448,12 @@ class AIDraftService:
                 if not checks.is_filled(current, spec.form_path(p))
             }
             reading.gaps.extend(checks.check_generated(reading.offers, blocks, data.instruction))
+        loaded.source_text = "\n".join(
+            [
+                *(b.text for b in blocks),
+                *(e.quote or "" for o in reading.offers.values() for e in o.evidence),
+            ]
+        )
         matches = await self._match_products(spec, reading, loaded.catalogue, current)
         if Resolver.HS_CODES in spec.resolvers:
             # Outside any transaction, like the draft's own model call.
@@ -431,6 +518,18 @@ class AIDraftService:
         async with tenant_session(self._ctx, self._sessions) as s:
             access = self._access(s)
             repo = DraftSourceRepository(s)
+            record_kind = _KIND_WRITE.get(spec.kind)
+            if record_kind is not None:
+                access.require_kind(record_kind, write=True)
+            if spec.kind in _QUOTATION_LINE_PATH:
+                # #878: the quotation's own write right, and a cost sheet only for a caller who
+                # sees its costs (the `COSTS` gate of `GET /quotations/{id}/cost-sheet`).
+                access.require_kind(SubjectType.QUOTATION, write=True)
+                policy = self._policy or AccessPolicy.build(self._permissions)
+                if spec.kind is DraftKind.COST_SHEET and not field_visible(
+                    policy, FieldClass.COST, SensitiveResource.COST_SHEET
+                ):
+                    raise costs_hidden()
             subject = data.subject
             if subject is not None:
                 # The composer works from any record; the form kinds from their own subjects.
@@ -444,6 +543,17 @@ class AIDraftService:
                     out.requirement = await repo.requirement(subject.id)
                     if out.requirement is None:  # pragma: no cover - checked by access
                         raise NotFoundError(copy.RECORDS["subject_not_found"])
+                if spec.kind is DraftKind.CREDIT_NOTE and subject.type is SubjectType.INVOICE:
+                    out.invoice = await repo.invoice(subject.id)
+                    if out.invoice is None:  # pragma: no cover - checked by access
+                        raise NotFoundError(copy.RECORDS["subject_not_found"])
+                if spec.kind is DraftKind.CREDIT_NOTE and subject.type is SubjectType.PAYMENT:
+                    await self._load_receipt(access, repo, subject.id, out)
+                if spec.kind in _QUOTATION_LINE_PATH and subject.type is SubjectType.QUOTATION:
+                    out.quotation = await repo.quotation(subject.id)
+                    if out.quotation is None:  # pragma: no cover - checked by access
+                        raise NotFoundError(copy.RECORDS["subject_not_found"])
+                    out.quotation_lines = await repo.quotation_lines(subject.id)
             customer_id = _uuid(checks.lookup(data.current, "customer_id"))
             if spec.kind in _ORDER_KINDS:
                 await self._load_order(access, repo, data, spec, out)
@@ -454,6 +564,15 @@ class AIDraftService:
                 if req is not None and req.customer_id is not None:
                     name = await repo.party_name(req.customer_id)
                     out.customer = (req.customer_id, name or "")
+            if (
+                subject is not None
+                and subject.type is SubjectType.SHIPMENT
+                and (
+                    Resolver.PORT_TIMES in spec.resolvers
+                    or Resolver.SHIPMENT_LINES in spec.resolvers
+                )
+            ):
+                out.shipment = await repo.shipment(subject.id)
             if Resolver.CATALOGUE in spec.resolvers:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
             if Resolver.HS_CODES in spec.resolvers or Resolver.REGISTRATION in spec.resolvers:
@@ -495,6 +614,23 @@ class AIDraftService:
         if not out.blocks and out.message is None and not out.message_extra and out.scan is None:
             raise _code(UnprocessableError, "source_required", "draft_source_required")
         return out
+
+    @staticmethod
+    async def _load_receipt(
+        access: SubjectAccess, repo: DraftSourceRepository, payment_id: uuid.UUID, out: _Loaded
+    ) -> None:
+        """#878: a credit note from a receipt is for the one invoice its live allocations settle
+        (none or several: 422); that invoice is access-checked like a subject."""
+        invoices = await repo.receipt_invoices(payment_id)
+        if len(invoices) != 1:
+            raise _code(
+                UnprocessableError, "receipt_needs_one_invoice", "receipt_needs_one_invoice"
+            )
+        await access.require(SubjectType.INVOICE, invoices[0])
+        out.invoice = await repo.invoice(invoices[0])
+        if out.invoice is None:  # pragma: no cover - checked by access
+            raise NotFoundError(copy.RECORDS["subject_not_found"])
+        out.receipt = True
 
     async def _load_order(
         self,
@@ -702,6 +838,8 @@ class AIDraftService:
         offers: dict[str, Offer] = {}
         gaps = list(reading.gaps)
         for path, offer in reading.offers.items():
+            if generic(path) == "packages.*.line_ref":
+                continue  # #694: the shipment line is resolved by code (`shipment_lines`)
             if generic(path) != "lines.*.product":
                 offers[spec.form_path(path)] = Offer(
                     spec.form_path(path),
@@ -744,6 +882,10 @@ class AIDraftService:
             )
         # What the person typed wins: filled paths are dropped before any resolver reads them.
         offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
+        if Resolver.QUOTATION_LINE in spec.resolvers:
+            gaps = self._quotation_lines(spec, loaded, reading, offers, gaps, current)
+        if spec.amount_patterns():
+            gaps.extend(self._amounts(spec, loaded, offers, current))
         if Resolver.TAX_IDS in spec.resolvers:
             gaps.extend(checks.check_tax_ids(offers, current, spec.list_limits["tax_ids"]))
         if Resolver.QUOTATION_PARTIES in spec.resolvers:
@@ -767,6 +909,22 @@ class AIDraftService:
             offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.REGISTRATION in spec.resolvers:
             gaps.extend(self._registration(loaded, offers, current))
+        if Resolver.BOOKING_PARTIES in spec.resolvers:
+            gaps.extend(booking_parties(loaded.shipment, offers, current))
+        if Resolver.PORT_TIMES in spec.resolvers:
+            gaps.extend(port_times(loaded.shipment, offers, current, loaded.source_text))
+        if Resolver.PACKING_ROWS in spec.resolvers:
+            gaps.extend(packing_rows(offers, current, spec.list_limits["packages"]))
+        if Resolver.SHIPMENT_LINES in spec.resolvers:
+            gaps.extend(
+                shipment_lines(
+                    loaded.shipment, reading.offers, offers, current, spec.list_limits["packages"]
+                )
+            )
+        if Resolver.DG in spec.resolvers:
+            gaps.extend(dg_values(offers, current, self._dg_table))
+        if Resolver.DOC_TYPE in spec.resolvers:
+            gaps.extend(requirement_values(offers, current))
         if Resolver.NO_BANK_DETAILS in spec.resolvers:
             for path, o in list(offers.items()):
                 if checks.has_bank_details(o.value):
@@ -779,6 +937,198 @@ class AIDraftService:
                 if isinstance(unit_value, str) and unit_value:
                     o.display = f"{o.value} {unit_value}"
         return [o for o in offers.values() if not checks.is_filled(current, o.path)], gaps
+
+    @staticmethod
+    def _amounts(
+        spec: KindSpec,
+        loaded: _Loaded,
+        offers: dict[str, Offer],
+        current: dict[str, JsonValue] | None,
+    ) -> list[Gap]:
+        """#697: the kinds whose amounts are read from the source. The words that decide money
+        (the note's direction, the list's currency) are kept only where a quote writes them; then
+        every amount goes through `checks.check_amounts` against the form's currency: the
+        invoice's for a note, the person's (else the one read) for a price list. Mutates
+        `offers`."""
+        gaps: list[Gap] = []
+        if spec.kind in _QUOTATION_LINE_PATH:
+            return AIDraftService._line_amounts(spec, loaded, offers, current)
+        if spec.kind is DraftKind.CREDIT_NOTE:
+            if loaded.receipt:
+                # #878: from a receipt the amounts are never read from the text.
+                offers.pop("amount", None)
+                offers.pop("tax_amount", None)
+            gaps.extend(checks.check_note_kind(offers))
+            invoice = loaded.invoice
+            gaps.extend(checks.check_amounts(spec, offers, invoice.currency if invoice else None))
+            if loaded.receipt and invoice is not None:
+                gaps.extend(AIDraftService._short_payment(invoice, offers, current))
+            for path in ("amount", "tax_amount"):
+                o = offers.get(path)
+                # The note is saved in the invoice's currency: no more decimals than it has.
+                if (
+                    o is not None
+                    and invoice is not None
+                    and not fits_minor_unit(Decimal(o.value), invoice.currency)
+                ):
+                    del offers[path]
+                    gaps.append(Gap(path, "invalid_value"))
+            # A tax part above the note's amount is a whole-form error the path check can't place.
+            amount = _decimal(checks.prefer_current(current, offers, "amount"))
+            tax = _decimal(checks.prefer_current(current, offers, "tax_amount"))
+            if amount is not None and tax is not None and tax > amount:
+                for path in ("amount", "tax_amount"):
+                    if offers.pop(path, None) is not None:
+                        gaps.append(Gap(path, "invalid_value"))
+            return gaps
+        gaps.extend(checks.check_written_currency(offers))
+        currency = checks.prefer_current(current, offers, "currency")
+        gaps.extend(
+            checks.check_amounts(spec, offers, currency if isinstance(currency, str) else None)
+        )
+        # `valid_to` before `valid_from` is a whole-form error the path check cannot place.
+        start = checks.prefer_current(current, offers, "valid_from")
+        end = checks.prefer_current(current, offers, "valid_to")
+        if isinstance(start, str) and isinstance(end, str) and end < start:  # ISO dates
+            for path in ("valid_from", "valid_to"):
+                if offers.pop(path, None) is not None:
+                    gaps.append(Gap(path, "invalid_value"))
+        return gaps
+
+    @staticmethod
+    def _short_payment(
+        invoice: InvoiceFacts, offers: dict[str, Offer], current: dict[str, JsonValue] | None
+    ) -> list[Gap]:
+        """#878: a credit note from a receipt is a credit for what the receipt left outstanding on
+        its invoice, both from the record (owner, 2026-12-09). Mutates `offers`."""
+        label = copy.AI_DRAFTS["source_outstanding"].format(ref=invoice.ref or "")
+        if not checks.is_filled(current, "kind"):
+            offers["kind"] = AIDraftService._record_offer(
+                "kind", "credit", "invoice", invoice.id, label, "credit"
+            )
+        if checks.is_filled(current, "amount"):
+            return []
+        outstanding = invoice.outstanding_amount
+        if outstanding is None or outstanding <= 0:
+            return [Gap("amount", "no_short_payment")]
+        offers["amount"] = AIDraftService._record_offer(
+            "amount",
+            str(outstanding),
+            "invoice",
+            invoice.id,
+            label,
+            fmt(outstanding, invoice.currency),
+        )
+        return []
+
+    @staticmethod
+    def _line_amounts(
+        spec: KindSpec,
+        loaded: _Loaded,
+        offers: dict[str, Offer],
+        current: dict[str, JsonValue] | None,
+    ) -> list[Gap]:
+        """#878: a cost sheet's or buyer's response's amounts through `checks.check_amounts`. A
+        cost is in the line's cost currency (the person's, else one a quote writes unambiguously),
+        else the quotation's; a counter price in the quotation's; none known: no currency check.
+        Mutates `offers`."""
+        gaps: list[Gap] = []
+        if spec.kind is DraftKind.COST_SHEET:
+            for path in [p for p in offers if generic(p) == "lines.*.cost_currency"]:
+                gaps.extend(checks.check_written_currency(offers, path))
+        quoted = loaded.quotation.currency if loaded.quotation is not None else None
+
+        def currency_for(path: str) -> str | None:
+            if spec.kind is DraftKind.COST_SHEET:
+                own = checks.prefer_current(
+                    current, offers, f"lines.{path.split('.')[1]}.cost_currency"
+                )
+                if isinstance(own, str) and own.strip():
+                    return own
+            return quoted
+
+        gaps.extend(checks.check_amounts(spec, offers, quoted, currency_for))
+        return gaps
+
+    def _quotation_lines(
+        self,
+        spec: KindSpec,
+        loaded: _Loaded,
+        reading: checks.Reading,
+        offers: dict[str, Offer],
+        gaps: list[Gap],
+        current: dict[str, JsonValue] | None,
+    ) -> list[Gap]:
+        """#878: each drafted line mapped to the quotation's own line, by the catalogue product
+        (offered, or the person's), else by the description (case and spaces ignored); the first
+        unused line by `line_no` wins, each used once. A hit offers the line id and the line's
+        description with record evidence; no hit (or no quotation) is `no_quotation_line`. The
+        catalogue's `product_id` is not a field of these forms: its offers and gaps go. A line id
+        the person filled is never replaced. Mutates `offers`; returns the new gaps."""
+        name = _QUOTATION_LINE_PATH[spec.kind]
+        drafted = sorted({int(p.split(".")[1]) for p in reading.offers if p.startswith("lines.")})
+        quotation = loaded.quotation
+        used: set[uuid.UUID] = set()
+        out = [
+            g
+            for g in gaps
+            if not (generic(g.path) == "lines.*.product_id" and g.reason == "no_catalogue_match")
+        ]
+
+        def norm(text: JsonValue) -> str:
+            return " ".join(text.split()).casefold() if isinstance(text, str) else ""
+
+        for n in drafted:
+            target = f"lines.{n}.{name}"
+            if checks.is_filled(current, target):
+                continue
+            free = [ln for ln in loaded.quotation_lines if ln.id not in used]
+            product = offers.get(f"lines.{n}.product_id")
+            product_id = _uuid(checks.prefer_current(current, offers, f"lines.{n}.product_id"))
+            hit = (
+                next((ln for ln in free if ln.product_id == product_id), None)
+                if product_id is not None
+                else None
+            )
+            source = product
+            if hit is None:
+                described = offers.get(f"lines.{n}.description")
+                read = reading.offers.get(f"lines.{n}.product")
+                wanted = {
+                    norm(x)
+                    for x in (
+                        described.value if described else None,
+                        read.value if read else None,
+                        checks.lookup(current, f"lines.{n}.description"),
+                    )
+                }
+                wanted.discard("")
+                hit = next((ln for ln in free if norm(ln.description) in wanted), None)
+                source = described or read
+            if hit is None or quotation is None:
+                out.append(Gap(target, "no_quotation_line"))
+                continue
+            used.add(hit.id)
+            conf = source.confidence if source is not None else 1.0
+            label = copy.AI_DRAFTS["source_quotation_line"].format(
+                ref=quotation.ref, line_no=hit.line_no
+            )
+            display = copy.AI_DRAFTS["quotation_line_display"].format(
+                line_no=hit.line_no, description=hit.description
+            )
+            offers[target] = self._record_offer(
+                target, str(hit.id), "quotation", quotation.id, label, display
+            )
+            offers[target].confidence = conf
+            desc_path = f"lines.{n}.description"
+            if not checks.is_filled(current, desc_path):
+                offers[desc_path] = self._record_offer(
+                    desc_path, hit.description, "quotation", quotation.id, label, hit.description
+                )
+                offers[desc_path].confidence = conf
+        for path in [p for p in offers if generic(p) == "lines.*.product_id"]:
+            del offers[path]
+        return out
 
     @staticmethod
     def _registration(
@@ -1310,6 +1660,7 @@ class AIDraftService:
             value=o.value,
             display=o.display,
             confidence=o.confidence,
+            from_source=o.from_source,
             evidence=[
                 DraftEvidenceRead(
                     kind=e.kind,
@@ -1339,6 +1690,10 @@ class AIDraftService:
                     details={"code": "ai_draft_not_found"},
                     context={"draft_id": str(draft_id)},
                 )
+            # --- #879: only a kind the caller may still draft (a role may change after drafting).
+            stored = next((k for k in KINDS.values() if k.kind.value == row.kind), None)
+            if stored is None or stored.permission not in self._permissions:
+                raise _kind_forbidden(stored, row.kind)
             if row.status != AIDraftStatus.OFFERED.value:
                 raise _code(ConflictError, "already_decided", "draft_already_decided")
             kept, changed = data.kept, data.changed

@@ -333,7 +333,7 @@ from app.services.imports.opening.refs import WorkspaceFacts
 from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
-from app.services.incentive_service import IncentiveService
+from app.services.incentive_service import IncentiveService, RefundPrecheckSource  # --- #881
 from app.services.inspection_service import InspectionService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
@@ -1692,6 +1692,7 @@ def _refund_recheck(
             draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
             shipping_bills=get_shipping_bills(db, ctx),
             relief_ledger=get_relief_ledger(db, ctx),
+            precheck=_refund_precheck(db, ctx),  # --- #881
         )
         refunds = RefundAccountService(
             ctx,
@@ -2629,7 +2630,33 @@ async def get_incentive_service(
         draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
         shipping_bills=get_shipping_bills(db, ctx),
         relief_ledger=get_relief_ledger(db, ctx),  # #297 relief ledgers (ADR 0376)
+        precheck=_refund_precheck(db, ctx),  # --- #881
     )
+
+
+# --- #881 pre-check blockers
+def _refund_precheck(db: AsyncSession, ctx: TenantContext) -> RefundPrecheckSource:
+    """The uploaded tax returns' check of a claim. Every IncentiveService that re-evaluates
+    claims carries it, or the evaluation would drop a `tax_return_*` blocker. Its inner
+    TaxReturnService has no `claims`, so there is no loop."""
+    from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
+    from app.services.tax_returns.precheck import RefundPrecheck
+    from app.services.tax_returns.service import TaxReturnService
+
+    return RefundPrecheck(
+        TaxReturnService(
+            ctx,
+            TaxReturnRepository(db),
+            TaxReturnLineRepository(db),
+            LegalEntityRepository(db),
+            get_shipping_bills(db, ctx),
+            AuditRepository(db),
+            EventRepository(db),
+        )
+    )
+
+
+# --- end #881
 
 
 # ---------------------------------------------------------------- Smart inbox + Orders AI analysis

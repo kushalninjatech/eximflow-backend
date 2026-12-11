@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from app.core import copy
 from app.core.approval_constants import ActionType, AutomationKey
@@ -103,6 +103,19 @@ _REEVALUATED = ("status", "claim_deadline", "deadline_source")
 # --- end #880
 
 
+# --- #881 pre-check blockers
+class RefundPrecheckSource(Protocol):
+    """Whether an uploaded tax return holds the claim's refund back (#881; the tax-returns
+    slice implements it, injected by the dependency provider)."""
+
+    async def blockers_for(
+        self, claim: IncentiveClaim, invoice: Invoice | None
+    ) -> tuple[Blocker, ...]: ...
+
+
+# --- end #881
+
+
 class IncentiveService:
     def __init__(
         self,
@@ -116,6 +129,7 @@ class IncentiveService:
         draft_amendments: bool = True,
         shipping_bills: ShippingBillDirectory | None = None,
         relief_ledger: ReliefLedger | None = None,
+        precheck: RefundPrecheckSource | None = None,  # --- #881 pre-check blockers
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -129,6 +143,9 @@ class IncentiveService:
         self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
         # Duty-relief ledgers (P1, ADR 0126) hear about every relief claim change.
         self._ledger: ReliefLedger = relief_ledger or NoReliefLedger()
+        # --- #881 pre-check blockers: the uploaded tax return's check of the claim.
+        self._precheck = precheck
+        # --- end #881
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -679,6 +696,10 @@ class IncentiveService:
             if refund_blocker is not None:
                 blockers = (*blockers, refund_blocker)
         # --- end #880
+        # --- #881 pre-check blockers: an uploaded tax return that disagrees with, or lacks, it.
+        if self._precheck is not None:
+            blockers = (*blockers, *await self._precheck.blockers_for(claim, invoice))
+        # --- end #881
         claim.blockers = [
             {"code": b.code, "message": b.message, "action": b.action.value} for b in blockers
         ]
