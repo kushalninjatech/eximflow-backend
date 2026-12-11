@@ -300,6 +300,19 @@ def test_production_app_refuses_a_wildcard_origin(monkeypatch: pytest.MonkeyPatc
         create_app()
 
 
+async def test_cors_preflight_allows_portal_workspace_header(client: httpx.AsyncClient) -> None:
+    resp = await client.options(
+        "/api/v1/portal/me",
+        headers={
+            "origin": "http://localhost:3000",
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "authorization,x-portal-workspace",
+        },
+    )
+    assert resp.status_code == 200
+    assert "x-portal-workspace" in resp.headers["access-control-allow-headers"].lower()
+
+
 async def test_cors_preflight_allows_only_listed_headers(client: httpx.AsyncClient) -> None:
     ok = await client.options(
         "/api/v1/parties",

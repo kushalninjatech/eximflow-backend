@@ -55,6 +55,8 @@ MissingReason = Literal[
     # --- #200 lc_application
     "purchase_order_required",
     "purchase_order_not_priced",
+    "registration_type_unknown",
+    "registration_invalid",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6
