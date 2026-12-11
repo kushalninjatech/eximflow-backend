@@ -472,3 +472,28 @@ async def test_a_member_outside_the_entity_cannot_reissue_its_set(
     )
     assert r.status_code == 404, r.text
     assert await count(ws, "generated_documents") == before
+
+
+# ---------------------------------------------------------------- #1006 current versions only
+
+
+async def test_out_of_date_list_returns_current_versions_only(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    old = await issued(client, ws, w)
+    await change_consignee(client, ws, sid)
+    url = f"{GENERATED}?shipment_id={sid}&out_of_date=true"
+    assert [i["id"] for i in (await get(client, ws, url))["items"]] == [old["id"]]
+
+    r = await reissue(client, ws, old["id"])
+    assert r.status_code == 201, r.text
+    new = r.json()["generated_document"]
+
+    # AC1: the superseded version is gone from the filter; a current flagged one is returned.
+    assert (await get(client, ws, url))["items"] == []
+    await issue_and_flag(ws, new["id"])
+    assert [i["id"] for i in (await get(client, ws, url))["items"]] == [new["id"]]
+    # AC2: history keeps the flag when read by id.
+    assert (await get(client, ws, f"{GENERATED}/{old['id']}"))["out_of_date"] is True
