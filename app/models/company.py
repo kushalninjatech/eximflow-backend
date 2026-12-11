@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.access_constants import BankAccountKind
+from app.core.refund_account_constants import RefundAccountStatus
 from app.db.base import (
     ArchiveMixin,
     AuditMixin,
@@ -147,6 +148,9 @@ class CompanyBankAccount(
     __tablename__ = "company_bank_accounts"
     __table_args__ = (
         enum_check("kind", BankAccountKind),
+        # --- #880 refund account
+        enum_check("refund_account_status", RefundAccountStatus),
+        # --- end #880
         # One default account per entity and currency (ADR 0130 §1).
         Index(
             "uq_company_bank_accounts_default",
@@ -161,6 +165,16 @@ class CompanyBankAccount(
     kind: Mapped[str] = mapped_column(String(16), default=BankAccountKind.CURRENT)
     # India: the AD code registered with customs for this account (encrypted with the rest).
     ad_code: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #880 refund account: what a person saw on the authority's portal (IN: ICEGATE / PFMS);
+    # not identifying fields, so neither encrypted nor masked.
+    refund_account_status: Mapped[str] = mapped_column(
+        String(16),
+        default=RefundAccountStatus.NONE.value,
+        server_default=RefundAccountStatus.NONE.value,
+    )
+    refund_account_checked_on: Mapped[date | None] = mapped_column(Date, default=None)
+    refund_account_note: Mapped[str | None] = mapped_column(String(500), default=None)
+    # --- end #880
 
 
 class PaymentTerm(

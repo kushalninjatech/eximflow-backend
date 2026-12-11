@@ -5640,6 +5640,18 @@ items:
     anchors:
       - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
   # --- end #348
+  # --- #880 refund account
+  - id: IN-IGST-REFUND-ACCOUNT
+    country: IN
+    topic: IGST refund bank account (ICEGATE incentive account validated by PFMS)
+    assumed: "IGST refunds are paid only into the INR bank account registered on ICEGATE for export incentives once PFMS has validated it; the exporter sees the status in ICEGATE's 'IEC wise PFMS invalidated A/Cs' report. The INR currency is inferred (an Indian account for a rupee refund; no page states it) and the report name comes from a 2020 notice."
+    used_in: Refund account status on company bank accounts (SET-04) and the `refund_bank_not_validated` blocker on open IGST refund claims (INC-04).
+    why: If the currency or report name is wrong, the status can't be set on the right account or people look for the status in the wrong place; a missed PFMS rejection means a refund that never arrives.
+    source: "Chennai Customs, IGST Refund Response/Error Codes and Rectification procedure (https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: under SB000, SBs 'may appear in the Temporary IGST Scroll but not in the Final Scroll if ... The IEC's account is not validated by PFMS.' Bangalore City Customs Public Notice 45/2020 of 04.09.2020 (https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf), read 2026-12-11: 'account details already registered with the department are being verified by PFMS'; the IEC holder 'can check the PFMS verification status after registering themselves on ICEGATE' in the 'IEC wise PFMS invalidated A/Cs report'; IEC users add/update the 'Bank A/c for Export Promotion Incentive (IGST Refund)' themselves, 'exactly matching to the details in their actual bank account'. A customs broker confirms the account currency and the report's current name on ICEGATE."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
+  # --- end #880
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
