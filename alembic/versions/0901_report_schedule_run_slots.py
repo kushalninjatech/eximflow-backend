@@ -1,7 +1,7 @@
 """report schedule runs: the slot a scheduled run was for, one run per slot
 
 Revision ID: 0901
-Revises: 0876
+Revises: 0885
 Create Date: 2026-12-12
 
 Ticket #281, ADR 0393 ("Runs").
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0901"
-down_revision: str | None = "0876"
+down_revision: str | None = "0885"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
