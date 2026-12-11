@@ -74,3 +74,7 @@ arithmetic belongs in the core.
   returns a date for the year or the pack lists a holiday in it. A pack that lists dates for a
   year the package lacks must list the whole gazette for that year. `calendar_for` passes the
   year of `on`.
+- Known edges: a workspace REMOVE on a pack working Saturday gives a non-business day (the
+  precedence above: the removal is business "unless weekend"). `holidays_known` reflects only the
+  year of the `calendar_for` date, so a deadline that crosses into a year with no dates does not
+  warn.

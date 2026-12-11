@@ -120,9 +120,18 @@ def test_ac6_holidays_known_per_year(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not calendar_for("LK", date(2028, 1, 1)).holidays_known
     # no calendar row: never known
     assert not calendar_from_pack("ZZ", None).holidays_known_in(2026)
-    # a pack with a holiday country the package cannot answer for
-    nope = calendar_from_pack("US", _fact("US"), year=2026)
-    assert nope.holidays_known
+    # a category the package cannot answer for and no pack dates: unknown for every year
+    fact = PackCalendar(
+        weekend=(Weekday.SAT, Weekday.SUN),
+        holiday_source=HolidaySource.PYTHON_HOLIDAYS,
+        holiday_country="US",
+        holiday_categories=("no_such_category",),
+        provenance=to_verify("https://example.test/gazette", what="synthetic"),
+    )
+    nope = calendar_from_pack("US", fact, year=2026)
+    assert not nope.holidays_known
+    assert not nope.holidays_known_in(2027)
+    assert not calendar_from_pack("US", fact).holidays_known
 
 
 class _Row:
