@@ -551,6 +551,10 @@ class StatementImportResult(BaseModel):
     skipped_duplicates: int
     skipped_debits: int
     issues: list[StatementIssueRead]
+    # --- #258 bank statements: the statement kept for this file (null when it holds no line)
+    statement_id: uuid.UUID | None = None
+    # True when this file (same bytes) was uploaded before: nothing new was kept.
+    already_imported: bool = False
 
 
 class PaymentSettingsRead(BaseModel):

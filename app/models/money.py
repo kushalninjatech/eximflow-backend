@@ -17,6 +17,7 @@ from app.core.money_constants import (
     AdvanceStatus,
     OutgoingPaymentKind,
     OutgoingPaymentMethod,
+    OutgoingPaymentPurpose,
     OutgoingPaymentStatus,
 )
 from app.db.base import (
@@ -107,6 +108,9 @@ class OutgoingPayment(
         enum_check("kind", OutgoingPaymentKind),
         enum_check("status", OutgoingPaymentStatus),
         enum_check("method", OutgoingPaymentMethod),
+        # --- #260 commissions payable: a payment to a sales representative says so.
+        enum_check("purpose", OutgoingPaymentPurpose, nullable=True),
+        # --- end #260
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
         CheckConstraint(
             "converted_currency IS NULL OR converted_currency ~ '^[A-Z]{3}$'",
@@ -172,3 +176,6 @@ class OutgoingPayment(
     vendor_bill_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("vendor_bills.id", ondelete="RESTRICT"), default=None
     )
+    # --- #260 commissions payable: `commission` for a payment settling a representative's accruals.
+    purpose: Mapped[str | None] = mapped_column(String(24), default=None)
+    # --- end #260
