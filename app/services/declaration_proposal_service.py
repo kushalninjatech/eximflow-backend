@@ -344,8 +344,8 @@ class DeclarationProposalService:
                         row_ref=None,
                         result="check",
                         rule="gstr1_amount",
-                        declaration_value=str(diff.shipping_bill),
-                        invoice_value=str(diff.gstr1),
+                        declaration_value=f"{diff.shipping_bill:.2f}",
+                        invoice_value=f"{diff.gstr1:.2f}",
                         invoice_source="GSTR1",
                         blocks_igst_refund=False,
                     )
