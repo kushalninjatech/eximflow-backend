@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -664,9 +664,16 @@ class PackCalendar(PackFact):
     notes: tuple[str, ...] = ()
     # Dates the `holidays` package lacks (#970). For a year the package has no dates for, list
     # the whole gazette for that year: listing any holiday in a year marks the year as known.
-    extra_holidays: tuple[PackHoliday, ...] = ()
+    extra_holidays: tuple[PackHoliday, ...] = field(default=(), repr=False)
     # Swapped working days (e.g. a working Saturday): business days even on a weekend or holiday.
-    extra_working_days: tuple[date, ...] = ()
+    extra_working_days: tuple[date, ...] = field(default=(), repr=False)
+
+    def __repr__(self) -> str:
+        # The extras show only when set, so the repr of a fact without them is unchanged (the
+        # pack snapshot tests hash it).
+        shown = [f for f in fields(self) if f.repr or getattr(self, f.name)]
+        body = ", ".join(f"{f.name}={getattr(self, f.name)!r}" for f in shown)
+        return f"{type(self).__qualname__}({body})"
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)

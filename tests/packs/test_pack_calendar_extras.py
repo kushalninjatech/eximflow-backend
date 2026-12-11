@@ -37,3 +37,10 @@ def test_ac1_extras_validate() -> None:
         PackHoliday(date(2027, 1, 22), "")
     with pytest.raises(ValueError, match="non-empty and trimmed"):
         PackHoliday(date(2027, 1, 22), " Poya")
+
+
+def test_repr_shows_extras_only_when_set() -> None:
+    assert "extra_" not in repr(_fact())
+    shown = repr(_fact(extra_working_days=(date(2027, 1, 9),)))
+    assert "extra_working_days=" in shown
+    assert "extra_holidays" not in shown
