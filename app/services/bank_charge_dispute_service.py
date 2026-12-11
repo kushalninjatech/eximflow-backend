@@ -15,7 +15,7 @@ from app.core import clock
 from app.core.constants import AuditAction
 from app.core.copy.bank_charge_disputes import BANK_CHARGE_DISPUTE
 from app.core.copy.base import PAYMENTS
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.money_at_risk_constants import BANK_CHARGE_DISPUTE_SUBJECT, ChargeDisputeOutcome
 from app.core.permissions import Permission
@@ -30,6 +30,7 @@ from app.repositories.bank_charge_dispute import (
 from app.repositories.payments import PaymentRepository
 from app.schemas.bank_charge_dispute import BankChargeDisputeCreate, BankChargeDisputeRead
 from app.services.alerts.sources.money import day_text
+from app.services.payments.money import fits_minor_unit, fmt
 from app.services.record_support import ensure_can_see_archived
 
 
@@ -77,6 +78,11 @@ class BankChargeDisputeService:
             raise ConflictError(
                 BANK_CHARGE_DISPUTE["refund_above_charges"],
                 details={"code": "refund_above_charges"},
+            )
+        if refunded is not None and not fits_minor_unit(refunded, payment.currency):
+            raise UnprocessableError(
+                BANK_CHARGE_DISPUTE["amount_precision"].format(currency=payment.currency),
+                details={"code": "amount_precision"},
             )
         if await self._disputes.live_for_payment(payment_id) is not None:
             raise _exists()
@@ -137,9 +143,7 @@ class BankChargeDisputeService:
         ref = payment.bank_reference or BANK_CHARGE_DISPUTE["receipt_ref"].format(
             date=day_text(payment.value_date)
         )
-        amount = (
-            f"{row.currency} {row.refunded_amount:,.2f}" if row.refunded_amount is not None else ""
-        )
+        amount = fmt(row.refunded_amount, row.currency) if row.refunded_amount is not None else ""
         await self._audit.record(
             self._ctx,
             action=action,

@@ -33,7 +33,7 @@ from tests.integration.money_at_risk.test_refunds_held_and_bank_charges import (
     snapshot,
     tariffs_url,
 )
-from tests.integration.payments.support import API, if_match, ok, post
+from tests.integration.payments.support import API, if_match, ok, payment, post
 
 pytestmark = pytest.mark.integration
 
@@ -134,6 +134,25 @@ async def test_ac1_record_and_list_answers(client: httpx.AsyncClient, ws: Worksp
     assert code_of(await client.post(url, json=above, headers=finance), 409) == (
         "refund_above_charges"
     )
+    # The refund respects the currency's minor unit (USD 2, JPY 0).
+    r = await client.post(url, json={**REFUND, "refunded_amount": "1.2345"}, headers=finance)
+    assert code_of(r, 422) == "amount_precision"
+    yen = await payment(
+        client,
+        ws,
+        "1000000",
+        currency="JPY",
+        value_date="2026-11-20",
+        bank_charges="4500",
+    )
+    r = await client.post(
+        disputes_url(yen["id"]), json={**REFUND, "refunded_amount": "10.5"}, headers=finance
+    )
+    assert code_of(r, 422) == "amount_precision"
+    yen_refund = await post(
+        client, disputes_url(yen["id"]), {**REFUND, "refunded_amount": "1000"}, finance
+    )
+    assert (yen_refund["currency"], yen_refund["refunded_amount"]) == ("JPY", "1000.0000")
     # A receipt without bank charges (none, or zero) has nothing to dispute.
     acc = await account(client, ws, label="USD other a/c")
     plain = await receipt(client, ws, acc, "2026-11-20", "0")

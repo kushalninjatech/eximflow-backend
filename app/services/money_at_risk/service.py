@@ -502,7 +502,11 @@ async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> Snapshot
                     amounts[row.id] = amount
         # --- #876 (b) late and withdrawn answers re-resolve rows already resolved
         late = await late_bank_answers(
-            repo, {i.key for i in items}, {r.id for r in gone}, collected.capped, today
+            repo,
+            {i.key for i in items if i.kind is MoneyAtRiskKind.BANK_OVERCHARGE},
+            {r.id for r in gone},
+            collected.capped,
+            today,
         )
         amounts.update(late.amounts)
         await repo.set_recovered_amounts(amounts)
@@ -532,7 +536,9 @@ async def late_bank_answers(
     capped: Collection[MoneyAtRiskKind],
     today: date,
 ) -> LateAnswers:
-    """Every resolved `bank_overcharge` row whose item is not produced is re-checked against
+    """`live_keys`: the `bank_overcharge` keys produced this run.
+
+    Every resolved `bank_overcharge` row whose item is not produced is re-checked against
     the receipt's live answer; one that ends differently now (resolution or recovered amount) is
     re-resolved today. Rows still produced are left to the upsert (it reopens them); none when the
     kind hit its cap (a row past the cap may still be live)."""

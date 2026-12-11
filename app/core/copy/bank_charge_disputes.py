@@ -12,6 +12,7 @@ BANK_CHARGE_DISPUTE: Final[dict[str, str]] = {
     ),
     "no_bank_charges": "This receipt has no bank charges to dispute.",
     "refund_above_charges": "The refund is more than the bank charges on this receipt.",
+    "amount_precision": "{currency} amounts can't have that many decimal places.",
     "already_archived": "This answer is already archived.",
     "refund_needs_amount": "Enter the amount the bank refunded.",
     "declined_has_amount": "A declined dispute has no refunded amount.",
