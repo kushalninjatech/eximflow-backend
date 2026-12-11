@@ -27,14 +27,18 @@ from app.clients.queue.base import TaskQueue
 from app.core import clock
 from app.core.access_policy import AccessPolicy
 from app.core.alert_constants import MAX_PER_SOURCE, AlertKind
-from app.core.constants import ActorType, AuditAction
+from app.core.approval_constants import ActionType, AutomationKey, RiskFlag
+from app.core.constants import ActorType, AuditAction, Channel
 from app.core.copy.money_at_risk import (
     MONEY_AT_RISK_ACTION_LABELS,
     MONEY_AT_RISK_EXPLANATIONS,
     MONEY_AT_RISK_KIND_LABELS,
     MONEY_AT_RISK_TEXT,
 )
+from app.core.copy.money_at_risk_ai import MONEY_AT_RISK_AI_TEXT
+from app.core.exceptions import NotFoundError, UnprocessableError
 from app.core.fx_constants import FxContractStatus
+from app.core.logging import get_logger
 from app.core.money_at_risk_constants import (
     MONEY_AT_RISK_MAX_ITEMS,
     MONEY_AT_RISK_REFRESHED,
@@ -48,7 +52,9 @@ from app.core.money_at_risk_constants import (
 from app.core.money_constants import DashboardPeriod
 from app.core.payment_constants import IncentiveStatus, InvoiceStatus, RealisationStatus
 from app.core.permissions import Permission
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.rules_constants import LCStatus
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.db.entities import entity_scope, set_entity_scope
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
@@ -63,15 +69,21 @@ from app.repositories.money_at_risk import (
     SnapshotItem,
     SubjectState,
 )
+from app.repositories.money_at_risk_ai import AIFields, MoneyAtRiskAIRepository
 from app.repositories.payments import PaymentRepositories
 from app.schemas.alerts import AlertSubject
+from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.dashboard import MoneyAtRiskBlock
 from app.schemas.money import FxRateUsed
 from app.schemas.money_at_risk import (
     MoneyAtRisk,
     MoneyAtRiskAction,
+    MoneyAtRiskAI,
+    MoneyAtRiskDraftRequest,
+    MoneyAtRiskDraftResult,
     MoneyAtRiskKindTotal,
     MoneyAtRiskLine,
+    MoneyAtRiskOrder,
 )
 from app.services.alerts.registry import AlertContext, RawAlert, source_for
 from app.services.alerts.sources.lc import lc_presentations
@@ -84,11 +96,27 @@ from app.services.alerts.sources.money import (
 )
 from app.services.alerts.sources.money_at_risk import incentives_unclaimed, scrips_expiring
 from app.services.alerts.sources.proceeds import ProceedsAlertSource
+from app.services.approval_service import ApprovalService
+from app.services.money_at_risk.ai import (
+    AI_RANK_MAX,
+    MONEY_AT_RISK_DRAFT_PROPOSED,
+    MONEY_AT_RISK_RANKED,
+    DraftFacts,
+    MoneyAtRiskModelCalls,
+    RankFact,
+    RankOutcome,
+    template_draft,
+)
 from app.services.money_figures import Amount, Figures, listed_rates
 from app.services.money_support import rate_used
 from app.services.owner_dashboard_service import period_start
 from app.services.payments.realised_fx import BaseRate
 from app.services.payments_support import tenant_today
+
+# --- #671
+log = get_logger("money_at_risk")
+_SUBJECT_TYPES: Final = frozenset(t.value for t in SubjectType)
+# --- end #671
 
 type Rule = Callable[[DbSession, AlertContext], Awaitable[list[RawAlert]]]
 
@@ -362,9 +390,17 @@ class SnapshotReport:
     changed: int
 
 
-async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> SnapshotReport:
+async def run_snapshot(
+    db: DbSession,
+    tenant: Tenant,
+    now: datetime,
+    *,
+    ai: MoneyAtRiskModelCalls | None = None,
+    ctx: TenantContext | None = None,
+) -> SnapshotReport:
     """Upsert every live item and resolve the rows whose item is no longer produced. Idempotent:
-    a second run the same day with the same records changes nothing."""
+    a second run the same day with the same records changes nothing. With `ai` (#671) the open
+    items are then ranked; a model problem never fails the snapshot."""
     actx = system_context(tenant, now)
     today = actx.today
     repo = MoneyAtRiskItemRepository(db)
@@ -423,6 +459,10 @@ async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> Snapshot
         for resolution, ids in by_resolution.items():
             await repo.resolve_many(ids, resolution, today)
         counts = {r: len(ids) for r, ids in by_resolution.items()}
+        # --- #671
+        if ai is not None:
+            system = TenantContext(tenant_id=tenant.id, actor_type=ActorType.SYSTEM)
+            await rank_snapshot(db, ctx or system, tenant, actx, items, ai)
     return SnapshotReport(
         items=len(items),
         recovered=counts[MoneyAtRiskResolution.RECOVERED],
@@ -430,6 +470,96 @@ async def run_snapshot(db: DbSession, tenant: Tenant, now: datetime) -> Snapshot
         cleared=counts[MoneyAtRiskResolution.CLEARED],
         changed=changed + len(gone),
     )
+
+
+# --- #671 AI layer
+
+
+def rank_facts(items: Sequence[RiskItem], fig: Figures, today: date) -> builtins.list[RankFact]:
+    """The first `AI_RANK_MAX` items in the deterministic order, as the model sees them."""
+    based = sorted(
+        ((i, fig.make([Amount(i.currency, i.amount, 1)]).base) for i in items),
+        key=lambda pair: order_key(pair[0], pair[1]),
+    )
+    return [
+        RankFact(
+            key=i.key,
+            kind=i.kind.value,
+            amount=i.amount,
+            currency=i.currency,
+            base_amount=base,
+            due_on=i.raw.due_on,
+            days_left=(i.raw.due_on - today).days if i.raw.due_on is not None else None,
+            ref=i.raw.subject_ref,
+        )
+        for i, base in based[:AI_RANK_MAX]
+    ]
+
+
+async def rank_snapshot(
+    db: DbSession,
+    ctx: TenantContext,
+    tenant: Tenant,
+    actx: AlertContext,
+    items: Sequence[RiskItem],
+    ai: MoneyAtRiskModelCalls,
+) -> int:
+    """Rank the open items once (`money_at_risk_rank`) and store rank and sentence per row; the
+    previous ranking is cleared first, so a refused, failed or skipped one (AI off, fewer than two
+    items) leaves none rather than a stale order. Returns how many rows were ranked."""
+    base = actx.base_currency
+    rates = await listed_rates(
+        PaymentRepositories.on(db), {i.currency for i in items} - {base}, base, actx.today
+    )
+    facts = rank_facts(items, Figures(base, rates), actx.today)
+    try:
+        outcome = await ai.rank(ctx, base, actx.today, facts)
+    except Exception:
+        log.exception("money_at_risk.rank_error", tenant_id=str(tenant.id))
+        outcome = RankOutcome("failed", [])
+    repo = MoneyAtRiskAIRepository(db)
+    await repo.clear()
+    if outcome.status != "ranked" or outcome.run_id is None:
+        return 0
+    stored = await repo.store(tenant.id, outcome.rows, run_id=outcome.run_id, ranked_at=actx.now)
+    await EventRepository(db).append(
+        ctx,
+        type=MONEY_AT_RISK_RANKED,
+        subject_type=MONEY_AT_RISK_SUBJECT,
+        subject_id=tenant.id,
+        payload={"items_ranked": stored, "run_id": str(outcome.run_id)},
+    )
+    return stored
+
+
+def suggested_targets(
+    items: Sequence[RiskItem], today: date
+) -> dict[str, builtins.list[uuid.UUID]]:
+    """Per lookup, the records whose party is the suggested recipient: the claim's broker, the
+    forward's bank, the buyer of a proceeds item before its deadline. Nothing for the rest."""
+    out: dict[str, builtins.list[uuid.UUID]] = {
+        "claim": [],
+        "forward": [],
+        "invoice": [],
+        "realisation": [],
+    }
+    for i in items:
+        st, sid = i.raw.subject_type, i.raw.subject_id
+        claim = (MoneyAtRiskKind.INCENTIVE_UNCLAIMED, MoneyAtRiskKind.INCENTIVE_NOT_CREDITED)
+        if i.kind in claim and st == "incentive_claim":
+            out["claim"].append(sid)
+        elif i.kind is MoneyAtRiskKind.FORWARD_COVER_UNUSED and st == SubjectType.FX_CONTRACT:
+            out["forward"].append(sid)
+        elif (
+            i.kind is MoneyAtRiskKind.PROCEEDS_DEADLINE
+            and not i.passed
+            and st in ("invoice", "realisation")
+        ):
+            out[st].append(sid)
+    return out
+
+
+# --- end #671
 
 
 def refreshed_payload(report: SnapshotReport) -> dict[str, int]:
@@ -465,8 +595,14 @@ class MoneyAtRiskService:
         permissions: Collection[Permission],
         policy: AccessPolicy,
         user_id: uuid.UUID | None,
+        ai: MoneyAtRiskModelCalls | None = None,
+        approvals: ApprovalService | None = None,
     ) -> None:
         self._ctx = ctx
+        # --- #671: the model calls (None: no ranking at refresh, template drafts) and Approvals.
+        self._ai = ai
+        self._approvals = approvals
+        self._ai_rows = MoneyAtRiskAIRepository(db)
         self._db = db
         self._repos = repos
         self._permissions = frozenset(permissions)
@@ -476,17 +612,19 @@ class MoneyAtRiskService:
         self._audit = AuditRepository(db)
         self._events = EventRepository(db)
 
-    async def list(self, kinds: Sequence[MoneyAtRiskKind] = ()) -> MoneyAtRisk:
+    async def list(
+        self, kinds: Sequence[MoneyAtRiskKind] = (), order: MoneyAtRiskOrder = "default"
+    ) -> MoneyAtRisk:
         parts = await self.parts(kinds=kinds or ALL_KINDS)
         base = parts.actx.base_currency
         rates = await listed_rates(self._repos, parts.currencies - {base}, base, parts.actx.today)
-        return await self._build(parts, Figures(base, rates), rates_list(rates))
+        return await self._build(parts, Figures(base, rates), rates_list(rates), order)
 
     async def refresh(self, kinds: Sequence[MoneyAtRiskKind] = ()) -> MoneyAtRisk:
         tenant = await TenantRepository(self._db).get(self._ctx.tenant_id)
         if tenant is None:  # pragma: no cover - the request resolved its workspace
             return await self.list(kinds)
-        report = await run_snapshot(self._db, tenant, clock.now())
+        report = await run_snapshot(self._db, tenant, clock.now(), ai=self._ai, ctx=self._ctx)
         await self._audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -543,12 +681,22 @@ class MoneyAtRiskService:
         )
 
     async def _build(
-        self, parts: MoneyAtRiskParts, fig: Figures, rates: builtins.list[FxRateUsed]
+        self,
+        parts: MoneyAtRiskParts,
+        fig: Figures,
+        rates: builtins.list[FxRateUsed],
+        order: MoneyAtRiskOrder = "default",
     ) -> MoneyAtRisk:
         today = parts.actx.today
         based = [(i, fig.make([Amount(i.currency, i.amount, 1)]).base) for i in parts.items]
         based.sort(key=lambda pair: order_key(pair[0], pair[1]))
+        # --- #671: the stored AI rank first when asked (stable: unranked keep the default order).
+        ai_fields = await self._ai_rows.fields()
+        if order == "ai":
+            based.sort(key=lambda pair: _ai_order(ai_fields.get(pair[0].key)))
         shown = based[:MONEY_AT_RISK_MAX_ITEMS]
+        suggested = await self._suggested([i for i, _ in shown], today)
+        ranking = await self._ai_rows.ranking()
         first_seen = await self._items.first_seen([i.key for i, _ in shown])
         total = fig.make(Amount(i.currency, i.amount, 1) for i in parts.items)
         return MoneyAtRisk(
@@ -574,9 +722,164 @@ class MoneyAtRiskService:
                 )
                 for kind in ALL_KINDS
             ],
-            items=[_line(i, base, today, first_seen.get(i.key, today)) for i, base in shown],
+            items=[
+                _line(
+                    i,
+                    base,
+                    today,
+                    first_seen.get(i.key, today),
+                    ai=ai_fields.get(i.key),
+                    suggested_party_id=suggested.get(i.key),
+                )
+                for i, base in shown
+            ],
             # More lines than shown, or a rule read as many records as it reads (more may exist).
             truncated=len(based) > len(shown) or bool(parts.capped),
+            ai=(
+                MoneyAtRiskAI(
+                    ranked_at=ranking.ranked_at,
+                    run_id=ranking.run_id,
+                    items_ranked=ranking.items_ranked,
+                )
+                if ranking is not None
+                else None
+            ),
+        )
+
+    # ---------------------------------------------------------------- #671 AI layer
+
+    async def _suggested(self, items: Sequence[RiskItem], today: date) -> dict[str, uuid.UUID]:
+        targets = suggested_targets(items, today)
+        parties: dict[uuid.UUID, uuid.UUID] = {}
+        parties |= await self._ai_rows.claim_brokers(targets["claim"])
+        parties |= await self._ai_rows.forward_banks(targets["forward"])
+        parties |= await self._ai_rows.invoice_customers(targets["invoice"])
+        parties |= await self._ai_rows.realisation_customers(targets["realisation"])
+        wanted = {sid for ids in targets.values() for sid in ids}
+        return {
+            i.key: parties[i.raw.subject_id]
+            for i in items
+            if i.raw.subject_id in wanted and i.raw.subject_id in parties
+        }
+
+    async def draft(self, item_key: str, data: MoneyAtRiskDraftRequest) -> MoneyAtRiskDraftResult:
+        """Draft the next step of one live item as a message that waits in Approvals: the AI's
+        words when the `collections` AI feature is on and the draft passes its checks, else the
+        copy template. Nothing is sent until a person approves it."""
+        if self._approvals is None:  # pragma: no cover - the draft route always wires one
+            raise RuntimeError("drafting needs the approval service")
+        text = MONEY_AT_RISK_AI_TEXT
+        parts = await self.parts()
+        item = next((i for i in parts.items if i.key == item_key), None)
+        if item is None:
+            raise NotFoundError(text["item_not_found"], details={"code": "item_not_found"})
+        party = await self._ai_rows.live_party(data.party_id)
+        if party is None:
+            raise UnprocessableError(
+                text["party_unavailable"], details={"code": "party_unavailable"}
+            )
+        name = party.display_name or party.legal_name
+        channel = Channel(data.channel or party.preferred_channel or Channel.EMAIL.value)
+        if channel not in (Channel.EMAIL, Channel.WHATSAPP):
+            channel = Channel.EMAIL
+        contacts = [
+            c
+            for c in await self._ai_rows.contacts(party.id)
+            if (c.email if channel is Channel.EMAIL else c.whatsapp)
+            and (data.contact_id is None or c.id == data.contact_id)
+        ]
+        if not contacts:
+            raise UnprocessableError(
+                text["no_contact"].format(name=name, channel=channel.value),
+                details={"code": "no_contact"},
+            )
+        contact = contacts[0]
+        today = parts.actx.today
+        tenant = parts.tenant
+        due = item.raw.due_on
+        facts = DraftFacts(
+            key=item.key,
+            kind=item.kind.value,
+            action=item.action.value,
+            ref=item.raw.subject_ref,
+            amount=item.amount,
+            currency=item.currency,
+            due_on=due,
+            days_left=(due - today).days if due is not None else None,
+            party_name=name,
+            company_name=(tenant.legal_name or tenant.name) if tenant else text["no_company"],
+            note=data.note or None,
+        )
+        drafted = await self._ai.draft(self._ctx, facts, today) if self._ai is not None else None
+        if drafted is not None:
+            subject, body = drafted.subject, drafted.body
+        else:
+            subject, body = template_draft(
+                facts, no_ref=MONEY_AT_RISK_TEXT["no_ref"], no_date=MONEY_AT_RISK_TEXT["no_date"]
+            )
+        ai_drafted = drafted is not None
+        run_id = drafted.run_id if drafted is not None else None
+        why = text["reasoning"].format(action=MONEY_AT_RISK_ACTION_LABELS[item.action.value])
+        if data.note:
+            why = f"{why} {text['note'].format(note=data.note)}"
+        record_type = item.raw.subject_type
+        approval = (
+            await self._approvals.propose(
+                ProposalCreate(
+                    automation=AutomationKey.COLLECTIONS,
+                    action_type=ActionType.SEND_MESSAGE,
+                    summary=text["summary"].format(name=name, subject=subject)[:300],
+                    subject_type=record_type if record_type in _SUBJECT_TYPES else None,
+                    subject_id=item.raw.subject_id if record_type in _SUBJECT_TYPES else None,
+                    channel=channel,
+                    recipient_party_id=party.id,
+                    recipient_contact_ids=[contact.id],
+                    payload={"subject": subject, "body": body},
+                    reasoning=Reasoning(
+                        trigger=explanation(item, today)[:2000],
+                        reasoning=why[:2000],
+                        if_approved=text["if_approved"].format(name=name)[:2000],
+                    ),
+                    # A person asked for this draft: it always waits for a person, whatever the
+                    # workspace's autonomy policy (any risk flag routes to Approvals).
+                    risk_flags=[RiskFlag.CHAT_DRAFT]
+                    + ([RiskFlag.AI_FREE_TEXT] if ai_drafted else []),
+                    ai_run_id=run_id,
+                    trigger_provenance=Provenance.DETERMINISTIC,
+                    content_provenance=(
+                        ContentProvenance.AI_TEXT if ai_drafted else ContentProvenance.TEMPLATE
+                    ),
+                )
+            )
+        ).approval
+        payload: dict[str, str | bool] = {
+            "item_key": item.key,
+            "approval_id": str(approval.id),
+            "ai_drafted": ai_drafted,
+        }
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.CREATE,
+            subject_type=record_type,
+            subject_id=item.raw.subject_id,
+            summary=text["drafted"].format(
+                ref=item.raw.subject_ref or MONEY_AT_RISK_TEXT["no_ref"]
+            ),
+            changes={"money_at_risk_draft": {"from": None, "to": payload}},
+            ai_run_id=run_id,
+        )
+        await self._events.append(
+            self._ctx,
+            type=MONEY_AT_RISK_DRAFT_PROPOSED,
+            subject_type=record_type,
+            subject_id=item.raw.subject_id,
+            payload=payload,
+        )
+        return MoneyAtRiskDraftResult(
+            approval_id=approval.id,
+            summary=approval.summary,
+            status=approval.status.value,
+            ai_drafted=ai_drafted,
         )
 
 
@@ -584,7 +887,20 @@ def rates_list(rates: dict[str, BaseRate]) -> builtins.list[FxRateUsed]:
     return sorted((rate_used(r) for r in rates.values()), key=lambda r: r.currency)
 
 
-def _line(item: RiskItem, base: Decimal | None, today: date, first_seen: date) -> MoneyAtRiskLine:
+def _ai_order(fields: AIFields | None) -> tuple[int, int]:
+    """`?order=ai`: ranked items by rank, then the rest (in the default order, the sort is stable)."""
+    return (0, fields.rank) if fields is not None else (1, 0)
+
+
+def _line(
+    item: RiskItem,
+    base: Decimal | None,
+    today: date,
+    first_seen: date,
+    *,
+    ai: AIFields | None = None,
+    suggested_party_id: uuid.UUID | None = None,
+) -> MoneyAtRiskLine:
     raw = item.raw
     return MoneyAtRiskLine(
         key=item.key,
@@ -603,6 +919,9 @@ def _line(item: RiskItem, base: Decimal | None, today: date, first_seen: date) -
             code=item.action, label=MONEY_AT_RISK_ACTION_LABELS[item.action.value]
         ),
         first_seen_on=first_seen,
+        ai_rank=ai.rank if ai is not None else None,
+        ai_explanation=ai.explanation if ai is not None else None,
+        suggested_party_id=suggested_party_id,
     )
 
 
@@ -614,9 +933,17 @@ class MoneyAtRiskSnapshot:
     tenant transaction (system actor, every permission, no entity scope) and appends one
     `money_at_risk.refreshed` event. No audit rows: this is system bookkeeping."""
 
-    def __init__(self, sessions: SessionMaker, *, max_tenants: int = 5000) -> None:
+    def __init__(
+        self,
+        sessions: SessionMaker,
+        *,
+        max_tenants: int = 5000,
+        ai: MoneyAtRiskModelCalls | None = None,
+    ) -> None:
         self._sessions = sessions
         self._max_tenants = max_tenants
+        # --- #671: ranks the open items after each workspace's snapshot (None: no ranking).
+        self._ai = ai
 
     async def fan_out(self, queue: TaskQueue) -> int:
         async with system_session(self._sessions) as s:
@@ -632,7 +959,7 @@ class MoneyAtRiskSnapshot:
             tenant = await TenantRepository(db).get(ctx.tenant_id)
             if tenant is None:
                 return SnapshotReport(items=0, recovered=0, lost=0, cleared=0, changed=0)
-            report = await run_snapshot(db, tenant, now)
+            report = await run_snapshot(db, tenant, now, ai=self._ai, ctx=system)
             await EventRepository(db).append(
                 system,
                 type=MONEY_AT_RISK_REFRESHED,

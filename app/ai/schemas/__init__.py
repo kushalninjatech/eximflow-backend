@@ -26,6 +26,7 @@ from app.ai.schemas.intake import (
     ReplyDraft,
     RequirementExtraction,
 )
+from app.ai.schemas.money_at_risk import MoneyAtRiskDraft, MoneyAtRiskRanking  # --- #671
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
 from app.ai.schemas.report_query import ReportQuery
@@ -56,6 +57,9 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "hs_suggestions.v1": HsSuggestions,
     "report_query.v1": ReportQuery,
     "report_summary.v1": ReportSummaryOutput,  # --- #107
+    # --- #671 money at risk
+    "money_at_risk_rank.v1": MoneyAtRiskRanking,
+    "money_at_risk_draft.v1": MoneyAtRiskDraft,
 }
 
 
