@@ -459,14 +459,14 @@ async def test_ac5_totals_dashboard_and_filter(client: httpx.AsyncClient, ws: Wo
     by_kind = {i["kind"]: i for i in d["items"]}
     assert by_kind["bank_overcharge"]["base_amount"] == "1795.5400"  # #661 rounds base to 2 dp
     assert [k["kind"] for k in d["kinds"]] == NINE
-    assert [k["count"] for k in d["kinds"]] == [0] * 7 + [1, 1]
+    assert [k["count"] for k in d["kinds"]] == [0] * 7 + [1, 1, 0]
     assert next(k for k in d["kinds"] if k["kind"] == "bank_overcharge")["label"] == (
         "Bank charges above tariff"
     )
 
     only = await mar(client, owner, kind=["bank_overcharge"])
     assert [i["subject"]["id"] for i in only["items"]] == [over]
-    assert [k["count"] for k in only["kinds"]] == [0] * 8 + [1]
+    assert [k["count"] for k in only["kinds"]] == [0] * 8 + [1, 0]
 
     dash = ok(await client.get(DASHBOARD, headers=owner))
     assert dash["money_at_risk"]["total"] == d["total"]

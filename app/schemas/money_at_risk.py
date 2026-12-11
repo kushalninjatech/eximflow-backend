@@ -54,6 +54,9 @@ class MoneyAtRiskKindTotal(BaseModel):
     label: str
     count: int
     total: MoneyFigure
+    # --- #998 false when this kind's money is already counted under another kind (it is listed
+    # with its own total, but left out of the grand total): the FE shows "already counted above".
+    in_grand_total: bool
 
 
 class MoneyAtRiskAI(BaseModel):
