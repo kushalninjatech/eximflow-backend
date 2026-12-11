@@ -106,6 +106,7 @@ class ShipmentFromOrderService:
                     quantity_unit=line.unit,
                     value_amount=line.line_total,
                     value_currency=order.currency if line.line_total is not None else None,
+                    tax_rate_pct=line.tax_rate_pct,  # --- #640 line tax rate
                 )
             except ValidationError as exc:
                 raise UnprocessableError(

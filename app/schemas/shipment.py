@@ -65,7 +65,10 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
-from app.schemas.orders import TradeFlowRead  # --- #38 trade flow
+from app.schemas.orders import (
+    Percent,  # --- #640 line tax rate
+    TradeFlowRead,  # --- #38 trade flow
+)
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
 from app.schemas.trade_return import ReimportOfRead  # --- #294 returns
 from app.validators.container import validate_container_number, validate_container_type
@@ -464,6 +467,7 @@ class ShipmentLineCreate(StrictModel):
     value_currency: CurrencyCode | None = None
     origin_country: CountryCode | None = None
     marks_and_numbers: LongText | None = None
+    tax_rate_pct: Percent | None = None  # --- #640 line tax rate (ADR 0745)
 
     @model_validator(mode="after")
     def _units(self) -> ShipmentLineCreate:
@@ -493,6 +497,7 @@ class ShipmentLineUpdate(StrictModel):
     value_currency: CurrencyCode | None = None
     origin_country: CountryCode | None = None
     marks_and_numbers: LongText | None = None
+    tax_rate_pct: Percent | None = None  # --- #640 line tax rate (ADR 0745)
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> ShipmentLineUpdate:
@@ -526,6 +531,7 @@ class ShipmentLineRead(BaseModel):
     value_currency: str | None
     origin_country: str | None
     marks_and_numbers: str | None
+    tax_rate_pct: Decimal4 | None = None  # --- #640 line tax rate (ADR 0745)
 
 
 # ---------------------------------------------------------------- bookings and cut-offs
