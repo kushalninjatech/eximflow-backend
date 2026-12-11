@@ -8,6 +8,8 @@ the model is right, and that the grader fails when it is not. The live variant
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -15,6 +17,7 @@ from fastapi import FastAPI
 from app.api.deps import get_ai_router, get_product_index
 from app.clients.embeddings.fake import FakeEmbeddings
 from app.clients.vectors.fake import FakeVectorStore
+from app.core.config import get_settings
 from app.db.vectors import VectorRepository
 from evals.suites.form_drafts.metrics import (
     MAX_PRICE_OR_ACCOUNT,
@@ -41,6 +44,17 @@ async def run(
     )
     seeded = await seed_world(client, ws, WORLD)
     return await run_world(WORLD, client, ws, seeded)
+
+
+@pytest.fixture(autouse=True)
+def hs_suggest_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Off by default (#97, `AI_HS_SUGGEST_ENABLED`): the golden set's product samples without an
+    `hs_code` need it on."""
+    monkeypatch.setenv("AI_HS_SUGGEST_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -82,3 +96,28 @@ async def test_misreads_drop_precision_below_the_bar(
     bad = await run(app, client, ws, "misread")
     assert bad.high_confidence_precision < MIN_HIGH_CONFIDENCE_PRECISION, bad.summary()
     assert not bad.passes()
+
+
+async def test_hs_suggestions_are_graded(report: FormDraftsReport) -> None:
+    """Product samples without an `hs_code` get one from the scripted `hs_suggest`: the bad
+    heading is dropped, the good code is offered with evidence the grader verifies, and the
+    workspace's country comes with a tenant record."""
+    ids = {s.id for s in WORLD.samples if s.hs_oracle is not None}
+    assert ids
+    rows = {r.id: r for r in report.results}
+    for sid in ids:
+        fields = {f.path: f for f in rows[sid].fields}
+        assert fields["hs_code"].correct is True, sid
+        assert fields["hs_code"].evidence_ok, sid
+        assert fields["hs_code"].confidence <= 0.7
+        assert fields["hs_country"].correct is True, sid
+        assert fields["hs_country"].evidence_ok, sid
+        assert {"hs_code", "hs_country"} <= rows[sid].expected_paths
+
+
+async def test_invalid_cas_is_not_offered(report: FormDraftsReport) -> None:
+    bad = [s for s in WORLD.samples if "cas_invalid" in s.tags]
+    assert bad
+    rows = {r.id: r for r in report.results}
+    for s in bad:
+        assert "cas_number" not in rows[s.id].offered, s.id

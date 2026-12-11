@@ -37,21 +37,29 @@ _HOLIDAY_LANGUAGE: Final = "en_US"  # holiday names are English; the package fal
 
 
 @lru_cache(maxsize=512)
-def _load_holidays(country: str, subdivision: str | None, year: int) -> Mapping[date, str] | None:
-    """Public holidays of one year (read-only, shared by the cache), or None when the package
-    does not support the country or subdivision."""
+def _load_holidays(
+    country: str, subdivision: str | None, year: int, categories: tuple[str, ...] = ()
+) -> Mapping[date, str] | None:
+    """Holidays of one year (read-only, shared by the cache), or None when the package does not
+    support the country, subdivision or category. No categories: the package default."""
     try:
         found = holidays.country_holidays(
-            country, subdiv=subdivision, years=year, language=_HOLIDAY_LANGUAGE
+            country,
+            subdiv=subdivision,
+            years=year,
+            language=_HOLIDAY_LANGUAGE,
+            categories=categories or None,
         )
-    except (NotImplementedError, KeyError):
+    except (NotImplementedError, KeyError, ValueError):
         return None
     return MappingProxyType(dict(found.items()))
 
 
-def holidays_supported(country: str, subdivision: str | None) -> bool:
-    """True when the `holidays` package can answer for this country and subdivision."""
-    return _load_holidays(country, subdivision, _PROBE_YEAR) is not None
+def holidays_supported(
+    country: str, subdivision: str | None, categories: tuple[str, ...] = ()
+) -> bool:
+    """True when the `holidays` package can answer for this country, subdivision and categories."""
+    return _load_holidays(country, subdivision, _PROBE_YEAR, categories) is not None
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,8 @@ class CountryCalendar:
     # False when the pack names a holiday country or subdivision the `holidays` package cannot
     # answer for: the weekend is right but public holidays are unknown (ADR 0280 section 4).
     holidays_known: bool = True
+    # `holidays` package categories to read; () = the package default (#818)
+    holiday_categories: tuple[str, ...] = ()
 
     def holiday_name(self, day: date) -> str | None:
         """The public holiday's name on `day`, honouring the overrides; None if there is none.
@@ -73,7 +83,9 @@ class CountryCalendar:
         if day in self.removed_holidays:
             return None
         if self.holiday_country is not None:
-            year_holidays = _load_holidays(self.holiday_country, self.holiday_subdivision, day.year)
+            year_holidays = _load_holidays(
+                self.holiday_country, self.holiday_subdivision, day.year, self.holiday_categories
+            )
             name = year_holidays.get(day) if year_holidays is not None else None
             if name is not None:
                 return name
@@ -139,7 +151,10 @@ def calendar_from_pack(
         calendar_known=True,
         extra_holidays=extra_holidays,
         removed_holidays=removed_holidays,
-        holidays_known=holidays_supported(holiday_country, holiday_subdivision),
+        holidays_known=holidays_supported(
+            holiday_country, holiday_subdivision, pack_calendar.holiday_categories
+        ),
+        holiday_categories=pack_calendar.holiday_categories,
     )
 
 
