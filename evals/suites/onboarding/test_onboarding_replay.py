@@ -2,7 +2,8 @@
 
 Grades the committed recordings of the `tasks.yaml` primary on the synthetic documents against the
 `onboarding_import` bars in `evals/gates.yaml`. No network, no Docker. A model, prompt or sample
-change makes it fail until `test_onboarding_record.py` is run again.
+change makes it fail until `test_onboarding_record.py` is run again. Until the owner records the first
+`recorded/<task>.json` the tests skip (the `onboarding_import` switch stays off until they pass).
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ REREC = "re-record with evals/suites/onboarding/test_onboarding_record.py"
 def _load(task: str) -> dict[str, Any]:
     path = RECORDED / f"{task}.json"
     if not path.exists():
-        pytest.fail(f"no recording for {task}: {REREC}")
+        pytest.skip(f"{task} not recorded yet: run test_onboarding_record.py with OPENAI_API_KEY")
     data: dict[str, Any] = json.loads(path.read_text("utf-8"))
     return data
 

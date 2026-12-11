@@ -9,7 +9,10 @@ It builds the real router with a live provider and a config copy where the task 
 and only its `tasks.yaml` primary as candidate, runs every sample of the task's mode through
 `OnboardingReader` / `OnboardingVisionReader` (production messages, per-call narrowing, the
 handler's `prompt_vars`) and writes `recorded/<task>.json`, which `test_onboarding_replay.py`
-grades offline. Skipped unless `LLM_PROVIDER_MODE=live` and `OPENAI_API_KEY` are set.
+grades offline. Skipped unless `LLM_PROVIDER_MODE=live` and `OPENAI_API_KEY` are both exported in
+the process environment (`recording_key`). The opt-in is read from `os.environ` directly, never from
+`Settings`: `Settings.llm_provider_mode` defaults to "live" and `.env` is not an opt-in, so a plain
+`-m eval` run can never spend money here by accident.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -50,10 +54,24 @@ RECORDED = Path(__file__).parent / "recorded"
 TASKS = {"onboarding_read": "text", "onboarding_read_vision": "vision"}
 
 
+REFUSED = "recording needs LLM_PROVIDER_MODE=live and OPENAI_API_KEY exported in the environment"
+
+
+def recording_key(env: Mapping[str, str]) -> str | None:
+    """The OpenAI key to record with, or None when the explicit live opt-in is missing.
+
+    Pure: checks the exported environment only (no `Settings`, no `.env`, no SDK client).
+    """
+    if env.get("LLM_PROVIDER_MODE", "").strip() != "live":
+        return None
+    key = env.get("OPENAI_API_KEY", "").strip()
+    return key or None
+
+
 async def _record(task: str) -> None:
-    key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if os.environ.get("LLM_PROVIDER_MODE") != "live" or not key:
-        pytest.skip("recording needs LLM_PROVIDER_MODE=live and OPENAI_API_KEY")
+    key = recording_key(os.environ)
+    if key is None:
+        pytest.skip(REFUSED)
     cfg = get_router_config()
     spec = cfg.task(task)
     primary = cfg.candidates(task)[0]
