@@ -31,6 +31,7 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
+from app.ai.drafts import local_time
 from app.ai.drafts.kinds import KindSpec, Parser, expand, generic
 from app.ai.router.redaction import redact_text
 from app.ai.schemas.form_draft import FormDraft, FormDraftField
@@ -57,6 +58,10 @@ MissingReason = Literal[
     "purchase_order_not_priced",
     "registration_type_unknown",
     "registration_invalid",
+    # --- #694 shipment_booking and packing_list
+    "port_timezone_unknown",
+    "ambiguous_date",
+    "no_shipment_line",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6
@@ -208,6 +213,13 @@ def parse_value(parser: Parser, raw: str) -> str | None:
         case Parser.DOMAIN:
             low = text.lower().lstrip("@")
             return low if _DOMAIN.match(low) else None
+        case Parser.LOCAL_DATETIME:
+            # #694: with an explicit offset and a clear date this is already an instant (UTC ISO);
+            # otherwise the text stays for the resolver, which knows the port's zone.
+            try:
+                return local_time.to_utc(text).utc.isoformat()
+            except local_time.TimeProblemError:
+                return text
     try:
         value = normalize(_NORMALIZERS[parser], FieldDataType.TEXT, text)
     except NormalizationError:
@@ -216,6 +228,14 @@ def parse_value(parser: Parser, raw: str) -> str | None:
 
 
 # ---------------------------------------------------------------- the reading
+
+
+def _parse_read(parser: Parser, raw: str) -> str | None:
+    """`parse_value` for what the model read. A time as written (#694) stays text: an offset the
+    model wrote is not trusted here, `port_times` reads the zone from the quote or the port."""
+    if parser is Parser.LOCAL_DATETIME:
+        return " ".join(raw.split()) or None
+    return parse_value(parser, raw)
 
 
 def _segments(path: str) -> list[str]:
@@ -282,7 +302,7 @@ def read(
         if not evidence:
             out.gaps.append(Gap(f.path, "evidence_not_found"))
             continue
-        value = parse_value(rf.parser, f.value)
+        value = _parse_read(rf.parser, f.value)
         if value is None:
             out.gaps.append(Gap(f.path, "invalid_value"))
             continue
@@ -357,7 +377,7 @@ def read_vision(
         if not evidence:
             out.gaps.append(Gap(f.path, "evidence_not_found"))
             continue
-        value = parse_value(rf.parser, f.value)
+        value = _parse_read(rf.parser, f.value)
         if value is None or has_bank_details(value):
             out.gaps.append(Gap(f.path, "invalid_value"))
             continue
