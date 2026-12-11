@@ -14,7 +14,7 @@ from app.api.screens import screens
 from app.clients.queue.base import TaskQueue
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus, TallyReviewStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallyReviewStatus, TallySyncStatus
 from app.schemas.pagination import Page
 from app.schemas.tally import (
     BridgeKeyCreate,
@@ -82,7 +82,7 @@ async def set_tally_mappings(
 
 @router.get("/sync-log", response_model=SyncLogPage, dependencies=READ, openapi_extra=TLY)
 async def list_tally_sync_log(
-    status_: Annotated[SyncStatus | None, Query(alias="status")] = None,
+    status_: Annotated[TallySyncStatus | None, Query(alias="status")] = None,
     kind: SyncKind | None = None,
     source_type: SyncSource | None = None,
     source_id: uuid.UUID | None = None,

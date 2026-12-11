@@ -12,7 +12,7 @@ from collections.abc import Callable
 from app.packs.cn.pack import USCC_ALPHABET, uscc_check_char
 from app.packs.in_.tax_ids import PAN_HOLDER_TYPES
 from app.packs.jp.pack import corporate_number_check_digit
-from app.packs.kr.pack import brn_check_digit
+from app.packs.kr.identity import brn_check_digit, crn_check_digit
 from app.packs.ma.pack import ice_check_digits
 from app.packs.mx.pack import rfc_check_char
 from app.packs.th.pack import tin_check_digit
@@ -98,6 +98,11 @@ def kr_brn(rng: random.Random) -> str:
     return body + str(brn_check_digit(body))
 
 
+def kr_crn(rng: random.Random) -> str:
+    body = _d(rng, 12)
+    return body + str(crn_check_digit(body))
+
+
 def jp_corporate(rng: random.Random) -> str:
     base = _d(rng, 12)
     check = corporate_number_check_digit(base)
@@ -117,3 +122,48 @@ def ice(rng: random.Random) -> str:
 def many(gen: Callable[[random.Random], str], seed: int, n: int) -> list[str]:
     rng = random.Random(seed)
     return [gen(rng) for _ in range(n)]
+
+
+# Taiwan UBN, written out as in the FIA notice (an independent check of the pack's rule).
+TW_UBN_WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
+
+
+def tw_ubn_total(value: str, seventh: int | None = None) -> int:
+    """The notice's Z: products written out, their digits added; `seventh` overrides the 7th
+    digit's contribution (1 or 0 when the 7th digit is 7)."""
+    total = 0
+    for i, (d, w) in enumerate(zip(value, TW_UBN_WEIGHTS, strict=True)):
+        product = int(d) * w
+        if i == 6 and seventh is not None:
+            total += seventh
+        else:
+            total += sum(int(c) for c in str(product))
+    return total
+
+
+def official_valid(value: str) -> bool:
+    if value[6] == "7":
+        return any(tw_ubn_total(value, s) % 5 == 0 for s in (1, 0))
+    return tw_ubn_total(value) % 5 == 0
+
+
+def tw_ubn(rng: random.Random, *, seventh: int | None = None) -> str:
+    """A random valid UBN: seven random digits, then the last digit the official rule accepts."""
+    while True:
+        body = [rng.randint(0, 9) for _ in range(7)]
+        if seventh is not None:
+            body[6] = seventh
+        elif body[6] == 7:
+            continue
+        head = "".join(map(str, body))
+        for last in rng.sample(range(10), 10):
+            if official_valid(head + str(last)):
+                return head + str(last)
+
+
+def tw_ubn_not_seven(rng: random.Random) -> str:
+    return tw_ubn(rng)
+
+
+def tw_ubn_with_seven(rng: random.Random) -> str:
+    return tw_ubn(rng, seventh=7)

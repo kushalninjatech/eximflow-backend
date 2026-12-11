@@ -1,9 +1,11 @@
-"""Taiwan (TW): skeleton pack, identity only. Tax ids, declarations and programmes come with the
-country tickets (ADR 0300)."""
+"""Taiwan (TW): identity and records (#144): the UBN, registrations, retention, residency and the
+business calendar. Declarations and programmes come with the next TW tickets (ADR 0300)."""
 
 from __future__ import annotations
 
 from app.packs.base import CountryPack, TariffSchedule
+from app.packs.tw.facts import CALENDAR, NUMBERING, RESIDENCY, RETENTION
+from app.packs.tw.identity import REGISTRATIONS, UBN, UBN_NOTICE
 
 PACK = CountryPack(
     code="TW",
@@ -21,5 +23,13 @@ PACK = CountryPack(
     sources=(
         "https://github.com/kushalninjatech/eximflow-backend/blob/dev/docs/product/research/global/east-asia-oceania.md#taiwan-tw-short",
         "https://web.customs.gov.tw",
+        UBN_NOTICE,
+        "https://www.trade.gov.tw/Pages/List.aspx?nodeid=4365",
     ),
+    tax_ids=(UBN,),
+    registrations=REGISTRATIONS,
+    retention=RETENTION,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
+    numbering=NUMBERING,
 )

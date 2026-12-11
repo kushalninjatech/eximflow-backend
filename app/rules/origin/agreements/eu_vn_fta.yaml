@@ -6,6 +6,7 @@
 # - value rules: 'value of all the materials used does not exceed X % of the ex-works
 #   price' counts non-originating materials only (Annex I Note 3.4), so it is loaded
 #   as RVC (build-down) of 100 - X on the ex-works price.
+# - price basis (#739): price_bases [EXW]; a worksheet on an FOB price is refused.
 # - cumulation: bilateral (the parties list covers it); cumulation with ASEAN
 #   countries and Korean fabrics (Art. 3) has conditions and is left out.
 # Not loaded: 'ex' lines, process rules, exceptions, sub-descriptions, chapters 50-63.
@@ -17,6 +18,7 @@ effective_from: 2024-01-01
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []
+price_bases: [EXW]
 status: to_verify
 source_citation: "EU-Viet Nam FTA, OJ L 186, 12.6.2020, Protocol 1 and Annex II, Publications Office, https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1 (read 2026-12-10); Trade Committee Decision No 2/2024, OJ L 2024/838, https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1 (read 2026-12-10); entry into force, OJ L 207, 30.6.2020, https://publications.europa.eu/resource/cellar/b4a45292-babb-11ea-811c-01aa75ed71a1.0006.01/DOC_1 (read 2026-12-10)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex II as amended by Decision 2/2024. Value rules are measured on the ex-works price."

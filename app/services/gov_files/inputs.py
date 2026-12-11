@@ -179,6 +179,7 @@ def _shipment_line(line: ShipmentLine) -> GovFileLine:
         unit_value=unit_value,
         amount=line.value_amount,
         currency=line.value_currency,
+        tax_rate_pct=line.tax_rate_pct,  # --- #640 line tax rate
     )
 
 
@@ -220,6 +221,7 @@ def _order_line(line: SalesOrderLine, hs_code: str | None, currency: str) -> Gov
         unit_value=line.unit_price,
         amount=line.line_total if line.line_total is not None else line.line_amount,
         currency=currency,
+        tax_rate_pct=line.tax_rate_pct,  # --- #640 line tax rate
     )
 
 
@@ -243,6 +245,10 @@ def _transport(shipment: Shipment | None, trip: InlandTrip | None) -> GovFileTra
         destination_country=shipment.destination_country,
         vehicle_number=trip.vehicle_number if trip is not None else None,
         transporter_name=trip.transporter_name if trip is not None else None,
+        # --- #639 the trip's destination address
+        to_postal_code=trip.to_postal_code if trip is not None else None,
+        to_region=trip.to_region if trip is not None else None,
+        distance_km=trip.distance_km if trip is not None else None,
     )
 
 
@@ -365,6 +371,9 @@ class InputAssembler:
                 declaration=_declaration(declarations.get(shipment.id) if shipment else None),
                 transport=_transport(shipment, trips.get(shipment.id) if shipment else None),
                 entity_country=entity.country.strip().upper(),
+                # --- #640 line tax rate: the booked rate, 1 `currency` = fx_rate `fx_base_currency`
+                fx_rate=invoice.booked_fx_rate,
+                fx_base_currency=invoice.booked_base_currency,
             )
             cancelled = invoice.status == InvoiceStatus.CANCELLED.value
             out.append(Assembled(inp, cancelled, lines_problem))

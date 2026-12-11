@@ -11,6 +11,7 @@ nightly then records "not run"). `EXIMFLOW_EVAL_DRAFTS_PER_KIND` sets the size (
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -31,6 +32,17 @@ from evals.synth.form_drafts import generate
 from tests.integration.conftest import Workspace
 
 pytestmark = pytest.mark.eval
+
+
+@pytest.fixture(autouse=True)
+def hs_suggest_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`AI_HS_SUGGEST_ENABLED` is off by default (#97); the golden set's product samples without
+    an `hs_code` need it on for this run."""
+    monkeypatch.setenv("AI_HS_SUGGEST_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
 
 
 async def test_live_models_meet_the_form_drafts_bars(

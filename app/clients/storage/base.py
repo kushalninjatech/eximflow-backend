@@ -29,6 +29,10 @@ class ObjectStorage(Protocol):
 
     async def get(self, ctx: TenantContext, key: str) -> bytes: ...
 
+    async def size(self, ctx: TenantContext, key: str) -> int | None:
+        """The object's size in bytes without reading it; None when there is no such object."""
+        ...
+
     async def list_keys(self, ctx: TenantContext, prefix: str = "") -> list[str]:
         """Keys under the tenant (relative to its root, as `put` takes them), optionally under
         `prefix`. Used by workspace export and deletion (ADR 0068)."""

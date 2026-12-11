@@ -8,6 +8,9 @@ agreement's product-specific rule, get pass or fail with the reasons, confirm a 
 - Confirming (`trade:write`) locks a passing worksheet. The result is recomputed against today's
   agreement data first, so what gets confirmed is what the rules say now. Editing a confirmed
   worksheet archives it and creates the next revision (`supersedes_id`, `revision_no + 1`).
+- The agreement's accepted price bases, the trading pair (`exporting_country`,
+  `importing_country`: parties of the agreement) and per-party entry into force are checked before
+  the engine runs (#739); the exporter defaults to the workspace's country when it is a party.
 - Refusals that depend on the record's state (archived, already confirmed, not passing) answer
   before the `If-Match` version is compared.
 
@@ -40,7 +43,12 @@ from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.origin import OriginWorksheetRepository
-from app.rules.origin.engine import NoRuleError, evaluate, plain
+from app.rules.origin.engine import (
+    NoRuleError,
+    PriceBasisNotAcceptedError,
+    evaluate,
+    plain,
+)
 from app.rules.origin.loader import AgreementCatalog
 from app.rules.origin.model import (
     Agreement,
@@ -76,17 +84,31 @@ _AUDITED = (
     "inputs",
     "valid_from",
     "valid_to",
+    "exporting_country",
+    "importing_country",
     "result_status",
 )
+_TRADING_FIELDS = ("exporting_country", "importing_country")
 
 
 def _unprocessable(error: str, **params: Any) -> UnprocessableError:
     details: dict[str, Any] = {"code": error}
-    details.update({k: v for k, v in params.items() if k in ("index", "agreement_code")})
+    details.update(
+        {k: v for k, v in params.items() if k in ("index", "agreement_code", "field", "country")}
+    )
     if "index" in params:
         # People count inputs from 1; `details.index` stays 0-based for clients.
         params = {**params, "number": params["index"] + 1}
     return UnprocessableError(copy.ORIGIN[error].format(**params), details=details)
+
+
+def _basis_refused(agreement: Agreement) -> UnprocessableError:
+    return _unprocessable(
+        "origin_price_basis_not_accepted",
+        agreement=agreement.name,
+        accepted=" or ".join(b.value for b in agreement.price_bases),
+        agreement_code=agreement.code,
+    )
 
 
 def _conflict(code: str) -> ConflictError:
@@ -135,6 +157,8 @@ class _Draft:
     inputs: list[dict[str, Any]] = field(default_factory=list)
     valid_from: date | None = None
     valid_to: date | None = None
+    exporting_country: str | None = None
+    importing_country: str | None = None
 
     @staticmethod
     def of(row: OriginWorksheet) -> _Draft:
@@ -147,6 +171,8 @@ class _Draft:
             inputs=[dict(i) for i in row.inputs],
             valid_from=row.valid_from,
             valid_to=row.valid_to,
+            exporting_country=row.exporting_country,
+            importing_country=row.importing_country,
         )
 
     def snapshot(self, status: str | None) -> dict[str, Any]:
@@ -159,6 +185,8 @@ class _Draft:
             "inputs": self.inputs,
             "valid_from": self.valid_from.isoformat() if self.valid_from else None,
             "valid_to": self.valid_to.isoformat() if self.valid_to else None,
+            "exporting_country": self.exporting_country,
+            "importing_country": self.importing_country,
             "result_status": status,
         }
 
@@ -213,11 +241,15 @@ class OriginWorksheetService:
                 code=a.code,
                 name=a.name,
                 parties=a.parties,
+                party_countries=sorted(expand(a.parties)),
                 cumulation=a.cumulation,
                 effective_from=a.effective_from,
                 de_minimis_pct=plain(a.de_minimis_pct),
                 rvc_method=a.rvc_method,
                 status=a.status,
+                price_bases=list(a.price_bases),
+                fob_rvc_uplift_pct=plain(a.fob_rvc_uplift_pct),
+                party_entry_into_force=dict(a.party_entry_into_force),
             )
             for a in self._agreements.all()
         ]
@@ -258,13 +290,7 @@ class OriginWorksheetService:
         assert draft.valid_from is not None
         if draft.valid_to is not None and draft.valid_to < draft.valid_from:
             raise _unprocessable("origin_validity_order")
-        if draft.valid_from < agreement.effective_from:
-            raise _unprocessable(
-                "origin_agreement_not_in_force",
-                agreement=agreement.name,
-                date=agreement.effective_from.isoformat(),
-                agreement_code=agreement.code,
-            )
+        self._check_trade(agreement, draft)
         await self._check_links(draft.inputs)
         try:
             return evaluate(
@@ -277,7 +303,10 @@ class OriginWorksheetService:
                     )
                     for i in draft.inputs
                 ],
+                price_basis=draft.price_basis,
             )
+        except PriceBasisNotAcceptedError as exc:
+            raise _basis_refused(agreement) from exc
         except NoRuleError as exc:
             raise _unprocessable(
                 "origin_rule_not_found",
@@ -285,6 +314,54 @@ class OriginWorksheetService:
                 hs_code=exc.hs_code,
                 agreement_code=agreement.code,
             ) from exc
+
+    @staticmethod
+    def _check_trade(agreement: Agreement, draft: _Draft) -> None:
+        """Price basis, trading pair and entry into force, in this order (#739)."""
+        assert draft.valid_from is not None
+        if draft.price_basis not in agreement.price_bases:
+            raise _basis_refused(agreement)
+        parties = expand(agreement.parties)
+        pair = {name: getattr(draft, name) for name in _TRADING_FIELDS}
+        for name, country in pair.items():
+            if country is not None and country not in parties:
+                raise _unprocessable(
+                    "origin_country_not_party",
+                    # Not `country`: details name the field only (`country` is for not-in-force).
+                    given=country,
+                    agreement=agreement.name,
+                    field=name,
+                    agreement_code=agreement.code,
+                )
+        if agreement.party_entry_into_force:
+            for name, country in pair.items():
+                if country is None:
+                    raise _unprocessable(
+                        "origin_trading_parties_required",
+                        agreement=agreement.name,
+                        field=name,
+                        agreement_code=agreement.code,
+                    )
+        start = agreement.effective_from
+        for country in pair.values():
+            if country is None:
+                continue
+            since = agreement.in_force_from(country)
+            if since is None:
+                raise _unprocessable(
+                    "origin_party_not_in_force",
+                    agreement=agreement.name,
+                    country=country,
+                    agreement_code=agreement.code,
+                )
+            start = max(start, since)
+        if draft.valid_from < start:
+            raise _unprocessable(
+                "origin_agreement_not_in_force",
+                agreement=agreement.name,
+                date=start.isoformat(),
+                agreement_code=agreement.code,
+            )
 
     async def _check_links(self, inputs: Sequence[dict[str, Any]]) -> None:
         """Suppliers and evidence documents must be live records of this workspace."""
@@ -313,9 +390,17 @@ class OriginWorksheetService:
         self, product_id: uuid.UUID, data: OriginWorksheetCreate
     ) -> OriginWorksheetRead:
         product = await self._product(product_id, live=True)
-        hs_code = data.hs_code or _product_hs(product, self._agreements.get(data.agreement_code))
+        agreement = self._agreements.get(data.agreement_code)
+        hs_code = data.hs_code or _product_hs(product, agreement)
         if hs_code is None:
             raise _unprocessable("origin_hs_code_required")
+        exporting = data.exporting_country
+        if "exporting_country" not in data.model_fields_set and agreement is not None:
+            # The workspace's own country when it is a party; an unknown agreement fails later.
+            tenant = await self._tenant()
+            home = tenant.country.upper() if tenant and tenant.country else None
+            if home in expand(agreement.parties):
+                exporting = home
         draft = _Draft(
             agreement_code=data.agreement_code,
             hs_code=hs_code,
@@ -325,6 +410,8 @@ class OriginWorksheetService:
             inputs=[_stored_input(i, data.price_currency) for i in data.inputs],
             valid_from=data.valid_from or tenant_today(await self._tenant()),
             valid_to=data.valid_to,
+            exporting_country=exporting,
+            importing_country=data.importing_country,
         )
         result = await self._compute(draft)
         row = await self._insert(product.id, draft, result, supersedes=None, revision_no=1)
@@ -419,8 +506,10 @@ class OriginWorksheetService:
         ):
             if name in sent:
                 changes[name] = getattr(data, name)
-        if "valid_to" in sent:
-            changes["valid_to"] = data.valid_to
+        for name in ("valid_to", *_TRADING_FIELDS):
+            # Clearable: null in the body clears the field.
+            if name in sent:
+                changes[name] = getattr(data, name)
         currency = changes.get("price_currency", draft.price_currency)
         if data.inputs is not None:
             changes["inputs"] = [_stored_input(i, currency) for i in data.inputs]
@@ -485,6 +574,8 @@ class OriginWorksheetService:
         row.inputs = draft.inputs
         row.valid_from = draft.valid_from
         row.valid_to = draft.valid_to
+        row.exporting_country = draft.exporting_country
+        row.importing_country = draft.importing_country
         row.result = result.model_dump(mode="json")
         row.result_status = result.status.value
 
@@ -578,6 +669,8 @@ class OriginWorksheetService:
             result_status=OriginStatus(row.result_status),
             valid_from=row.valid_from,
             valid_to=row.valid_to,
+            exporting_country=row.exporting_country,
+            importing_country=row.importing_country,
             locked=row.confirmed_at is not None,
             confirmed_at=row.confirmed_at,
             decided_by=row.decided_by,

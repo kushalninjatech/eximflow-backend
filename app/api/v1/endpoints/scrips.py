@@ -20,7 +20,11 @@ from app.schemas.pagination import Page
 from app.schemas.scrip import (
     ScripCreate,
     ScripRead,
+    ScripSalePaymentStatus,
+    ScripSaleRead,
+    ScripSaleReceiptCreate,
     ScripStatus,
+    ScripSummary,
     ScripTransfer,
     ScripUpdate,
     ScripUtilise,
@@ -97,6 +101,55 @@ async def create_scrip(
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# --- #868 scrip sale: declared before `GET /{scrip_id}`, or "sales" is read as a scrip id.
+@router.get(
+    "/sales",
+    response_model=Page[ScripSaleRead],
+    dependencies=READ,
+    summary="Scrip sales with what each buyer has paid, due soonest first",
+    openapi_extra=SCREENS,
+)
+async def list_scrip_sales(
+    service: Service,
+    payment_status: Annotated[list[ScripSalePaymentStatus] | None, Query()] = None,
+    buyer_party_id: uuid.UUID | None = None,
+    due_before: Annotated[date | None, Query(description="Only sales due before this date")] = None,
+    cursor: str | None = None,
+    limit: Limit = None,
+) -> Page[ScripSaleRead]:
+    """Without `payment_status`, every tracked sale; sales recorded before payments were tracked
+    only when `not_tracked` is asked for."""
+    return await service.sales(
+        statuses=payment_status,
+        buyer_party_id=buyer_party_id,
+        due_before=due_before,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/summary",
+    response_model=ScripSummary,
+    dependencies=READ,
+    summary="Scrips issued, used, sold and lapsed, with sale prices and the average discount",
+    openapi_extra=SCREENS,
+)
+async def scrip_summary(
+    service: Service,
+    issued_from: Annotated[date | None, Query(description="Scrips issued on or after")] = None,
+    issued_to: Annotated[date | None, Query(description="Scrips issued on or before")] = None,
+    programme_code: Annotated[str | None, Query(min_length=1, max_length=48)] = None,
+) -> ScripSummary:
+    """One line per programme and currency; currencies are never added together."""
+    return await service.summary(
+        issued_from=issued_from, issued_to=issued_to, programme_code=programme_code
+    )
+
+
+# --- end #868
 
 
 @router.get(
@@ -196,6 +249,64 @@ async def reverse_scrip_movement(
     response.headers["ETag"] = etag_for(result.version)
     return result
 
+
+# --- #868 scrip sale
+@router.post(
+    f"{ITEM}/movements/{{movement_id}}/receipts",
+    response_model=ScripRead,
+    dependencies=WRITE,
+    summary="Record money received for a scrip sale, optionally matched to a bank receipt",
+    openapi_extra=SCREENS,
+)
+async def record_scrip_sale_receipt(
+    scrip_id: uuid.UUID,
+    movement_id: uuid.UUID,
+    body: ScripSaleReceiptCreate,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ScripRead:
+    """A matched bank receipt keeps that much of its amount for this sale, so it can't also be
+    applied to an invoice."""
+    result = await service.record_receipt(
+        scrip_id, movement_id, body, expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+@router.delete(
+    f"{ITEM}/movements/{{movement_id}}/receipts/{{receipt_id}}",
+    response_model=ScripRead,
+    dependencies=WRITE,
+    summary="Reverse money recorded for a scrip sale by mistake, with a reason",
+    openapi_extra=SCREENS,
+)
+async def reverse_scrip_sale_receipt(
+    scrip_id: uuid.UUID,
+    movement_id: uuid.UUID,
+    receipt_id: uuid.UUID,
+    response: Response,
+    service: Service,
+    reason: Annotated[
+        str, Query(min_length=1, max_length=500, description="Why the entry is reversed")
+    ],
+    if_match: IfMatch = None,
+) -> ScripRead:
+    """The receipt stays listed with the reason; the sale's totals and a matched bank receipt's
+    allocated amount come back exactly."""
+    result = await service.reverse_receipt(
+        scrip_id,
+        movement_id,
+        receipt_id,
+        reason=reason.strip(),
+        expected_version=parse_if_match(if_match),
+    )
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+# --- end #868
 
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 1140

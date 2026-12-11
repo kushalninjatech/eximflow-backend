@@ -25,9 +25,10 @@ A message is never drafted from a scan. The event says which `source_mode` ran.
 from __future__ import annotations
 
 import contextlib
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
@@ -44,15 +45,17 @@ from app.ai.readers.form_draft import (
     output_type_for,
     vision_input,
 )
+from app.ai.readers.hs_suggest import HsSuggestReader, suggest_input
 from app.ai.router.router import RouterResult
 from app.ai.schemas.form_draft import FormDraft
+from app.ai.schemas.hs_suggestions import HsSuggestion
 from app.clients.embeddings.base import EmbeddingError
 from app.clients.ocr.base import OcrEngine, OcrError, OcrUnavailableError
 from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
 from app.core.ai_assist_constants import AIDraftStatus
-from app.core.constants import AIRunStatus
+from app.core.constants import AIRunStatus, TradeDirection
 from app.core.evidence import WordBox
 from app.core.exceptions import (
     AppError,
@@ -69,6 +72,7 @@ from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.ai_draft import AIDraft
+from app.packs.registry import get_pack
 from app.repositories.activity import EventRepository
 from app.repositories.ai_draft import (
     AIDraftRepository,
@@ -76,8 +80,11 @@ from app.repositories.ai_draft import (
     MessageFacts,
     OrderFacts,
     RequirementFacts,
+    ShipmentFacts,
 )
 from app.repositories.intake import CatalogueItem, IntakeRepositories
+from app.repositories.letter_of_credit import LCTradeRepository
+from app.repositories.product_catalog import CatalogReferenceRepository
 from app.repositories.subjects import SubjectRepository
 from app.schemas.ai_draft import (
     AIDraftCreate,
@@ -94,10 +101,18 @@ from app.schemas.price_list import PriceLookupQuery, PriceMatchRead
 from app.services.ai_usage_emitters import ai_draft
 from app.services.ai_usage_service import UsageMeter
 from app.services.document_render_service import words_from_json
+from app.services.lc_application_draft import ImportPOFacts, import_po_terms, load_import_po
 from app.services.price_list_service import PriceListService
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import SEMANTIC_MIN_SCORE, exact_match
+from app.services.shipment_draft import (
+    booking_parties,
+    packing_rows,
+    port_times,
+    shipment_lines,
+)
 from app.services.subject_access import SubjectAccess
+from app.validators.hs import format_hs_code, normalize_hs_code
 
 log = get_logger(__name__)
 
@@ -119,8 +134,30 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     DraftKind.PURCHASE_ORDER: frozenset(
         {SubjectType.SALES_ORDER, SubjectType.PARTY, SubjectType.DOCUMENT}
     ),
+    # #97: a product sheet is a document (or pasted text); no record is a product's subject.
+    DraftKind.PRODUCT: frozenset({SubjectType.DOCUMENT}),
+    # #200: an LC application is for an import purchase order (ADR 0397).
+    DraftKind.LC_APPLICATION: frozenset({SubjectType.PURCHASE_ORDER, SubjectType.DOCUMENT}),
+    # #693: a certificate is a document (or pasted text); the company profile has no subject.
+    DraftKind.REGISTRATION: frozenset({SubjectType.DOCUMENT}),
+    DraftKind.COMPANY_PROFILE: frozenset(),
+    # #694: a booking or packing list is drafted for a shipment (ports, lines, current booking).
+    DraftKind.SHIPMENT_BOOKING: frozenset({SubjectType.SHIPMENT}),
+    DraftKind.PACKING_LIST: frozenset({SubjectType.SHIPMENT}),
 }
-_ORDER_KINDS = frozenset(_KIND_SUBJECTS)
+_ORDER_KINDS = frozenset({DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER})
+# --- #97 product: the facts sent to `hs_suggest`, the confidence cap and the suggestions kept.
+_HS_FACT_PATHS = (
+    "name",
+    "description",
+    "technical_name",
+    "cas_number",
+    "grade",
+    "customs_description",
+)
+_HS_TEXT_PATHS = ("name", "description")
+HS_MAX_CONFIDENCE = 0.7
+_COUNTRY_CODE = re.compile(r"^[A-Za-z]{2}$")
 _QUOTATION_TERMS = ("currency", "incoterm", "incoterm_place", "payment_terms")
 PriceListFactory = Callable[[DbSession], Awaitable[PriceListService]]
 MAX_SCAN_PAGES = MAX_VISION_PAGES
@@ -152,6 +189,19 @@ class _Scan:
 
 
 @dataclass(slots=True)
+class _HsRun:
+    """What `hs_suggest` gave (#97), checked against the source but not yet against the pack:
+    `state` is `ok`, `unavailable` (deferred, failed, no reader) or `no_text` (the draft kept no
+    product name or description to ask about). A suggestion's evidence is its verified quote."""
+
+    state: Literal["ok", "unavailable", "no_text", "disabled", "bad_country"]
+    country: str
+    vision: bool = False  # read from a scan by the vision model: confidence is capped
+    suggestions: list[tuple[HsSuggestion, Evidence | None]] = field(default_factory=list)
+    fact_paths: frozenset[str] = frozenset()
+
+
+@dataclass(slots=True)
 class _Loaded:
     blocks: list[SourceBlock] = field(default_factory=list)
     scan: _Scan | None = None
@@ -164,6 +214,17 @@ class _Loaded:
     # and the party subject (the buyer, or the supplier) with its display name.
     order: OrderFacts | None = None
     party: tuple[uuid.UUID, str] | None = None
+    # --- #97: the workspace's country, and the `hs_suggest` outcome (product kind).
+    country: str | None = None
+    hs: _HsRun | None = None
+    # --- #200: the import purchase order an LC application is for.
+    import_po: ImportPOFacts | None = None
+    # --- #693: the source document (registration kind: `document_id`, record evidence).
+    document: tuple[uuid.UUID, str] | None = None
+    # --- #694: the shipment subject, and the whole source text (year and day/month order of a
+    # time as written).
+    shipment: ShipmentFacts | None = None
+    source_text: str = ""
 
 
 @dataclass(slots=True)
@@ -243,6 +304,8 @@ class AIDraftService:
         ocr: OcrEngine | None = None,
         vision_reader: FormDraftVisionReader | None = None,
         ocr_languages: str = "eng",
+        hs_reader: HsSuggestReader | None = None,
+        hs_suggest_enabled: bool = False,
     ) -> None:
         self._ctx = ctx
         self._sessions = sessions
@@ -256,6 +319,8 @@ class AIDraftService:
         self._ocr = ocr
         self._vision_reader = vision_reader
         self._ocr_languages = ocr_languages
+        self._hs_reader = hs_reader
+        self._hs_enabled = hs_suggest_enabled
 
     def _access(self, s: DbSession) -> SubjectAccess:
         return SubjectAccess(self._permissions, SubjectRepository(s), policy=self._policy)
@@ -316,7 +381,16 @@ class AIDraftService:
                 if not checks.is_filled(current, spec.form_path(p))
             }
             reading.gaps.extend(checks.check_generated(reading.offers, blocks, data.instruction))
+        loaded.source_text = "\n".join(
+            [
+                *(b.text for b in blocks),
+                *(e.quote or "" for o in reading.offers.values() for e in o.evidence),
+            ]
+        )
         matches = await self._match_products(spec, reading, loaded.catalogue, current)
+        if Resolver.HS_CODES in spec.resolvers:
+            # Outside any transaction, like the draft's own model call.
+            loaded.hs = await self._hs_run(spec, reading, loaded, current, blocks, mode)
         async with tenant_session(self._ctx, self._sessions) as s:
             offers, gaps = await self._assemble(spec, reading, matches, loaded, current, s)
             kept, invalid = checks.merge_and_validate(spec.create_schema, current, offers)
@@ -400,8 +474,25 @@ class AIDraftService:
                 if req is not None and req.customer_id is not None:
                     name = await repo.party_name(req.customer_id)
                     out.customer = (req.customer_id, name or "")
+            if (
+                subject is not None
+                and subject.type is SubjectType.SHIPMENT
+                and (
+                    Resolver.PORT_TIMES in spec.resolvers
+                    or Resolver.SHIPMENT_LINES in spec.resolvers
+                )
+            ):
+                out.shipment = await repo.shipment(subject.id)
             if Resolver.CATALOGUE in spec.resolvers:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
+            if Resolver.HS_CODES in spec.resolvers or Resolver.REGISTRATION in spec.resolvers:
+                out.country = await repo.workspace_country(self._ctx.tenant_id)
+            if (
+                Resolver.IMPORT_PO in spec.resolvers
+                and subject is not None
+                and subject.type is SubjectType.PURCHASE_ORDER
+            ):
+                out.import_po = await load_import_po(LCTradeRepository(s), subject.id)
             source = data.source
             if source is not None and source.message_id is not None:
                 await self._load_message(access, repo, source.message_id, out)
@@ -497,6 +588,7 @@ class AIDraftService:
             raise NotFoundError(copy.RECORDS["subject_not_found"])
         if doc.render_status != "ready":
             raise _code(ConflictError, "document_not_ready", "document_not_ready")
+        out.document = (doc.id, doc.filename)
         pages = await repo.pages(doc.id)
         for number, raw, _ in pages:
             block = _page_block(doc.id, doc.filename, number, words_from_json(raw or []))
@@ -639,6 +731,8 @@ class AIDraftService:
         offers: dict[str, Offer] = {}
         gaps = list(reading.gaps)
         for path, offer in reading.offers.items():
+            if generic(path) == "packages.*.line_ref":
+                continue  # #694: the shipment line is resolved by code (`shipment_lines`)
             if generic(path) != "lines.*.product":
                 offers[spec.form_path(path)] = Offer(
                     spec.form_path(path),
@@ -697,6 +791,30 @@ class AIDraftService:
             )
         if Resolver.COST_PRICE in spec.resolvers:
             gaps.extend(self._cost_prices(loaded, offers, current))
+        if Resolver.HS_CODES in spec.resolvers:
+            gaps.extend(await self._hs_codes(loaded, offers, current, s))
+        if Resolver.IMPORT_PO in spec.resolvers:
+            gaps.extend(import_po_terms(loaded.import_po, offers, current))
+            offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
+        if Resolver.REGISTRATION in spec.resolvers:
+            gaps.extend(self._registration(loaded, offers, current))
+        if Resolver.BOOKING_PARTIES in spec.resolvers:
+            gaps.extend(booking_parties(loaded.shipment, offers, current))
+        if Resolver.PORT_TIMES in spec.resolvers:
+            gaps.extend(port_times(loaded.shipment, offers, current, loaded.source_text))
+        if Resolver.PACKING_ROWS in spec.resolvers:
+            gaps.extend(packing_rows(offers, current, spec.list_limits["packages"]))
+        if Resolver.SHIPMENT_LINES in spec.resolvers:
+            gaps.extend(
+                shipment_lines(
+                    loaded.shipment, reading.offers, offers, current, spec.list_limits["packages"]
+                )
+            )
+        if Resolver.NO_BANK_DETAILS in spec.resolvers:
+            for path, o in list(offers.items()):
+                if checks.has_bank_details(o.value):
+                    del offers[path]
+                    gaps.append(Gap(path, "invalid_value"))
         for o in offers.values():
             if generic(o.path) == "lines.*.quantity":
                 n = o.path.split(".")[1]
@@ -704,6 +822,56 @@ class AIDraftService:
                 if isinstance(unit_value, str) and unit_value:
                     o.display = f"{o.value} {unit_value}"
         return [o for o in offers.values() if not checks.is_filled(current, o.path)], gaps
+
+    @staticmethod
+    def _registration(
+        loaded: _Loaded, offers: dict[str, Offer], current: dict[str, JsonValue] | None
+    ) -> list[Gap]:
+        """#693: the registration's type and number checked by the country's pack, and the source
+        document. The country is the person's, else the one read from the certificate, else the
+        workspace's; it runs after the filled paths were dropped from the offers, so the
+        person's country and type are read first (lesson s11). Mutates `offers`."""
+        gaps: list[Gap] = []
+        country = checks.prefer_current(current, offers, "country")
+        pack = get_pack(country if isinstance(country, str) and country.strip() else loaded.country)
+        type_code = checks.prefer_current(current, offers, "type_code")
+        known = (
+            pack.registration_type(type_code)
+            if isinstance(type_code, str) and type_code.strip()
+            else None
+        )
+        if known is None and offers.pop("type_code", None) is not None:
+            gaps.append(Gap("type_code", "registration_type_unknown"))
+        number = offers.get("number")
+        if number is not None:
+            # A number is only checked against a type the pack names; without one it is not offered.
+            result = pack.validate_registration(known.code, number.value) if known else None
+            if known is None:
+                del offers["number"]
+                gaps.append(Gap("number", "registration_type_unknown"))
+            elif result is None or not result.ok or not result.value:
+                del offers["number"]
+                gaps.append(Gap("number", "registration_invalid"))
+            else:
+                offers["number"] = replace(number, value=result.value, display=result.value)
+        # `valid_to` before `valid_from` is a whole-form error the path check cannot place.
+        start = checks.prefer_current(current, offers, "valid_from")
+        end = checks.prefer_current(current, offers, "valid_to")
+        if isinstance(start, str) and isinstance(end, str) and end < start:  # ISO dates
+            for path in ("valid_from", "valid_to"):
+                if offers.pop(path, None) is not None:
+                    gaps.append(Gap(path, "invalid_value"))
+        if loaded.document is not None and not checks.is_filled(current, "document_id"):
+            doc_id, filename = loaded.document
+            offers["document_id"] = AIDraftService._record_offer(
+                "document_id",
+                str(doc_id),
+                "document",
+                doc_id,
+                copy.AI_DRAFTS["source_document_record"].format(filename=filename),
+                filename,
+            )
+        return gaps
 
     @staticmethod
     def _parties(loaded: _Loaded, offers: dict[str, Offer]) -> None:
@@ -1002,6 +1170,160 @@ class AIDraftService:
         for name, val, display in rows:
             path = f"lines.{n}.{name}"
             offers[path] = Offer(path, val, conf, list(evidence), display=display)
+
+    # ------------------------------------------------------------ HS codes (#97)
+
+    async def _hs_run(
+        self,
+        spec: KindSpec,
+        reading: checks.Reading,
+        loaded: _Loaded,
+        current: dict[str, JsonValue] | None,
+        blocks: Sequence[SourceBlock],
+        mode: SourceMode,
+    ) -> _HsRun | None:
+        """The one `hs_suggest` call, from the product facts the draft kept. None when the person
+        already has an `hs_code` (nothing is asked, nothing offered). The person's own
+        `hs_country` is the tariff the codes are for, else the workspace's. A suggestion whose
+        quote is not in the source is dropped; in a scan read by vision there is no text to
+        search, so a quote is not used as evidence there."""
+        if checks.is_filled(current, "hs_code"):
+            return None
+        vision = mode == "vision"
+        if not self._hs_enabled:  # AI_HS_SUGGEST_ENABLED (#97): never calls the model
+            return _HsRun("disabled", "", vision=vision)
+        raw = checks.lookup(current, "hs_country")
+        if checks.is_filled(current, "hs_country"):
+            # The person's own tariff country: never replaced by a guess.
+            if not isinstance(raw, str) or not _COUNTRY_CODE.match(raw.strip()):
+                return _HsRun("bad_country", "", vision=vision)
+            country = raw.strip().upper()
+        else:
+            country = (loaded.country or "").upper()
+        # What the form would keep (the person's filled paths and invalid values are out).
+        offers = [
+            o
+            for o in (
+                Offer(spec.form_path(p), v.value, v.confidence, v.evidence)
+                for p, v in reading.offers.items()
+            )
+            if not checks.is_filled(current, o.path)
+        ]
+        kept, _ = checks.merge_and_validate(spec.create_schema, current, offers)
+        facts = {o.path: o.value for o in kept if o.path in _HS_FACT_PATHS}
+        fact_paths = frozenset(facts)
+        if not country or not any(p in facts for p in _HS_TEXT_PATHS):
+            return _HsRun("no_text", country, vision=vision, fact_paths=fact_paths)
+        reader = self._hs_reader
+        if reader is None:  # pragma: no cover - wired in deps
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
+        try:
+            result = await reader.suggest(
+                self._ctx,
+                suggest_input(facts, country),
+                workflow=WORKFLOW,
+                node="hs_suggest",
+            )
+        except AppError:
+            log.warning("hs_suggest_unavailable")
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
+        if result.status is AIRunStatus.DEFERRED or not result.ok or result.output is None:
+            return _HsRun("unavailable", country, vision=vision, fact_paths=fact_paths)
+        run = _HsRun("ok", country, vision=vision, fact_paths=fact_paths)
+        for suggestion in result.output.suggestions:
+            if suggestion.quote is None or vision:
+                run.suggestions.append((suggestion, None))
+                continue
+            found = next(
+                (
+                    ev
+                    for b in blocks
+                    if (ev := checks.locate(suggestion.quote, b.ref, b.page, blocks)) is not None
+                ),
+                None,
+            )
+            if found is not None:
+                run.suggestions.append((suggestion, found))
+        return run
+
+    @staticmethod
+    async def _hs_reference(
+        s: DbSession, country: str, codes: list[str]
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """Our 4-digit headings and the country's national tariff lines among `codes`, each with
+        its description."""
+        headings = await DraftSourceRepository(s).hs_headings(sorted({c[:4] for c in codes}))
+        lines = await CatalogReferenceRepository(s).tariff_lines(country, codes)
+        return headings, {code: line.description for code, line in lines.items()}
+
+    async def _hs_codes(
+        self,
+        loaded: _Loaded,
+        offers: dict[str, Offer],
+        current: dict[str, JsonValue] | None,
+        s: DbSession,
+    ) -> list[Gap]:
+        """Keeps a suggested code only when the country pack accepts it and its 4-digit heading
+        is in our nomenclature (national tariff lines only give the display: dev seeds few). The
+        best kept code is offered with its confidence capped; the others are named in the
+        reasoning. The person's `hs_code` was checked before the call (`_hs_run`)."""
+        run = loaded.hs
+        if run is None or checks.is_filled(current, "hs_code"):
+            return []
+        if run.state in ("no_text", "disabled"):
+            return [Gap("hs_code", "not_stated")]
+        if run.state == "bad_country":
+            return [Gap("hs_code", "invalid_value")]
+        if run.state == "unavailable":
+            return [Gap("hs_code", "hs_suggest_unavailable")]
+        pack = get_pack(run.country)
+        passed: list[tuple[str, HsSuggestion, Evidence | None]] = []
+        for suggestion, quote in run.suggestions:
+            code = normalize_hs_code(suggestion.code)
+            result = pack.validate_tariff_code(code, TradeDirection.EXPORT)
+            if result.ok and all(code != c for c, _, _ in passed):
+                passed.append((code, suggestion, quote))
+        headings, lines = await self._hs_reference(s, run.country, [c for c, _, _ in passed])
+        kept = [(c, sug, q) for c, sug, q in passed if c[:4] in headings]
+        evidence = [
+            *([kept[0][2]] if kept and kept[0][2] is not None else []),
+            *(
+                e
+                for p in _HS_TEXT_PATHS
+                if p in run.fact_paths and p in offers
+                for e in offers[p].evidence
+            ),
+        ]
+        if not kept:
+            return [Gap("hs_code", "no_valid_hs_code")]
+        if not evidence:  # pragma: no cover - a text path is always kept to get here
+            return [Gap("hs_code", "not_stated")]
+        code, best, _ = kept[0]
+        # A scan read by the vision model is unverified: the same cap as its other fields.
+        cap = (checks.VISION_CONFIDENCE_CAP,) if run.vision else ()
+        reasoning = best.reason
+        if len(kept) > 1:
+            also = ", ".join(format_hs_code(c) for c, _, _ in kept[1:])
+            reasoning = f"{reasoning} {copy.AI_DRAFTS['hs_also_possible'].format(codes=also)}"
+        description = lines.get(code) or headings[code[:4]]
+        offers["hs_code"] = Offer(
+            "hs_code",
+            code,
+            round(min(best.confidence, HS_MAX_CONFIDENCE, *cap), 4),
+            evidence,
+            reasoning=reasoning,
+            display=f"{format_hs_code(code)} \u2014 {description}",
+        )
+        if not checks.is_filled(current, "hs_country"):
+            offers["hs_country"] = self._record_offer(
+                "hs_country",
+                run.country,
+                "tenant",
+                self._ctx.tenant_id,
+                copy.AI_DRAFTS["source_workspace_country"].format(country=run.country),
+                run.country,
+            )
+        return []
 
     # ------------------------------------------------------------ response
 

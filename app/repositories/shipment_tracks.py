@@ -16,7 +16,7 @@ from app.core.bank_constants import LODGED_STATUSES
 from app.core.customs_constants import (
     CLEARED_DECLARATION_STATUSES,
     LIVE_DECLARATION_STATUSES,
-    DeclarationStatus,
+    CustomsDeclarationStatus,
 )
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -164,7 +164,7 @@ class TrackFactsRepository:
         trade flow is locked from then on."""
         stmt = select(func.count(CustomsDeclaration.id)).where(
             CustomsDeclaration.shipment_id == shipment_id,
-            CustomsDeclaration.status != DeclarationStatus.CANCELLED.value,
+            CustomsDeclaration.status != CustomsDeclarationStatus.CANCELLED.value,
         )
         return int((await self.db.execute(stmt)).scalar_one()) > 0
 

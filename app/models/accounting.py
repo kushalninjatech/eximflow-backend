@@ -15,11 +15,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.accounting_constants import (
     AccountingProviderKey,
+    AccountingSyncStatus,
     ConnectionStatus,
     MappingKind,
     SyncAction,
     SyncRecordType,
-    SyncStatus,
 )
 from app.db.base import (
     AuditMixin,
@@ -97,7 +97,7 @@ class AccountingSyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Audit
         enum_check("provider", AccountingProviderKey),
         enum_check("record_type", SyncRecordType),
         enum_check("action", SyncAction),
-        enum_check("status", SyncStatus),
+        enum_check("status", AccountingSyncStatus),
         Index("uq_accounting_sync_items_key", "idempotency_key", unique=True),
         Index("ix_accounting_sync_items_due", "tenant_id", "status", "next_attempt_at"),
         Index("ix_accounting_sync_items_record", "tenant_id", "record_type", "record_id"),
@@ -111,7 +111,7 @@ class AccountingSyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Audit
     action: Mapped[str] = mapped_column(String(8))
     record_version: Mapped[int] = mapped_column(default=1)
     idempotency_key: Mapped[str] = mapped_column(String(200))
-    status: Mapped[str] = mapped_column(String(16), default=SyncStatus.PENDING)
+    status: Mapped[str] = mapped_column(String(16), default=AccountingSyncStatus.PENDING)
     attempts: Mapped[int] = mapped_column(default=0)
     # The provider's id of what this item created (or voided).
     external_id: Mapped[str | None] = mapped_column(String(100), default=None)

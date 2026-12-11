@@ -360,6 +360,7 @@ AUTOMATION_ACTIONS: Final[dict[AutomationKey, frozenset[ActionType]]] = {
             ActionType.SUBMIT_LC_APPLICATION,
             # --- #350 import lc presentations: waiving discrepant documents (ADR 0397 §9).
             ActionType.ACCEPT_LC_DISCREPANCIES,
+            ActionType.SEND_MESSAGE,  # --- #671 money-at-risk follow-ups a person asked for
         }
     ),
     # The four desks (ADR 0210 §4.1, ADR 0456). A government filing is always a proposal a person

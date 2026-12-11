@@ -64,6 +64,10 @@ class CollectionsDesk(Desk):
             "case.status_changed",
         }
     )
+    # --- #883 bank advice chase
+    # A remittance mapped to (or unmapped from) the invoice stops (or restarts) the bank chase.
+    wakes_on = wakes_on | frozenset({"remittance.allocated", "remittance.allocation_reversed"})
+    # --- end #883
 
     async def snapshot(self, scope: DeskScope, case: CaseRef, *, now: datetime) -> Snapshot:
         return await read_snapshot(scope, case, now=now)

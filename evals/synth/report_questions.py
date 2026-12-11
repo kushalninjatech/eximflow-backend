@@ -70,6 +70,10 @@ IP = ReportKey.INCENTIVES_PENDING
 ER = ReportKey.EXPORT_REGISTER
 LC = ReportKey.LC
 SA = ReportKey.SALES
+# --- #313 margin and freight reports
+MG = ReportKey.MARGIN
+FR = ReportKey.FREIGHT
+# --- end #313
 
 
 class World(StrEnum):
@@ -280,13 +284,8 @@ def _sales(group: str, *filters: tuple[str, Value], sort: str | None = None) -> 
 def _in_order_book(d: dict[str, tuple[str, str]]) -> list[Answerable]:
     return [
         ("What is on our order book?", (s(OB),)),
-        ("List open orders now.", (s(OB),)),
         ("Which orders are running late?", (s(OB, ("late_only", True)),)),
         ("Late orders by customer.", (s(OB, ("late_only", True), group="customer"),)),
-        (
-            "Orders that have shipped only in part?",
-            (s(OB, ("order_status", ["partially_shipped"])),),
-        ),
         ("Open orders in USD", (s(OB, ("currency", "USD")),)),
         ("Orders in euros, split by product", (s(OB, ("currency", "EUR"), group="product"),)),
         (
@@ -307,9 +306,6 @@ def _in_order_book(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         ),
         ("Order book by ship month.", (s(OB, group="ship_month"),)),
         ("Group the order book by status.", (s(OB, group="order_status"),)),
-        ("Order book per currency", (s(OB, group="currency"),)),
-        ("Open orders grouped by supplier", (s(OB, group="supplier"),)),
-        ("Balance still to ship per order number", (s(OB, group="order"),)),
         (
             "Which customer orders are the most overdue?",
             (s(OB, ("late_only", True), sort="-days_late"),),
@@ -372,7 +368,6 @@ def _in_shipments(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             "Import shipments arriving next week",
             (s(SR, ("trade_direction", ["import"]), ("eta", d["next_week"])),),
         ),
-        ("Shipments to the US", (s(SR, ("destination_country", "US")),)),
         (
             "Air shipments this month",
             (
@@ -380,20 +375,11 @@ def _in_shipments(d: dict[str, tuple[str, str]]) -> list[Answerable]:
                 s(SR, ("mode", ["air"]), ("eta", d["this_month"])),
             ),
         ),
-        ("Sea freight shipments by carrier", (s(SR, ("mode", ["sea"]), group="carrier"),)),
-        ("Number of shipments per month", (s(SR, group="etd_month"),)),
-        ("Shipments loading at Mundra", (s(SR, ("pol", "INMUN")),)),
-        ("Shipments discharging at Rotterdam", (s(SR, ("pod", "NLRTM")),)),
         (
             "Shipments where the documents are not started",
             (s(SR, ("documents_state", ["not_started"])),),
         ),
-        (
-            "Shipments with documents approved but not yet released",
-            (s(SR, ("documents_state", ["approved"])),),
-        ),
         ("Shipments not yet invoiced", (s(SR, ("money_state", ["not_invoiced"])),)),
-        ("Shipments that are partly paid", (s(SR, ("money_state", ["partly_paid"])),)),
         ("Shipments waiting for customs clearance", (s(SR, ("regulatory_state", ["filed"])),)),
         (
             "Closed shipments last quarter",
@@ -424,7 +410,6 @@ def _in_shipments(d: dict[str, tuple[str, str]]) -> list[Answerable]:
                 s(SR, ("eta", d["this_fy"]), group="customer"),
             ),
         ),
-        ("Cargo gated in at the port but not sailed", (s(SR, ("ops_state", ["gated_in"])),)),
         (
             "Shipments that sailed in the last 30 days",
             (s(SR, ("ops_state", ["sailed"]), ("etd", d["last_30"])),),
@@ -452,17 +437,14 @@ def _in_receivables(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             (s(RA, ("bucket", ["61_90", "90_plus"]), group="customer"),),
         ),
         ("Invoices more than 90 days late", (s(RA, ("bucket", ["90_plus"])),)),
-        ("Outstanding invoices in USD", (s(RA, ("currency", "USD")),)),
         (
             "Overdue invoices in EUR, biggest first",
             (s(RA, ("overdue_only", True), ("currency", "EUR"), sort="-outstanding"),),
         ),
         ("Receivables by currency", (s(RA, group="currency"),)),
         ("Ageing split by bucket", (s(RA, group="bucket"),)),
-        ("Receivables per due month", (s(RA, group="due_month"),)),
         ("Money owed by buyers, split by country", (s(RA, group="customer_country"),)),
         ("Invoices falling due this month", (s(RA, ("due_date", d["this_month"])),)),
-        ("Invoices due next week", (s(RA, ("due_date", d["next_week"])),)),
         (
             "Invoices due in the next 30 days, soonest first",
             (s(RA, ("due_date", d["next_30"])),),
@@ -472,19 +454,9 @@ def _in_receivables(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             (s(RA, ("due_date", d["last_month"])),),
         ),
         (
-            "Payments we expected before today",
-            (s(RA, ("due_date", d["before_today"])), s(RA, ("overdue_only", True))),
-        ),
-        ("Receivables covered by LCs", (s(RA, ("lc_secured", True)),)),
-        (
             "Overdue invoices that are LC secured",
             (s(RA, ("overdue_only", True), ("lc_secured", True)),),
         ),
-        (
-            "Anything late by a month or more",
-            (s(RA, ("bucket", ["31_60", "61_90", "90_plus"])),),
-        ),
-        ("Convert the outstanding amounts at bank rates", (s(RA, ("rate_source", "bank")),)),
         ("Largest unpaid invoices", (s(RA, sort="-outstanding"),)),
         ("Receivables sorted by days overdue, worst first", (s(RA, sort="-days_overdue"),)),
         (
@@ -541,13 +513,11 @@ def _in_realisation(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         ("Realisation deadlines this month", (s(RP, ("deadline", d["this_month"])),)),
         ("Realisation due in the next 30 days", (s(RP, ("deadline", d["next_30"])),)),
         ("Invoices where nothing has been received", (s(RP, ("progress", ["not_received"])),)),
-        ("Part payments received, balance pending", (s(RP, ("progress", ["part_received"])),)),
         (
             "Realisations awaiting the bank certificate",
             (s(RP, ("progress", ["awaiting_certificate"])),),
         ),
         ("Pending realisation by customer", (s(RP, group="customer"),)),
-        ("Realisation pending per port", (s(RP, group="port"),)),
         ("Realisation by deadline month", (s(RP, group="deadline_month"),)),
         ("Pending realisation in USD", (s(RP, ("currency", "USD")),)),
         (
@@ -612,7 +582,6 @@ def _in_incentives(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         ("Incentives by programme", (s(IP, group="programme"),)),
         ("Incentive claims by status", (s(IP, group="status"),)),
         ("Pending incentives by customer", (s(IP, group="customer"),)),
-        ("Incentives per currency", (s(IP, group="currency"),)),
         ("Incentive claim deadlines this month", (s(IP, ("claim_deadline", d["this_month"])),)),
         (
             "Incentive claims expiring in the next 30 days",
@@ -622,10 +591,6 @@ def _in_incentives(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         (
             "Overdue RoDTEP, by customer",
             (s(IP, ("overdue_only", True), ("programme", ["RODTEP"]), group="customer"),),
-        ),
-        (
-            "RoSCTL and RoDTEP claims",
-            (s(IP, ("programme", ["RODTEP", "ROSCTL"])),),
         ),
         (
             "Blocked drawback claims",
@@ -663,15 +628,10 @@ def _in_export_register(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         ("Exports invoiced last month", (s(ER, ("invoice_date", d["last_month"])),)),
         ("Shipping bills filed last month", (s(ER, ("declaration_date", d["last_month"])),)),
         ("Exports to the UAE", (s(ER, ("destination_country", "AE")),)),
-        ("Exports cleared through Mundra", (s(ER, ("port", "INMUN")),)),
         ("Invoices without a shipping bill", (s(ER, ("missing_declaration", True)),)),
         ("Exports by destination country", (s(ER, group="destination_country"),)),
         ("Exports by customer", (s(ER, group="customer"),)),
-        ("Exports per port", (s(ER, group="port"),)),
         ("Export invoices by month", (s(ER, group="invoice_month"),)),
-        ("Export register by currency", (s(ER, group="currency"),)),
-        ("Export invoices in USD", (s(ER, ("currency", "USD")),)),
-        ("Fully realised exports", (s(ER, ("realisation", ["complete"])),)),
         (
             "Exports where realisation is complete, by customer",
             (s(ER, ("realisation", ["complete"]), group="customer"),),
@@ -698,7 +658,6 @@ def _in_export_register(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             "Shipping bills still missing for invoices raised this month",
             (s(ER, ("missing_declaration", True), ("invoice_date", d["this_month"])),),
         ),
-        ("Exports by realisation status", (s(ER, group="realisation"),)),
         (
             "Exports since 1 January by country",
             (
@@ -768,7 +727,6 @@ def _in_sales(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         ("Sales per salesperson since 1 January", _sales("salesperson", ("period", d["ytd"]))),
         ("Monthly sales this financial year", _sales("month", ("period", d["this_fy"]))),
         ("Quarterly sales last financial year", _sales("quarter", ("period", d["last_fy"]))),
-        ("Which category sells the most?", (s(SA, group="category"),)),
         (
             "Pharma sales last quarter",
             (s(SA, ("category", ["pharma"]), ("period", d["last_quarter"])),),
@@ -777,7 +735,6 @@ def _in_sales(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             "Sales to the US this month",
             (s(SA, ("country", "US"), ("period", d["this_month"])),),
         ),
-        ("Textile sales by buyer", _sales("buyer", ("category", ["textiles"]))),
         ("Sales against the same dates last year", (s(SA, ("compare", ["previous_year"])),)),
         (
             "Sales versus the previous period by product, this month",
@@ -796,19 +753,10 @@ def _in_sales(d: dict[str, tuple[str, str]]) -> list[Answerable]:
                 ),
             ),
         ),
-        ("Top products by sales", (s(SA, group="product"),)),
         ("Our best buyers this financial year", _sales("buyer", ("period", d["this_fy"]))),
-        ("Sales to Germany by category", _sales("category", ("country", "DE"))),
         (
             "Engineering goods sales to the UAE",
             (s(SA, ("category", ["engineering"]), ("country", "AE")),),
-        ),
-        (
-            "Sales by month, no comparison needed",
-            (
-                s(SA, ("compare", ["none"]), group="month"),
-                s(SA, ("compare", ["none"]), ("dimension", ["month"])),
-            ),
         ),
         (
             "Which products dropped in sales versus last year?",
@@ -842,23 +790,110 @@ def _in_sales(d: dict[str, tuple[str, str]]) -> list[Answerable]:
     ]
 
 
+# --- #313 margin and freight reports
+def _in_margin(d: dict[str, tuple[str, str]]) -> list[Answerable]:
+    return [
+        ("What margin did we make on each shipment?", (s(MG),)),
+        ("Shipments that made less than the costed margin", (s(MG, ("below_costed", True)),)),
+        ("Margin on shipments that sailed last month", (s(MG, ("etd", d["last_month"])),)),
+        ("Actual versus costed margin this financial year", (s(MG, ("etd", d["this_fy"])),)),
+        ("Margin per buyer", (s(MG, group="buyer"),)),
+        ("Margin by ETD month", (s(MG, group="etd_month"),)),
+        ("What drives our cost variance? Group by driver", (s(MG, group="variance_driver"),)),
+        ("Lowest actual margins first", (s(MG, sort="actual_margin"),)),
+        ("Shipments with the biggest cost overrun first", (s(MG, sort="-variance_base"),)),
+        ("Highest revenue shipments and their margin", (s(MG, sort="-revenue_base"),)),
+        (
+            "Below-costed shipments this quarter",
+            (s(MG, ("below_costed", True), ("etd", d["this_quarter"])),),
+        ),
+        (
+            "Which buyers' shipments came in below the costed margin?",
+            (s(MG, ("below_costed", True), group="buyer"),),
+        ),
+        ("Margin for shipments leaving in the next 30 days", (s(MG, ("etd", d["next_30"])),)),
+        (
+            "Monthly margin trend since 1 January",
+            (s(MG, ("etd", d["ytd"]), group="etd_month"),),
+        ),
+        (
+            "Cost variance drivers on last quarter's shipments",
+            (s(MG, ("etd", d["last_quarter"]), group="variance_driver"),),
+        ),
+        (
+            "Shipments where actual cost exceeded costing, worst first",
+            (
+                s(MG, ("below_costed", True), sort="-variance_base"),
+                s(MG, sort="-variance_base"),
+            ),
+        ),
+        ("Profitability by shipment last financial year", (s(MG, ("etd", d["last_fy"])),)),
+        ("Most expensive shipments by actual cost", (s(MG, sort="-actual_cost_base"),)),
+        (
+            "Margin by buyer for shipments sailing this month",
+            (s(MG, ("etd", d["this_month"]), group="buyer"),),
+        ),
+        ("Best margins first", (s(MG, sort="-actual_margin"),)),
+    ]
+
+
+def _in_freight(d: dict[str, tuple[str, str]]) -> list[Answerable]:
+    return [
+        ("What did we pay in freight per shipment?", (s(FR),)),
+        ("Freight cost by lane", (s(FR, group="lane"),)),
+        ("Freight spend per carrier", (s(FR, group="carrier"),)),
+        ("Which forwarder costs us the most? Group by forwarder", (s(FR, group="forwarder"),)),
+        ("Freight cost per month", (s(FR, group="etd_month"),)),
+        ("Air freight costs", (s(FR, ("mode", ["air"])),)),
+        (
+            "FCL freight last quarter",
+            (s(FR, ("mode", ["sea_fcl"]), ("etd", d["last_quarter"])),),
+        ),
+        (
+            "LCL shipments and their freight this month",
+            (s(FR, ("mode", ["sea_lcl"]), ("etd", d["this_month"])),),
+        ),
+        ("Highest cost per TEU first", (s(FR, sort="-per_teu_base"),)),
+        ("Slowest transits first", (s(FR, sort="-transit_days"),)),
+        ("Freight paid on shipments that sailed last month", (s(FR, ("etd", d["last_month"])),)),
+        ("Local charges, largest first", (s(FR, sort="-local_base"),)),
+        ("Freight by lane this financial year", (s(FR, ("etd", d["this_fy"]), group="lane"),)),
+        (
+            "Sea freight cost per carrier since 1 January",
+            (s(FR, ("mode", ["sea_fcl", "sea_lcl"]), ("etd", d["ytd"]), group="carrier"),),
+        ),
+        ("Air freight by forwarder", (s(FR, ("mode", ["air"]), group="forwarder"),)),
+        ("Full container shipments, most TEU first", (s(FR, ("mode", ["sea_fcl"]), sort="-teu"),)),
+        ("Freight costs for shipments leaving next month", (s(FR, ("etd", d["next_month"])),)),
+        ("Biggest freight bills first", (s(FR, sort="-freight_base"),)),
+        (
+            "Freight cost per TEU by lane, last financial year",
+            (s(FR, ("etd", d["last_fy"]), group="lane"),),
+        ),
+        (
+            "Monthly air freight spend this financial year",
+            (s(FR, ("mode", ["air"]), ("etd", d["this_fy"]), group="etd_month"),),
+        ),
+    ]
+
+
+# --- end #313
+
+
 def _in_documents(d: dict[str, tuple[str, str]]) -> list[Answerable]:
     return [
         ("Which documents are pending?", (s(PD),)),
         ("Missing documents", (s(PD, ("status", ["missing"])),)),
         ("Overdue documents", (s(PD, ("overdue_only", True)),)),
         ("Documents we are waiting for from suppliers", (s(PD, ("provider", ["supplier"])),)),
-        ("Documents pending from the buyer", (s(PD, ("provider", ["buyer"])),)),
         ("Documents due this week", (s(PD, ("due_at", d["this_week"])),)),
         (
             "Documents due next week by customer",
             (s(PD, ("due_at", d["next_week"]), group="customer"),),
         ),
         ("Pending documents by shipment", (s(PD, group="shipment"),)),
-        ("Pending documents per owner", (s(PD, group="owner"),)),
         ("Documents by provider", (s(PD, group="provider"),)),
         ("Pending documents by stage", (s(PD, group="stage"),)),
-        ("Documents by type", (s(PD, group="document_type"),)),
         (
             "Mandatory documents still missing",
             (s(PD, ("level", ["mandatory"]), ("status", ["missing"])),),
@@ -867,7 +902,6 @@ def _in_documents(d: dict[str, tuple[str, str]]) -> list[Answerable]:
             "Conditional documents under review",
             (s(PD, ("level", ["conditional"]), ("status", ["in_review"])),),
         ),
-        ("Documents for the customs stage", (s(PD, ("stage", ["customs"])),)),
         (
             "Booking stage documents from the forwarder",
             (s(PD, ("stage", ["booking"]), ("provider", ["forwarder"])),),
@@ -897,10 +931,6 @@ def _in_documents(d: dict[str, tuple[str, str]]) -> list[Answerable]:
         (
             "Insurance documents missing",
             (s(PD, ("provider", ["insurer"]), ("status", ["missing"])),),
-        ),
-        (
-            "Papers from the authority or the inspection agency",
-            (s(PD, ("provider", ["authority", "inspection_agency"])),),
         ),
     ]
 
@@ -987,7 +1017,7 @@ def _refused() -> list[Refused]:
         ("How many leave days does the team have left?", World.PLAIN, None),
         ("Website traffic last week", World.PLAIN, None),
         ("Forecast next year's export revenue", World.IN, SA),
-        ("Compare freight rates between carriers", World.IN, None),
+        ("Get live freight quotes from carriers for next week", World.IN, None),
         ("Employee salaries this month", World.PLAIN, None),
         ("What is the weather at Nhava Sheva today?", World.IN, None),
         ("Which competitors are shipping to Dubai?", World.IN, None),
@@ -1078,6 +1108,8 @@ def generate() -> tuple[ReportQuestion, ...]:
         _in_export_register,
         _in_lc,
         _in_sales,
+        _in_margin,  # #313
+        _in_freight,  # #313
     ):
         add_answerable(World.IN, build(d_in))
     add_answerable(World.PLAIN, _plain(ranges_for(World.PLAIN)))

@@ -25,6 +25,7 @@ from app.core import clock, copy
 from app.core.constants import ActorType
 from app.core.document_constants import RenderStatus
 from app.core.evidence import WordBox
+from app.core.files import STORED_ONLY_MIME_TYPES
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.models.document import Document, DocumentPage
@@ -41,6 +42,7 @@ class RenderOutcome(StrEnum):
     ALREADY_DONE = "already_done"
     NOT_FOUND = "not_found"  # the upload never committed
     FAILED = "failed"
+    SKIPPED = "skipped"  # a stored-only type: never rendered
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +144,8 @@ class DocumentRenderService:
     ) -> _Job | RenderOutcome:
         if doc.render_status == RenderStatus.READY:
             return RenderOutcome.ALREADY_DONE
+        if doc.mime_type in STORED_ONLY_MIME_TYPES:
+            return RenderOutcome.SKIPPED  # stored as uploaded: a stale task keeps `no_preview`
         donor = await r.documents.rendered_with_sha(doc.sha256, exclude=doc.id)
         if donor is not None:
             donor_pages = await r.pages.for_document(donor.id)

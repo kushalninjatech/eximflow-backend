@@ -39,7 +39,16 @@ def test_every_required_tag_is_covered() -> None:
         "party": {"tax_id_invalid"},
         "contact": {"formatted_phone"},
     }
-    extra = {**extra, "sales_order": set(), "purchase_order": set()}
+    extra = {
+        **extra,
+        "sales_order": set(),
+        "purchase_order": set(),
+        "product": {"cas_invalid", "hs_suggested"},
+        "registration": {"registration_invalid"},
+        "company_profile": set(),
+        "shipment_booking": {"no_port_zone"},
+        "packing_list": {"gross_below_net"},
+    }
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:
@@ -168,6 +177,11 @@ def test_metrics_compute_exact_numbers() -> None:
             ),
             result("sales_order", grade("currency", 0.95)),
             result("purchase_order", grade("currency", 0.95)),
+            result("product", grade("name", 0.95)),
+            result("registration", grade("number", 0.95)),
+            result("company_profile", grade("legal_name", 0.95)),
+            result("shipment_booking", grade("booking_number", 0.95)),
+            result("packing_list", grade("shipping_marks", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0

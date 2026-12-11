@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING
 
 from app.core import clock, copy
 from app.core.money_constants import (
@@ -26,7 +26,7 @@ from app.core.money_constants import (
     DashboardPeriod,
     PipelineStageKey,
 )
-from app.core.payment_constants import BUCKET_ORDER, AgeingBucket, FxRateSource
+from app.core.payment_constants import BUCKET_ORDER, AgeingBucket
 from app.core.shipment_constants import RiskLevel
 from app.core.tenancy import TenantContext
 from app.models.shipment import Shipment
@@ -44,27 +44,32 @@ from app.schemas.dashboard import (
     ApprovalsBlock,
     AttentionBlock,
     CashBlock,
+    DashboardPipelineStage,
     IncentiveProgrammeRow,
     IncentivesPendingBlock,
     OrderBook,
     OverdueBlock,
     OverdueBucket,
     OwnerDashboard,
-    PipelineStage,
     ProceedsBlock,
     ShipmentsAtRisk,
     TopBuyer,
     TurnoverBlock,
 )
-from app.schemas.money import CurrencyFigure, MoneyFigure
+from app.schemas.money import MoneyFigure
 from app.schemas.operations import AtRiskShipment
 from app.schemas.shipment import tracks_of
 from app.services.alerts.feed import AlertFeedService
+from app.services.money_figures import Amount, listed_rates
+from app.services.money_figures import Figures as _Figures
 from app.services.money_support import rate_used
-from app.services.payments.ageing import REPORT_RATE_MAX_AGE_DAYS, RateRow
-from app.services.payments.realised_fx import BaseRate, table_rate, to_base
 from app.services.payments_support import pack_for, tenant_today
 from app.services.proceeds_deadlines import PROCEEDS_WINDOW_DAYS, proceeds_at_risk
+
+if TYPE_CHECKING:  # --- #661 (the money-at-risk service imports `period_start` from here)
+    from app.schemas.money_at_risk import MoneyAtRiskLine  # --- #866
+    from app.services.money_at_risk import MoneyAtRiskParts, MoneyAtRiskService
+    from app.services.money_at_risk.government import GovernmentOwedService  # --- #866
 
 EXPECTED_DAYS = 30
 TOP = 10
@@ -84,13 +89,6 @@ def period_start(today: date, period: DashboardPeriod, fiscal_start_month: int) 
     return date(year, month, 1)
 
 
-@dataclass(frozen=True)
-class Amount:
-    currency: str
-    amount: Decimal
-    count: int
-
-
 class OwnerDashboardService:
     def __init__(
         self,
@@ -101,6 +99,8 @@ class OwnerDashboardService:
         *,
         amounts_visible: bool,
         alerts: AlertFeedService,
+        money_at_risk: MoneyAtRiskService | None = None,
+        government: GovernmentOwedService | None = None,  # --- #866
     ) -> None:
         self._ctx = ctx
         self._repo = repo
@@ -108,6 +108,8 @@ class OwnerDashboardService:
         self._l = lookups
         self._visible = amounts_visible
         self._alerts = alerts
+        self._money_at_risk = money_at_risk  # --- #661
+        self._government = government  # --- #866
 
     async def dashboard(self, period: DashboardPeriod) -> OwnerDashboard:
         now = clock.now()
@@ -151,6 +153,13 @@ class OwnerDashboardService:
         pipeline = await self._repo.pipeline_counts()
         attention = await self._alerts.count()
         # --- end #652
+        # --- #661 money at risk: its figures use the dashboard's listed rates.
+        risk = (
+            await self._money_at_risk.parts(tenant=tenant)
+            if self._money_at_risk is not None and self._visible
+            else None
+        )
+        # --- end #661
 
         overdue_rows = [r for r in ageing if r.bucket != AgeingBucket.CURRENT.value]
         money_currencies = {
@@ -163,9 +172,10 @@ class OwnerDashboardService:
             *(r.currency for r in turnover_year),
             *(r.currency for r in buyer_rows),
             *(r.currency for r in incentive_rows),
+            *(risk.currencies if risk is not None else ()),  # --- #661
         }
         currencies = {r.currency for r in book} | (money_currencies if self._visible else set())
-        rates = await self._rates(currencies - {base}, base, today)
+        rates = await listed_rates(self._r, currencies - {base}, base, today)
         missing = sorted(c for c in currencies - {base} if c not in rates)
         fig = _Figures(base, rates)
 
@@ -269,7 +279,7 @@ class OwnerDashboardService:
             ),
             incentives_pending=_incentives(incentive_rows, money, applies=incentives_apply),
             pipeline=[
-                PipelineStage(
+                DashboardPipelineStage(
                     stage=key,
                     label=copy.PIPELINE_STAGE_LABELS[key.value],
                     count=count,
@@ -293,59 +303,30 @@ class OwnerDashboardService:
             ],
             attention=AttentionBlock(**attention.model_dump(), href="/alerts"),
             # --- end #652
+            # --- #661
+            money_at_risk=(
+                self._money_at_risk.block(risk, fig)
+                if self._money_at_risk is not None and risk is not None
+                else None
+            ),
+            # --- #866 owed by the government: over the lines the block above already collected.
+            owed_by_government=(
+                await self._government.block(_risk_lines(risk, fig), fig, today)
+                if self._government is not None and risk is not None
+                else None
+            ),
+            # --- end #866
         )
 
-    async def _rates(self, currencies: set[str], base: str, today: date) -> dict[str, BaseRate]:
-        if not currencies:
-            return {}
-        rows = [
-            RateRow(r.id, r.base, r.quote, r.rate_date, r.rate, FxRateSource(r.source))
-            for r in await self._r.fx_rates.around(
-                [*sorted(currencies), base], on=today, max_age_days=REPORT_RATE_MAX_AGE_DAYS
-            )
-        ]
-        out: dict[str, BaseRate] = {}
-        for code in currencies:
-            found = table_rate(rows, code, base, today)
-            if found is not None:
-                out[code] = found
-        return out
+
+# --- #866 owed by the government
+def _risk_lines(parts: MoneyAtRiskParts, fig: _Figures) -> list[MoneyAtRiskLine]:
+    from app.services.money_at_risk.service import lines_of  # (that module imports this one)
+
+    return lines_of(parts, fig)
 
 
-class _Figures:
-    """Builds money figures per currency and in the base currency at the listed rates."""
-
-    def __init__(self, base: str, rates: dict[str, BaseRate]) -> None:
-        self._base = base
-        self._rates = rates
-
-    def make(self, amounts: Iterable[Amount]) -> MoneyFigure:
-        rows = _merge(amounts)
-        total = Decimal(0)
-        missing: list[str] = []
-        for row in rows:
-            if row.currency == self._base:
-                total += row.amount
-                continue
-            rate = self._rates.get(row.currency)
-            if rate is None:
-                missing.append(row.currency)
-                continue
-            total += to_base(row.amount, row.currency, self._base, rate)
-        return MoneyFigure(
-            amounts=[
-                CurrencyFigure(currency=r.currency, amount=r.amount, count=r.count) for r in rows
-            ],
-            base=None if missing else total,
-            missing_rates=missing,
-        )
-
-    def hidden(self, amounts: Iterable[Amount]) -> MoneyFigure:
-        rows = _merge(amounts)
-        return MoneyFigure(
-            amounts=[CurrencyFigure(currency=r.currency, amount=None, count=r.count) for r in rows],
-            base=None,
-        )
+# --- end #866
 
 
 # --- #652 owner dashboard figures
@@ -425,14 +406,6 @@ def _incentives(
 
 
 # --- end #652
-
-
-def _merge(amounts: Iterable[Amount]) -> list[Amount]:
-    sums: dict[str, tuple[Decimal, int]] = {}
-    for a in amounts:
-        total, count = sums.get(a.currency, (Decimal(0), 0))
-        sums[a.currency] = (total + a.amount, count + a.count)
-    return [Amount(c, v, n) for c, (v, n) in sorted(sums.items())]
 
 
 def _by_currency(rows: Sequence[AgeingRow]) -> list[Amount]:

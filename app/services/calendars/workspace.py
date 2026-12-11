@@ -8,6 +8,7 @@ is a date in the country, never an instant, so no time zone is involved.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Protocol
 
@@ -50,15 +51,10 @@ def apply_overrides(base: CountryCalendar, rows: Sequence[OverrideRow]) -> Count
     mine = [r for r in rows if applies(r.subdivision, base)]
     extra = frozenset(r.day for r in mine if r.kind == ADD)
     removed = frozenset(r.day for r in mine if r.kind == REMOVE)
-    return CountryCalendar(
-        country=base.country,
-        weekend=base.weekend,
-        holiday_country=base.holiday_country,
-        holiday_subdivision=base.holiday_subdivision,
-        calendar_known=base.calendar_known,
+    return replace(
+        base,
         extra_holidays=base.extra_holidays | extra,
         removed_holidays=base.removed_holidays | removed,
-        holidays_known=base.holidays_known,
     )
 
 

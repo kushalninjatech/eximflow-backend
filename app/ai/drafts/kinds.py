@@ -24,9 +24,15 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from app.core import copy
+from app.schemas.auth import TenantUpdate
+from app.schemas.company import RegistrationCreate
+from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
+from app.schemas.product import ProductCreate
+from app.schemas.shipment import BookingCreate
+from app.schemas.shipment_execution import PackingListWrite
 
 
 class DraftKind(StrEnum):
@@ -36,6 +42,12 @@ class DraftKind(StrEnum):
     MESSAGE = "message"
     SALES_ORDER = "sales_order"
     PURCHASE_ORDER = "purchase_order"
+    PRODUCT = "product"
+    LC_APPLICATION = "lc_application"  # --- #200
+    REGISTRATION = "registration"
+    COMPANY_PROFILE = "company_profile"
+    SHIPMENT_BOOKING = "shipment_booking"  # --- #694
+    PACKING_LIST = "packing_list"
 
 
 class Parser(StrEnum):
@@ -52,6 +64,8 @@ class Parser(StrEnum):
     DOMAIN = "domain"
     URL = "url"
     MULTILINE = "multiline"  # keeps line breaks (a message text)
+    # #694: a date and time as written; code reads it in the port's time zone (`local_time`).
+    LOCAL_DATETIME = "local_datetime"
 
 
 class Resolver(StrEnum):
@@ -65,6 +79,19 @@ class Resolver(StrEnum):
     ORDER_PARTIES = "order_parties"  # customer_id / supplier_id / sales_order_id, quotation terms
     QUOTED_PRICE = "quoted_price"  # sales order lines.N.unit_price: quotation line, else list
     COST_PRICE = "cost_price"  # purchase order lines.N.unit_price: the sales order's unit_cost
+    # --- #97 product
+    HS_CODES = "hs_codes"  # hs_code / hs_country from `hs_suggest`, each code checked by the pack
+    # --- #200 lc_application: role, PO, supplier, amount, currency, parties and goods from the
+    # import purchase order (ADR 0397), never from the source.
+    IMPORT_PO = "import_po"
+    # --- #693 registration and company profile
+    REGISTRATION = "registration"  # type_code / number checked by the country pack, document_id
+    NO_BANK_DETAILS = "no_bank_details"  # a profile text that holds bank details is not offered
+    # --- #694 shipment_booking and packing_list
+    BOOKING_PARTIES = "booking_parties"  # carrier_id / forwarder_id: the person's or the booking's
+    PORT_TIMES = "port_times"  # cut-offs, ETD (loading port zone) and ETA (discharge) to UTC
+    SHIPMENT_LINES = "shipment_lines"  # packages.N.shipment_line_id from `line_ref`
+    PACKING_ROWS = "packing_rows"  # gross below net, package ranges: both values invalid
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,9 +368,328 @@ PURCHASE_ORDER = KindSpec(
     resolvers=(Resolver.ORDER_PARTIES, Resolver.CATALOGUE, Resolver.COST_PRICE),
 )
 
+# --- #97 product
+PRODUCT = KindSpec(
+    kind=DraftKind.PRODUCT,
+    label="kind_product",
+    create_schema=ProductCreate,
+    read_fields=(
+        ReadField("name", "name", hint="the product's trade name"),
+        ReadField("sku", "sku", Parser.UPPER, hint="the product code or article number"),
+        ReadField("description", "description", hint="a short description of the product"),
+        ReadField("unit", "unit", Parser.UPPER, hint="the unit the product is sold in"),
+        ReadField(
+            "origin_country", "origin_country", Parser.COUNTRY, hint="ISO 3166 two-letter code"
+        ),
+        ReadField("default_packing", "default_packing", hint="the usual packing"),
+        ReadField("technical_name", "technical_name", hint="the chemical or technical name"),
+        ReadField("cas_number", "cas_number", hint="the CAS registry number, as printed"),
+        ReadField("grade", "grade", hint="the grade or quality, e.g. food grade"),
+        ReadField(
+            "customs_description", "customs_description", hint="the wording for customs documents"
+        ),
+        ReadField(
+            "net_weight_per_unit",
+            "net_weight_per_unit",
+            Parser.DECIMAL,
+            hint="net weight, a number",
+        ),
+        ReadField("weight_unit", "weight_unit", Parser.UPPER, hint="the unit of the net weight"),
+    ),
+    # `hs_code` and `hs_country` are not read paths: `hs_suggest` and the country pack fill them.
+    form_fields=(
+        ("name", "name"),
+        ("sku", "sku"),
+        ("description", "description"),
+        ("unit", "unit"),
+        ("origin_country", "origin_country"),
+        ("default_packing", "default_packing"),
+        ("technical_name", "technical_name"),
+        ("cas_number", "cas_number"),
+        ("grade", "grade"),
+        ("customs_description", "customs_description"),
+        ("net_weight_per_unit", "net_weight_per_unit"),
+        ("weight_unit", "weight_unit"),
+        ("hs_code", "hs_code"),
+        ("hs_country", "hs_country"),
+    ),
+    resolvers=(Resolver.HS_CODES,),
+)
+
+# --- #693 registration and company_profile
+REGISTRATION = KindSpec(
+    kind=DraftKind.REGISTRATION,
+    label="kind_registration",
+    create_schema=RegistrationCreate,
+    read_fields=(
+        ReadField(
+            "type_code",
+            "type_code",
+            Parser.UPPER,
+            hint="the registration's code as the country's pack names it, e.g. IEC, GSTIN, EORI",
+        ),
+        ReadField("number", "number", hint="the registration number as printed"),
+        ReadField("country", "country", Parser.COUNTRY, hint="ISO 3166 two-letter country code"),
+        ReadField("issuer", "issuer", hint="the authority that issued the registration"),
+        ReadField("valid_from", "valid_from", Parser.DATE, hint="the date it is valid from"),
+        ReadField("valid_to", "valid_to", Parser.DATE, hint="the date it is valid until"),
+    ),
+    # `document_id` is the source document: code fills it. `entity_id`, `location_id` and
+    # `print_on_documents` are never offered.
+    form_fields=(
+        ("type_code", "type_code"),
+        ("number", "number"),
+        ("country", "country"),
+        ("issuer", "issuer"),
+        ("valid_from", "valid_from"),
+        ("valid_to", "valid_to"),
+        ("document_id", "document_id"),
+    ),
+    resolvers=(Resolver.REGISTRATION,),
+)
+
+_PROFILE_READ = (
+    ("legal_name", "legal_name", Parser.TEXT, "the registered company name"),
+    ("trade_name", "trade_name", Parser.TEXT, "the trading name, if different"),
+    ("registered_address.line1", "address_line1", Parser.TEXT, "street and number"),
+    ("registered_address.line2", "address_line2", Parser.TEXT, "building, area or landmark"),
+    ("registered_address.city", "address_city", Parser.TEXT, "the city or town"),
+    ("registered_address.region", "address_region", Parser.TEXT, "the state or region"),
+    ("registered_address.postal_code", "address_postal_code", Parser.TEXT, "postal or PIN code"),
+    (
+        "registered_address.country",
+        "address_country",
+        Parser.COUNTRY,
+        "ISO 3166 two-letter country code",
+    ),
+)
+
+# Only these; never `name`, `country`, `base_currency`, `timezone`, `locale`, the fiscal year,
+# `trade_roles`, `signatories` or a bank detail (bank accounts are their own form, ADR 0079).
+COMPANY_PROFILE = KindSpec(
+    kind=DraftKind.COMPANY_PROFILE,
+    label="kind_company_profile",
+    create_schema=TenantUpdate,
+    read_fields=tuple(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PROFILE_READ),
+    form_fields=tuple((p, k) for p, k, _, _ in _PROFILE_READ),
+    resolvers=(Resolver.NO_BANK_DETAILS,),
+)
+
+# --- #694 shipment_booking and packing_list (subject: the shipment)
+MAX_PACKING_ROWS = 33  # 15 paths a row: the model chooses among at most 500 (selector.MAX_CHOICES)
+
+_CUTOFF_HINT = "date and time as written in the source, with the year and any zone it states"
+SHIPMENT_BOOKING = KindSpec(
+    kind=DraftKind.SHIPMENT_BOOKING,
+    label="kind_shipment_booking",
+    create_schema=BookingCreate,
+    read_fields=(
+        ReadField("booking_number", "booking_number", hint="the carrier's booking number"),
+        ReadField(
+            "booking_request_ref", "booking_request_ref", hint="the booking request reference"
+        ),
+        ReadField("vessel_name", "vessel_name", hint="the vessel's name"),
+        ReadField("vessel_imo", "vessel_imo", hint="the vessel's IMO number, 7 digits"),
+        ReadField("voyage_no", "voyage_no", hint="the voyage number"),
+        ReadField("service_code", "service_code", hint="the service or loop code"),
+        ReadField("etd", "etd", Parser.LOCAL_DATETIME, hint=f"departure, {_CUTOFF_HINT}"),
+        ReadField("eta", "eta", Parser.LOCAL_DATETIME, hint=f"arrival, {_CUTOFF_HINT}"),
+        ReadField(
+            "si_cutoff", "si_cutoff", Parser.LOCAL_DATETIME, hint=f"SI cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "vgm_cutoff", "vgm_cutoff", Parser.LOCAL_DATETIME, hint=f"VGM cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "doc_cutoff",
+            "doc_cutoff",
+            Parser.LOCAL_DATETIME,
+            hint=f"documents cut-off, {_CUTOFF_HINT}",
+        ),
+        ReadField(
+            "cy_cutoff", "cy_cutoff", Parser.LOCAL_DATETIME, hint=f"CY cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "dg_cutoff", "dg_cutoff", Parser.LOCAL_DATETIME, hint=f"DG cut-off, {_CUTOFF_HINT}"
+        ),
+        ReadField(
+            "empty_pickup_depot",
+            "empty_pickup_depot",
+            hint="where the empty container is picked up",
+        ),
+        ReadField(
+            "free_days_origin",
+            "free_days_origin",
+            Parser.DECIMAL,
+            hint="free days at origin, a whole number",
+        ),
+        ReadField(
+            "free_days_destination",
+            "free_days_destination",
+            Parser.DECIMAL,
+            hint="free days at destination, a whole number",
+        ),
+    ),
+    # `carrier_id` and `forwarder_id` are never read: the person's, or the current booking's.
+    form_fields=(
+        ("carrier_id", "carrier_id"),
+        ("forwarder_id", "forwarder_id"),
+        ("booking_number", "booking_number"),
+        ("booking_request_ref", "booking_request_ref"),
+        ("vessel_name", "vessel_name"),
+        ("vessel_imo", "vessel_imo"),
+        ("voyage_no", "voyage_no"),
+        ("service_code", "service_code"),
+        ("etd", "etd"),
+        ("eta", "eta"),
+        ("si_cutoff", "si_cutoff"),
+        ("vgm_cutoff", "vgm_cutoff"),
+        ("doc_cutoff", "doc_cutoff"),
+        ("cy_cutoff", "cy_cutoff"),
+        ("dg_cutoff", "dg_cutoff"),
+        ("empty_pickup_depot", "empty_pickup_depot"),
+        ("free_days_origin", "free_days_origin"),
+        ("free_days_destination", "free_days_destination"),
+    ),
+    resolvers=(Resolver.BOOKING_PARTIES, Resolver.PORT_TIMES),
+)
+
+_PACK_ROWS = (
+    (
+        "packages.*.package_from",
+        "pack_from",
+        Parser.DECIMAL,
+        "first package number, a whole number",
+    ),
+    ("packages.*.package_to", "pack_to", Parser.DECIMAL, "last package number, a whole number"),
+    (
+        "packages.*.package_type",
+        "pack_type",
+        Parser.UPPER,
+        "the package type code, e.g. BG, CT, PX",
+    ),
+    ("packages.*.marks", "pack_marks", Parser.MULTILINE, "the marks on these packages"),
+    ("packages.*.batch", "pack_batch", Parser.TEXT, "the batch or lot number"),
+    (
+        "packages.*.quantity_per_package",
+        "pack_quantity",
+        Parser.DECIMAL,
+        "goods quantity per package",
+    ),
+    ("packages.*.quantity_unit", "pack_quantity_unit", Parser.UPPER, "the unit of that quantity"),
+    ("packages.*.net_weight_per_package", "pack_net", Parser.DECIMAL, "net weight per package"),
+    (
+        "packages.*.gross_weight_per_package",
+        "pack_gross",
+        Parser.DECIMAL,
+        "gross weight per package",
+    ),
+    ("packages.*.weight_unit", "pack_weight_unit", Parser.UPPER, "the weight unit, e.g. KGM"),
+    ("packages.*.length", "pack_length", Parser.DECIMAL, "package length"),
+    ("packages.*.width", "pack_width", Parser.DECIMAL, "package width"),
+    ("packages.*.height", "pack_height", Parser.DECIMAL, "package height"),
+    (
+        "packages.*.dimension_unit",
+        "pack_dimension_unit",
+        Parser.UPPER,
+        "the dimension unit, e.g. CMT",
+    ),
+)
+
+# Totals (`total_net_weight_kg`, `total_gross_weight_kg`, `total_volume_m3`) and `override_reason`
+# are not read paths: the packing-list service computes them with `packing_math`.
+PACKING_LIST = KindSpec(
+    kind=DraftKind.PACKING_LIST,
+    label="kind_packing_list",
+    create_schema=PackingListWrite,
+    read_fields=(
+        ReadField(
+            "packages.*.line_ref",
+            "pack_line",
+            form="packages.*.shipment_line_id",
+            hint="the product or line as the packing list names it (name, SKU)",
+        ),
+        *(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PACK_ROWS),
+        ReadField("shipping_marks", "shipping_marks", Parser.MULTILINE, hint="the shipping marks"),
+    ),
+    form_fields=(
+        ("packages.*.shipment_line_id", "pack_line"),
+        *((p, k) for p, k, _, _ in _PACK_ROWS),
+        ("shipping_marks", "shipping_marks"),
+    ),
+    list_limits={"packages": MAX_PACKING_ROWS},
+    resolvers=(Resolver.SHIPMENT_LINES, Resolver.PACKING_ROWS),
+)
+
 KINDS: dict[DraftKind, KindSpec] = {
-    s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE, SALES_ORDER, PURCHASE_ORDER)
+    s.kind: s
+    for s in (
+        QUOTATION,
+        PARTY,
+        CONTACT,
+        MESSAGE,
+        SALES_ORDER,
+        PURCHASE_ORDER,
+        PRODUCT,
+        REGISTRATION,
+        COMPANY_PROFILE,
+        SHIPMENT_BOOKING,
+        PACKING_LIST,
+    )
 }
+
+
+# --- #200 lc_application (ADR 0397, AI-agentic row 128): an import LC application drafted from
+# the supplier's terms (a document, message or pasted text) for an import purchase order. The
+# model reads only text terms; amount, currency, the PO, the supplier, the parties and the goods
+# come from the PO by code (`Resolver.IMPORT_PO`). The form is `LCCreate` with role applicant.
+LC_APPLICATION = KindSpec(
+    kind=DraftKind.LC_APPLICATION,
+    label="kind_lc_application",
+    create_schema=LCCreate,
+    read_fields=(
+        ReadField(
+            "documents_required_text",
+            "documents_required_text",
+            Parser.MULTILINE,
+            hint="the documents the supplier asks the credit to call for, one per line",
+        ),
+        ReadField("port_of_loading", "port_of_loading", hint="the port or place of loading"),
+        ReadField("port_of_discharge", "port_of_discharge", hint="the port of discharge"),
+        ReadField(
+            "latest_shipment_date",
+            "latest_shipment_date",
+            Parser.DATE,
+            hint="the latest shipment date asked for",
+        ),
+        ReadField(
+            "partial_shipments_text",
+            "partial_shipments_text",
+            hint="whether partial shipments are allowed, as worded",
+        ),
+        ReadField("transhipment_text", "transhipment_text", hint="whether transhipment is allowed"),
+    ),
+    form_fields=(
+        ("role", "role"),
+        ("status", "status"),
+        ("purchase_order_id", "purchase_order_id"),
+        ("beneficiary_party_id", "beneficiary_party_id"),
+        ("currency", "currency"),
+        ("amount", "amount"),
+        ("applicant", "applicant"),
+        ("beneficiary", "beneficiary"),
+        ("goods_description", "goods_description"),
+        ("port_of_loading", "port_of_loading"),
+        ("port_of_discharge", "port_of_discharge"),
+        ("latest_shipment_date", "latest_shipment_date"),
+        ("partial_shipments_text", "partial_shipments_text"),
+        ("transhipment_text", "transhipment_text"),
+        ("documents_required_text", "documents_required_text"),
+    ),
+    resolvers=(Resolver.IMPORT_PO,),
+)
+KINDS[DraftKind.LC_APPLICATION] = LC_APPLICATION
+# --- end #200
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

@@ -97,6 +97,17 @@ class DraftMissingRead(BaseModel):
         "unsupported_fact",
         "supplier_required",
         "no_cost_price",
+        "no_valid_hs_code",
+        "hs_suggest_unavailable",
+        # --- #200 lc_application
+        "purchase_order_required",
+        "purchase_order_not_priced",
+        "registration_type_unknown",
+        "registration_invalid",
+        # --- #694 shipment_booking and packing_list
+        "port_timezone_unknown",
+        "ambiguous_date",
+        "no_shipment_line",
     ]
 
 

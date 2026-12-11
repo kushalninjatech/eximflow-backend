@@ -1,0 +1,22 @@
+{
+  "TaxRates": [
+    {
+      "Name": "20% (VAT on Income)",
+      "TaxType": "OUTPUT2",
+      "EffectiveRate": 20.0,
+      "Status": "ACTIVE"
+    },
+    {
+      "Name": "Zero Rated",
+      "TaxType": "ZERORATEDOUTPUT",
+      "EffectiveRate": 0,
+      "Status": "ACTIVE"
+    },
+    {
+      "Name": "Gone",
+      "TaxType": "X",
+      "EffectiveRate": 5,
+      "Status": "DELETED"
+    }
+  ]
+}

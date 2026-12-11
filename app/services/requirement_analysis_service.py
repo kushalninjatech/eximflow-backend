@@ -56,6 +56,7 @@ from app.core.order_constants import (
     RequirementField,
 )
 from app.core.provenance import ContentProvenance, Provenance
+from app.core.rules_constants import ProductFlag
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, tenant_session
 from app.models.intake import RequirementAnalysis
@@ -622,6 +623,15 @@ class RequirementAnalysisService:
             for p in products
             if p.category in ProductCategory._value2member_map_
         ]
+        flags: set[ProductFlag] = set()
+        for p in products:
+            raw = p.attributes.get("flags") if isinstance(p.attributes, dict) else None
+            if isinstance(raw, list):
+                flags.update(
+                    ProductFlag(f)
+                    for f in raw
+                    if isinstance(f, str) and f in ProductFlag._value2member_map_
+                )
         try:
             facts = ShipmentFacts(
                 trade_direction=req.trade_direction,
@@ -631,6 +641,8 @@ class RequirementAnalysisService:
                 payment_method=n.payment_method,
                 hs_codes=[p.hs_code for p in products if p.hs_code],
                 product_categories=categories,
+                product_flags=sorted(flags),
+                on_date=req.delivery_from or n.earliest,
             )
         except ValidationError:
             return [], ["Required documents could not be worked out from these facts."]

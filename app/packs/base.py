@@ -40,6 +40,7 @@ from app.packs.facts import (
     TaxTreatment,
 )
 from app.packs.gov_files import GovFileKind  # --- #339 government files
+from app.packs.tax_returns import TaxReturnKind  # --- #864 IGST refund pre-check
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -301,6 +302,43 @@ def _no_overlap(windows: Sequence[ClaimWindow], what: str) -> None:
             raise ValueError(f"{what} windows overlap")
 
 
+# --- #880 refund account
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PayoutAccountRule:
+    """The account the authority pays a programme's refund into must be registered with it and
+    validated by its payment system (IN: ICEGATE incentive account, validated by PFMS). A person
+    records what they saw; only an explicit "not validated" blocks the programme's claims."""
+
+    label: str
+    authority: str
+    # Where the person sees the status (IN: ICEGATE "IEC wise PFMS invalidated A/Cs" report).
+    where_to_check: str
+    # The blocker message shown on the claim.
+    blocked_message: str
+    # The account currency the rule applies to (IN: "INR"); None = any.
+    currency: str | None
+    sources: tuple[str, ...]
+    accessed_on: date
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("label", "authority", "where_to_check", "blocked_message"):
+            if not str(getattr(self, name)).strip():
+                raise ValueError(f"a payout account rule needs a {name}")
+        if not self.sources:
+            raise ValueError("a payout account rule cites its sources")
+        if not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("payout account rule sources are https links")
+        if not self.verified and not (self.verify or "").strip():
+            raise ValueError("an unverified payout account rule says what to verify")
+        if self.currency is not None and not re.fullmatch(r"[A-Z]{3}", self.currency):
+            raise ValueError("a payout account rule's currency is an ISO 4217 code")
+
+
+# --- end #880
+
+
 @dataclass(frozen=True, slots=True)
 class IncentiveProgram:
     """A refund, drawback, incentive or relief a pack offers (ADR 0045, ADR 0126): its rules,
@@ -333,6 +371,10 @@ class IncentiveProgram:
     # opens the claim; the fact holding the claimed amount in the declaration's base currency.
     opened_by_fact: str | None = field(default=None, kw_only=True)
     claimed_amount_fact: str | None = field(default=None, kw_only=True)
+    # --- #880 refund account: the account the refund is paid into must be validated (IN: IGST
+    # refund into the ICEGATE incentive account, validated by PFMS); None = no such rule.
+    payout_account: PayoutAccountRule | None = field(default=None, kw_only=True)
+    # --- end #880
 
     def __post_init__(self) -> None:
         if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:
@@ -452,6 +494,19 @@ class RealisationFacts:
     declaration_date: date | None
     buyer_name: str
     buyer_country: str | None
+    # --- #641 the inward remittance (and its mapping) the payment arrived on; pack-neutral names,
+    # all None when no remittance is mapped to the invoice.
+    port_code: str | None = None
+    remittance_reference: str | None = None
+    remittance_issue_date: date | None = None
+    remittance_date: date | None = None
+    remittance_currency: str | None = None
+    remittance_mapped_amount: Decimal | None = None
+    remittance_bank_code: str | None = None
+    remittance_branch_code: str | None = None
+    remittance_purpose_code: str | None = None
+    # The IRM's lines name different ports: the port code is left for the person to pick.
+    port_code_conflict: bool = False
 
 
 type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]
@@ -547,6 +602,31 @@ class CertificateFormat:
     notes: tuple[str, ...] = ()
 
 
+# --- #865 export proceeds countdown
+@dataclass(frozen=True, slots=True)
+class CautionRule:
+    """When unrealised proceeds put an exporter at risk of the regulator's caution list. A
+    `None` threshold means no official source states a number of days: the countdown then shows
+    `overdue`, never `caution`."""
+
+    label: str
+    after_days_overdue: int | None
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    verified: bool = False
+    verify: str | None = None
+    notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.after_days_overdue is not None and not 1 <= self.after_days_overdue <= 3650:
+            raise ValueError("a caution threshold is 1-3650 days overdue")
+        if not self.sources:
+            raise ValueError("a caution rule cites its sources")
+
+
+# --- end #865
+
+
 @dataclass(frozen=True, slots=True)
 class RealisationScheme:
     name: str
@@ -564,6 +644,11 @@ class RealisationScheme:
     # --- #283 realisation requests: what the pack allows (ADR 0375); none -> request_not_in_pack.
     requests: tuple[RealisationRequestRule, ...] = ()
     # --- end #283
+    # --- #865 export proceeds countdown: the regulator's caution list, and which declaration
+    # field names the bank that tracks the shipping bill (IN: "ad_code"); the core reads both.
+    caution: CautionRule | None = None
+    declaration_bank_field: str | None = None
+    # --- end #865
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
@@ -912,6 +997,9 @@ class CountryPack:
         # --- #339 government files: last, so no other fact's key changes (`gov_file:<CODE>`).
         for kind in self.gov_file_kinds:
             yield key(kind, "gov_file", kind.code), kind
+        # --- #864 IGST refund pre-check: after #339's, so no other fact's key changes.
+        for return_kind in self.tax_return_kinds:
+            yield key(return_kind, "tax_return", return_kind.code), return_kind
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -954,6 +1042,7 @@ class CountryPack:
             no_rules=keep(self.no_rules),  # --- #21 pack tiers
             export_control_regimes=keep(self.export_control_regimes),  # --- #109
             gov_file_kinds=keep(self.gov_file_kinds),  # --- #339 government files
+            tax_return_kinds=keep(self.tax_return_kinds),  # --- #864 IGST refund pre-check
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -1131,6 +1220,20 @@ class CountryPack:
         )
 
     # --- end #339
+
+    # --- #864 IGST refund pre-check: tax returns read back to check export declarations.
+    # Empty: the pack declares none yet.
+    tax_return_kinds: tuple[TaxReturnKind, ...] = ()
+
+    def tax_return_kind(self, code: str, on: date | None = None) -> TaxReturnKind | None:
+        """The tax return kind with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (k for k in self.tax_return_kinds if k.code == key and (on is None or k.in_force(on))),
+            None,
+        )
+
+    # --- end #864
 
 
 # ---------------------------------------------------------------------------------------------

@@ -1,0 +1,14 @@
+{
+  "ErrorNumber": 10,
+  "Type": "ValidationException",
+  "Message": "A validation exception occurred",
+  "Elements": [
+    {
+      "ValidationErrors": [
+        {
+          "Message": "The contact name Synthetic Buyer Inc is already assigned to another contact. The contact name must be unique across all active contacts."
+        }
+      ]
+    }
+  ]
+}

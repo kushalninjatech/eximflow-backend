@@ -23,10 +23,10 @@ from app.core.tally_constants import (
     RateSource,
     SyncKind,
     SyncSource,
-    SyncStatus,
     TallyMatchedBy,
     TallyReviewReason,
     TallyReviewStatus,
+    TallySyncStatus,
 )
 from app.db.base import (
     AuditMixin,
@@ -128,6 +128,17 @@ class TallySettings(
     rate_source: Mapped[str] = mapped_column(String(16), default=RateSource.ANY)
     rate_max_age_days: Mapped[int] = mapped_column(default=31)
     masters_synced_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #654 purchase vouchers (ADR 0732)
+    purchase_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    expense_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_tax_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_igst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_cgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_sgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    supplier_group: Mapped[str] = mapped_column(String(200), default="Sundry Creditors")
+    purchase_voucher_type: Mapped[str] = mapped_column(String(200), default="Purchase")
+    payment_voucher_type: Mapped[str] = mapped_column(String(200), default="Payment")
+    # --- end #654
 
 
 class TallyMaster(UUIDPrimaryKeyMixin, TenantMixin, Base):
@@ -197,7 +208,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     __table_args__ = (
         enum_check("kind", SyncKind),
         enum_check("source_type", SyncSource),
-        enum_check("status", SyncStatus),
+        enum_check("status", TallySyncStatus),
         Index("uq_tally_sync_items_key", "tenant_id", "idempotency_key", unique=True),
         Index("ix_tally_sync_items_due", "tenant_id", "status", "next_attempt_at"),
         Index("ix_tally_sync_items_source", "tenant_id", "source_type", "source_id"),
@@ -215,7 +226,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     party_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
     revision: Mapped[int] = mapped_column(default=1)
     idempotency_key: Mapped[str] = mapped_column(String(200))
-    status: Mapped[str] = mapped_column(String(24), default=SyncStatus.PENDING)
+    status: Mapped[str] = mapped_column(String(24), default=TallySyncStatus.PENDING)
     attempts: Mapped[int] = mapped_column(default=0)
     # Raised when a person presses Retry: the bridge re-sends an in-doubt item only for a newer one.
     generation: Mapped[int] = mapped_column(default=0)

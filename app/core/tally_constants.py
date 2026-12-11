@@ -6,6 +6,8 @@ copies of the values.
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
@@ -33,6 +35,10 @@ class SyncKind(StrEnum):
     CREDIT_NOTE_VOUCHER = "credit_note_voucher"
     DEBIT_NOTE_VOUCHER = "debit_note_voucher"
     CANCEL_VOUCHER = "cancel_voucher"  # cancels a voucher an earlier item created
+    # --- #654 purchase vouchers
+    PURCHASE_VOUCHER = "purchase_voucher"  # an approved supplier bill
+    PAYMENT_VOUCHER = "payment_voucher"  # a recorded supplier payment
+    # --- end #654
     EXPORT_MASTERS = "export_masters"  # reads ledger/group/voucher type/stock item names
 
 
@@ -42,6 +48,10 @@ VOUCHER_KINDS: Final = frozenset(
         SyncKind.RECEIPT_VOUCHER,
         SyncKind.CREDIT_NOTE_VOUCHER,
         SyncKind.DEBIT_NOTE_VOUCHER,
+        # --- #654 purchase vouchers
+        SyncKind.PURCHASE_VOUCHER,
+        SyncKind.PAYMENT_VOUCHER,
+        # --- end #654
     }
 )
 
@@ -54,9 +64,13 @@ class SyncSource(StrEnum):
     INVOICE_NOTE = "invoice_note"
     PAYMENT_ALLOCATION = "payment_allocation"
     WORKSPACE = "workspace"  # masters exports
+    # --- #654 purchase vouchers
+    VENDOR_BILL = "vendor_bill"
+    OUTGOING_PAYMENT = "outgoing_payment"
+    # --- end #654
 
 
-class SyncStatus(StrEnum):
+class TallySyncStatus(StrEnum):
     PENDING = "pending"  # waiting to be leased (or for its dependency)
     LEASED = "leased"  # a bridge has it
     SUCCEEDED = "succeeded"
@@ -67,10 +81,10 @@ class SyncStatus(StrEnum):
 
 
 # A person can press Retry on these.
-RETRYABLE_STATUSES: Final = frozenset({SyncStatus.FAILED, SyncStatus.NEEDS_ATTENTION})
+RETRYABLE_STATUSES: Final = frozenset({TallySyncStatus.FAILED, TallySyncStatus.NEEDS_ATTENTION})
 # The item is finished; nothing will change it by itself.
 FINAL_STATUSES: Final = frozenset(
-    {SyncStatus.SUCCEEDED, SyncStatus.CANCELLED, SyncStatus.SUPERSEDED}
+    {TallySyncStatus.SUCCEEDED, TallySyncStatus.CANCELLED, TallySyncStatus.SUPERSEDED}
 )
 
 
@@ -151,6 +165,12 @@ class TallyTimer(StrEnum):
     PARKED_RESULT = (
         "tally.parked_result"  # a job result posted while the workspace was held (ADR 0761)
     )
+
+
+def purchase_key(bill_id: uuid.UUID, approved_at: datetime) -> str:
+    """The idempotency key of a bill's purchase item: a bill sent back to draft and approved again
+    is a new voucher (a new `approved_at`), #654."""
+    return f"purchase:{bill_id}:{approved_at.isoformat()}"
 
 
 # Tokens a party ledger name template may use.

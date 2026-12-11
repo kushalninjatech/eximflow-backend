@@ -218,6 +218,11 @@ class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         CheckConstraint("volume IS NULL OR volume_unit IS NOT NULL", name="volume_has_unit"),
         _money_pair("value_amount", "value_currency", "value_has_currency"),
         Index("uq_shipment_lines_line_no", "shipment_id", "line_no", unique=True),
+        # --- #640 line tax rate (ADR 0745)
+        CheckConstraint(
+            "tax_rate_pct IS NULL OR (tax_rate_pct >= 0 AND tax_rate_pct <= 100)",
+            name="tax_rate_pct_range",
+        ),
     )
 
     shipment_id: Mapped[uuid.UUID] = mapped_column(
@@ -245,6 +250,9 @@ class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     value_currency: Mapped[str | None] = mapped_column(String(3), default=None)
     origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
     marks_and_numbers: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #640 line tax rate (ADR 0745): the seller-country indirect-tax rate for the goods, in
+    # percent, whether or not tax is charged. NULL = not stated; 0 = zero-rated or exempt.
+    tax_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), default=None)
 
 
 class Booking(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):

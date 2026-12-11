@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -30,14 +31,17 @@ from app.core.rules_constants import (
     LCPresentationReceivedStatus,
     LCRole,
     LCStatus,
+    ShipmentTerm,
 )
 from app.core.tenancy import TenantContext
 from app.models.lc_presentation_received import LCPresentationReceived
 from app.models.letter_of_credit import LetterOfCredit
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.lc_presentation_received import LCPresentationReceivedRepository
+from app.repositories.letter_of_credit import DrawnTotals
 from app.repositories.reliability import TimerRepository
 from app.rules.lc.lifecycle import APPLICANT_ACTIVE_STATUSES
+from app.rules.lc.utilisation import utilisation
 from app.schemas.approval import MoneyIn, ProposalCreate, ProposalOutcome, Reasoning
 from app.schemas.auth import CurrentUser
 from app.schemas.lc_presentations_received import (
@@ -105,6 +109,41 @@ def next_status(move: Move, current: Status, *, discrepant: bool = False) -> Sta
     return _MOVES.get((move, current))
 
 
+def available_balance(maximum: Decimal, drawn: Decimal, pending: Decimal) -> Decimal:
+    """What the LC still has for a presentation not yet drawn: maximum - drawn - pending. Not
+    floored (#635): an over-draw shows as a negative balance."""
+    return maximum - drawn - pending
+
+
+def lc_available(
+    lc: LetterOfCredit,
+    totals: DrawnTotals,
+    pending: dict[tuple[uuid.UUID, uuid.UUID], Decimal],
+    presentation_id: uuid.UUID,
+) -> Decimal:
+    """The available balance of `lc` for one presentation: the LC utilisation's maximum and
+    drawn (opening drawn amount included, as `LetterOfCreditService` computes them), less the
+    other presentations of the LC waiting for approval (never this one)."""
+    u = utilisation(
+        amount=lc.amount,
+        currency=lc.currency,
+        tolerance_plus_pct=lc.tolerance_plus_pct,
+        tolerance_minus_pct=lc.tolerance_minus_pct,
+        partial_shipments=ShipmentTerm(lc.partial_shipments) if lc.partial_shipments else None,
+        drawn=totals.drawn + lc.opening_drawn_amount,
+        settled=totals.settled + lc.opening_settled_amount,
+    )
+    others = sum(
+        (
+            amount
+            for (lc_id, pid), amount in pending.items()
+            if lc_id == lc.id and pid != presentation_id
+        ),
+        Decimal(0),
+    )
+    return available_balance(u.maximum, u.drawn, others)
+
+
 def reminder_day(due: date, calendar: CountryCalendar) -> date:
     """One business day before the bank's deadline (weekends and public holidays roll back)."""
     day = date.fromordinal(due.toordinal() - 1)
@@ -157,7 +196,9 @@ class Proposer(Protocol):
 class PaymentDrafter(Protocol):
     """`OutgoingPaymentService.create` (ADR 0122): its rules and errors apply unchanged."""
 
-    async def create(self, data: OutgoingPaymentCreate) -> OutgoingPaymentRead: ...
+    async def create(
+        self, data: OutgoingPaymentCreate, *, entity_id: uuid.UUID | None = None
+    ) -> OutgoingPaymentRead: ...
 
 
 class LCPresentationReceivedService:
@@ -315,6 +356,32 @@ class LCPresentationReceivedService:
                 details={"code": "presentation_not_decidable", "status": current.value},
             )
         ensure_version(expected_version, p.version)
+        # #635: accepting more than the LC still has needs a reason (the LC is locked after the
+        # presentation, so two acceptances can't both fit).
+        override: str | None = None
+        over = Decimal(0)
+        if move is Move.ACCEPT:
+            lc = await self._lc(p.letter_of_credit_id, lock=True)
+            totals, pending = await self._repo.balance_inputs([lc.id])
+            available = lc_available(lc, totals.get(lc.id, DrawnTotals()), pending, p.id)
+            if _exceeds(p.amount, available):
+                override = (data.reason or "").strip()
+                if not override:
+                    raise UnprocessableError(
+                        _C["presentation_exceeds_available"].format(
+                            currency=p.currency,
+                            amount=_fixed(p.amount),
+                            available=_fixed(available),
+                        ),
+                        details={
+                            "code": "presentation_exceeds_available",
+                            "currency": p.currency,
+                            "amount": _fixed(p.amount),
+                            "available": _fixed(available),
+                        },
+                    )
+                over = p.amount - available
+        flag: dict[str, Any] = {"exceeds_available": True} if override else {}
         if move is Move.REFUSE:
             reason = _reason(data.reason)
             await self._move(
@@ -332,26 +399,36 @@ class LCPresentationReceivedService:
                 p,
                 current,
                 to,
-                _C["accepted"].format(reference=p.reference),
+                _C["accepted_over_available"].format(reference=p.reference, reason=override)
+                if override
+                else _C["accepted"].format(reference=p.reference),
                 "decided",
+                reason=override,
                 decided=True,
+                **flag,
             )
             return await self._read(p)
-        approval_id = await self._propose(p)
+        approval_id = await self._propose(p, override=override, over=over)
         p.approval_id = approval_id
         await self._move(
             p,
             current,
             to,
-            _C["accept_proposed"].format(reference=p.reference),
+            _C["accept_proposed_over_available"].format(reference=p.reference, reason=override)
+            if override
+            else _C["accept_proposed"].format(reference=p.reference),
             "decided",
+            reason=override,
             approval_id=str(approval_id),
+            **flag,
         )
         result = LCPresentationUnderReview(approval_id=approval_id, status=to)
         result.set_version(p.version)
         return result
 
-    async def _propose(self, p: LCPresentationReceived) -> uuid.UUID:
+    async def _propose(
+        self, p: LCPresentationReceived, *, override: str | None = None, over: Decimal = Decimal(0)
+    ) -> uuid.UUID:
         if self._approvals is None:  # pragma: no cover - wired in deps
             raise RuntimeError("LCPresentationReceivedService needs an ApprovalService")
         lc = await self._lc(p.letter_of_credit_id)
@@ -360,24 +437,32 @@ class LCPresentationReceivedService:
         # accepts it only at that version.
         version = p.version + 1
         base_key = f"lc_presentation:{p.id}:{p.version}"
+        payload: dict[str, Any] = {
+            "presentation_id": str(p.id),
+            "lc_id": str(lc.id),
+            "version": version,
+            "currency": p.currency,
+            "amount": amount,
+        }
+        reasoning = _C["approval_reasoning"].format(
+            count=len(p.discrepancies), currency=p.currency, amount=amount
+        )
+        if override:
+            # #635: the approver sees that this is above the LC's available balance, and why.
+            payload |= {"exceeds_available": True, "override_reason": override}
+            reasoning += _C["approval_over_available"].format(
+                currency=p.currency, over=_fixed(over), reason=override
+            )
         proposal = ProposalCreate(
             automation=AutomationKey.COLLECTIONS,
             action_type=ActionType.ACCEPT_LC_DISCREPANCIES,
             summary=_C["approval_summary"].format(reference=p.reference, lc=_number(lc))[:300],
             subject_type=SUBJECT,
             subject_id=p.id,
-            payload={
-                "presentation_id": str(p.id),
-                "lc_id": str(lc.id),
-                "version": version,
-                "currency": p.currency,
-                "amount": amount,
-            },
+            payload=payload,
             reasoning=Reasoning(
                 trigger=copy.ACTION_LABELS[ActionType.ACCEPT_LC_DISCREPANCIES.value],
-                reasoning=_C["approval_reasoning"].format(
-                    count=len(p.discrepancies), currency=p.currency, amount=amount
-                )[:2000],
+                reasoning=reasoning[:2000],
                 if_approved=_C["approval_if_approved"],
             ),
             money=MoneyIn(amount=p.amount, currency=p.currency),
@@ -408,6 +493,8 @@ class LCPresentationReceivedService:
             # this approval.
             if ours:
                 p.approval_id = None
+                # #635: an over-balance reason belongs to that proposal only.
+                p.decision_reason = None
                 await self._move(
                     p,
                     current,
@@ -473,7 +560,10 @@ class LCPresentationReceivedService:
                 method=OutgoingPaymentMethod.BANK_TRANSFER,
                 notes=_C["payment_notes"].format(lc=_number(lc), reference=p.reference),
                 record=False,
-            )
+            ),
+            # #962: the liability belongs to the LC's entity, so the payment's own purchase-order
+            # check runs there whatever entity the caller is working in.
+            entity_id=lc.entity_id,
         )
         p.due_date = data.due_date
         p.outgoing_payment_id = payment.id
@@ -503,8 +593,14 @@ class LCPresentationReceivedService:
             return
         # The draft may have been edited before it was recorded: only a payment that pays this
         # presentation (amount, currency, the LC's supplier) settles it.
-        lc = await self._lc(p.letter_of_credit_id)
-        payment = await self._repo.payment(outgoing_payment_id)
+        # #635: the presentation, its LC and the payment may be in another legal entity than the
+        # member recording the payment; they are found by the payment's exact link.
+        lc = await self._repo.lc(p.letter_of_credit_id, all_entities=True)
+        if lc is None:
+            raise NotFoundError(
+                copy.LETTERS_OF_CREDIT["not_found"], context={"lc_id": str(p.letter_of_credit_id)}
+            )
+        payment = await self._repo.payment(outgoing_payment_id, all_entities=True)
         if payment is None or (
             payment.amount != p.amount
             or payment.currency != p.currency
@@ -721,6 +817,7 @@ class LCPresentationReceivedService:
         refs = await self._repo.payment_refs(
             [r.outgoing_payment_id for r in rows if r.outgoing_payment_id is not None]
         )
+        balances = await self._balances(rows)
         return [
             LCPresentationReceivedRead(
                 id=r.id,
@@ -733,6 +830,8 @@ class LCPresentationReceivedService:
                 documents=[PresentedDocument.model_validate(d) for d in r.documents],
                 discrepancies=[PresentationDiscrepancy.model_validate(d) for d in r.discrepancies],
                 discrepant=bool(r.discrepancies),
+                available_balance=balances.get(r.id),
+                exceeds_available=_exceeds(r.amount, balances.get(r.id)),
                 decision_due_on=r.decision_due_on,
                 status=Status(r.status),
                 decision_reason=r.decision_reason,
@@ -749,6 +848,26 @@ class LCPresentationReceivedService:
             )
             for r in rows
         ]
+
+    async def _balances(self, rows: Sequence[LCPresentationReceived]) -> dict[uuid.UUID, Decimal]:
+        """#635: the available balance of each undecided presentation (received, under review);
+        the others have none. Constant queries for a page."""
+        open_rows = [r for r in rows if Status(r.status) in UNDECIDED]
+        if not open_rows:
+            return {}
+        lc_ids = list({r.letter_of_credit_id for r in open_rows})
+        lcs = await self._repo.lcs(lc_ids)
+        totals, pending = await self._repo.balance_inputs(lc_ids)
+        return {
+            r.id: lc_available(
+                lcs[r.letter_of_credit_id],
+                totals.get(r.letter_of_credit_id, DrawnTotals()),
+                pending,
+                r.id,
+            )
+            for r in open_rows
+            if r.letter_of_credit_id in lcs
+        }
 
 
 class LCDiscrepancyAcceptanceApplier:
@@ -793,6 +912,16 @@ def _reason(reason: str | None) -> str:
     if not text:
         raise UnprocessableError(_C["reason_required"], details={"code": "reason_required"})
     return text
+
+
+def _exceeds(amount: Decimal, available: Decimal | None) -> bool:
+    """Strictly more than the available balance (equal fits); False when there is none."""
+    return available is not None and amount > available
+
+
+def _fixed(amount: Decimal) -> str:
+    """An amount as the API shows it (four places)."""
+    return format(amount.quantize(Decimal("0.0001")), "f")
 
 
 def _label(status: Status) -> str:

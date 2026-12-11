@@ -591,3 +591,68 @@ tasks:
     cost_ceiling_usd: "0.20"
     allow_bank_details: false
     escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.7", max_weak: 3, required: []}
+  # --- #671 money at risk: rank + one sentence at snapshot time, and a drafted next step that
+  # waits in Approvals. Low-cost tier (#615); no escalation (ESCALATION_SCHEMAS does not cover these
+  # schemas): a refused or failed answer keeps the deterministic list and the template draft.
+  money_at_risk_rank:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: collections
+    mode: structured
+    prompt_version: v2
+    output_schema: money_at_risk_rank.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  money_at_risk_draft:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: collections
+    mode: structured
+    prompt_version: v1
+    output_schema: money_at_risk_draft.v1
+    temperature: 0
+    effort: low
+    max_tokens: 2048
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.03"
+    allow_bank_details: false
+  # --- #200 AI twins for customs and LCs: clause-by-clause review of an LC's 46A/47A against the
+  # order and shipment. Frontier: a missed risky clause costs a refused presentation. Quotes are
+  # checked verbatim against the stored clauses by code; findings become `ai_suggestions`.
+  lc_clause_review:
+    tier: frontier
+    feature: document_check
+    mode: structured
+    prompt_version: v1
+    output_schema: lc_clause_review.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
+    allow_bank_details: false
+  # --- end #200
+  # --- #662 template from a sample (ADR 0712): starts on the frontier tier as the AI plan says;
+  # the cheapest model that passes its eval gate (low-cost primary + frontier escalation, ADR
+  # 0013 Amendment 2) is chosen by #683 once the eval set exists.
+  template_from_sample:
+    tier: frontier
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: template_draft.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  # --- end #662

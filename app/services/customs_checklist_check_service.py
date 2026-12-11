@@ -31,14 +31,12 @@ from app.core.customs_constants import (
     DECIDABLE_RESULTS,
     ChecklistStatus,
     CheckResult,
-    DeclarationStatus,
     FindingDecision,
     RoundStatus,
 )
 from app.core.document_constants import HUMAN_FIELD_STATUSES
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.http import ensure_version
-from app.core.payment_constants import IncentiveStatus
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
 from app.models.customs import CustomsChecklist, CustomsChecklistFinding, CustomsJob
@@ -74,16 +72,13 @@ from app.schemas.customs_checklist_check import (
     ChecklistFindingRead,
     FindingDecisionIn,
 )
-from app.services.compose.context import MasterSnapshot
-from app.services.compose.loader import SnapshotLoader
 from app.services.consistency_service import ConsistencyService
+from app.services.customs_our_records import OurRecords
 
 SUBJECT = "shipment"
 _LINE_FIELDS = ("line.description", "line.hs_code", "line.quantity", "line.amount")
 _REF = re.compile(r"^(line|row):(\d+)$")
 _UNIT = re.compile(r"[A-Za-z][A-Za-z0-9. ]*$")
-# The bank's code with customs also stands on the company's bank account (ADR 0078).
-_BANK_CODE_KEY = "shipper.bank_code"
 
 
 class CustomsChecklistCheckService:
@@ -312,101 +307,10 @@ class CustomsChecklistCheckService:
     async def _our_side(
         self, shipment: ShipmentFacts, rules: Sequence[FieldRule], country: str | None
     ) -> tuple[dict[str, Value], list[Line]]:
-        record = await self._compose.shipments.shipments.get_live(shipment.id)
-        if record is None:
-            raise NotFoundError(copy.SHIPMENT["not_found"])
-        master = await SnapshotLoader(self._compose, self._ctx.tenant_id).matrix_master(record)
-        matrix = (await self._consistency.matrix(shipment.id)).fields
-
-        def cell(key: str, *sources: str) -> Value | None:
-            for source in sources:
-                sv = matrix.get(key, {}).get(source)
-                if sv is not None and not sv.is_empty and sv.value is not None:
-                    return Value(sv.value, source=source)
-            return None
-
-        ours: dict[str, Value | None] = {
-            "invoice.number": cell("invoice.number", "CI"),
-            "invoice.date": cell("invoice.date", "CI"),
-            "invoice.currency": cell("invoice.currency", "MASTER"),
-            "invoice.amount": cell("invoice.amount", "MASTER"),
-            "incoterm": _snap(master.incoterm if master else None) or cell("incoterm", "MASTER"),
-            "buyer.name": _snap(master.buyer.name if master else None),
-            "transport.pol": cell("transport.pol", "MASTER"),
-            "transport.pod": cell("transport.pod", "MASTER"),
-            "goods.destination_country": _snap(
-                (master.destination_country if master else None) or record.destination_country
-            ),
-            "goods.hs_code": cell("goods.hs_code", "MASTER"),
-            "goods.packages_count": cell("goods.packages_count", "MASTER"),
-            "goods.net_weight_kg": cell("goods.net_weight_kg", "MASTER", "PL"),
-            "goods.gross_weight_kg": cell("goods.gross_weight_kg", "MASTER", "PL"),
-            "goods.marks": _marks(master) or cell("goods.marks", "PL"),
-        }
-        rate = await self._exchange_rate(shipment)
-        if rate is not None:
-            ours["customs.exchange_rate"] = Value(rate, source="declaration")
-        incoterm = ours["incoterm"]
-        if incoterm is not None and n.alnum_upper(str(incoterm.value)) == "FOB":
-            amount = ours["invoice.amount"]
-            ours["customs.value"] = Value(amount.value, source="MASTER") if amount else None
-        currency = ours["invoice.currency"]
-        ours.update(
-            await self._pack_values(
-                shipment, rules, country, str(currency.value) if currency else None
-            )
-        )
-        return {k: v for k, v in ours.items() if v is not None}, _our_lines(master)
-
-    async def _exchange_rate(self, shipment: ShipmentFacts) -> Decimal | None:
-        """The live export declaration's rate (draft or filed, not cancelled): the latest one."""
-        live = [
-            d
-            for d in await self._declarations.for_shipment(shipment.id)
-            if d.trade_direction == "export" and d.status != DeclarationStatus.CANCELLED.value
-        ]
-        return live[-1].exchange_rate if live else None
-
-    async def _pack_values(
-        self,
-        shipment: ShipmentFacts,
-        rules: Sequence[FieldRule],
-        country: str | None,
-        currency: str | None,
-    ) -> dict[str, Value | None]:
-        """Values the pack's rules name by source: `registration:<type>`, `incentive:<programme>`
-        and `rule` (always expected)."""
-        out: dict[str, Value | None] = {}
-        registrations: dict[str, list[str]] | None = None
-        claims: set[str] | None = None
-        for rule in rules:
-            kind, _, code = rule.source.partition(":")
-            if kind == "registration" and country:
-                if registrations is None:
-                    registrations = defaultdict(list)
-                    for reg in await self._compose.registrations.live_on(
-                        country, clock.now().date(), entity_id=shipment.entity_id
-                    ):
-                        registrations[reg.type_code.upper()].append(reg.number)
-                numbers = list(registrations.get(code, []))
-                if rule.key == _BANK_CODE_KEY and currency:
-                    account = await self._compose.bank_accounts.default_for(
-                        currency, entity_id=shipment.entity_id
-                    )
-                    if account is not None and account.ad_code:
-                        numbers.append(account.ad_code)
-                out[rule.key] = _registration_value(rule, code, numbers)
-            elif kind == "incentive":
-                if claims is None:
-                    claims = {
-                        c.programme_code.upper()
-                        for c in await self._incentives.for_shipment(shipment.id)
-                        if c.status != IncentiveStatus.REJECTED.value
-                    }
-                out[rule.key] = Value(True, source=rule.source) if code in claims else None
-            elif kind == "rule":
-                out[rule.key] = Value(True, source=rule.source)
-        return out
+        # Shared with the shipping bill proposal (#648): moved to `customs_our_records`.
+        return await OurRecords(
+            self._ctx, self._compose, self._consistency, self._declarations, self._incentives
+        ).values(shipment, rules, country)
 
     # ---------------------------------------------------------------- storing
 
@@ -548,49 +452,6 @@ class CustomsChecklistCheckService:
 
 
 # ---------------------------------------------------------------- helpers
-
-
-def _snap(value: str | None) -> Value | None:
-    return Value(value, source="MASTER") if value else None
-
-
-def _marks(master: MasterSnapshot | None) -> Value | None:
-    if master is None:
-        return None
-    marks = list(
-        dict.fromkeys(ln.marks.strip() for ln in master.lines if ln.marks and ln.marks.strip())
-    )
-    return Value("\n".join(marks), source="MASTER") if marks else None
-
-
-def _our_lines(master: MasterSnapshot | None) -> list[Line]:
-    if master is None:
-        return []
-    return [
-        Line(
-            ref=f"line:{ln.line_no}",
-            hs=ln.hs_code,
-            description=ln.description,
-            quantity=ln.quantity,
-            unit=ln.unit,
-            amount=ln.amount,
-            source="MASTER",
-        )
-        for ln in master.lines
-    ]
-
-
-def _registration_value(rule: FieldRule, code: str, numbers: list[str]) -> Value | None:
-    numbers = [x for x in dict.fromkeys(numbers) if x]
-    if not numbers:
-        return None
-    source = rule.source
-    if rule.comparator == "text_contains":
-        # The registration being live is the fact compared (IN: an LUT for zero-rated exports).
-        return Value(code, source=source)
-    if rule.comparator in ("one_of", "one_of_digits"):
-        return Value(numbers, source=source)
-    return Value(numbers[0], source=source)
 
 
 def _decimal(value: object) -> Decimal | None:

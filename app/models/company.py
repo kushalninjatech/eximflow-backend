@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.access_constants import BankAccountKind
+from app.core.refund_account_constants import RefundAccountStatus
 from app.db.base import (
     ArchiveMixin,
     AuditMixin,
@@ -95,6 +96,14 @@ class CompanyRegistration(
             postgresql_where=text("archived_at IS NULL"),
         ),
         Index("ix_company_registrations_valid_to", "tenant_id", "valid_to"),
+        Index(
+            "uq_company_registrations_primary",
+            "entity_id",
+            "country",
+            "type_code",
+            unique=True,
+            postgresql_where=text("is_primary AND archived_at IS NULL"),
+        ),
     )
 
     country: Mapped[str] = mapped_column(String(2))
@@ -111,6 +120,9 @@ class CompanyRegistration(
         ForeignKey("documents.id", ondelete="SET NULL"), default=None
     )
     print_on_documents: Mapped[bool] = mapped_column(default=False)
+    # The entity's primary registration of its type (one per entity, country and type): the GSTIN
+    # a service bill without a purchase order belongs to (#921).
+    is_primary: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     # The branch, plant or warehouse it belongs to (a GSTIN per state), else the whole entity
     # (ADR 0130 §6).
@@ -136,6 +148,9 @@ class CompanyBankAccount(
     __tablename__ = "company_bank_accounts"
     __table_args__ = (
         enum_check("kind", BankAccountKind),
+        # --- #880 refund account
+        enum_check("refund_account_status", RefundAccountStatus),
+        # --- end #880
         # One default account per entity and currency (ADR 0130 §1).
         Index(
             "uq_company_bank_accounts_default",
@@ -150,6 +165,24 @@ class CompanyBankAccount(
     kind: Mapped[str] = mapped_column(String(16), default=BankAccountKind.CURRENT)
     # India: the AD code registered with customs for this account (encrypted with the rest).
     ad_code: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #880 refund account: what a person saw on the authority's portal (IN: ICEGATE / PFMS);
+    # not identifying fields, so neither encrypted nor masked.
+    refund_account_status: Mapped[str] = mapped_column(
+        String(16),
+        default=RefundAccountStatus.NONE.value,
+        server_default=RefundAccountStatus.NONE.value,
+    )
+    refund_account_checked_on: Mapped[date | None] = mapped_column(Date, default=None)
+    refund_account_note: Mapped[str | None] = mapped_column(String(500), default=None)
+    # --- end #880
+
+    # --- #883 bank advice chase
+    # The bank party behind the account (role `bank`): who the Collections desk asks for the
+    # inward remittance document of a payment received into it. Not an identifying field.
+    bank_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- end #883
 
 
 class PaymentTerm(

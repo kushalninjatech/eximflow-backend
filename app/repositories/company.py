@@ -11,8 +11,9 @@ import builtins
 import uuid
 from datetime import date
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import ColumnElement, func, or_, select, update
 
+from app.core.refund_account_constants import RefundAccountStatus
 from app.models.company import (
     ApprovalLimitSettings,
     CompanyBankAccount,
@@ -27,6 +28,42 @@ from app.repositories.entity import current_entity_id
 
 class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
     model = CompanyRegistration
+
+    async def clear_primary(
+        self,
+        *,
+        entity_id: uuid.UUID | ColumnElement[uuid.UUID],
+        country: str,
+        type_code: str,
+        except_id: uuid.UUID | None = None,
+        updated_by: uuid.UUID | None = None,
+    ) -> builtins.list[CompanyRegistration]:
+        """Unmark the entity's other live primary registrations of this type; returns them
+        (each version bumped) so the caller can audit the change."""
+        stmt = (
+            select(CompanyRegistration)
+            .where(
+                CompanyRegistration.entity_id == entity_id,
+                CompanyRegistration.country == country,
+                CompanyRegistration.type_code == type_code,
+                CompanyRegistration.is_primary.is_(True),
+                CompanyRegistration.archived_at.is_(None),
+            )
+            .order_by(CompanyRegistration.id)
+            .with_for_update()
+        )
+        if except_id is not None:
+            stmt = stmt.where(CompanyRegistration.id != except_id)
+        rows = builtins.list((await self.db.execute(stmt)).scalars().all())
+        for row in rows:
+            row.is_primary = False
+            row.version += 1
+            row.updated_by = updated_by
+        if rows:
+            await self.db.flush()
+            for row in rows:
+                await self.db.refresh(row)
+        return rows
 
     async def get_live(
         self, registration_id: uuid.UUID, *, lock: bool = False
@@ -209,6 +246,23 @@ class CompanyBankAccountRepository(BaseRepository[CompanyBankAccount]):
         if keep is not None:
             stmt = stmt.where(CompanyBankAccount.id != keep)
         await self.db.execute(stmt.execution_options(synchronize_session="fetch"))
+
+    # --- #880 refund account
+    async def refund_accounts(
+        self, entity_id: uuid.UUID, *, currency: str | None = None
+    ) -> builtins.list[CompanyBankAccount]:
+        """The entity's live accounts registered for refunds (status other than `none`), of
+        `currency` when given."""
+        stmt = select(CompanyBankAccount).where(
+            CompanyBankAccount.entity_id == entity_id,
+            CompanyBankAccount.archived_at.is_(None),
+            CompanyBankAccount.refund_account_status != RefundAccountStatus.NONE.value,
+        )
+        if currency is not None:
+            stmt = stmt.where(CompanyBankAccount.currency == currency)
+        return list((await self.db.execute(stmt.order_by(CompanyBankAccount.id))).scalars())
+
+    # --- end #880
 
 
 class PaymentTermRepository(BaseRepository[PaymentTerm]):

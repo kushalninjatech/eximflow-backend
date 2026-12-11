@@ -91,6 +91,10 @@ class LCPresentationReceivedRead(BaseModel):
     documents: list[PresentedDocument]
     discrepancies: list[PresentationDiscrepancy]
     discrepant: bool
+    # #635: received / under_review only (else null); may be negative; in the LC's currency.
+    available_balance: Decimal4 | None
+    # amount > available_balance (False when available_balance is null).
+    exceeds_available: bool
     decision_due_on: date | None
     status: LCPresentationReceivedStatus
     decision_reason: str | None

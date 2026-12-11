@@ -48,7 +48,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core import copy
 from app.core.bank_constants import DRAWN_STATUSES, LCLinkType
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.order_constants import SalesOrderStatus
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
@@ -89,7 +89,7 @@ from app.models.payments import (
 )
 from app.models.product import Product
 from app.models.reference import Country, Currency
-from app.models.shipment import Booking, Container, Shipment, ShipmentLine
+from app.models.shipment import Booking, Container, Milestone, Shipment, ShipmentLine
 from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.user import User
@@ -117,9 +117,9 @@ type Source = Select[*tuple[Any, ...]]
 _OPEN_ORDERS: Final = ("confirmed", "partially_shipped")
 _SHIPPED: Final = (OpsState.SAILED.value, OpsState.ARRIVED.value, OpsState.DELIVERED.value)
 _LIVE_DECLARATION: Final = (
-    DeclarationStatus.FILED.value,
-    DeclarationStatus.CLEARED.value,
-    DeclarationStatus.COMPLETED.value,
+    CustomsDeclarationStatus.FILED.value,
+    CustomsDeclarationStatus.CLEARED.value,
+    CustomsDeclarationStatus.COMPLETED.value,
 )
 _PENDING_DOCS: Final = (
     RequiredDocStatus.MISSING.value,
@@ -987,6 +987,156 @@ def sales(ctx: ReportSqlContext) -> Source:
 # --- end #299
 
 
+# --- #313 margin and freight reports (ADR 0394)
+
+# The figures that come from the shipment-costs and margin services (one definition of margin,
+# ADR 0371) are worked out per shipment by `app/services/report_margin_freight.py` and handed over
+# in `ctx.params`; here they are a VALUES table the source joins, so the engine filters, sorts,
+# pages, groups and totals them like any other column. Without them (a caller who sees no cost or
+# amount column) the columns are NULL.
+MARGIN_FACT_COLUMNS: Final[tuple[tuple[str, Any], ...]] = (
+    ("shipment_id", Uuid()),
+    ("revenue_base", Numeric()),
+    ("costed_cost_base", Numeric()),
+    ("costed_margin", Numeric()),
+    ("actual_cost_base", Numeric()),
+    ("actual_margin", Numeric()),
+    ("variance_base", Numeric()),
+    ("variance_driver", String()),
+)
+FREIGHT_FACT_COLUMNS: Final[tuple[tuple[str, Any], ...]] = (
+    ("shipment_id", Uuid()),
+    ("freight_base", Numeric()),
+    ("local_base", Numeric()),
+)
+
+
+def _facts(ctx: ReportSqlContext, key: str, columns: tuple[tuple[str, Any], ...], name: str) -> Any:
+    rows = ctx.params.get(key)
+    if not rows:
+        return select(*(cast(null(), t).label(n) for n, t in columns)).where(false()).subquery(name)
+    table = values(*(column(n, t) for n, t in columns), name=name).data(list(rows))  # type: ignore[call-overload]
+    # A column that is NULL on every row has no type in VALUES: cast each back to its own.
+    return select(*(cast(table.c[n], t).label(n) for n, t in columns)).subquery(name + "_t")
+
+
+def _default_etd(ctx: ReportSqlContext, etd: Any) -> list[ColumnElement[bool]]:
+    """The window a request without an ETD filter gets (set by the service as `default_etd`): the
+    shipments dated inside it, and those with no ETD yet (they belong to no window)."""
+    window = ctx.params.get("default_etd")
+    if not isinstance(window, DateRange):
+        return []
+    inside = [etd >= window.start, etd <= window.end] if window.start and window.end else []
+    return [or_(etd.is_(None), and_(*inside))] if inside else []
+
+
+def margin_report(ctx: ReportSqlContext) -> Source:
+    s = Shipment
+    cust = aliased(Party, name="cust")
+    mf = _facts(ctx, "margin_facts", MARGIN_FACT_COLUMNS, "mf")
+    return (
+        select(
+            s.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment"),
+            s.customer_id.label("buyer_id"),
+            _name(cust).label("buyer"),
+            mf.c.revenue_base.label("revenue_base"),
+            mf.c.costed_cost_base.label("costed_cost_base"),
+            mf.c.costed_margin.label("costed_margin"),
+            mf.c.actual_cost_base.label("actual_cost_base"),
+            mf.c.actual_margin.label("actual_margin"),
+            mf.c.variance_base.label("variance_base"),
+            mf.c.variance_driver.label("variance_driver"),
+            (mf.c.actual_margin < mf.c.costed_margin).label("below_costed"),
+            local_date(ctx, s.etd).label("etd"),
+            local_month(ctx, s.etd).label("etd_month"),
+        )
+        .select_from(s)
+        .join(cust, cust.id == s.customer_id)
+        .outerjoin(mf, mf.c.shipment_id == s.id)
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
+    )
+
+
+# ISO 6346 size code, first character = length: 2 is 20', 4 is 40', L is 45', M is 48'.
+_TEU_BY_LENGTH: Final = (("2", 1), ("4", 2), ("L", 2), ("M", 2))
+
+
+def freight_report(ctx: ReportSqlContext) -> Source:
+    s = Shipment
+    b = aliased(Booking, name="b")
+    carrier, fwd = aliased(Party, name="carrier"), aliased(Party, name="fwd")
+    ff = _facts(ctx, "freight_facts", FREIGHT_FACT_COLUMNS, "ff")
+    length = func.upper(func.left(Container.size_type, 1))
+    teu_sum = func.coalesce(
+        func.sum(case(*((length == code, literal(n)) for code, n in _TEU_BY_LENGTH), else_=0)), 0
+    )
+    ctr = (
+        select(cast(teu_sum, Integer).label("teu"))
+        .where(Container.shipment_id == s.id, Container.archived_at.is_(None))
+        .lateral("ctr")
+    )
+    ms = (
+        select(
+            func.max(Milestone.actual_at).filter(Milestone.code == "SAILED").label("atd"),
+            func.max(Milestone.actual_at).filter(Milestone.code == "ARRIVED").label("ata"),
+        )
+        .where(Milestone.shipment_id == s.id)
+        .lateral("ms")
+    )
+    forwarder_id = func.coalesce(s.forwarder_id, b.forwarder_id)
+    mode = case(
+        (s.mode == "air", "air"),
+        (and_(s.mode == "sea", s.is_fcl.is_(True)), "sea_fcl"),
+        (s.mode == "sea", "sea_lcl"),
+        else_=null(),
+    )
+    per_teu = case(
+        (ctr.c.teu > 0, func.round(ff.c.freight_base / ctr.c.teu, ctx.base_digits)), else_=null()
+    )
+    return (
+        select(
+            s.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment"),
+            func.nullif(func.concat_ws(" \u2192 ", s.pol, s.pod), "").label("lane"),
+            b.carrier_id.label("carrier_id"),
+            _name(carrier).label("carrier"),
+            forwarder_id.label("forwarder_id"),
+            _name(fwd).label("forwarder"),
+            ctr.c.teu.label("teu"),
+            ff.c.freight_base.label("freight_base"),
+            ff.c.local_base.label("local_base"),
+            per_teu.label("per_teu_base"),
+            days_between(local_date(ctx, ms.c.ata), local_date(ctx, ms.c.atd)).label(
+                "transit_days"
+            ),
+            case(
+                (
+                    and_(ms.c.ata.is_not(None), s.baseline_eta.is_not(None)),
+                    ms.c.ata <= s.baseline_eta,
+                ),
+                else_=null(),
+            ).label("on_time"),
+            mode.label("freight_mode"),
+            local_date(ctx, s.etd).label("etd"),
+            local_month(ctx, s.etd).label("etd_month"),
+        )
+        .select_from(s)
+        .join(ctr, true())
+        .join(ms, true())
+        .outerjoin(b, and_(b.shipment_id == s.id, b.is_current.is_(True)))
+        .outerjoin(carrier, carrier.id == b.carrier_id)
+        .outerjoin(fwd, fwd.id == forwarder_id)
+        .outerjoin(ff, ff.c.shipment_id == s.id)
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
+    )
+
+
+# --- end #313
+
+
 SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.ORDER_BOOK: order_book,
     ReportKey.SHIPMENT_REGISTER: shipment_register,
@@ -1001,4 +1151,8 @@ SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     # --- #299 sales report
     ReportKey.SALES: sales,
     # --- end #299
+    # --- #313 margin and freight reports
+    ReportKey.MARGIN: margin_report,
+    ReportKey.FREIGHT: freight_report,
+    # --- end #313
 }

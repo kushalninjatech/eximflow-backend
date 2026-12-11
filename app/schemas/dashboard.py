@@ -16,7 +16,7 @@ from app.core.money_constants import (
     ProceedsSource,
 )
 from app.core.payment_constants import AgeingBucket
-from app.schemas.alerts import AlertCounts
+from app.schemas.alerts import AlertCounts, AlertSubject
 from app.schemas.common import Decimal4
 from app.schemas.money import FxRateUsed, MoneyFigure
 from app.schemas.operations import AtRiskShipment
@@ -142,7 +142,7 @@ class IncentivesPendingBlock(BaseModel):
     href: str
 
 
-class PipelineStage(BaseModel):
+class DashboardPipelineStage(BaseModel):
     stage: PipelineStageKey
     label: str
     count: int
@@ -175,9 +175,14 @@ class OwnerDashboard(BaseModel):
     turnover: TurnoverBlock
     top_buyers: list[TopBuyer]
     incentives_pending: IncentivesPendingBlock
-    pipeline: list[PipelineStage]
+    pipeline: list[DashboardPipelineStage]
     attention: AttentionBlock
     # --- end #652
+    # --- #661: null without `finance:read` (amounts hidden).
+    money_at_risk: MoneyAtRiskBlock | None = None
+    # --- #866 owed by the government: null without `finance:read`.
+    owed_by_government: GovernmentOwedBlock | None = None
+    # --- end #866
 
 
 # --- #670 owner dashboard: profit of the shipments invoiced in the period
@@ -211,3 +216,37 @@ class OwnerProfit(BaseModel):
 
 
 # --- end #670
+
+
+# --- #661 money at risk
+class MoneyAtRiskBlock(BaseModel):
+    """The same total and recovered figure as `GET /money-at-risk`."""
+
+    total: MoneyFigure
+    recovered: MoneyFigure | None
+    count: int
+    href: str
+
+
+# --- #866 owed by the government
+class GovernmentOwedOldest(BaseModel):
+    subject: AlertSubject
+    group_label: str
+    days_waiting: int
+    currency: str
+    amount: Decimal4
+
+
+class GovernmentOwedBlock(BaseModel):
+    """The same total and count as `GET /money-at-risk/government`, and its oldest line."""
+
+    total: MoneyFigure
+    count: int
+    oldest: GovernmentOwedOldest | None
+    href: str
+
+
+# --- end #866
+
+OwnerDashboard.model_rebuild()
+# --- end #661

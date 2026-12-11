@@ -177,6 +177,10 @@ class Settings(BaseSettings):
     onboarding_max_files_per_batch: int = Field(default=200, ge=1)
     onboarding_max_files_per_request: int = Field(default=20, ge=1)
     # --- end #663
+    # --- #97 HS code suggestions in "Draft with AI" (product kind): off until #696's eval gate
+    # passes; off, the draft never calls `hs_suggest` and `hs_code` is a plain gap.
+    ai_hs_suggest_enabled: bool = False
+    # --- end #97
     # --- #179 compliance assistance (ADR 0080 amendment): suggestions only, a person decides.
     ai_compliance_assist_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
@@ -502,6 +506,18 @@ class Settings(BaseSettings):
     zoho_client_id: str | None = None
     zoho_client_secret: SecretStr | None = None
     # --- end #335
+
+    # --- #337 QuickBooks Online OAuth client (developer.intuit.com; unavailable while unset). The
+    # environment is the default for a connection whose token blob does not name one.
+    quickbooks_client_id: str | None = None
+    quickbooks_client_secret: SecretStr | None = None
+    quickbooks_environment: Literal["sandbox", "production"] = "production"
+    # --- end #337
+
+    # --- #336 Xero OAuth client (developer.xero.com; provider unavailable while unset)
+    xero_client_id: str | None = None
+    xero_client_secret: SecretStr | None = None
+    # --- end #336
 
     # --- #214 share links
     # Where the web app is served: share links are `{web_app_url}/s/{token}` (ADR 0391).

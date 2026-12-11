@@ -32,9 +32,9 @@ from app.core.tally_constants import (
     RateSource,
     SyncKind,
     SyncOp,
-    SyncStatus,
     TallyReviewReason,
     TallyReviewStatus,
+    TallySyncStatus,
 )
 
 # Positive, finite, exact: written as plain digits (never exponent notation).
@@ -231,7 +231,7 @@ class JobResult(BaseModel):
 
 class ItemStatus(BaseModel):
     id: uuid.UUID
-    status: SyncStatus
+    status: TallySyncStatus
 
 
 class JobResultRead(BaseModel):
@@ -315,6 +315,17 @@ class MappingFields(BaseModel):
     currency_mode: CurrencyMode = CurrencyMode.BASE
     rate_source: RateSource = RateSource.ANY
     rate_max_age_days: int = Field(default=31, ge=0, le=366)
+    # --- #654 purchase vouchers (ADR 0732)
+    purchase_ledger: TallyName | None = None
+    expense_ledger: TallyName | None = None
+    input_tax_ledger: TallyName | None = None
+    input_igst_ledger: TallyName | None = None
+    input_cgst_ledger: TallyName | None = None
+    input_sgst_ledger: TallyName | None = None
+    supplier_group: TallyName = "Sundry Creditors"
+    purchase_voucher_type: TallyName = "Purchase"
+    payment_voucher_type: TallyName = "Payment"
+    # --- end #654
 
 
 class MappingsUpdate(MappingFields):
@@ -349,7 +360,7 @@ class SyncItemRead(BaseModel):
     source_id: uuid.UUID
     source_ref: str | None
     party_id: uuid.UUID | None
-    status: SyncStatus
+    status: TallySyncStatus
     status_label: str
     attempts: int
     generation: int

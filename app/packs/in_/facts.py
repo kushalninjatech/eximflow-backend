@@ -5,7 +5,7 @@ what is still to verify."""
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Final
 
@@ -27,6 +27,7 @@ from app.packs.facts import (
     ImportLevy,
     NumberingRule,
     PackCalendar,
+    PackHoliday,
     Residency,
     ResidencyRule,
     RetentionRule,
@@ -424,24 +425,93 @@ ADVANCE_FILINGS: Final = (
     ),
 )
 
+# --- #978 Official holiday lists (Central Government administrative offices, Delhi/New Delhi),
+# read 2026-12-11. The pack lists only where the `holidays` package differs from them.
+# 2026: DoPT O.M. F.No.12/2/2023-JCA of 3 July 2025, Annexure-I (copy circulated by ESIC).
+HOLIDAYS_2026: Final = "https://roup.esic.gov.in/attachments/circularfile/DOPR_Office_Memorandum_English_1764568540.pdf"
+# 2026 change: DoPT O.M. F.No.12/4/2020-JCA of 9 April 2026 declares Tuesday 14 April 2026 a
+# holiday "for all Central Government Offices including Industrial Establishments throughout
+# India" (copy circulated by ICMR).
+AMBEDKAR_2026: Final = (
+    "https://www.icmr.gov.in/icmrobject/uploads/Circular/1775813407_drbmambedkarjayanti2026.pdf"
+)
+# 2026 change: PIB (Ministry of Personnel), 22 May 2026: Delhi/New Delhi offices "shall remain
+# closed on 28th May, 2026 on account of Id-ul-Zuha (Bakrid) (in place of 27th May, 2026)".
+BAKRID_2026: Final = "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2264022"
+# 2027: DoPT O.M. F.No.12/2/2023-JCA of 16 July 2026, Annexure-I (forwarded by the Department of
+# Posts, No. Y-21/2/2026-PE-II-DOP of 8 September 2026).
+HOLIDAYS_2027: Final = "https://utilities.cept.gov.in/dop/pdfbind.ashx?id=15435"
+
 CALENDAR: Final = (
     PackCalendar(
         weekend=(Weekday.SAT, Weekday.SUN),
         holiday_source=HolidaySource.PYTHON_HOLIDAYS,
         holiday_country="IN",
+        notes=(
+            "Public holidays are those of Central Government administrative offices in "
+            "Delhi/New Delhi (Customs is a central department): the compulsory holidays plus the "
+            "three optional ones the Department of Personnel and Training (DoPT) fixes for "
+            "Delhi/New Delhi. Port-city state holidays are workspace overrides.",
+            "2026 follows DoPT O.M. F.No.12/2/2023-JCA (3 July 2025) with two later changes: "
+            "14 April 2026 declared a holiday (DoPT O.M. of 9 April 2026) and Id-ul-Zuha moved "
+            "from 27 to 28 May 2026 (PIB, 22 May 2026). The closure of Delhi offices on "
+            "11 September 2026 (BRICS summit) is not a holiday and is not listed.",
+            "2027 follows DoPT O.M. F.No.12/2/2023-JCA (16 July 2026): Holi is on 23 March (the "
+            "holidays package has 22 March), Mahavir Jayanti on Monday 19 April (the package has "
+            "Sunday 18 April), and 14 April is a working day. Id-ul-Fitr, Id-ul-Zuha, "
+            "Muharram and Id-e-Milad may move with the sighting of the moon; Dr. B.R. Ambedkar's "
+            "birthday (14 April) is not on the 2027 list (it was declared separately in 2026).",
+        ),
         provenance=to_verify(
             "https://pypi.org/project/holidays/",
             "docs/product/research/global/cross-cutting.md §G",
             "https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf",
+            HOLIDAYS_2026,
+            AMBEDKAR_2026,
+            BAKRID_2026,
+            HOLIDAYS_2027,
             what=(
                 "The Saturday-Sunday weekend is assumed (the research lists only countries whose "
                 "weekend differs); confirm against the official working week. The CBIC Customs "
                 "Manual 2025 makes all Saturdays except the second a working day for faceless "
-                "assessment groups."
+                "assessment groups. Confirm the Delhi/New Delhi central-government holiday list "
+                "is the right national calendar for customs and banks, and each year's "
+                "moon-sighting changes to the Islamic holidays."
             ),
+        ),
+        # Official dates the package lacks (DoPT lists above)
+        extra_holidays=(
+            PackHoliday(date(2026, 5, 28), "Id-ul-Zuha (Bakrid)"),
+            PackHoliday(date(2027, 3, 23), "Holi"),
+            PackHoliday(date(2027, 4, 19), "Mahavir Jayanti"),
+        ),
+        # Package weekday holidays the official lists don't have
+        extra_working_days=(
+            date(2026, 5, 27),  # Id-ul-Zuha moved to 28 May (PIB, 22 May 2026)
+            date(2027, 3, 22),  # the 2027 list has Holi on 23 March
+            date(2027, 4, 14),  # not on the 2027 list (Ambedkar's birthday)
         ),
     ),
 )
+
+# DPDP commencement (#348), read 2026-12-11. G.S.R. 843(E) of 13.11.2025 (Gazette of India
+# No. 757) brings ss.3-17 (s.16 included) and s.44(2) (omitting IT Act s.43A) into force
+# "eighteen months from the date of publication of this gazette"; G.S.R. 846(E) of 13.11.2025
+# (No. 760), DPDP Rules 2025 r.1(4), brings r.15 in "eighteen months after the date of
+# publication". Thirteen November 2025 plus eighteen months: 13 May 2027.
+DPDP_ACT_COMMENCEMENT: Final = (
+    "https://egazette.gov.in/WriteReadData/2025/267647.pdf (G.S.R. 843(E), 13.11.2025, para (c): "
+    "ss.3-17 and s.44(2) in force eighteen months from publication; read 2026-12-11)"
+)
+DPDP_RULES_2025: Final = (
+    "https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf "
+    "(G.S.R. 846(E), 13.11.2025, DPDP Rules 2025 r.1(4) and r.15; read 2026-12-11)"
+)
+DPDP_ACT_2023: Final = (
+    "https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf "
+    "(DPDP Act 2023 s.16 and s.44(2)(a); read 2026-12-11)"
+)
+DPDP_TRANSFERS_FROM: Final = date(2027, 5, 13)
 
 RESIDENCY: Final = Residency(
     suggested_cells=("in-1",),
@@ -460,16 +530,52 @@ RESIDENCY: Final = Residency(
             ),
         ),
         ResidencyRule(
+            code="IT_SPDI_TRANSFERS",
+            summary=(
+                "Until the DPDP Act s.16 commences, sensitive personal data may be transferred "
+                "to a body in or outside India that ensures the same level of protection, only "
+                "if the transfer is necessary for a lawful contract with the provider of the "
+                "information or the provider has consented."
+            ),
+            legal_basis="Information Technology Act 2000 s.43A; Information Technology "
+            "(Reasonable security practices and procedures and sensitive personal data or "
+            "information) Rules 2011 (G.S.R. 313(E), 11.04.2011) r.7",
+            effective_to=DPDP_TRANSFERS_FROM - timedelta(days=1),
+            provenance=to_verify(
+                DPDP_ACT_2023,
+                DPDP_ACT_COMMENCEMENT,
+                what=(
+                    "The end date is read: DPDP Act s.44(2)(a) omits IT Act s.43A and comes in "
+                    "with s.16 eighteen months from 13.11.2025 (G.S.R. 843(E)), taken as "
+                    "13.05.2027, so this rule ends 12.05.2027 (a lawyer confirms 13 or 14 May: "
+                    "the Gazette is dated 13.11.2025 but was signed 14.11.2025 and PIB says "
+                    "14 November). The r.7 wording is unconfirmed until G.S.R. 313(E) r.7 is "
+                    "read: the SPDI Rules 2011 Gazette copy (indiacode.nic.in) did not answer on "
+                    "2026-12-11 and no meity.gov.in copy was found."
+                ),
+            ),
+        ),
+        ResidencyRule(
             code="DPDP_TRANSFERS",
             summary=(
                 "Personal data may be transferred abroad unless the Central Government restricts "
-                "transfers to a notified country; no country had been notified."
+                "transfers to a notified country; no country had been notified. Data fiduciaries "
+                "meet any requirements the government sets for making personal data available "
+                "to a foreign State or an entity under its control."
             ),
             legal_basis="Digital Personal Data Protection Act 2023 s.16; DPDP Rules 2025 r.15",
+            effective_from=DPDP_TRANSFERS_FROM,
             provenance=to_verify(
-                "https://sflc.in/sflc-ins-initial-comments-on-the-digital-personal-data-protection-rules-2025/",
-                "https://www.barandbench.com/view-point/meity-notifies-final-digital-personal-data-protection-rules-2025",
-                what="Secondary sources only: read s.16 and r.15 and check for notified countries.",
+                DPDP_ACT_2023,
+                DPDP_RULES_2025,
+                DPDP_ACT_COMMENCEMENT,
+                what=(
+                    "s.16 and r.15 read on MeitY's copies; the start date is computed from "
+                    "G.S.R. 843(E) para (c) and r.1(4) (eighteen months from publication on "
+                    "13.11.2025) as 13.05.2027: a lawyer confirms 13 or 14 May. No notification "
+                    "restricting a country under s.16(1), and no general or special order under "
+                    "r.15, was found on 2026-12-11; check again before the start date."
+                ),
             ),
         ),
     ),

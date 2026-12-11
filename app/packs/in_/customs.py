@@ -326,6 +326,27 @@ SHIPPING_BILL: Final = DeclarationSchema(
     ),
 )
 
+# --- #648 shipping bill proposal (ADR 0720)
+# The shipping bill's fields whose difference from the invoice holds up the IGST refund: ICES
+# validates each SB-invoice record GSTN sends against the SB, and "SB005 - Invalid Invoice Number"
+# is raised when "the invoice number declared in the Invoice Table in the SB does not match the one
+# declared in GSTR-1 for the same supply" (no amendment once the EGM is filed). Chennai Customs
+# (CBIC), "IGST Refund Response/Error Codes and Rectification procedure" (Aug 2025),
+# https://chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf, read
+# 2026-12-11. The same table lists SB001 (SB number), SB003 (GSTIN, against the GST returns, not the
+# invoice) and SB002/SB006 (EGM); it doesn't say the invoice date or the IGST amount are matched,
+# so they are left out. TODO(verify): the fields ICES matches for the IGST refund (SB005 and
+# whether the invoice date or IGST amount are matched too).
+# The CBIC circulars that set the shipping bill / GSTR-1 matching for the IGST refund are
+# Circular 05/2018-Customs (23.02.2018) and Circular 15/2018-Customs (06.06.2018). #955: not yet
+# read, so IN-IGST-REFUND-MATCH stays to-verify (verify_register.yaml). The shipping bill's invoice
+# number is compared with the GST invoice number filed in GSTR-1 Table 6A (the uploaded line), and
+# a difference in the IGST amount or taxable value is a non-blocking check (the refund is paid on
+# the lower amount).
+IGST_REFUND_MATCH_FIELDS: Final[frozenset[str]] = frozenset({"invoice.number"})
+IGST_REFUND_MATCH_VERIFIED: Final = False  # only a qualified person flips this (ADR 0250 §9)
+# --- end #648
+
 # Duties, exemptions and licence debits are P1 (CUS-07); the header and events work today.
 BILL_OF_ENTRY: Final = DeclarationSchema(
     number_label="Bill of entry number",
