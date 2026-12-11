@@ -17,6 +17,8 @@ REFUND_ACCOUNTS: Final[dict[str, str]] = {
     "summary": "Refund status of {label} set to {status}",
     "event_label": "Refund account status changed",
     "because": "refund account {label} marked {status}",
+    "because_changed": "bank details of {label} changed",
+    "because_archived": "bank account {label} archived",
 }
 
 REFUND_ACCOUNT_STATUS_LABELS: Final[dict[str, str]] = {

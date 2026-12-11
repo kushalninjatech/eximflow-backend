@@ -421,6 +421,66 @@ async def test_detail_change_resets_validation(client: httpx.AsyncClient, ws: Wo
     assert renumbered["refund_account_status"] == "registered"
 
 
+async def test_currency_change_resets_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
+    account = await _account(client, ws.headers())
+    validated = ok(await _set(client, ws.headers(), account, "validated"))
+    moved = ok(
+        await client.patch(
+            f"{BANK}/{account['id']}",
+            json={"currency": "USD"},
+            headers=if_match(ws.headers(), validated["version"]),
+        )
+    )
+    assert moved["refund_account_status"] == "registered"
+
+
+async def _pair(
+    client: httpx.AsyncClient, ws: Workspace
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """An eligible IGST refund claim, a validated account A and a not-validated sibling B."""
+    claim = await _claim(client, ws.headers(), ws)
+    a = ok(await _set(client, ws.headers(), await _account(client, ws.headers()), "validated"))
+    b = await _account(client, ws.headers(), label="SBI current INR")
+    ok(await _set(client, ws.headers(), b, "not_validated"))
+    still = await _get_claim(client, ws, claim["id"])
+    assert (still["status"], _codes(still)) == ("eligible", [])
+    return claim, a, b
+
+
+async def test_detail_change_on_validated_account_blocks_claims(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    claim, a, _ = await _pair(client, ws)
+    changed = ok(
+        await client.patch(
+            f"{BANK}/{a['id']}",
+            json={"routing_code": "HDFC0004321"},
+            headers=if_match(ws.headers(), a["version"]),
+        )
+    )
+    assert changed["refund_account_status"] == "registered"
+    blocked = await _get_claim(client, ws, claim["id"])
+    assert blocked["status"] == "blocked"
+    assert _codes(blocked) == [BLOCKER]
+    audit = await rows(
+        ws,
+        "SELECT summary FROM audit_log WHERE subject_id = :id ORDER BY created_at",
+        id=claim["id"],
+    )
+    assert audit[-1][0].endswith("re-checked: bank details of HDFC current INR changed")
+
+
+async def test_archiving_validated_account_blocks_claims(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    claim, a, _ = await _pair(client, ws)
+    r = await client.delete(f"{BANK}/{a['id']}", headers=if_match(ws.headers(), a["version"]))
+    assert r.status_code == 204, r.text
+    blocked = await _get_claim(client, ws, claim["id"])
+    assert blocked["status"] == "blocked"
+    assert _codes(blocked) == [BLOCKER]
+
+
 # ---------------------------------------------------------------- AC6
 
 

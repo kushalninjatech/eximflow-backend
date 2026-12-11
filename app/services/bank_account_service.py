@@ -16,7 +16,7 @@ from __future__ import annotations
 import builtins
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -85,7 +85,11 @@ REFUND_DETAIL_FIELDS = (
     "ad_code",
     "account_holder",
     "bank_name",
+    "currency",
 )
+# Re-checks the entity's open claims after an account's refund status reset or its archive:
+# (account id, archived). Wired by the API deps so this service needn't know about claims.
+RefundRecheck = Callable[[uuid.UUID, bool], Awaitable[object]]
 # --- end #880
 
 
@@ -197,8 +201,10 @@ class BankAccountService:
         settings: BankSettings | None = None,
         permissions: frozenset[Permission] = frozenset(),
         entities: LegalEntityRepository | None = None,
+        refund_recheck: RefundRecheck | None = None,  # --- #880 refund account
     ) -> None:
         self._ctx = ctx
+        self._refund_recheck = refund_recheck  # --- #880 refund account
         self._entities = entities
         self._company = company
         self._party_accounts = party_accounts
@@ -305,6 +311,8 @@ class BankAccountService:
             diff.update(refund_reset)
         if diff:
             await self._log_company(row, AuditAction.UPDATE, "updated", "updated", diff)
+        if refund_reset and self._refund_recheck is not None:  # --- #880 refund account
+            await self._refund_recheck(row.id, False)
         return self._company_read(row)
 
     async def archive_company(self, account_id: uuid.UUID, *, expected_version: int) -> None:
@@ -316,6 +324,13 @@ class BankAccountService:
         row.updated_by = self._ctx.actor_id
         await self._company.flush()
         await self._log_company(row, AuditAction.DELETE, "archived", "archived", None)
+        # --- #880 refund account: an archived account stops counting for the entity's claims.
+        if (
+            row.refund_account_status != RefundAccountStatus.NONE.value
+            and self._refund_recheck is not None
+        ):
+            await self._refund_recheck(row.id, True)
+        # --- end #880
 
     async def _require_company(
         self, account_id: uuid.UUID, *, lock: bool = False

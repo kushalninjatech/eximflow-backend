@@ -155,6 +155,26 @@ class RefundAccountService:
         )
         return await self._bank.get_company(row.id)
 
+    async def account_changed(
+        self, account_id: uuid.UUID, *, archived: bool
+    ) -> builtins.list[uuid.UUID]:
+        """An account's details changed (its refund status reset to `registered`) or it was
+        archived: re-check the entity's open claims under the pack's programmes, in the same
+        transaction (a not-validated sibling may now block them). Returns the claims changed."""
+        row = await self._accounts.get(account_id)
+        if row is None:
+            return []
+        programmes = await self._programmes(row.entity_id)
+        if not programmes:
+            return []
+        claim_ids = await self._claims.open_for_entity(
+            row.entity_id, [p.code for p in programmes], OPEN_STATUSES
+        )
+        key = "because_archived" if archived else "because_changed"
+        return await self._incentives.reevaluate(
+            claim_ids, because=REFUND_ACCOUNTS[key].format(label=row.label)
+        )
+
     async def rules(self, entity_id: uuid.UUID | None) -> builtins.list[PayoutAccountRuleRead]:
         entity = await resolve_entity(self._entities, entity_id)
         out = []

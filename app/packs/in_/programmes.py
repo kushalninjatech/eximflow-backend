@@ -263,10 +263,8 @@ import dataclasses as _dc  # noqa: E402
 from datetime import date as _date  # noqa: E402
 
 from app.packs.base import PayoutAccountRule  # noqa: E402
+from app.packs.in_.gstr1 import IGST_REFUND_CODES  # noqa: E402
 
-IGST_REFUND_SCROLL_CODES = (
-    "https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf"
-)
 BLR_PN_45_2020 = "https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf"
 IGST_REFUND_ACCOUNT = PayoutAccountRule(
     label="Bank account registered on ICEGATE for export incentives (IGST refund)",
@@ -276,7 +274,7 @@ IGST_REFUND_ACCOUNT = PayoutAccountRule(
     "refunds, so customs can't pay this refund. Correct the account on ICEGATE so it matches "
     "your bank's records exactly, then mark it validated here.",
     currency="INR",
-    sources=(IGST_REFUND_SCROLL_CODES, BLR_PN_45_2020),
+    sources=(IGST_REFUND_CODES, BLR_PN_45_2020),
     accessed_on=_date(2026, 12, 11),
     verified=False,
     verify="That the IGST refund account is an INR account (inferred: an Indian account for a "
