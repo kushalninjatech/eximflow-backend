@@ -1,7 +1,7 @@
 """bank statements as records: bank_statements, bank_statement_lines, the BANK_STATEMENT type
 
 Revision ID: 0850
-Revises: 0820
+Revises: 0849
 Create Date: 2026-12-11
 
 Written by hand (#258, ADR 0374; the ticket reserved 0462, the orchestrator re-chains).
@@ -32,7 +32,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0850"
-down_revision: str | None = "0820"
+down_revision: str | None = "0849"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
