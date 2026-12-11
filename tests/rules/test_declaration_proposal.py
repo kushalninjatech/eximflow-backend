@@ -263,11 +263,17 @@ def test_gst_invoice_number_prefers_the_equal_line() -> None:
     assert gst_invoice_number("CI-9", []) is None
 
 
-def test_gst_lines_prefer_the_own_gstin() -> None:
-    lines = [_gst("A", "1", "1", "G1"), _gst("B", "1", "1", "G2")]
+def test_gst_lines_use_only_the_exporters_gstin_and_latest_upload() -> None:
+    u1, u2, u3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    lines = [  # newest upload first
+        GstLine("A2", Decimal(1), Decimal(1), "G1", u1),
+        GstLine("A1", Decimal(1), Decimal(1), "G1", u2),  # an older upload of the same GSTIN
+        GstLine("B", Decimal(1), Decimal(1), "G2", u3),
+    ]
     assert [ln.invoice_number for ln in gst_lines_of(lines, "g2")] == ["B"]
-    assert len(gst_lines_of(lines, "G3")) == 2
-    assert len(gst_lines_of(lines, None)) == 2
+    assert [ln.invoice_number for ln in gst_lines_of(lines, "G1")] == ["A2"]
+    assert gst_lines_of(lines, "G3") == []  # never another registration's lines
+    assert [ln.invoice_number for ln in gst_lines_of(lines, None)] == ["A2", "B"]  # pooled
 
 
 def test_gst_amount_differences_use_the_tolerance() -> None:

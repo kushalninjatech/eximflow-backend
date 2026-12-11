@@ -50,7 +50,7 @@ from app.repositories.document import (
     FieldEvidenceRepository,
 )
 from app.repositories.extraction import ExtractionRunRepository
-from app.repositories.tax_return import TaxReturnLineRepository
+from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
 from app.rules.customs_checklist import CORE_RULES, Finding, Line, Value, compare
 from app.rules.declaration_proposal import (
     GstLine,
@@ -70,6 +70,7 @@ from app.schemas.declaration_proposal import (
     DeclarationProposalSource,
 )
 from app.services.customs_our_records import OurRecords
+from app.services.tax_returns.service import resolve_exporter_gstin
 from app.validators.arithmetic import round_money
 
 EXPORT_DECL: Final = "EXPORT_DECL"
@@ -113,6 +114,7 @@ class DeclarationProposalService:
         lines: CustomsDeclarationLineRepository,
         ours: OurRecords,
         gst_lines: TaxReturnLineRepository,
+        tax_returns: TaxReturnRepository,
     ) -> None:
         self._ctx = ctx
         self._documents = documents
@@ -124,6 +126,7 @@ class DeclarationProposalService:
         self._lines = lines
         self._ours = ours
         self._gst_lines = gst_lines
+        self._tax_returns = tax_returns
 
     async def propose(self, document_id: uuid.UUID) -> DeclarationProposalRead:
         document = await self._document(document_id)
@@ -301,7 +304,9 @@ class DeclarationProposalService:
         ours, our_lines = await self._ours.values(shipment, SB_RULES, country)
         refund = refund_match_fields(country, mapped.data)
         notes: list[str] = []
-        gst = await self._gst_side(shipment, mapped) if refund else None
+        every = await self._gst_side(shipment, mapped) if refund else []
+        gst = [ln for ln in every if ln.tax_paid]
+        unpaid = [ln for ln in every if not ln.tax_paid]
         if refund:
             if gst:
                 sb_number = mapped.extra.get("invoice.number")
@@ -310,7 +315,7 @@ class DeclarationProposalService:
                 )
                 if number is not None:
                     ours["invoice.number"] = Value(number, source="GSTR1")
-            else:
+            elif not every:
                 notes.append(DECLARATION_PROPOSAL["no_gstr1_line"])
         found = compare(_sb_values(mapped), _sb_lines(mapped), ours, our_lines, SB_RULES)
         out = [
@@ -328,6 +333,20 @@ class DeclarationProposalService:
             for f in found
             if f.result in _DIFFERENCES
         ]
+        if unpaid:
+            out.append(
+                DeclarationProposalMismatch(
+                    field_key="customs.export_tax_basis",
+                    label=DECLARATION_PROPOSAL["gstr1_without_payment"],
+                    row_ref=None,
+                    result="blocking",
+                    rule="gstr1_without_payment",
+                    declaration_value=DECLARATION_PROPOSAL["gstr1_on_payment"],
+                    invoice_value=DECLARATION_PROPOSAL["gstr1_filed_without_payment"],
+                    invoice_source="GSTR1",
+                    blocks_igst_refund=True,
+                )
+            )
         if gst:
             igst = _number(mapped.data.get("igst_amount"))
             taxable = _number(mapped.header.get("base_value"))
@@ -353,10 +372,13 @@ class DeclarationProposalService:
         return out, notes
 
     async def _gst_side(self, shipment: ShipmentFacts, mapped: MappedDeclaration) -> list[GstLine]:
-        """The GSTR-1 Table 6A lines uploaded for this shipping bill (number and date), the
-        exporter's own GSTIN's first; none when the entity or the bill's number is unknown."""
+        """The GSTR-1 Table 6A lines uploaded for this shipping bill (number, date and port) of
+        its exporter's GSTIN, resolved as the IGST pre-check does (#919): the declared one, the
+        branch its invoice bills from, the entity's only one, else pooled across GSTINs. Never
+        another registration's lines."""
         number = mapped.header.get("number")
         declared_on = mapped.header.get("declaration_date")
+        office = mapped.header.get("customs_office")
         if shipment.entity_id is None or not isinstance(number, str):
             return []
         rows = await self._gst_lines.for_declaration(
@@ -364,14 +386,29 @@ class DeclarationProposalService:
             kind_code=IN_GSTR1.code,
             number=number,
             declared_on=declared_on if isinstance(declared_on, date) else None,
+            port_code=office if isinstance(office, str) else None,
         )
-        gstin = mapped.data.get("gstin")
+        if not rows:
+            return []
+        declared = mapped.data.get("gstin")
+        gstin, _ = resolve_exporter_gstin(
+            declared if isinstance(declared, str) else None,
+            await self._tax_returns.bill_from_location(shipment.id),
+            await self._tax_returns.entity_registrations(shipment.entity_id, IN_GSTR1.tax_id_type),
+        )
         return gst_lines_of(
             [
-                GstLine(ln.invoice_number, ln.taxable_value, ln.tax_amount, tax_id)
+                GstLine(
+                    ln.invoice_number,
+                    ln.taxable_value,
+                    ln.tax_amount,
+                    tax_id,
+                    ln.upload_id,
+                    ln.tax_paid,
+                )
                 for ln, tax_id in rows
             ],
-            gstin if isinstance(gstin, str) else None,
+            gstin,
         )
 
 

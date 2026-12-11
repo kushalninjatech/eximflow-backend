@@ -27,7 +27,7 @@ from tests.integration.customs.conftest import API, code, match, ok, sb_date
 from tests.integration.shipments.conftest import add_line, make_party, make_shipment
 from tests.integration.tax_returns.test_tax_returns_api import register
 from tests.integration.tax_returns.test_tax_returns_api import upload as upload_return
-from tests.packs.gstr1_samples import dump, gstr1
+from tests.packs.gstr1_samples import OTHER_GSTIN, dump, gstr1
 from tests.packs.gstr1_samples import invoice as gst_invoice
 from tests.synthetic_documents import pdf
 
@@ -396,9 +396,19 @@ async def test_igst_flag_only_when_igst_paid(client: httpx.AsyncClient, ws: Work
 # ---------------------------------------------------------------- #955 GSTR-1 side
 
 
-async def gstr1_line(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> None:
+async def gstr1_line(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    *extra: dict[str, Any],
+    gstin: str = GSTIN,
+    fp: str = "112026",
+    exp_typ: str = "WPAY",
+    registered: bool = True,
+    **kw: Any,
+) -> None:
     """Upload a GSTR-1 whose Table 6A line is this shipping bill's (number 4821937)."""
-    await register(ws, GSTIN)
+    if registered:
+        await register(ws, gstin)
     values: dict[str, Any] = {
         "sbnum": "4821937",
         "sbdt": sb_date().strftime("%d-%m-%Y"),
@@ -407,7 +417,8 @@ async def gstr1_line(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> Non
         "iamt": "18450.00",
     }
     values.update(kw)
-    r = await upload_return(client, ws.headers(), dump(gstr1(gst_invoice(**values), gstin=GSTIN)))
+    body = gstr1(gst_invoice(**values), *extra, gstin=gstin, fp=fp, exp_typ=exp_typ)
+    r = await upload_return(client, ws.headers(), dump(body))
     assert r.status_code == 201, r.text
 
 
@@ -467,6 +478,76 @@ async def test_igst_amount_and_taxable_value_differences_are_checks(
     assert (igst["invoice_source"], igst["blocks_igst_refund"]) == ("GSTR1", False)
     taxable = found["customs.taxable_value"]
     assert (taxable["result"], taxable["invoice_value"]) == ("check", "1000000.00")
+
+
+async def test_lut_shipping_bill_has_no_gstr1_comparison(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, inum="EXP/26-27/041")
+    fields = header(**{"invoice.number": "SYN-2026-0471", "customs.export_tax_basis": "LUT"})
+    doc = await sb_document(client, ws.headers(), sid, fields)
+    data = await ok(await propose(client, doc, ws.headers()))
+    assert data["notes"] == []
+    assert "GSTR1" not in {m["invoice_source"] for m in data["mismatches"]}
+
+
+async def test_same_shipping_bill_in_two_uploads_counts_once(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, inum=INVOICE_NO, fp="102026", iamt="10000.00")
+    await gstr1_line(client, ws, inum=INVOICE_NO, fp="112026", registered=False)
+    doc = await sb_document(client, ws.headers(), sid)
+    data = await ok(await propose(client, doc, ws.headers()))
+    assert not [m for m in data["mismatches"] if m["rule"] == "gstr1_amount"]
+
+
+async def test_same_number_at_another_port_is_not_this_shipping_bill(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, sbpcode="INMUN1", inum="EXP/OTHER-PORT")
+    doc = await sb_document(client, ws.headers(), sid)
+    data = await ok(await propose(client, doc, ws.headers()))
+    assert len(data["notes"]) == 1
+    assert mismatches(data).get("invoice.number") is None
+    # With both ports' lines in one return, the SB's own port's line is the one compared.
+    other = gst_invoice(sbnum="4821937", sbpcode="INMUN1", inum="EXP/OTHER-PORT")
+    await gstr1_line(client, ws, other, fp="122026", registered=False, inum="EXP/26-27/041")
+    data = await ok(await propose(client, doc, ws.headers()))
+    number = mismatches(data)["invoice.number"]
+    assert number["invoice_value"] == "EXP/26-27/041"
+    assert data["notes"] == []
+
+
+async def test_lines_of_another_gstin_are_not_used(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await register(ws, GSTIN)  # the SB's declared GSTIN, with no upload
+    await gstr1_line(client, ws, gstin=OTHER_GSTIN, inum="EXP/26-27/041")
+    doc = await sb_document(client, ws.headers(), sid)
+    data = await ok(await propose(client, doc, ws.headers()))
+    assert len(data["notes"]) == 1
+    assert all(m["invoice_source"] != "GSTR1" for m in data["mismatches"])
+
+
+async def test_gstr1_line_filed_without_payment_blocks(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, exp_typ="WOPAY", inum=INVOICE_NO)
+    doc = await sb_document(client, ws.headers(), sid)
+    data = await ok(await propose(client, doc, ws.headers()))
+    found = mismatches(data)["customs.export_tax_basis"]
+    assert (found["result"], found["rule"], found["blocks_igst_refund"]) == (
+        "blocking",
+        "gstr1_without_payment",
+        True,
+    )
+    assert data["notes"] == []
+    assert not [m for m in data["mismatches"] if m["rule"] == "gstr1_amount"]
 
 
 # ---------------------------------------------------------------- AC5 errors

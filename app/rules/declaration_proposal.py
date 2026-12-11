@@ -234,6 +234,8 @@ class GstLine:
     taxable_value: Decimal | None
     tax_amount: Decimal | None
     tax_id: str
+    upload_id: uuid.UUID | None = None
+    tax_paid: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,11 +246,20 @@ class GstAmountDifference:
 
 
 def gst_lines_of(lines: Sequence[GstLine], gstin: str | None) -> list[GstLine]:
-    """The lines of the exporter's own GSTIN when the shipping bill names one that has lines, else
-    every line found (the claim's GSTIN source order is #919's)."""
+    """The lines to compare, from `lines` newest upload first: only the exporter's GSTIN's when
+    it is known (never another registration's), every GSTIN's in the pooled case (`gstin` None);
+    per GSTIN only the latest upload that holds the shipping bill, so one bill in two uploads is
+    not counted twice."""
     wanted = gstin.strip().upper() if gstin else None
-    own = [ln for ln in lines if wanted and ln.tax_id.strip().upper() == wanted]
-    return own or list(lines)
+    latest: dict[str, uuid.UUID | None] = {}
+    out: list[GstLine] = []
+    for ln in lines:
+        tax_id = ln.tax_id.strip().upper()
+        if wanted is not None and tax_id != wanted:
+            continue
+        if latest.setdefault(tax_id, ln.upload_id) == ln.upload_id:
+            out.append(ln)
+    return out
 
 
 def gst_invoice_number(sb_invoice_number: str | None, lines: Sequence[GstLine]) -> str | None:
