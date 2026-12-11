@@ -330,7 +330,6 @@ async def _payable_in_other_entity(
     finance member limited to B."""
     lc = await issued_lc(client, ws)
     p = await _accepted(client, ws, lc)
-    payable = ok(await act(client, ws, p, "payable", {"due_date": "2027-05-11"}))
     entity_b = ok(
         await client.post(
             f"{API}/entities",
@@ -345,14 +344,27 @@ async def _payable_in_other_entity(
         ),
         201,
     )["id"]
-    # The payment's own rules check its purchase order in the payer's entities, so the moved
-    # payment carries none (the hook matches on amount, currency and supplier only).
-    await sql(
+    # #962: the LC, its purchase order and the presentation belong to entity B, while the caller
+    # works in the default entity. The payment is drafted in B with the purchase order kept.
+    assert lc["purchase_order_id"]
+    for table, key in (
+        ("letters_of_credit", lc["id"]),
+        ("purchase_orders", lc["purchase_order_id"]),
+        ("lc_presentations_received", p["id"]),
+    ):
+        await sql(
+            ws,
+            f"UPDATE {table} SET entity_id = :e WHERE id = :i",
+            e=uuid.UUID(entity_b),
+            i=uuid.UUID(key),
+        )
+    payable = ok(await act(client, ws, p, "payable", {"due_date": "2027-05-11"}))
+    [(pay_entity, pay_po)] = await sql(
         ws,
-        "UPDATE outgoing_payments SET entity_id = :e, purchase_order_id = NULL WHERE id = :i",
-        e=uuid.UUID(entity_b),
+        "SELECT entity_id, purchase_order_id FROM outgoing_payments WHERE id = :i",
         i=uuid.UUID(payable["outgoing_payment_id"]),
     )
+    assert (str(pay_entity), str(pay_po)) == (entity_b, lc["purchase_order_id"])
     member = await ws.add_member(Role.FINANCE)
     me = ok(await client.get(f"{API}/me", headers=member))
     rows = ok(await client.get(f"{API}/workspace/members", headers=ws.headers()))
