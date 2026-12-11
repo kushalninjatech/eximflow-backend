@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from app.core import copy
 from app.core.approval_constants import ActionType, AutomationKey
@@ -30,6 +30,7 @@ from app.core.payment_constants import (
     InvoiceKind,
     InvoiceStatus,
 )
+from app.core.refund_account_constants import REFUND_BANK_BLOCKER, RefundAccountStatus
 from app.core.tenancy import TenantContext
 from app.models.payments import IncentiveClaim, Invoice
 from app.models.shipment import Shipment
@@ -41,6 +42,7 @@ from app.packs.base import (
     Deadline,
     IncentiveFacts,
     IncentiveProgram,
+    PayoutAccountRule,
     ProgrammeKind,
 )
 from app.packs.registry import get_pack
@@ -96,6 +98,22 @@ _STORED = Decimal("0.0001")  # NUMERIC(18,4)
 DECLARATION = "declaration"
 # What a refresh from customs may change (the deadline follows the declaration's dates).
 _REFRESHED = (*_LINKED, "status", "claim_deadline", *_AMOUNT)
+# --- #880 refund account: what a re-evaluation may change (the deadline follows the pack window).
+_REEVALUATED = ("status", "claim_deadline", "deadline_source")
+# --- end #880
+
+
+# --- #881 pre-check blockers
+class RefundPrecheckSource(Protocol):
+    """Whether an uploaded tax return holds the claim's refund back (#881; the tax-returns
+    slice implements it, injected by the dependency provider)."""
+
+    async def blockers_for(
+        self, claim: IncentiveClaim, invoice: Invoice | None
+    ) -> tuple[Blocker, ...]: ...
+
+
+# --- end #881
 
 
 class IncentiveService:
@@ -111,6 +129,7 @@ class IncentiveService:
         draft_amendments: bool = True,
         shipping_bills: ShippingBillDirectory | None = None,
         relief_ledger: ReliefLedger | None = None,
+        precheck: RefundPrecheckSource | None = None,  # --- #881 pre-check blockers
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -124,6 +143,9 @@ class IncentiveService:
         self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
         # Duty-relief ledgers (P1, ADR 0126) hear about every relief claim change.
         self._ledger: ReliefLedger = relief_ledger or NoReliefLedger()
+        # --- #881 pre-check blockers: the uploaded tax return's check of the claim.
+        self._precheck = precheck
+        # --- end #881
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -668,6 +690,16 @@ class IncentiveService:
                 *blockers,
                 Blocker("declaration_cancelled", copy.PAYMENTS["claim_declaration_cancelled"]),
             )
+        # --- #880 refund account: the refund can't be paid into a not-validated account.
+        if program.payout_account is not None:
+            refund_blocker = await self._refund_account_blocker(claim, program.payout_account)
+            if refund_blocker is not None:
+                blockers = (*blockers, refund_blocker)
+        # --- end #880
+        # --- #881 pre-check blockers: an uploaded tax return that disagrees with, or lacks, it.
+        if self._precheck is not None:
+            blockers = (*blockers, *await self._precheck.blockers_for(claim, invoice))
+        # --- end #881
         claim.blockers = [
             {"code": b.code, "message": b.message, "action": b.action.value} for b in blockers
         ]
@@ -677,6 +709,72 @@ class IncentiveService:
             )
         await self._r.incentives.flush()
         return blockers
+
+    # --- #880 refund account
+    async def _refund_account_blocker(
+        self, claim: IncentiveClaim, rule: PayoutAccountRule
+    ) -> Blocker | None:
+        """Blocked only on an explicit `not_validated` refund account when the entity has no
+        `validated` one; `none` / `registered` never block (missing data is not a problem)."""
+        accounts = await self._l.bank_accounts.refund_accounts(
+            claim.entity_id, currency=rule.currency
+        )
+        statuses = {a.refund_account_status for a in accounts}
+        if RefundAccountStatus.VALIDATED.value in statuses:
+            return None
+        if RefundAccountStatus.NOT_VALIDATED.value not in statuses:
+            return None
+        return Blocker(REFUND_BANK_BLOCKER, rule.blocked_message)
+
+    async def reevaluate(
+        self, claim_ids: Sequence[uuid.UUID], *, because: str
+    ) -> builtins.list[uuid.UUID]:
+        """Re-run the rules on these claims (each locked, in id order) after something they read
+        changed outside them (#880: a refund account's status). Idempotent: a claim that ends up
+        as it was is not touched. Returns the claims that changed."""
+        changed: builtins.list[uuid.UUID] = []
+        tenant = await self._tenant()
+        for claim_id in sorted(set(claim_ids)):
+            claim = await self._r.incentives.get_one(claim_id, lock=True)
+            if claim is None:
+                continue
+            program = get_pack(claim.pack_code).incentive_program(claim.programme_code)
+            shipment = await self._l.shipments.get_live(claim.shipment_id)
+            if program is None or shipment is None:
+                continue
+            previous = [b["code"] for b in claim.blockers]
+            before = {f: _jsonable(getattr(claim, f)) for f in _REEVALUATED}
+            invoice = await self._r.invoices.get_one(claim.invoice_id) if claim.invoice_id else None
+            blockers = await self._evaluate(claim, program, invoice, tenant)
+            changes: dict[str, Any] = {
+                f: {"from": before[f], "to": after}
+                for f in _REEVALUATED
+                if (after := _jsonable(getattr(claim, f))) != before[f]
+            }
+            codes = [b["code"] for b in claim.blockers]
+            if codes != previous:
+                changes["blockers"] = {"from": previous, "to": codes}
+            if not changes:
+                continue
+            claim.version += 1
+            claim.updated_by = self._ctx.actor_id
+            await self._r.incentives.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                summary=f"{program.name} claim for {shipment.ref} re-checked: {because}"[:500],
+                changes=changes,
+            )
+            await self._after_blockers(claim, program, shipment, blockers, previous=previous)
+            await self._ledger_entry(claim, program)
+            if self._signals is not None and "status" in changes:
+                await self._signals.tracks(claim.shipment_id)
+            changed.append(claim.id)
+        return changed
+
+    # --- end #880
 
     async def _after_blockers(
         self,

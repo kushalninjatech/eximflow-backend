@@ -247,6 +247,43 @@ EOU_SEZ = IncentiveProgram(
     "EOU_SEZ", "EOU / SEZ schemes", rules=DECLARATION_ONLY, kind=ProgrammeKind.RELIEF
 )
 
+# --- #880 refund account: IGST refunds are paid only into the bank account registered on ICEGATE
+# for export incentives, once PFMS has validated it. Read 2026-12-11 (official only):
+# - Chennai Customs, "IGST Refund Response/Error Codes and Rectification procedure" (SB000): "SBs
+#   may appear in the Temporary IGST Scroll but not in the Final Scroll if ... The IEC's account
+#   is not validated by PFMS."
+# - Bangalore City Customs Public Notice 45/2020 of 04.09.2020: "account details already
+#   registered with the department are being verified by PFMS"; IEC holders "can check the PFMS
+#   verification status after registering themselves on ICEGATE ... in IEC wise PFMS invalidated
+#   A/Cs report"; IEC users add/update the "Bank A/c for Export Promotion Incentive (IGST Refund)"
+#   themselves, "exactly matching to the details in their actual bank account".
+# TODO(verify): IGST refund account is an INR account and the ICEGATE report is still called
+# "IEC wise PFMS invalidated A/Cs" (inferred / read in a 2020 notice; register IN-IGST-REFUND-ACCOUNT)
+import dataclasses as _dc  # noqa: E402
+from datetime import date as _date  # noqa: E402
+
+from app.packs.base import PayoutAccountRule  # noqa: E402
+from app.packs.in_.gstr1 import IGST_REFUND_CODES  # noqa: E402
+
+BLR_PN_45_2020 = "https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf"
+IGST_REFUND_ACCOUNT = PayoutAccountRule(
+    label="Bank account registered on ICEGATE for export incentives (IGST refund)",
+    authority="ICEGATE / PFMS",
+    where_to_check="ICEGATE: IEC-wise PFMS invalidated accounts report",
+    blocked_message="PFMS hasn't validated the bank account you registered on ICEGATE for IGST "
+    "refunds, so customs can't pay this refund. Correct the account on ICEGATE so it matches "
+    "your bank's records exactly, then mark it validated here.",
+    currency="INR",
+    sources=(IGST_REFUND_CODES, BLR_PN_45_2020),
+    accessed_on=_date(2026, 12, 11),
+    verified=False,
+    verify="That the IGST refund account is an INR account (inferred: an Indian account for a "
+    "rupee refund; no page states it) and that ICEGATE still names the report 'IEC wise PFMS "
+    "invalidated A/Cs' (Bangalore City Customs PN 45/2020 of 04.09.2020)",
+)
+IGST_REFUND = _dc.replace(IGST_REFUND, payout_account=IGST_REFUND_ACCOUNT)
+# --- end #880
+
 PROGRAMMES = (RODTEP, ROSCTL, DRAWBACK, ADVANCE_AUTHORISATION, EPCG, IGST_REFUND, EOU_SEZ)
 
 

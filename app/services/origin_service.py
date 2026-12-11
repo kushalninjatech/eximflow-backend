@@ -241,6 +241,7 @@ class OriginWorksheetService:
                 code=a.code,
                 name=a.name,
                 parties=a.parties,
+                party_countries=sorted(expand(a.parties)),
                 cumulation=a.cumulation,
                 effective_from=a.effective_from,
                 de_minimis_pct=plain(a.de_minimis_pct),

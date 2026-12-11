@@ -241,10 +241,10 @@ items:
   - id: IN-WORKING-WEEK
     country: IN
     topic: Working week
-    assumed: Saturday and Sunday are the weekend; public holidays come from python-holidays (IN).
+    assumed: "Saturday and Sunday are the weekend; public holidays are those of Central Government administrative offices in Delhi/New Delhi (DoPT annual O.M.): python-holidays (IN) plus the pack's differences for 2026 (Id-ul-Zuha 28 May, not 27 May) and 2027 (Holi 23 Mar, not 22 Mar; Mahavir Jayanti 19 Apr; 14 Apr a working day)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: "The official working week and public holiday list for customs and banks.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "The official working week and public holiday list for customs and banks.; DoPT O.M. F.No.12/2/2023-JCA of 3 July 2025, Annexure-I, 2026 list (https://roup.esic.gov.in/attachments/circularfile/DOPR_Office_Memorandum_English_1764568540.pdf, ESIC copy), DoPT O.M. F.No.12/4/2020-JCA of 9 April 2026, 14 April 2026 a holiday throughout India (https://www.icmr.gov.in/icmrobject/uploads/Circular/1775813407_drbmambedkarjayanti2026.pdf, ICMR copy), PIB 22 May 2026, Id-ul-Zuha moved to 28 May 2026 for Delhi/New Delhi (https://www.pib.gov.in/PressReleasePage.aspx?PRID=2264022), DoPT O.M. F.No.12/2/2023-JCA of 16 July 2026, Annexure-I, 2027 list (https://utilities.cept.gov.in/dop/pdfbind.ashx?id=15435, Department of Posts copy), all read 2026-12-11; the DoPT site itself (dopt.gov.in) did not serve the files to automated reads, so ministry copies were used. To confirm: that the Delhi/New Delhi list is the right national calendar for customs and banks (port-city state holidays are workspace overrides); moon-sighting changes to Id-ul-Fitr, Id-ul-Zuha, Muharram and Id-e-Milad (none found for 2026 other than Id-ul-Zuha); whether 14 April 2027 is declared a holiday as in 2026; the Delhi-only closure on 11 September 2026 (BRICS summit) is not treated as a holiday.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
     expert: customs broker
     anchors:
       - {data: "pack:IN:calendar"}
@@ -1079,13 +1079,14 @@ items:
   - id: AE-WORKING-WEEK
     country: AE
     topic: Working week
-    assumed: Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); holidays come from python-holidays (AE).
+    assumed: "Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); public holidays are the Cabinet Resolution No. 27 of 2024 list (u.ae) as python-holidays (AE) dates them, which matches the 2026 federal announcements; days the federal government closed beyond that list (25 May and 4 Dec 2026) stay business days; 2027 Islamic holidays are python-holidays' estimates (no official 2027 list yet)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04.
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04 and 2026-12-11 (holidays by Hijri date, no Gregorian dates; 'National Day - 2 and 3 December (2 days)'). FAHR 2026 announcements for the federal government, read 2026-12-11: New Year Thursday 1 January (https://www.fahr.gov.ae/en/news/fahr-announces-new-year-2026-holiday-for-the-federal-government/), Eid Al Fitr 19-22 March (Circular No. 2 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/02/Circular-No.-2-of-2026-Regarding-the-Eid-Al-Fitr-Holiday-for-the-Year-1447H.pdf), Arafat Day and Eid Al Adha 25-29 May (https://www.fahr.gov.ae/en/news/the-federal-authority-for-human-resources-announces-the-eid-al-adha-holiday-for-the-federal-government-from-may-25-29-2026/), Prophet's Birthday Friday 28 August (Circular No. 11 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/08/Circular-No.-11-of-2026-Regarding-The-Holiday-of-the-Prophet-Mohammads-Birthday-1448-AH.pdf), Eid Al Etihad 2-4 December (https://www.fahr.gov.ae/en/news/federal-government-holiday-for-the-uaes-55th-eid-al-etihad-to-run-from-2-to-4-december-2026/). To confirm: which of 25-29 May are the resolution's Arafat Day and Eid Al Adha days (python-holidays: 26-29 May; private-sector reports say 26-29 May but mohre.gov.ae did not answer); the 2026 Hijri New Year date (python-holidays 15 June; no official announcement was read); whether federal-only days (25 May, 4 Dec 2026) should count for customs deadlines; the 2027 dates once announced."
     expert: customs broker
     anchors:
       - {data: "pack:AE:calendar:2022-01-01.."}
+      - {path: app/packs/ae/facts.py, text: "TODO(verify): AE federal holiday days beyond the u.ae list"}
   - id: AE-RECORDS-LANGUAGE
     country: AE
     topic: Language of tax records
@@ -5733,6 +5734,18 @@ items:
     anchors:
       - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
   # --- end #348
+  # --- #880 refund account
+  - id: IN-IGST-REFUND-ACCOUNT
+    country: IN
+    topic: IGST refund bank account (ICEGATE incentive account validated by PFMS)
+    assumed: "IGST refunds are paid only into the INR bank account registered on ICEGATE for export incentives once PFMS has validated it; the exporter sees the status in ICEGATE's 'IEC wise PFMS invalidated A/Cs' report. The INR currency is inferred (an Indian account for a rupee refund; no page states it) and the report name comes from a 2020 notice."
+    used_in: Refund account status on company bank accounts (SET-04) and the `refund_bank_not_validated` blocker on open IGST refund claims (INC-04).
+    why: If the currency or report name is wrong, the status can't be set on the right account or people look for the status in the wrong place; a missed PFMS rejection means a refund that never arrives.
+    source: "Chennai Customs, IGST Refund Response/Error Codes and Rectification procedure (https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: under SB000, SBs 'may appear in the Temporary IGST Scroll but not in the Final Scroll if ... The IEC's account is not validated by PFMS.' Bangalore City Customs Public Notice 45/2020 of 04.09.2020 (https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf), read 2026-12-11: 'account details already registered with the department are being verified by PFMS'; the IEC holder 'can check the PFMS verification status after registering themselves on ICEGATE' in the 'IEC wise PFMS invalidated A/Cs report'; IEC users add/update the 'Bank A/c for Export Promotion Incentive (IGST Refund)' themselves, 'exactly matching to the details in their actual bank account'. A customs broker confirms the account currency and the report's current name on ICEGATE."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
+  # --- end #880
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 
