@@ -69,6 +69,9 @@ def test_the_hook_listens_to_invoice_payment_note_and_settlement_events() -> Non
         "invoice.issued",
         "invoice.cancelled",
         "invoice_note.issued",
+        "invoice_note.updated",
+        "invoice_note.cancelled",
+        "outgoing_payment.updated",
         "payment.allocated",
         "payment.auto_allocated",
         "advance.applied",
@@ -79,12 +82,16 @@ def test_the_hook_listens_to_invoice_payment_note_and_settlement_events() -> Non
     } == set(EVENT_TYPES)
 
 
-def test_installing_twice_registers_the_hook_once() -> None:
+def test_installing_twice_keeps_one_hook_for_every_event_type() -> None:
     from app.repositories import event_hooks
 
     install()
+    before = event_hooks.registered()
     install()
-    assert sum(1 for name in event_hooks.registered() if name == HOOK_NAME) == 1
+    assert event_hooks.registered() == before
+    assert HOOK_NAME in before
+    registered_types, _ = event_hooks._hooks[HOOK_NAME]
+    assert registered_types == EVENT_TYPES
 
 
 @pytest.mark.parametrize("currency", ["USD", "JPY", "KWD"])

@@ -131,6 +131,11 @@ class _Refs:
     invoices: dict[uuid.UUID, str | None]
 
 
+def _note_step(note_id: uuid.UUID, step: int) -> uuid.UUID:
+    """The source reference of a credit note's `step`-th adjustment (stable, so replays agree)."""
+    return uuid.uuid5(note_id, f"adjust:{step}")
+
+
 def _text(key: str) -> str:
     return str(COMMISSION_PAYABLE[key])
 
@@ -202,6 +207,18 @@ class CommissionAccrualService:
             return ordered
         return ordered * share_of(f.invoice.total_amount, total)
 
+    async def _fee_earned(self, f: _Facts) -> bool:
+        """Whether the order's once-only fee stands: its net is above zero. A fee taken back (its
+        invoice cancelled, its receipt match undone) can be earned again by the next event."""
+        fees = await self._repo.fee_rows(f.agreement.id, f.order.id)
+        if not fees:
+            return False
+        back = await self._repo.by_source_ref(
+            [_Source.INVOICE_CANCELLED.value, _Source.ALLOCATION_REVERSED.value],
+            [r.id for r in fees],
+        )
+        return sum((r.amount for r in (*fees, *back)), ZERO) > ZERO
+
     async def _earning(
         self,
         f: _Facts,
@@ -243,11 +260,12 @@ class CommissionAccrualService:
             assert a.currency is not None
             if sign < 0:
                 return None  # a fixed fee per order is not taken back by a credit note
+            if await self._fee_earned(f):
+                return None
             currency = a.currency
             amount = round_money(a.amount, currency)
             basis_amount = amount
             event = _Source.ORDER_FIRST_INVOICE
-            ref = f.order.id
         if amount == ZERO:
             return None
         return Earning(basis_amount * sign_, amount * sign_, currency, event.value, ref)
@@ -334,7 +352,9 @@ class CommissionAccrualService:
 
     async def on_match_undone(self, allocation_id: uuid.UUID) -> None:
         """A receipt match was undone: take back what it accrued."""
-        accrued = await self._repo.by_source_ref([_Source.PAYMENT_ALLOCATED.value], allocation_id)
+        accrued = await self._repo.by_source_ref(
+            [_Source.PAYMENT_ALLOCATED.value, _Source.ORDER_FIRST_INVOICE.value], [allocation_id]
+        )
         for row in accrued:
             await self._take_back(row, _Source.ALLOCATION_REVERSED)
 
@@ -373,38 +393,93 @@ class CommissionAccrualService:
             )
 
     async def on_credit_note(self, note_id: uuid.UUID) -> None:
-        """A credit note on an invoice accrued when finalised takes back the matching share. One on
-        an invoice earned on payment takes back nothing: a credit note covers only what is still
-        unpaid, and nothing accrues until it is paid."""
+        """Bring the commission taken back for a credit note in line with the note as it stands
+        (issued, changed or cancelled): book the difference against what was booked before. A note
+        on an invoice earned on payment takes back nothing: it covers only what is still unpaid, and
+        nothing accrues until it is paid."""
         note = await self._repo.note(note_id)
-        if (
-            note is None
-            or note.kind != InvoiceNoteKind.CREDIT.value
-            or note.status != InvoiceNoteStatus.ISSUED.value
-        ):
+        if note is None or note.kind != InvoiceNoteKind.CREDIT.value:
             return
         f = await self._facts(note.invoice_id)
         if f is None or f.agreement.earned_on != CommissionEarnedOn.INVOICE_FINALISED.value:
             return
-        share = share_of(note.amount, f.invoice.total_amount)
-        earning = await self._earning(
+        booked = await self._repo.by_source_ref([_Source.CREDIT_NOTE.value], [note.id])
+        step = 1
+        while more := await self._repo.by_source_ref(
+            [_Source.CREDIT_NOTE_ADJUSTED.value], [_note_step(note.id, step)]
+        ):
+            booked += more
+            step += 1
+        share = (
+            share_of(note.amount, f.invoice.total_amount)
+            if note.status == InvoiceNoteStatus.ISSUED.value
+            else ZERO
+        )
+        target = await self._earning(
             f, share=share, event=_Source.CREDIT_NOTE, ref=note.id, sign=-1
         )
-        if earning is not None:
-            await self._book(f, earning, label_key="reversed")
+        target_amount = target.amount if target else ZERO
+        target_basis = target.basis_amount if target else ZERO
+        delta = target_amount - sum((r.amount for r in booked), ZERO)
+        if delta == ZERO:
+            return
+        currency = target.currency if target else booked[0].currency
+        first = not booked
+        earning = Earning(
+            target_basis - sum((r.basis_amount for r in booked), ZERO),
+            delta,
+            currency,
+            (_Source.CREDIT_NOTE if first else _Source.CREDIT_NOTE_ADJUSTED).value,
+            note.id if first else _note_step(note.id, step),
+        )
+        await self._book(f, earning, label_key="reversed" if delta < ZERO else "accrued")
 
     # ================================================================ payment out follows
 
+    async def _agrees(self, payment_id: uuid.UUID, rows: Sequence[CommissionAccrual]) -> bool:
+        """The payment still pays exactly these accruals: same payee, currency and total."""
+        payment = await self._repo.outgoing_payment(payment_id)
+        if payment is None or not rows:
+            return False
+        return (
+            payment.status != "cancelled"
+            and {r.agent_id for r in rows} == {payment.payee_party_id}
+            and {r.currency for r in rows} == {payment.currency}
+            and sum((r.amount for r in rows), ZERO) == payment.amount
+        )
+
+    async def _release(self, rows: Sequence[CommissionAccrual]) -> None:
+        for row in rows:
+            await self._move(row, _Status.ACCRUED, None, "released")
+
     async def on_payment_recorded(self, payment_id: uuid.UUID) -> None:
-        """The settlement's payment was recorded: its accruals are settled."""
-        for row in await self._repo.for_payment(payment_id, lock=True):
-            if row.status == _Status.IN_SETTLEMENT.value:
+        """The settlement's payment was recorded: its accruals are settled, but only while the
+        payment still matches them (payee, currency, amount); otherwise they are owed again."""
+        rows = [
+            r
+            for r in await self._repo.for_payment(payment_id, lock=True)
+            if r.status == _Status.IN_SETTLEMENT.value
+        ]
+        if await self._agrees(payment_id, rows):
+            for row in rows:
                 await self._move(row, _Status.SETTLED, payment_id, "settled")
+        else:
+            await self._release(rows)
+
+    async def on_payment_updated(self, payment_id: uuid.UUID) -> None:
+        """The drafted payment was edited: when it no longer matches its accruals they are owed
+        again (the payment stays; cancel or fix it separately)."""
+        rows = [
+            r
+            for r in await self._repo.for_payment(payment_id, lock=True)
+            if r.status == _Status.IN_SETTLEMENT.value
+        ]
+        if rows and not await self._agrees(payment_id, rows):
+            await self._release(rows)
 
     async def on_payment_cancelled(self, payment_id: uuid.UUID) -> None:
         """The settlement's payment was cancelled: its accruals are owed again."""
-        for row in await self._repo.for_payment(payment_id, lock=True):
-            await self._move(row, _Status.ACCRUED, None, "released")
+        await self._release(await self._repo.for_payment(payment_id, lock=True))
 
     async def _move(
         self,

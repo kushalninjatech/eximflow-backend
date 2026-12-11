@@ -32,7 +32,6 @@ class StatementLineKind(StrEnum):
     INVOICE = "invoice"
     DEBIT_NOTE = "debit_note"
     CREDIT_NOTE = "credit_note"
-    INVOICE_CANCELLED = "invoice_cancelled"
     RECEIPT = "receipt"
     BANK_CHARGES = "bank_charges"
     ADVANCE_RECEIVED = "advance_received"
@@ -315,6 +314,7 @@ class CommissionSourceEvent(StrEnum):
     PAYMENT_ALLOCATED = "payment_allocated"
     ALLOCATION_REVERSED = "allocation_reversed"
     CREDIT_NOTE = "credit_note"
+    CREDIT_NOTE_ADJUSTED = "credit_note_adjusted"
     INVOICE_CANCELLED = "invoice_cancelled"
     ORDER_FIRST_INVOICE = "order_first_invoice"
 

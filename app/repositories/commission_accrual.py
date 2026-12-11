@@ -53,17 +53,30 @@ class CommissionAccrualRepository(BaseRepository[CommissionAccrual]):
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def by_source_ref(
-        self, source_events: Iterable[str], source_ref: uuid.UUID
+        self, source_events: Iterable[str], source_refs: Iterable[uuid.UUID]
     ) -> builtins.list[CommissionAccrual]:
         stmt = (
             select(CommissionAccrual)
             .where(
                 CommissionAccrual.source_event.in_(list(source_events)),
-                CommissionAccrual.source_ref == source_ref,
+                CommissionAccrual.source_ref.in_(list(source_refs)),
             )
             .order_by(CommissionAccrual.created_at, CommissionAccrual.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def fee_rows(
+        self, agreement_id: uuid.UUID, sales_order_id: uuid.UUID
+    ) -> builtins.list[CommissionAccrual]:
+        stmt = select(CommissionAccrual).where(
+            CommissionAccrual.agreement_id == agreement_id,
+            CommissionAccrual.sales_order_id == sales_order_id,
+            CommissionAccrual.source_event == "order_first_invoice",
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def outgoing_payment(self, payment_id: uuid.UUID) -> OutgoingPayment | None:
+        return await self.db.get(OutgoingPayment, payment_id)
 
     async def for_invoice(
         self, invoice_id: uuid.UUID, source_events: Iterable[str]

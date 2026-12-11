@@ -25,14 +25,16 @@ INVOICE_ISSUED: Final = "invoice.issued"
 INVOICE_CANCELLED: Final = "invoice.cancelled"
 MATCHED: Final = frozenset({"payment.allocated", "payment.auto_allocated", "advance.applied"})
 UNDONE: Final = frozenset({"payment.allocation_reversed", "advance.application_reversed"})
-NOTE_ISSUED: Final = "invoice_note.issued"
+NOTES: Final = frozenset({"invoice_note.issued", "invoice_note.updated", "invoice_note.cancelled"})
 PAYMENT_RECORDED: Final = "outgoing_payment.recorded"
 PAYMENT_CANCELLED: Final = "outgoing_payment.cancelled"
+PAYMENT_UPDATED: Final = "outgoing_payment.updated"
 EVENT_TYPES: Final = frozenset(
     {
         INVOICE_ISSUED,
         INVOICE_CANCELLED,
-        NOTE_ISSUED,
+        PAYMENT_UPDATED,
+        *NOTES,
         PAYMENT_RECORDED,
         PAYMENT_CANCELLED,
         *MATCHED,
@@ -59,7 +61,7 @@ async def on_event(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> 
         await service.on_invoice_issued(event.subject_id)
     elif kind == INVOICE_CANCELLED:
         await service.on_invoice_cancelled(event.subject_id)
-    elif kind == NOTE_ISSUED:
+    elif kind in NOTES:
         await service.on_credit_note(event.subject_id)
     elif kind in MATCHED:
         await service.on_receipt_matched(event.subject_id)
@@ -69,6 +71,8 @@ async def on_event(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> 
             await service.on_match_undone(uuid.UUID(str(raw)))
     elif kind == PAYMENT_RECORDED:
         await service.on_payment_recorded(event.subject_id)
+    elif kind == PAYMENT_UPDATED:
+        await service.on_payment_updated(event.subject_id)
     elif kind == PAYMENT_CANCELLED:
         await service.on_payment_cancelled(event.subject_id)
 

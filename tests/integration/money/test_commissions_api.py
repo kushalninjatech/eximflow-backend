@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from app.core import clock
 from app.core.constants import Role
@@ -25,12 +26,14 @@ from tests.integration.payments.money_support import (
     allocate,
     ctx,
     finalize,
+    get,
     note,
     scalar,
     undo,
 )
 from tests.integration.payments.support import (
     API,
+    INVOICES,
     NOW,
     SO,
     customer,
@@ -561,3 +564,170 @@ async def test_ac6_hidden_and_isolation(
     )
     assert (await accruals(client, ws))[0]["status"] == "accrued"
     assert Decimal((await accruals(client, ws))[0]["amount"]) == Decimal("475")
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def _drafted_settlement(
+    client: httpx.AsyncClient, ws: Workspace
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    agent = await representative(client, ws)
+    await agreement(client, ws, agent)
+    so = await agent_order(client, ws, agent)
+    inv = await invoice(client, ws, so["id"])
+    await paid(client, ws, inv, "20000.00")
+    (row,) = await accruals(client, ws)
+    settled = ok(
+        await client.post(
+            f"{COMMISSIONS}/settle", json={"accrual_ids": [row["id"]]}, headers=ws.headers()
+        ),
+        201,
+    )
+    pay = ok(await client.get(f"{OUTGOING}/{settled['outgoing_payment_id']}", headers=ws.headers()))
+    return row, pay
+
+
+async def test_editing_the_drafted_payment_releases_the_accruals(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    row, pay = await _drafted_settlement(client, ws)
+    ok(
+        await client.patch(
+            f"{OUTGOING}/{pay['id']}",
+            json={"amount": "400.00"},
+            headers=if_match(ws.headers(), pay["version"]),
+        )
+    )
+    (freed,) = await accruals(client, ws)
+    assert (freed["id"], freed["status"], freed["outgoing_payment_id"]) == (
+        row["id"],
+        "accrued",
+        None,
+    )
+
+
+async def test_recording_a_payment_that_no_longer_matches_does_not_settle(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    row, pay = await _drafted_settlement(client, ws)
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE outgoing_payments SET amount = 400 WHERE id = :id"), {"id": pay["id"]}
+        )
+    recorded = ok(
+        await client.post(
+            f"{OUTGOING}/{pay['id']}/transitions",
+            json={"to": "recorded"},
+            headers=if_match(ws.headers(), pay["version"]),
+        )
+    )
+    assert recorded["status"] == "recorded"
+    (freed,) = await accruals(client, ws)
+    assert (freed["id"], freed["status"], freed["outgoing_payment_id"]) == (
+        row["id"],
+        "accrued",
+        None,
+    )
+
+
+async def test_changing_and_cancelling_a_credit_note_follow_through_to_the_invoice(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    agent = await representative(client, ws)
+    await agreement(client, ws, agent, earned_on="invoice_finalised")
+    so = await agent_order(client, ws, agent)
+    inv = await invoice(client, ws, so["id"])
+    credit = await note(client, ws, inv["id"], "credit", "10000.00")
+    assert (await summary(client, ws))[0]["accrued"] == "712.5000"
+
+    url = f"{INVOICES}/{inv['id']}/notes/{credit['id']}"
+    changed = ok(
+        await client.patch(
+            url, json={"amount": "20000.00"}, headers=if_match(ws.headers(), credit["version"])
+        )
+    )
+    assert (await summary(client, ws))[0]["accrued"] == "475.0000"
+    # The same event again books nothing more.
+    await replay(ws, "on_credit_note", credit["id"])
+    assert (await summary(client, ws))[0]["accrued"] == "475.0000"
+
+    ok(
+        await client.patch(
+            url,
+            json={"status": "cancelled", "cancel_reason": "Issued in error"},
+            headers=if_match(ws.headers(), changed["version"]),
+        )
+    )
+    assert (await summary(client, ws))[0]["accrued"] == "950.0000"
+
+    current = await get(client, f"{INVOICES}/{inv['id']}", ws.headers())
+    ok(
+        await client.post(
+            f"{INVOICES}/{inv['id']}/transitions",
+            json={"to": "cancelled", "reason": "Raised for the wrong buyer"},
+            headers=if_match(ws.headers(), current["version"]),
+        )
+    )
+    (total,) = await summary(client, ws)
+    assert total["accrued"] == "0.0000"
+
+
+async def test_a_fee_per_order_is_earned_again_after_its_invoice_is_cancelled(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    agent = await representative(client, ws)
+    fixed = await agreement(
+        client,
+        ws,
+        agent,
+        basis="fixed_per_order",
+        rate_pct=None,
+        amount="150.00",
+        currency="USD",
+        earned_on="invoice_finalised",
+    )
+    so = await agent_order(client, ws, agent, cif=False, agreement_id=fixed["id"])
+    first = await invoice(client, ws, so["id"], amount="4000.00")
+    ok(
+        await client.post(
+            f"{INVOICES}/{first['id']}/transitions",
+            json={"to": "cancelled", "reason": "Wrong amount"},
+            headers=if_match(ws.headers(), first["version"]),
+        )
+    )
+    assert (await summary(client, ws))[0]["accrued"] == "0.0000"
+    second = await invoice(client, ws, so["id"], amount="4000.00")
+    await invoice(client, ws, so["id"], amount="4000.00")
+    assert (await summary(client, ws))[0]["accrued"] == "150.0000"
+    live = [r for r in await accruals(client, ws) if r["source_event"] == "order_first_invoice"]
+    assert {r["invoice_id"] for r in live} == {first["id"], second["id"]}
+
+
+async def test_a_fee_per_order_on_receipt_is_taken_back_with_its_match(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    agent = await representative(client, ws)
+    fixed = await agreement(
+        client,
+        ws,
+        agent,
+        basis="fixed_per_order",
+        rate_pct=None,
+        amount="150.00",
+        currency="USD",
+        earned_on="payment_received",
+    )
+    so = await agent_order(client, ws, agent, cif=False, agreement_id=fixed["id"])
+    inv = await invoice(client, ws, so["id"])
+    p1 = await paid(client, ws, inv, "1000.00")
+    await paid(client, ws, inv, "1000.00")
+    (fee,) = await accruals(client, ws)
+    assert (fee["amount"], fee["source_event"]) == ("150.0000", "order_first_invoice")
+
+    (allocation,) = p1["allocations"]
+    await undo(client, ws, p1, allocation["id"], reason="Wrong invoice")
+    assert (await summary(client, ws))[0]["accrued"] == "0.0000"
+    # The next receipt matched to the order earns the fee again, once.
+    await paid(client, ws, inv, "1000.00")
+    assert (await summary(client, ws))[0]["accrued"] == "150.0000"
