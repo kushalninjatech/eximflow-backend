@@ -4296,16 +4296,12 @@ items:
     country: global
     topic: RCEP starter rules of origin
     assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
-
-
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force for ID (expected 2023-01-02), PH (expected 2023-06-02) and MM (disputed) is null, so worksheets involving them are refused, because no official per-Party date could be read (#739); worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; per-Party dates: RCEP Secretariat, List of RCEP Parties Implementing the Agreement (https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf), read 2026-12-11 (ASEAN Secretariat notices unreadable, bot check); rows extracted by script, not yet checked line by line by a person."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
-      - {path: app/rules/origin/agreements/rcep.yaml, text: "RCEP per-party dates for ID, PH and MM (#739)"}
   - id: ORIGIN-EU-JP-EPA
     country: EU
     topic: EU-Japan EPA starter rules of origin
