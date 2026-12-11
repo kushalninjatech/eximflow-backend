@@ -66,7 +66,6 @@ def _mutations(value: str, positions: range) -> list[str]:
 
 VERIFIED: list[tuple[str, Callable[[random.Random], str], Validator, Callable[[str], bool]]] = [
     ("CN-USCC", synth.uscc, validate_uscc, std_uscc.is_valid),
-    ("TH-TIN", synth.th_tin, validate_tin, std_th.is_valid),
     ("JP-CN", synth.jp_corporate, validate_corporate_number, std_jp.is_valid),
     ("ZA-ITR", lambda r: synth.luhn10(r, "01239"), validate_income_tax_reference, std_za.is_valid),
     ("MA-ICE", synth.ice, validate_ice, std_ice.is_valid),
@@ -117,6 +116,8 @@ UNOFFICIAL: list[
     ("ID-NPWP", synth.npwp15, validate_npwp, std_npwp.is_valid, 8),
     ("KR-BRN", synth.kr_brn, validate_brn, std_brn.is_valid, 9),
     ("ZA-VAT", lambda r: synth.luhn10(r, "4"), validate_za_vat, lambda v: True, 9),
+    # #174: the TH algorithm is not published by the RD or DBD; a mismatch warns
+    ("TH-TIN", synth.th_tin, validate_tin, std_th.is_valid, 12),
 ]
 
 

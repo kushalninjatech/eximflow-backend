@@ -56,7 +56,7 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("CN", "USCC", synth.uscc, TaxIdStatus.VERIFIED),
     ("VN", "MST", synth.mst, TaxIdStatus.FORMAT_CHECKED),
     ("ID", "NPWP", synth.npwp15, TaxIdStatus.FORMAT_CHECKED),
-    ("TH", "TIN", synth.th_tin, TaxIdStatus.VERIFIED),
+    ("TH", "TIN", synth.th_tin, TaxIdStatus.FORMAT_CHECKED),
     ("BD", "BIN", _fixed("000123456-0101"), TaxIdStatus.FORMAT_CHECKED),
     ("BD", "ETIN", _fixed("123456789012"), TaxIdStatus.FORMAT_CHECKED),
     ("KR", "BRN", synth.kr_brn, TaxIdStatus.FORMAT_CHECKED),
@@ -101,7 +101,6 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
 BAD_CHECK_DIGIT: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("IN", "GSTIN", synth.gstin, _bump_last_digit),
     ("CN", "USCC", synth.uscc, _bump_last_digit),
-    ("TH", "TIN", synth.th_tin, _bump_last_digit),
     ("JP", "CORPORATE_NUMBER", synth.jp_corporate, _bump_first_digit),
     ("ZA", "INCOME_TAX", lambda r: synth.luhn10(r, "01239"), _bump_last_digit),
     ("MA", "ICE", synth.ice, _bump_last_digit),
@@ -169,6 +168,10 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #174 TH pack: the 13-digit TIN check digit is not published
+    ("TH", "TIN", synth.th_tin, _bump_last_digit),
+    ("TH", "TIN", _fixed("0105556012341"), _bump_last_digit),
+    # --- end #174
 ]
 
 
