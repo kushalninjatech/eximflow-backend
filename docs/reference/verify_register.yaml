@@ -5722,6 +5722,18 @@ items:
     anchors:
       - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
   # --- end #865
+  # --- #885 caution alert
+  - id: IN-UNREALISED-RESTRICTION
+    country: IN
+    topic: Restriction on further exports when proceeds stay unrealised beyond one year
+    assumed: "FEMA 23(R)/2026-RB Reg 13 applies 12 months (one year) after the due date of realisation as EximFlow holds it for a shipping bill (including an AD-bank extension), and the alert is raised per shipping bill."
+    used_in: Alerts feed kind `proceeds_caution_risk` (IN pack `CautionRule.restriction_after_months` = 12), a warning within 30 days of the limit and critical once past.
+    why: If the year counts from another date, or the AD bank applies the restriction per exporter rather than per bill, the alert fires too late or on the wrong bills.
+    source: "FEMA 23(R)/2026-RB of 13.01.2026 as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-12: Reg 13 'Unrealised exports': 'If the export proceeds of an exporter remain unrealised for a period beyond one year from the due date of realisation or extended period, if any, allowed by an Authorised Dealer, the exporter shall undertake further exports only against receipt of full advance or an irrevocable Letter of Credit.' It does not say whether the AD bank applies it per exporter or per shipping bill. A banker confirms how AD banks apply it today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "IN-UNREALISED-RESTRICTION"}
+  # --- end #885
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN
