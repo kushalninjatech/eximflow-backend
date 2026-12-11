@@ -281,6 +281,8 @@ Rules added by this plan:
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
 | `POST /customs-declarations/proposals {document_id}` | Propose the export declaration from the filed shipping bill's document (read or typed fields): a `create` body or an `update` with only the differing fields, each value's source field, what wasn't read, the pack's issues and the mismatches with the invoice (IGST refund flag); writes nothing, no AI (#648, ADR 0720) | CUS-04 | C4 | main |
+| `POST /customs-declarations/{id}/duties/compute` · `GET /customs-declarations/{id}/duties` | Import declaration duty and tax by the pack's levy formula: each line's customs value on the pack's basis (freight and insurance added by value when the declared basis is lower), every levy in the pack's order, rounded half-up per line to minor units; duty payable and recoverable tax; `If-Match` on compute; 422 `customs_value_rule_missing`, `customs_value_addition_missing`, `levy_rate_missing`; 409 `declaration_not_import`, `declaration_locked` (#93, BM-114) | CUS-07 | P1 | main |
+| `PUT /customs-declarations/{id}/duties/{line_id}/{levy_code} {amount, reason}` | Set one levy's amount on a line (an exemption or licence debit): stored as entered, audited with the reason, kept on every recompute (`If-Match`) | CUS-07 | P1 | main |
 
 ## 9. Letters of credit and bank (K)
 
