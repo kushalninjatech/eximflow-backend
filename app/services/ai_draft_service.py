@@ -204,12 +204,16 @@ def kinds(permissions: frozenset[Permission] | None = None) -> list[AIDraftKindR
     ]
 
 
-def _kind_forbidden(spec: KindSpec) -> AppError:
-    """403 `draft_kind_forbidden` (#879): the caller cannot save this kind's form."""
+def _kind_forbidden(spec: KindSpec | None, kind: str = "") -> AppError:
+    """403 `draft_kind_forbidden` (#879): the caller cannot save this kind's form, or the kind is
+    not one `KINDS` knows (a stored draft of a retired kind: refused, never skipped)."""
     return PermissionDeniedError(
         copy.AI_DRAFTS["kind_forbidden"],
         details={"code": "draft_kind_forbidden"},
-        context={"kind": spec.kind.value, "permission": spec.permission.value},
+        context={
+            "kind": spec.kind.value if spec is not None else kind,
+            "permission": spec.permission.value if spec is not None else None,
+        },
     )
 
 
@@ -1493,8 +1497,8 @@ class AIDraftService:
                 )
             # --- #879: only a kind the caller may still draft (a role may change after drafting).
             stored = next((k for k in KINDS.values() if k.kind.value == row.kind), None)
-            if stored is not None and stored.permission not in self._permissions:
-                raise _kind_forbidden(stored)
+            if stored is None or stored.permission not in self._permissions:
+                raise _kind_forbidden(stored, row.kind)
             if row.status != AIDraftStatus.OFFERED.value:
                 raise _code(ConflictError, "already_decided", "draft_already_decided")
             kept, changed = data.kept, data.changed

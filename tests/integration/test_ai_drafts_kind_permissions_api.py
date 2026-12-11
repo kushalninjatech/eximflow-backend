@@ -7,6 +7,7 @@ database, fake model."""
 
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 from typing import Any
 
@@ -130,6 +131,7 @@ async def test_ac1_finance_drafts_a_credit_note(
     ],
 )
 async def test_ac2_kind_denied_before_reading(
+    request: pytest.FixtureRequest,
     client: httpx.AsyncClient,
     ws: Workspace,
     fake_llm: FakeLLMProvider,
@@ -140,10 +142,24 @@ async def test_ac2_kind_denied_before_reading(
     rec = await receivable(client, ws)
     member = await ws.add_member(role)
     req = note_body(rec.invoice["id"]) if kind == "credit_note" else body(kind)
-    forbidden(await client.post(URL, json=req, headers=member), kind, permission)
+    # One request id, so the problem bodies compare byte for byte (`traceId`).
+    fixed = {**member, "x-request-id": "ac2-kind-denied"}
+    own = await client.post(URL, json=req, headers=fixed)
+    forbidden(own, kind, permission)
     if kind == "credit_note":  # without a subject too
         no_subject = {"kind": "credit_note", "source": {"text": EMAIL}}
         forbidden(await client.post(URL, json=no_subject, headers=member), kind, permission)
+    if role is Role.SALES and kind == "credit_note":
+        # Another tenant's invoice and an id that exists nowhere: the same 403, byte for byte
+        # (no 404 first, nothing that tells the ids apart, no context).
+        make_workspace: WorkspaceFactory = request.getfixturevalue("make_workspace")
+        other = await make_workspace()
+        theirs = await receivable(client, other)
+        for invoice_id in (theirs.invoice["id"], uuid.uuid4()):
+            r = await client.post(URL, json=note_body(invoice_id), headers=fixed)
+            assert r.status_code == 403, r.text
+            assert r.content == own.content
+        await nothing_written(other, fake_llm)
     await nothing_written(ws, fake_llm)
 
 

@@ -663,7 +663,10 @@ that saves its form (its manual twin): `KindSpec.permission` (no default) names 
     `tests/ai/test_form_drafts_permissions.py`. For the fixed roles: Finance gains `credit_note` and
     `lc_application`; Sales, Operations and Purchasing lose `registration`, `company_profile` and
     `lc_application`; Admin keeps everything but the two `finance:write` kinds. Custom roles get
-    exactly what their permissions allow.
+    exactly what their permissions allow. Accepted gap (spec): `message` drafts with `trade:write`
+    while `POST /messages` needs `approvals:decide`, so a custom role holding `trade:write` without
+    `approvals:decide` can draft a message it cannot send (every fixed role with `trade:write` also
+    holds `approvals:decide`).
 45. **Gates.** `POST /ai/drafts`, `GET /ai/drafts/kinds` and `POST /ai/drafts/{id}/outcome` use
     `require_any(*DRAFT_PERMISSIONS)` (the set of the kinds' permissions), before `require_ai` on
     the POST. `AIDraftService.create` checks the kind's permission as its first statement: 403

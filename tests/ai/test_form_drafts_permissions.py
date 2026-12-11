@@ -4,10 +4,23 @@ the routes' gate set."""
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any, NoReturn, cast
+
+import pytest
+
 from app.ai.drafts.kinds import KINDS, DraftKind
-from app.core.constants import Role
-from app.core.permissions import Permission, permissions_for
-from app.services.ai_draft_service import DRAFT_PERMISSIONS, kinds
+from app.core.ai_assist_constants import AIDraftStatus
+from app.core.constants import ActorType, Role
+from app.core.exceptions import PermissionDeniedError
+from app.core.permissions import ROLE_PERMISSIONS, Permission, permissions_for
+from app.core.tenancy import TenantContext
+from app.schemas.ai_draft import AIDraftCreate, AIDraftOutcome, DraftSource
+from app.services import ai_draft_service
+from app.services.ai_draft_service import DRAFT_PERMISSIONS, AIDraftService, kinds
 
 TW, MW, FW, SM = (
     Permission.TRADE_WRITE,
@@ -79,3 +92,135 @@ def test_ac6_kinds_filtered() -> None:
     assert _listed(frozenset()) == []
     # A custom role gets exactly what its permissions allow.
     assert _listed(frozenset({SM})) == ["registration", "company_profile"]
+
+
+# ---------------------------------------------------------------- every role x every kind (#879 review)
+
+# What each fixed role may draft: the kinds whose save route its permissions allow.
+_TRADE_ROLE = {
+    "quotation",
+    "party",
+    "contact",
+    "message",
+    "sales_order",
+    "purchase_order",
+    "product",
+    "shipment_booking",
+    "packing_list",
+    "product_dg",
+    "party_document_requirements",
+    "price_list",
+}
+_SETTINGS = {"registration", "company_profile"}
+_FINANCE = {"credit_note", "lc_application"}
+EXPECTED: dict[Role, set[str]] = {
+    Role.OWNER: _TRADE_ROLE | _SETTINGS | _FINANCE,
+    Role.ADMIN: _TRADE_ROLE | _SETTINGS,
+    Role.SALES: set(_TRADE_ROLE),
+    Role.OPERATIONS: set(_TRADE_ROLE),
+    Role.PURCHASING: set(_TRADE_ROLE),
+    Role.FINANCE: set(_FINANCE),
+    Role.VIEWER: set(),
+}
+
+
+class _TouchedError(Exception):
+    """Raised by a stub: the call got past the kind check and reached a dependency."""
+
+
+class _Boom:
+    """A dependency that must not be used before the kind check: any use raises `_TouchedError`."""
+
+    def __call__(self, *a: object, **kw: object) -> NoReturn:
+        raise _TouchedError
+
+    def __getattr__(self, name: str) -> NoReturn:
+        raise _TouchedError
+
+
+def _service(role: Role) -> AIDraftService:
+    boom = cast(Any, _Boom())
+    return AIDraftService(
+        TenantContext(tenant_id=uuid.uuid4(), actor_type=ActorType.HUMAN, actor_id=uuid.uuid4()),
+        boom,
+        storage=boom,
+        reader=boom,
+        products=boom,
+        price_lists=boom,
+        permissions=permissions_for(role),
+        policy=None,
+        user_id=uuid.uuid4(),
+        ocr=boom,
+        vision_reader=boom,
+        hs_reader=boom,
+    )
+
+
+def test_expected_covers_every_role_and_kind() -> None:
+    assert set(EXPECTED) == set(ROLE_PERMISSIONS)
+    assert len(EXPECTED) == 7
+    assert set().union(*EXPECTED.values()) == {k.value for k in KINDS}
+
+
+@pytest.mark.parametrize("kind", list(KINDS), ids=lambda k: k.value)
+@pytest.mark.parametrize("role", list(ROLE_PERMISSIONS), ids=lambda r: r.value)
+async def test_every_role_and_kind(
+    role: Role, kind: DraftKind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowed = kind.value in EXPECTED[role]
+    assert (kind.value in {k.kind.value for k in kinds(permissions_for(role))}) is allowed
+    svc = _service(role)
+    # create: the check is the first statement, before any session, read or model call.
+    data = AIDraftCreate(kind=kind, source=DraftSource(text="Acme GmbH, Berlin"))
+    if allowed:
+        with pytest.raises(_TouchedError):
+            await svc.create(data)
+    else:
+        with pytest.raises(PermissionDeniedError) as denied:
+            await svc.create(data)
+        assert denied.value.details == {"code": "draft_kind_forbidden"}
+    # outcome: the caller's own stored draft of this kind (404 first), then the kind check.
+    _stub_rows(monkeypatch, kind.value)
+    outcome = AIDraftOutcome(status="discarded")
+    if allowed:
+        with pytest.raises(_TouchedError):  # past the check: the row is decided and flushed
+            await svc.outcome(uuid.uuid4(), outcome)
+    else:
+        with pytest.raises(PermissionDeniedError) as denied:
+            await svc.outcome(uuid.uuid4(), outcome)
+        assert denied.value.details == {"code": "draft_kind_forbidden"}
+
+
+def _stub_rows(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    row = SimpleNamespace(
+        id=uuid.uuid4(), kind=kind, status=AIDraftStatus.OFFERED.value, fields_offered=0
+    )
+
+    class Rows:
+        def __init__(self, _s: object) -> None:
+            pass
+
+        async def mine(self, _draft_id: uuid.UUID, _user_id: uuid.UUID) -> SimpleNamespace:
+            return row
+
+        async def flush(self) -> NoReturn:
+            raise _TouchedError
+
+    @asynccontextmanager
+    async def session(_ctx: object, _sessions: object) -> AsyncIterator[None]:
+        yield None
+
+    monkeypatch.setattr(ai_draft_service, "AIDraftRepository", Rows)
+    monkeypatch.setattr(ai_draft_service, "tenant_session", session)
+
+
+@pytest.mark.parametrize("role", list(ROLE_PERMISSIONS), ids=lambda r: r.value)
+async def test_outcome_refuses_a_kind_kinds_does_not_know(
+    role: Role, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored draft of a kind `KINDS` no longer has is refused, never let through (#879)."""
+    _stub_rows(monkeypatch, "retired_kind")
+    with pytest.raises(PermissionDeniedError) as denied:
+        await _service(role).outcome(uuid.uuid4(), AIDraftOutcome(status="discarded"))
+    assert denied.value.details == {"code": "draft_kind_forbidden"}
+    assert denied.value.context["kind"] == "retired_kind"
