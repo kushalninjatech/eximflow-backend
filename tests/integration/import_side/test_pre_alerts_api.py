@@ -65,9 +65,13 @@ async def shipment(client: httpx.AsyncClient, ws: Workspace, sid: str) -> dict[s
 
 
 async def tasks(client: httpx.AsyncClient, ws: Workspace, sid: str) -> list[dict[str, Any]]:
-    r = await client.get(f"{URL}/{sid}/tasks", headers=ws.headers())
+    r = await client.get(
+        "/api/v1/tasks",
+        params={"subject_type": "shipment", "subject_id": sid},
+        headers=ws.headers(),
+    )
     assert r.status_code == 200, r.text
-    return list(r.json())
+    return list(r.json()["items"])
 
 
 async def scalar(ws: Workspace, sql: str, **params: object) -> int:
