@@ -4698,6 +4698,99 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- SG (#160)
+  - id: SG-UEN-SHAPES
+    country: SG
+    topic: UEN shapes and check letter
+    assumed: A UEN is one of three shapes (business 8 digits + letter; local company 4-digit year 19xx/20xx + 5 digits + letter; other entity T, S or R + 2-digit year + 2 letters + 4 digits + letter); the check letter is not checked (ChecksumStatus.NONE, no published algorithm).
+    used_in: The company's UEN (tax id), printed on trade documents.
+    why: A wrong shape refuses a real UEN or accepts a typo printed on every invoice.
+    source: "Orchestrator research docs/product/research/global/asean.md Singapore row 1 (ACRA examples 53499999V, 201812121R, T18LL7777F, T20VC0001A; ACRA pages https://www.acra.gov.sg/resources/guides-forms/applying-for-special-uen/ and https://www.acra.gov.sg/register/variable-capital-company/registering-vcc/). Not read by this ticket: uen.gov.sg answered HTTP 403 and www.uen.gov.sg redirects to https://www.bizfile.gov.sg/ (2026-12-11). No check-letter algorithm found."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "the three UEN shapes are inferred"}
+  - id: SG-GST-REGISTRATION
+    country: SG
+    topic: GST registration number
+    assumed: A GST registration number is the UEN for companies; any other number is kept as free text with a warning (no published shape, so it is never refused).
+    used_in: The GST_REGISTRATION company registration, printed on trade documents.
+    why: A wrong shape refuses the number IRAS issued.
+    source: "Research row 1 (the UEN serves as the GST registration number for companies). No other shape is in the research: IRAS page https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/gst-registration/gst-registration-for-businesses answered HTTP 404 on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "GST number shape for registrants without a UEN"}
+      - {path: app/packs/sg/identity.py, text: "GST registration number is the UEN for companies"}
+  - id: SG-CUSTOMS-ACCOUNT
+    country: SG
+    topic: Customs Account
+    assumed: An activated Customs Account (TradeNet, by key personnel, with an IBG account or security) is required before any permit application; no number shape is published, so it is free text.
+    used_in: The CUSTOMS_ACCOUNT company registration.
+    why: A trader without an activated account cannot file a TradeNet permit.
+    source: "Research row 2 (https://www.customs.gov.sg/doing-business/getting-started/customs-registration-overview/ and https://www.customs.gov.sg/doing-business/import-operations/import-procedures/obtain-a-customs-import-permit/). Not read by this ticket: https://www.customs.gov.sg/businesses/getting-started/customs-account answered HTTP 404 on 2026-12-11."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/sg/identity.py, text: "Customs Account activated in TradeNet"}
+  - id: SG-CUSTOMS-RECORDS
+    country: SG
+    topic: Customs trade documents retention
+    assumed: Trade documents are kept 5 years, counted from the end of the transaction (the later reading).
+    used_in: Retention of customs declarations, invoices and packing lists.
+    why: Deleting early breaks the Customs record-keeping duty.
+    source: "Research row 8 (https://www.customs.gov.sg/doing-business/export-operations/export-procedures/export-procedures-overview/): 'at least 5 years'. Page and Customs Act section not read by this ticket; the start event is not stated."
+    expert: customs broker
+    anchors:
+      - {data: "pack:SG:retention:CUSTOMS_DOCUMENTS"}
+  - id: SG-GST-RECORDS
+    country: SG
+    topic: GST records retention (GST Act s.46)
+    assumed: GST records are kept 5 years, counted from the end of the financial year (later than the accounting period the law is thought to name).
+    used_in: Retention of invoices, packing lists, payment advices and LCs.
+    why: Deleting early breaks the GST record-keeping duty.
+    source: "Research row 8: 5 years, GST Act s.46 (citation unverified); https://sso.agc.gov.sg/Act/GSTA1993 not read."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SG:retention:GST_RECORDS"}
+  - id: SG-INCOME-TAX-RECORDS
+    country: SG
+    topic: Income tax records retention (ITA s.67)
+    assumed: Income tax records are kept 6 years from the end of the financial year (5 years from the relevant Year of Assessment, which is the year after the basis period).
+    used_in: Retention of invoices, packing lists, payment advices and LCs.
+    why: Deleting early breaks the record-keeping duty.
+    source: "Research row 8: 5 years, Income Tax Act s.67 (citation unverified); https://sso.agc.gov.sg/Act/ITA1947 not read. Reviewer reading of IRAS: at least 5 years from the relevant YA, hence 6 years from the end of the financial year here."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:SG:retention:INCOME_TAX_RECORDS"}
+  - id: SG-PDPA-TRANSFERS
+    country: SG
+    topic: PDPA transfer limitation (s.26)
+    assumed: Personal data may leave Singapore if the recipient is bound by legally enforceable obligations to a comparable standard; no data localisation.
+    used_in: Residency advice for Singapore workspaces (cell ap-1).
+    why: A wrong rule would block or wrongly allow transfers to the ap-1 cell.
+    source: "Research row 9 (2017 PDPC guideline chapter 19, https://www.pdpc.gov.sg/-/media/files/pdpc/pdf-files/advisory-guidelines/the-transfer-limitation-obligation---ch-19-(270717).pdf). Not read: https://www.pdpc.gov.sg/overview-of-pdpa/the-legislation/personal-data-protection-act returned no legal text on 2026-12-11."
+    expert: lawyer
+    anchors:
+      - {data: "pack:SG:residency:PDPA_TRANSFER_LIMITATION"}
+  - id: SG-CALENDAR
+    country: SG
+    topic: Business calendar and public holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (SG, default category), which matches MOM's lists for 2026 and 2027 including the Monday after a Sunday holiday.
+    used_in: Business-day deadlines for Singapore.
+    why: A missing holiday moves a business-day deadline; Islamic holiday dates can shift by a day.
+    source: "MOM public holidays (https://www.mom.gov.sg/employment-practices/public-holidays), read 2026-12-11: 2026: 1 Jan, 17-18 Feb, 21 Mar, 3 Apr, 1 May, 27 May, 31 May (Sun; Mon 1 Jun), 9 Aug (Sun; Mon 10 Aug), 8 Nov (Sun; Mon 9 Nov), 25 Dec; 2027: 1 Jan, 6-7 Feb (Mon 8 Feb), 10 Mar, 26 Mar, 1 May, 17 May, 20 May, 9 Aug, 28 Oct, 25 Dec. The page states the Monday rule per entry, not as a general rule. Saturday working for Customs not confirmed."
+    expert: customs broker
+    anchors:
+      - {data: "pack:SG:calendar"}
+  - id: SG-INVOICE-NUMBERING
+    country: SG
+    topic: Invoice numbering
+    assumed: No invoice numbering rule is modelled for Singapore.
+    used_in: Invoice numbering (CI).
+    why: A missed IRAS tax-invoice numbering requirement would let invoices go out non-compliant.
+    source: "Not found: the research states no rule; IRAS tax invoice pages not read (404 on 2026-12-11)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/sg/facts.py, text: "no invoice numbering rule modelled"}
+  # --- end SG (#160)
   # --- MY (#212)
   - id: MY-TIN-SHAPE
     country: MY
