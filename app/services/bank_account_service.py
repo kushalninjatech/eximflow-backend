@@ -38,6 +38,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.masking import last4, mask_tail
 from app.core.permissions import Permission
+from app.core.refund_account_constants import CHECKED_STATUSES, RefundAccountStatus
 from app.core.tenancy import TenantContext
 from app.models.company import CompanyBankAccount
 from app.models.party_bank import PartyBankAccount
@@ -76,6 +77,16 @@ MASKED_FIELDS = (
 NON_DETAIL_FIELDS = frozenset({"is_default"})
 _ACCOUNT_NUMBER = re.compile(r"^[A-Z0-9]{4,34}$")
 _IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+# --- #880 refund account: changing these voids the authority's validation of the account.
+REFUND_DETAIL_FIELDS = (
+    "account_number",
+    "iban",
+    "routing_code",
+    "ad_code",
+    "account_holder",
+    "bank_name",
+)
+# --- end #880
 
 
 class ApprovalSettler(Protocol):
@@ -268,6 +279,21 @@ class BankAccountService:
         for field, value in changes.items():
             setattr(row, field, value)
         self._require_number({"account_number": row.account_number, "iban": row.iban})
+        # --- #880 refund account: the authority validated the old details; new ones go back to
+        # `registered` until a person checks again.
+        refund_reset: dict[str, Any] | None = None
+        status_before = row.refund_account_status
+        if status_before in CHECKED_STATUSES and any(
+            before[f] != _plain(getattr(row, f)) for f in REFUND_DETAIL_FIELDS if f in before
+        ):
+            row.refund_account_status = RefundAccountStatus.REGISTERED.value
+            refund_reset = {
+                "refund_account_status": {
+                    "from": status_before,
+                    "to": RefundAccountStatus.REGISTERED.value,
+                }
+            }
+        # --- end #880
         if changes.get("is_default") or ("currency" in changes and row.is_default):
             await self._company.clear_default(row.currency, keep=row.id, entity_id=row.entity_id)
         row.version += 1
@@ -275,6 +301,8 @@ class BankAccountService:
         await self._company.flush()
         await self._company.refresh(row)
         diff = changes_between(audit_view(before), audit_view(_bank_snapshot(row, fields)))
+        if refund_reset:  # --- #880 refund account
+            diff.update(refund_reset)
         if diff:
             await self._log_company(row, AuditAction.UPDATE, "updated", "updated", diff)
         return self._company_read(row)
@@ -299,7 +327,14 @@ class BankAccountService:
 
     def _company_read(self, row: CompanyBankAccount) -> CompanyBankAccountRead:
         return CompanyBankAccountRead(
-            **self._base_read(row), kind=row.kind, entity_id=row.entity_id
+            **self._base_read(row),
+            kind=row.kind,
+            entity_id=row.entity_id,
+            # --- #880 refund account
+            refund_account_status=RefundAccountStatus(row.refund_account_status),
+            refund_account_checked_on=row.refund_account_checked_on,
+            refund_account_note=row.refund_account_note,
+            # --- end #880
         )
 
     async def _log_company(
