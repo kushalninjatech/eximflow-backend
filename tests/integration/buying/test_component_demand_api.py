@@ -12,14 +12,14 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core.constants import ActorType, Role
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.audit import AuditLog, DomainEvent
 from app.models.component_demand import ComponentDemand, PurchaseOrderLineDemand
-from app.models.orders import PurchaseOrder
+from app.models.orders import PurchaseOrder, SalesOrder
 from app.repositories.event_hooks import HookScope
 from app.services.component_demand.compute import required_quantity
 from app.services.component_demand.hooks import explode
@@ -275,6 +275,16 @@ async def test_confirming_explodes_one_level_with_scrap_and_need_by(
         assert (r["product_id"], r["product_sku"]) == (w.tote["id"], w.tote["sku"])
         assert (r["bom_revision"], r["covered_qty"], r["needs_review"]) == (1, "0.0000", False)
         assert r["open_qty"] == r["required_qty"]
+    assert (canvas["component_product_id"], canvas["component_sku"], canvas["component_name"]) == (
+        w.canvas["id"],
+        w.canvas["sku"],
+        "Canvas 10 oz (synthetic)",
+    )
+    assert (rivet["component_product_id"], rivet["component_sku"], rivet["component_name"]) == (
+        w.rivet["id"],
+        w.rivet["sku"],
+        "Rivet (synthetic)",
+    )
     stored = {d.unit: d for d in await demand_rows(ws, so["id"])}
     assert str(stored["MTR"].quantity_per_unit) == "0.250000"
     assert str(stored["MTR"].scrap_pct) == "5.00"
@@ -298,6 +308,28 @@ async def test_confirming_explodes_one_level_with_scrap_and_need_by(
     # A draft order has no demand yet.
     draft = await order(client, ws, w, [so_line(w.tote, "4")], confirm=False)
     assert ok(await client.get(procurement(draft["id"]), headers=ws.headers()))["rows"] == []
+
+
+async def test_procurement_names_components_of_a_closed_order(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    so = await order(client, ws, w, [so_line(w.tote, "10")])
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            update(SalesOrder).where(SalesOrder.id == uuid.UUID(so["id"])).values(status="closed")
+        )
+    # Closed orders drop out of the demand list, so procurement must name the components itself.
+    page = ok(await client.get(DEMAND, params={"sales_order_id": so["id"]}, headers=ws.headers()))
+    assert page["items"] == []
+    body = ok(await client.get(procurement(so["id"]), headers=ws.headers()))
+    named = {
+        r["component_product_id"]: (r["component_sku"], r["component_name"]) for r in body["rows"]
+    }
+    assert named == {
+        w.canvas["id"]: (w.canvas["sku"], "Canvas 10 oz (synthetic)"),
+        w.rivet["id"]: (w.rivet["sku"], "Rivet (synthetic)"),
+    }
 
 
 # ---------------------------------------------------------------- AC2
@@ -341,6 +373,12 @@ async def test_open_demand_nets_stock_and_open_purchase_orders(
     assert (rivet["open_qty"], rivet["suggested_qty"]) == ("500.0000", "250.0000")
     assert rivet["preferred_supplier_id"] == w.supplier
     ra, rb = rivet["rows"]
+    for r in (ra, rb):  # AC2: each row names the component the group is for
+        assert (r["component_product_id"], r["component_sku"], r["component_name"]) == (
+            w.rivet["id"],
+            w.rivet["sku"],
+            "Rivet (synthetic)",
+        )
     assert (ra["sales_order_id"], ra["need_by"], ra["open_qty"], ra["suggested_qty"]) == (
         a["id"],
         "2027-02-01",

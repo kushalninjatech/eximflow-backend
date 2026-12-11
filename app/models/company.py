@@ -176,6 +176,14 @@ class CompanyBankAccount(
     refund_account_note: Mapped[str | None] = mapped_column(String(500), default=None)
     # --- end #880
 
+    # --- #883 bank advice chase
+    # The bank party behind the account (role `bank`): who the Collections desk asks for the
+    # inward remittance document of a payment received into it. Not an identifying field.
+    bank_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- end #883
+
 
 class PaymentTerm(
     UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, VersionMixin, Base
