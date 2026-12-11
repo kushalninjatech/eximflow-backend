@@ -1,9 +1,12 @@
-"""Sri Lanka (LK): skeleton pack, identity only. Tax ids, declarations and programmes come with the
-country tickets (ADR 0300)."""
+"""Sri Lanka (LK): identity and records (#307): the TIN, VAT and Customs registrations, record
+retention, residency and the business calendar. Declarations and programmes come with the next LK
+tickets (ADR 0300)."""
 
 from __future__ import annotations
 
 from app.packs.base import CountryPack, TariffSchedule
+from app.packs.lk.facts import CALENDAR, RESIDENCY, RETENTION
+from app.packs.lk.identity import REGISTRATIONS, TIN
 
 PACK = CountryPack(
     code="LK",
@@ -18,5 +21,12 @@ PACK = CountryPack(
     sources=(
         "https://github.com/kushalninjatech/eximflow-backend/blob/dev/docs/product/research/global/south-asia.md#sri-lanka",
         "https://www.customs.gov.lk/customs-tariff/import-tariff/",
+        "https://www.customs.gov.lk/services/registration-guide/",
+        "https://www.dpa.gov.lk/",
     ),
+    tax_ids=(TIN,),
+    registrations=REGISTRATIONS,
+    retention=RETENTION,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
 )

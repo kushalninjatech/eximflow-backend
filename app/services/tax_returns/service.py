@@ -128,15 +128,24 @@ def _resolve_gstin(
     candidate: ClaimCandidate,
     registrations: list[tuple[str, uuid.UUID | None]],
 ) -> tuple[str | None, GstinSource]:
-    """The claim's exporter tax id and where it came from (#919): the shipping bill's declared
-    one when it is a live registration of the entity (another company's or a mistyped one is
-    ignored), the registration of the branch its invoice bills from, the entity's only registration,
-    else unknown (pooled)."""
-    declared = candidate.gstin.strip().upper() if candidate.gstin else None
+    """The claim's exporter tax id and where it came from (#919)."""
+    return resolve_exporter_gstin(candidate.gstin, open_claim.bill_from_location_id, registrations)
+
+
+def resolve_exporter_gstin(
+    declared_gstin: str | None,
+    bill_from_location_id: uuid.UUID | None,
+    registrations: list[tuple[str, uuid.UUID | None]],
+) -> tuple[str | None, GstinSource]:
+    """The exporter tax id of a shipping bill and where it came from (#919): the declared one
+    when it is a live registration of the entity (another company's or a mistyped one is
+    ignored), the registration of the branch its invoice bills from, the entity's only
+    registration, else unknown (pooled)."""
+    declared = declared_gstin.strip().upper() if declared_gstin else None
     if declared and any(n == declared for n, _ in registrations):
         return declared, GstinSource.SHIPPING_BILL
-    at_branch = [n for n, loc in registrations if loc == open_claim.bill_from_location_id]
-    if open_claim.bill_from_location_id is not None and len(at_branch) == 1:
+    at_branch = [n for n, loc in registrations if loc == bill_from_location_id]
+    if bill_from_location_id is not None and len(at_branch) == 1:
         return at_branch[0], GstinSource.INVOICE_LOCATION
     if len(registrations) == 1:
         return registrations[0][0], GstinSource.ONLY_REGISTRATION

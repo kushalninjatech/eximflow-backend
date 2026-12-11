@@ -196,7 +196,9 @@ class Proposer(Protocol):
 class PaymentDrafter(Protocol):
     """`OutgoingPaymentService.create` (ADR 0122): its rules and errors apply unchanged."""
 
-    async def create(self, data: OutgoingPaymentCreate) -> OutgoingPaymentRead: ...
+    async def create(
+        self, data: OutgoingPaymentCreate, *, entity_id: uuid.UUID | None = None
+    ) -> OutgoingPaymentRead: ...
 
 
 class LCPresentationReceivedService:
@@ -558,7 +560,10 @@ class LCPresentationReceivedService:
                 method=OutgoingPaymentMethod.BANK_TRANSFER,
                 notes=_C["payment_notes"].format(lc=_number(lc), reference=p.reference),
                 record=False,
-            )
+            ),
+            # #962: the liability belongs to the LC's entity, so the payment's own purchase-order
+            # check runs there whatever entity the caller is working in.
+            entity_id=lc.entity_id,
         )
         p.due_date = data.due_date
         p.outgoing_payment_id = payment.id
