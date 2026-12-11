@@ -10,6 +10,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from alembic import command
@@ -29,7 +30,7 @@ PARENT = str(
 )
 TENANT = uuid.uuid4()
 INDEX = "ux_report_schedule_runs_slot"
-SLOT = "2026-12-04T03:30:00+00:00"
+SLOT = datetime(2026, 12, 4, 3, 30, tzinfo=UTC)
 
 
 @pytest.fixture(scope="module")

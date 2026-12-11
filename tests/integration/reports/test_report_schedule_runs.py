@@ -146,8 +146,7 @@ async def events(ws: Workspace, sid: str) -> list[tuple[Any, ...]]:
     return list(
         await sql(
             ws,
-            "SELECT type, payload FROM domain_events WHERE subject_id = :s ORDER BY occurred_at,"
-            " id",
+            "SELECT type, payload FROM domain_events WHERE subject_id = :s ORDER BY created_at, id",
             s=sid,
         )
     )
