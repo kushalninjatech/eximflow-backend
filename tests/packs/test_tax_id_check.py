@@ -20,6 +20,13 @@ from app.packs.tax_id_check import allowed_types, assess_tax_id, assess_tax_ids
 from app.validators.codes import ValidationCode
 from tests.packs import synth
 from tests.packs.pack_baseline import NO_PACK_CODES
+from tests.packs.test_tw_identity import ubn_not_seven as _tw_ubn_not_seven
+from tests.packs.test_tw_identity import ubn_with_seven as _tw_ubn_with_seven
+
+
+def _tw_ubn_any(rng: random.Random) -> str:
+    return rng.choice((_tw_ubn_not_seven, _tw_ubn_with_seven))(rng)
+
 
 type Gen = Callable[[random.Random], str]
 
@@ -95,6 +102,10 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #144 TW pack (UBN: divisible by 5, UNOFFICIAL)
+    ("TW", "UBN", _tw_ubn_any, TaxIdStatus.FORMAT_CHECKED),
+    ("TW", "UBN", _fixed("10458574"), TaxIdStatus.FORMAT_CHECKED),  # 7th digit 7
+    # --- end #144
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
@@ -153,6 +164,10 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #144 TW pack
+    ("TW", "UBN", "1234567"),
+    ("TW", "UBN", "1234567A"),
+    # --- end #144
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -169,6 +184,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #144 TW pack (the FIA divisible-by-5 rule, not an official check digit)
+    ("TW", "UBN", _tw_ubn_not_seven, _bump_last_digit),
+    # --- end #144
 ]
 
 
