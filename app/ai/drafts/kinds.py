@@ -977,6 +977,7 @@ _LINE_PRODUCT = ReadField(
 
 COST_SHEET = KindSpec(
     kind=DraftKind.COST_SHEET,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_cost_sheet",
     create_schema=CostSheetDraftForm,
     read_fields=(
@@ -1015,6 +1016,7 @@ COST_SHEET = KindSpec(
 
 COUNTER_OFFER = KindSpec(
     kind=DraftKind.COUNTER_OFFER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_counter_offer",
     create_schema=CounterOfferDraftForm,
     read_fields=(

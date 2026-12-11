@@ -110,6 +110,8 @@ _TRADE_ROLE = {
     "product_dg",
     "party_document_requirements",
     "price_list",
+    "cost_sheet",  # --- #878
+    "counter_offer",  # --- #878
 }
 _SETTINGS = {"registration", "company_profile"}
 _FINANCE = {"credit_note", "lc_application"}
