@@ -6,6 +6,10 @@ from app.core.copy.fta_origin_worksheets import ORIGIN_RESULT
 
 ORIGIN_RESULT.update(
     {
+        "shift_failed_excluded": (
+            "{count} non-originating input(s) don't change {level} and are worth {pct} % of the"
+            " price."
+        ),
         "de_minimis_excluded": (
             "{agreement} gives chapter {chapter} products no value tolerance (its textile"
             " tolerances are by weight), so every non-originating input must change {level}."

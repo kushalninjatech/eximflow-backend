@@ -149,6 +149,7 @@ def evaluate(
     digits = SHIFT_DIGITS.get(rule)
     # The value tolerance this product gets: 0 in a chapter the agreement excludes (#944).
     limit = agreement.de_minimis_for(hs_code)
+    excluded = hs_code[:2] in agreement.de_minimis_excluded_chapters
 
     findings: list[InputFinding] = []
     originating_value = non_originating_value = Decimal(0)
@@ -182,7 +183,7 @@ def evaluate(
         if not failing:
             tariff_shift_ok = True
             sentences.append(t["shift_all"].format(level=level))
-        elif share <= limit:
+        elif not excluded and share <= limit:
             tariff_shift_ok = de_minimis_used = True
             for i in failing:
                 findings[i] = findings[i].model_copy(
@@ -201,19 +202,25 @@ def evaluate(
             )
         else:
             tariff_shift_ok = False
-            sentences.append(
-                t["shift_failed"].format(
-                    count=len(failing),
-                    level=level,
-                    pct=pct_up(share),
-                    limit=plain(limit),
+            if excluded:
+                # No value tolerance at all (even for inputs worth 0): say why instead of a limit.
+                sentences.append(
+                    t["shift_failed_excluded"].format(
+                        count=len(failing), level=level, pct=pct_up(share)
+                    )
                 )
-            )
-            if hs_code[:2] in agreement.de_minimis_excluded_chapters:
-                # The chapter is excluded: say why no value tolerance applied.
                 sentences.append(
                     t["de_minimis_excluded"].format(
                         agreement=agreement.name, chapter=hs_code[:2], level=level
+                    )
+                )
+            else:
+                sentences.append(
+                    t["shift_failed"].format(
+                        count=len(failing),
+                        level=level,
+                        pct=pct_up(share),
+                        limit=plain(limit),
                     )
                 )
         checks.append(tariff_shift_ok)

@@ -181,7 +181,7 @@ class Agreement(_Frozen):
         default_factory=list
     )
     # True once someone checked the agreement's tolerance article for chapter exclusions (needed
-    # before a chapter 50-63 line can be loaded).
+    # before a chapter 50-63 line can be loaded); set automatically when 50-63 are all excluded.
     de_minimis_excluded_chapters_checked: bool = False
 
     @field_validator("de_minimis_excluded_chapters", mode="before")
@@ -203,8 +203,18 @@ class Agreement(_Frozen):
     @model_validator(mode="before")
     @classmethod
     def _listing_is_checking(cls, data: object) -> object:
-        # Listing chapters means the tolerance article was read.
-        if isinstance(data, dict) and data.get("de_minimis_excluded_chapters"):
+        # Excluding all of chapters 50-63 means the tolerance article was read for textiles. A
+        # partial list doesn't: an unlisted textile line still needs an explicit `checked: true`.
+        if not isinstance(data, dict):
+            return data
+        try:
+            listed = _chapters(data.get("de_minimis_excluded_chapters"))
+        except ValueError:
+            return data  # the field validator refuses it with its own message
+        if (
+            isinstance(listed, list)
+            and {c for c in listed if isinstance(c, str)} >= TEXTILE_CHAPTERS
+        ):
             return {**data, "de_minimis_excluded_chapters_checked": True}
         return data
 

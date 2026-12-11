@@ -144,12 +144,14 @@ each input's weight and a migration) is a follow-up.
 
 - **Data.** `Agreement.de_minimis_excluded_chapters` (sorted 2-digit strings; YAML may write a
   `"50-63"` range, expanded on load; a bad or reversed range, a repeat or a value outside 01-97 is
-  refused). Listing chapters sets `de_minimis_excluded_chapters_checked`. `GET /origin/agreements`
-  returns the list.
+  refused). Excluding all of 50-63 sets `de_minimis_excluded_chapters_checked`; a partial list
+  doesn't, so an unlisted textile line still needs an explicit `checked: true`.
+  `GET /origin/agreements` returns the list.
 - **Engine.** `Agreement.de_minimis_for(hs_code)` is 0 in an excluded chapter, else
   `de_minimis_pct`; the tariff-shift branch and `OriginResult.de_minimis_pct` use it, so the result
-  never shows a tolerance it didn't apply. When an excluded product has an input that fails the
-  shift, the explanation says why no tolerance applied (`ORIGIN_RESULT["de_minimis_excluded"]`).
+  never shows a tolerance it didn't apply. An excluded product never passes on de minimis, not even
+  with inputs worth 0. When one has an input that fails the shift, the explanation says why no
+  tolerance applied (`ORIGIN_RESULT["de_minimis_excluded"]`) instead of naming a 0 % limit.
 - **Guard.** An agreement with a PSR line in chapters 50-63 loads only if that chapter is excluded
   or `de_minimis_excluded_chapters_checked` is true ("textile lines need
   de_minimis_excluded_chapters"), so no textile line is loaded under an unread tolerance article.

@@ -55,10 +55,14 @@ def test_range_expands_and_de_minimis_for() -> None:
     assert a.de_minimis_excluded_chapters_checked is True
     assert a.de_minimis_for("620342") == Decimal(0)
     assert a.de_minimis_for("290511") == a.de_minimis_pct == Decimal(10)
-    # Single chapters and ranges mix; the stored list is sorted.
-    mixed = agreement(de_minimis_excluded_chapters=["61", "50-52", "03"])
+    # Single chapters and ranges mix; the stored list is sorted. A partial list isn't "checked".
+    mixed = agreement(
+        de_minimis_excluded_chapters=["61", "50-52", "03"],
+        psr=[{"hs_prefix": "2905", "rule": "CTH"}],
+    )
     assert mixed.de_minimis_excluded_chapters == ["03", "50", "51", "52", "61"]
-    # Listing chapters implies checked even when the file says otherwise.
+    assert mixed.de_minimis_excluded_chapters_checked is False
+    # Excluding all of 50-63 implies checked even when the file says otherwise.
     assert agreement(
         de_minimis_excluded_chapters_checked=False
     ).de_minimis_excluded_chapters_checked
@@ -96,6 +100,20 @@ def test_textile_line_without_a_checked_tolerance_is_refused() -> None:
     # Saying so explicitly is refused the same way.
     with pytest.raises(ValidationError, match="textile lines need de_minimis_excluded_chapters"):
         agreement(de_minimis_excluded_chapters=[], de_minimis_excluded_chapters_checked=False)
+    # A partial list covers only its chapters: a 6301 line under 50-62 still needs checking.
+    with pytest.raises(ValidationError, match="textile lines need de_minimis_excluded_chapters"):
+        agreement(
+            de_minimis_excluded_chapters=["50-62"],
+            psr=[{"hs_prefix": "6203", "rule": "CTH"}, {"hs_prefix": "6301", "rule": "CTH"}],
+        )
+    # ...and loads once someone says the article was checked.
+    partial = agreement(
+        de_minimis_excluded_chapters=["50-62"],
+        de_minimis_excluded_chapters_checked=True,
+        psr=[{"hs_prefix": "6203", "rule": "CTH"}, {"hs_prefix": "6301", "rule": "CTH"}],
+    )
+    assert partial.de_minimis_for("630140") == Decimal(10)
+    assert partial.de_minimis_for("620342") == Decimal(0)
     # A chapter-level textile line counts too.
     with pytest.raises(ValidationError, match="textile lines need de_minimis_excluded_chapters"):
         agreement(de_minimis_excluded_chapters=[], psr=[{"hs_prefix": "50", "rule": "CC"}])
@@ -122,11 +140,22 @@ def test_excluded_chapter_gets_no_value_tolerance() -> None:
     assert r.de_minimis_used is False
     assert r.de_minimis_pct == "0"
     assert r.inputs[0].de_minimis is False
-    assert "above the 0 % de minimis" in r.explanation
+    assert "1 non-originating input(s) don't change heading and are worth 5.00 % of the price." in (
+        r.explanation
+    )
+    assert "de minimis" not in r.explanation
     assert r.explanation.endswith(
         f"{EXCLUDED} (its textile tolerances are by weight), so every non-originating input"
         " must change heading."
     )
+    # An input worth 0 gets no tolerance either: still a fail, never a de minimis pass.
+    zero = run(agreement(), "620342", inp("620349", "0"))
+    assert zero.status is OriginStatus.FAIL
+    assert zero.tariff_shift_ok is False
+    assert zero.de_minimis_used is False
+    assert zero.inputs[0].de_minimis is False
+    assert zero.de_minimis_pct == "0"
+    assert EXCLUDED in zero.explanation
     # The heading changes (cotton fabric, chapter 52): passes, and no carve-out sentence.
     changed = run(agreement(), "620342", inp("520812", "400"))
     assert changed.status is OriginStatus.PASS
