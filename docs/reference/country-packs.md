@@ -27,6 +27,9 @@ widely used but unpublished, mismatch is a warning; **none** = no public check d
 | `TH` Thailand | THB | Jan | AHTN 8, 11 with statistical code | same | TIN 13 (unofficial mod 11; warns only) |
 | `BD` Bangladesh | BDT | Jul (statutory) | Bangladesh Customs Tariff 8 | same | BIN 9+4 (none), e-TIN 12 (none) |
 | `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; unusual office/type/serial warns), corporate registration number 13 (unofficial) |
+
+
+| `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; tax-office prefix checked) |
 | `JP` Japan | JPY | Apr | Statistical code 9, 10 with NACCS | same | Corporate Number 13 (verified, NTA mod 9); qualified invoice issuer number T + 13 (unofficial check digit: warns, as non-corporations' numbers are not Corporate Numbers) |
 | `ZA` South Africa | ZAR | Mar | Schedule 1, 8 (+ check digit) | same | VAT 10 starting 4 (unofficial Luhn), income tax reference (verified Luhn) |
 | `KE` Kenya | KES | Jan | EAC CET 8 | same | KRA PIN (none) |
@@ -48,6 +51,9 @@ Nine optional fields (`app/packs/facts.py`), each fact with its sources and a st
 | `US` | Destination Control Statement | — | entry 5 y, drawback 3 y, EEI 5 y, EAR 5 y | FOB | ISF, EEI, FDA prior notice | Sat–Sun, US | data transfers | — | 9 / 2 |
 | `CA` | export zero-rated | — | import 6 y, tax 6 y | — | ACI eManifest, CERS | — | CBSA, CRA records in Canada | — | 7 / 0 |
 | `KR` | export, local L/C | — | tax 5/7 y, customs 5/3 y, bonded 2 y | CIF | — | — | PIPA | — | 8 / 0 |
+
+
+| `KR` | export, local L/C | — | tax 5/7 y, customs 5/3 y | CIF | — | — | PIPA | — | 8 / 0 |
 | `JP` | export exempt | — | tax evidence 7 y, customs 7/5/5 y, corporation tax books 7 y (10 y loss years) | CIF | AFR | — | APPI | — | 8 / 1 |
 | `VN` | export 0% | e-commercial invoice | accounting 10/5 y, customs 5 y | — | — | — | transfer dossier | — | 5 / 2 |
 | `CN` | export zero-rated | — | rebate documents 10 y | — | — | — | cross-border data | — | 2 / 1 |
