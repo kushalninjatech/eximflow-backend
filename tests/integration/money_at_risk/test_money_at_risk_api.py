@@ -65,6 +65,9 @@ KINDS = [
     "ebrc_missing",
     "forward_cover_unused",
     "lc_presentation_closing",
+    # #672: computed without a feed alert; none of this file's records is one.
+    "refund_held",
+    "bank_overcharge",
 ]
 # The feed kind(s) each money kind reuses.
 FEED_KINDS = {
@@ -203,7 +206,7 @@ async def test_ac1_seven_kinds_with_totals_in_base(
     assert d["recovered_since"] == "2026-04-01"
     assert d["truncated"] is False
     by_kind = {i["kind"]: i for i in d["items"]}
-    assert sorted(by_kind) == sorted(KINDS)
+    assert sorted(by_kind) == sorted(KINDS[:7])  # #672: the seven of `_seven`
     assert len(d["items"]) == 7
     expected = {
         "incentive_unclaimed": ("INR", "168500.0000", "168500.0000"),
@@ -242,7 +245,8 @@ async def test_ac1_seven_kinds_with_totals_in_base(
     assert amounts(d["total"]) == [("INR", "248500.0000", 3), ("USD", "142600.0000", 4)]
     assert Decimal(d["total"]["base"]) == Decimal(142600 * 84 + 248500)
     assert [k["kind"] for k in d["kinds"]] == KINDS
-    assert all(k["count"] == 1 and k["label"] for k in d["kinds"])
+    assert [k["count"] for k in d["kinds"]] == [1] * 7 + [0, 0]
+    assert all(k["label"] for k in d["kinds"])
     lc_total = next(k for k in d["kinds"] if k["kind"] == "lc_presentation_closing")["total"]
     assert (amounts(lc_total), lc_total["base"]) == (
         [("USD", "100000.0000", 1)],
@@ -254,7 +258,7 @@ async def test_ac1_seven_kinds_with_totals_in_base(
     # Only some kinds: the other kinds' totals are zero.
     only = await get(client, owner, kind=["scrip_expiring", "ebrc_missing"])
     assert sorted(i["kind"] for i in only["items"]) == ["ebrc_missing", "scrip_expiring"]
-    assert [k["count"] for k in only["kinds"]] == [0, 0, 1, 0, 1, 0, 0]
+    assert [k["count"] for k in only["kinds"]] == [0, 0, 1, 0, 1, 0, 0, 0, 0]
     assert (await client.get(MAR, params={"kind": "nope"}, headers=owner)).status_code == 422
 
 

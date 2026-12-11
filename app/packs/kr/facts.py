@@ -1,6 +1,10 @@
-"""South Korea: pack framework v2 facts (ADR 0230), verified ones only (Standard pack). Source:
+"""South Korea: pack framework v2 facts (ADR 0230). The older facts are verified; those added in
+#135 (bonded records, calendar) are to verify (TICKET_STANDARD §10). Source:
 docs/product/research/global/east-asia-oceania.md (South Korea rows). Statutes name ministries
-that were reorganised, so the pack never names a ministry."""
+that were reorganised, so the pack never names a ministry.
+
+TODO(verify): no invoice numbering rule modelled for the electronic tax invoice approval number
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,8 @@ from app.packs.base import TRADE_RECORD_TYPES
 from app.packs.facts import (
     CustomsValueRule,
     Destination,
+    HolidaySource,
+    PackCalendar,
     Residency,
     ResidencyRule,
     RetentionRule,
@@ -18,6 +24,8 @@ from app.packs.facts import (
     TaxEffect,
     TaxTreatment,
     ValueBasis,
+    Weekday,
+    to_verify,
     verified,
 )
 
@@ -28,6 +36,9 @@ CUSTOMS_ART_12: Final = (
     f"{LAW}?lsNm=관세법&joNo=001200000&mode=11",
     f"{LAW}?lsNm=관세법+시행령&joNo=000300&mode=11",
 )
+CUSTOMS_DECREE_3: Final = f"{LAW}?lsNm=관세법+시행령&joNo=000300&mode=11"
+HOLIDAY_RULE_2: Final = f"{LAW}?lsNm=관공서의+공휴일에+관한+규정&joNo=000200&mode=11"
+HOLIDAY_RULE_3: Final = f"{LAW}?lsNm=관공서의+공휴일에+관한+규정&joNo=000300&mode=11"
 TAX_RECORDS: Final = f"{LAW}?lsNm=국세기본법&joNo=008503&mode=11"
 
 TAX_TREATMENTS: Final = (
@@ -99,6 +110,23 @@ RETENTION: Final = (
         document_types=("CUSTOMS_DEC",),
         provenance=verified(*CUSTOMS_ART_12),
     ),
+    RetentionRule(
+        code="BONDED_CUSTOMS_RECORDS",
+        name="Bonded cargo entry and exit, cargo manifest and bonded transport records",
+        years=2,
+        start=StartEvent.DECLARATION_ACCEPTANCE,
+        legal_basis="Customs Act art. 12; Enforcement Decree art. 3(1): 2 years from the "
+        "acceptance of the relevant declaration",
+        provenance=to_verify(
+            CUSTOMS_DECREE_3,
+            what=(
+                "Read on law.go.kr 2026-12-11: 2 years for bonded cargo entry/exit, manifest and "
+                "bonded transport records, from acceptance of the relevant declaration; confirm "
+                "which records the product holds under these classes (none maps to a document "
+                "type yet)."
+            ),
+        ),
+    ),
 )
 
 CUSTOMS_VALUE_RULES: Final = (
@@ -127,6 +155,39 @@ RESIDENCY: Final = Residency(
             ),
             legal_basis="Personal Information Protection Act art. 28-8(1)",
             provenance=verified(f"{LAW}?lsNm=개인정보+보호법&joNo=002808&mode=11"),
+        ),
+    ),
+)
+
+CALENDAR: Final = (
+    PackCalendar(
+        weekend=(Weekday.SAT, Weekday.SUN),
+        holiday_source=HolidaySource.PYTHON_HOLIDAYS,
+        holiday_country="KR",
+        notes=(
+            "Government holidays under the Regulation on Public Offices' Holidays art. 2: "
+            "Sundays, national days, New Year's Day, Seollal and Chuseok with the day before "
+            "and after, Buddha's Birthday, Labour Day, Children's Day, Memorial Day, Christmas, "
+            "election days.",
+            "Substitute holidays (art. 3) follow the holidays package: Seollal and Chuseok when "
+            "they meet a Sunday or another holiday; national days, Buddha's Birthday, Labour Day, "
+            "Children's Day and Christmas on a weekend too.",
+            "The package lacks no date the rules give for 2026-2027 (it holds 3 Jun 2026, the "
+            "local election day; Chuseok on Saturday 26 Sep 2026 has no substitute). It also "
+            "holds 17 Jul 2026 and 17 and 19 Jul 2027 (Constitution Day), which art. 2 as read "
+            "does not list: confirm.",
+            "Days the government designates ad hoc (art. 2 item 11) are not in the package; "
+            "pack-supplied dates come later (#970/#978).",
+        ),
+        provenance=to_verify(
+            HOLIDAY_RULE_2,
+            HOLIDAY_RULE_3,
+            what=(
+                "Read on law.go.kr 2026-12-11: art. 2 lists the holidays (the part of the text "
+                "returned did not show whether Constitution Day, 17 July, is one) and art. 3 the "
+                "substitute holidays. Confirm the 2026-2027 dates against the Ministry of "
+                "Personnel Management's published calendar and whether 17 July is a holiday."
+            ),
         ),
     ),
 )
