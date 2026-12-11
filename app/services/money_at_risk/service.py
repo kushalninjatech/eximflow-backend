@@ -943,7 +943,7 @@ class MoneyAtRiskSnapshot:
         self._sessions = sessions
         self._max_tenants = max_tenants
         # --- #671: ranks the open items after each workspace's snapshot (None: no ranking).
-        self._ai = ai
+        self.ai = ai
 
     async def fan_out(self, queue: TaskQueue) -> int:
         async with system_session(self._sessions) as s:
@@ -959,7 +959,7 @@ class MoneyAtRiskSnapshot:
             tenant = await TenantRepository(db).get(ctx.tenant_id)
             if tenant is None:
                 return SnapshotReport(items=0, recovered=0, lost=0, cleared=0, changed=0)
-            report = await run_snapshot(db, tenant, now, ai=self._ai, ctx=system)
+            report = await run_snapshot(db, tenant, now, ai=self.ai, ctx=system)
             await EventRepository(db).append(
                 system,
                 type=MONEY_AT_RISK_REFRESHED,

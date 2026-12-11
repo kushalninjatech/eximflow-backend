@@ -47,7 +47,9 @@ def _ranking_snapshot() -> MoneyAtRiskSnapshot:
         return ai_run_repositories(ctx, sessions)
 
     router = build_model_router(AIRunService(scope))
-    return MoneyAtRiskSnapshot(sessions, ai=MoneyAtRiskModelCalls(router))
+    snapshot = MoneyAtRiskSnapshot(sessions)
+    snapshot.ai = MoneyAtRiskModelCalls(router)
+    return snapshot
 
 
 @celery_app.task(base=SystemTask, name=MONEY_AT_RISK_SNAPSHOT_TASK)
