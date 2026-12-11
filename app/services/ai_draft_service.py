@@ -82,6 +82,7 @@ from app.repositories.ai_draft import (
     RequirementFacts,
 )
 from app.repositories.intake import CatalogueItem, IntakeRepositories
+from app.repositories.letter_of_credit import LCTradeRepository
 from app.repositories.product_catalog import CatalogReferenceRepository
 from app.repositories.subjects import SubjectRepository
 from app.schemas.ai_draft import (
@@ -99,6 +100,7 @@ from app.schemas.price_list import PriceLookupQuery, PriceMatchRead
 from app.services.ai_usage_emitters import ai_draft
 from app.services.ai_usage_service import UsageMeter
 from app.services.document_render_service import words_from_json
+from app.services.lc_application_draft import ImportPOFacts, import_po_terms, load_import_po
 from app.services.price_list_service import PriceListService
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import SEMANTIC_MIN_SCORE, exact_match
@@ -127,6 +129,8 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     ),
     # #97: a product sheet is a document (or pasted text); no record is a product's subject.
     DraftKind.PRODUCT: frozenset({SubjectType.DOCUMENT}),
+    # #200: an LC application is for an import purchase order (ADR 0397).
+    DraftKind.LC_APPLICATION: frozenset({SubjectType.PURCHASE_ORDER, SubjectType.DOCUMENT}),
     # #693: a certificate is a document (or pasted text); the company profile has no subject.
     DraftKind.REGISTRATION: frozenset({SubjectType.DOCUMENT}),
     DraftKind.COMPANY_PROFILE: frozenset(),
@@ -203,6 +207,8 @@ class _Loaded:
     # --- #97: the workspace's country, and the `hs_suggest` outcome (product kind).
     country: str | None = None
     hs: _HsRun | None = None
+    # --- #200: the import purchase order an LC application is for.
+    import_po: ImportPOFacts | None = None
     # --- #693: the source document (registration kind: `document_id`, record evidence).
     document: tuple[uuid.UUID, str] | None = None
 
@@ -452,6 +458,12 @@ class AIDraftService:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
             if Resolver.HS_CODES in spec.resolvers or Resolver.REGISTRATION in spec.resolvers:
                 out.country = await repo.workspace_country(self._ctx.tenant_id)
+            if (
+                Resolver.IMPORT_PO in spec.resolvers
+                and subject is not None
+                and subject.type is SubjectType.PURCHASE_ORDER
+            ):
+                out.import_po = await load_import_po(LCTradeRepository(s), subject.id)
             source = data.source
             if source is not None and source.message_id is not None:
                 await self._load_message(access, repo, source.message_id, out)
@@ -750,6 +762,9 @@ class AIDraftService:
             gaps.extend(self._cost_prices(loaded, offers, current))
         if Resolver.HS_CODES in spec.resolvers:
             gaps.extend(await self._hs_codes(loaded, offers, current, s))
+        if Resolver.IMPORT_PO in spec.resolvers:
+            gaps.extend(import_po_terms(loaded.import_po, offers, current))
+            offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.REGISTRATION in spec.resolvers:
             gaps.extend(self._registration(loaded, offers, current))
         if Resolver.NO_BANK_DETAILS in spec.resolvers:

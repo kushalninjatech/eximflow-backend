@@ -296,6 +296,7 @@ Rules added by this plan:
 | `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
 | `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | main |
+| `POST /letters-of-credit/{id}/clause-review` | AI review of the 46A/47A clauses against the order and shipment (`lc_clause_review`, Document check): each finding quotes its clause verbatim and is an open AI suggestion on the LC; the scrutiny checklist is unchanged; 409 `ai_feature_disabled` with AI off (#200) | LC-03b | C4 | main |
 | `POST /letters-of-credit/{id}/links` · `DELETE /letters-of-credit/{id}/links/{id}` | Link to sales orders and shipments (unlink archives the link) | LC-06 | C4 | main |
 | `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | main |
 | `GET/POST /orders/sales-orders/{id}/lc-terms-sheets` · `GET/PATCH /orders/sales-orders/{id}/lc-terms-sheets/{id}` · `POST /orders/sales-orders/{id}/lc-terms-sheets/{id}/mark-sent` | LC terms sheet before the LC is opened: the clauses we can comply with, from the order, rule packs and UCP 600 defaults, generated through compose (ADR 0137) | LC-07 | P1 | main |

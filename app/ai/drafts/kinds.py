@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from app.core import copy
 from app.schemas.auth import TenantUpdate
 from app.schemas.company import RegistrationCreate
+from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
@@ -40,6 +41,7 @@ class DraftKind(StrEnum):
     SALES_ORDER = "sales_order"
     PURCHASE_ORDER = "purchase_order"
     PRODUCT = "product"
+    LC_APPLICATION = "lc_application"  # --- #200
     REGISTRATION = "registration"
     COMPANY_PROFILE = "company_profile"
 
@@ -73,6 +75,9 @@ class Resolver(StrEnum):
     COST_PRICE = "cost_price"  # purchase order lines.N.unit_price: the sales order's unit_cost
     # --- #97 product
     HS_CODES = "hs_codes"  # hs_code / hs_country from `hs_suggest`, each code checked by the pack
+    # --- #200 lc_application: role, PO, supplier, amount, currency, parties and goods from the
+    # import purchase order (ADR 0397), never from the source.
+    IMPORT_PO = "import_po"
     # --- #693 registration and company profile
     REGISTRATION = "registration"  # type_code / number checked by the country pack, document_id
     NO_BANK_DETAILS = "no_bank_details"  # a profile text that holds bank details is not offered
@@ -473,6 +478,59 @@ KINDS: dict[DraftKind, KindSpec] = {
         COMPANY_PROFILE,
     )
 }
+
+
+# --- #200 lc_application (ADR 0397, AI-agentic row 128): an import LC application drafted from
+# the supplier's terms (a document, message or pasted text) for an import purchase order. The
+# model reads only text terms; amount, currency, the PO, the supplier, the parties and the goods
+# come from the PO by code (`Resolver.IMPORT_PO`). The form is `LCCreate` with role applicant.
+LC_APPLICATION = KindSpec(
+    kind=DraftKind.LC_APPLICATION,
+    label="kind_lc_application",
+    create_schema=LCCreate,
+    read_fields=(
+        ReadField(
+            "documents_required_text",
+            "documents_required_text",
+            Parser.MULTILINE,
+            hint="the documents the supplier asks the credit to call for, one per line",
+        ),
+        ReadField("port_of_loading", "port_of_loading", hint="the port or place of loading"),
+        ReadField("port_of_discharge", "port_of_discharge", hint="the port of discharge"),
+        ReadField(
+            "latest_shipment_date",
+            "latest_shipment_date",
+            Parser.DATE,
+            hint="the latest shipment date asked for",
+        ),
+        ReadField(
+            "partial_shipments_text",
+            "partial_shipments_text",
+            hint="whether partial shipments are allowed, as worded",
+        ),
+        ReadField("transhipment_text", "transhipment_text", hint="whether transhipment is allowed"),
+    ),
+    form_fields=(
+        ("role", "role"),
+        ("status", "status"),
+        ("purchase_order_id", "purchase_order_id"),
+        ("beneficiary_party_id", "beneficiary_party_id"),
+        ("currency", "currency"),
+        ("amount", "amount"),
+        ("applicant", "applicant"),
+        ("beneficiary", "beneficiary"),
+        ("goods_description", "goods_description"),
+        ("port_of_loading", "port_of_loading"),
+        ("port_of_discharge", "port_of_discharge"),
+        ("latest_shipment_date", "latest_shipment_date"),
+        ("partial_shipments_text", "partial_shipments_text"),
+        ("transhipment_text", "transhipment_text"),
+        ("documents_required_text", "documents_required_text"),
+    ),
+    resolvers=(Resolver.IMPORT_PO,),
+)
+KINDS[DraftKind.LC_APPLICATION] = LC_APPLICATION
+# --- end #200
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

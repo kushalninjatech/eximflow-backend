@@ -591,3 +591,19 @@ tasks:
     cost_ceiling_usd: "0.20"
     allow_bank_details: false
     escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.7", max_weak: 3, required: []}
+  # --- #200 AI twins for customs and LCs: clause-by-clause review of an LC's 46A/47A against the
+  # order and shipment. Frontier: a missed risky clause costs a refused presentation. Quotes are
+  # checked verbatim against the stored clauses by code; findings become `ai_suggestions`.
+  lc_clause_review:
+    tier: frontier
+    feature: document_check
+    mode: structured
+    prompt_version: v1
+    output_schema: lc_clause_review.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
+    allow_bank_details: false
+  # --- end #200
