@@ -159,6 +159,9 @@ class OriginAgreementRead(BaseModel):
     name: str
     # ISO 3166-1 alpha-2 codes or region codes (`EU`).
     parties: list[str]
+    # The ISO alpha-2 countries of `parties`, regions expanded (`EU` -> its member states),
+    # sorted: the values `exporting_country` / `importing_country` accept.
+    party_countries: list[str]
     cumulation: list[str]
     effective_from: date
     de_minimis_pct: str

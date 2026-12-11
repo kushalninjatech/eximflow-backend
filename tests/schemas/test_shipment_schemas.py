@@ -225,7 +225,7 @@ def test_line_create_normalises() -> None:
         {"value_amount": "1"},
         {"value_currency": "USD"},
         {"hs_code": "12"},
-        {"package_type": "BAG"},
+        {"package_type": "BAGS-OF-50"},
     ],
 )
 def test_line_create_rejects(overrides: dict[str, Any]) -> None:

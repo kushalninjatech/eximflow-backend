@@ -49,6 +49,7 @@ from app.clients.drives.base import (
 from app.core import clock, copy
 from app.core.approval_constants import ActionType, ApprovalRoute, AutomationKey, action_spec
 from app.core.constants import ActorType, AuditAction
+from app.core.copy import drive_sync_update as _drive_sync_copy  # noqa: F401 - extends DRIVES
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -94,6 +95,7 @@ from app.schemas.drive import (
     ShipmentDriveSyncsRead,
     ShipmentDriveSyncStart,
     ShipmentDriveSyncStarted,
+    ShipmentDriveSyncUpdate,
 )
 from app.services.approval_service import ApprovalService
 from app.services.subject_access import SubjectAccess
@@ -454,6 +456,7 @@ class DriveService:
         previous = None if sync.id == sync_id else sync.enabled
         if sync.enabled != data.keep_in_sync:
             sync.enabled = data.keep_in_sync
+            sync.version += 1
             await self._r.syncs.flush()
         await self._audit.record(
             self._ctx,
@@ -498,6 +501,59 @@ class DriveService:
             sync=await self._read(sync),
         )
 
+    async def update_sync(
+        self,
+        shipment_id: uuid.UUID,
+        sync_id: uuid.UUID,
+        data: ShipmentDriveSyncUpdate,
+        *,
+        expected_version: int,
+    ) -> ShipmentDriveSyncRead:
+        """Change only the flag: no approval, no upload (turning it on only lets later final
+        versions be proposed by the keep-in-sync hook)."""
+        await self._access.require(SubjectType.SHIPMENT, shipment_id, write=True)
+        sync = await self._r.syncs.get_for_shipment(sync_id, shipment_id, lock=True)
+        if sync is None:
+            raise NotFoundError(copy.DRIVES["sync_not_found"])
+        ensure_version(expected_version, sync.version)
+        if sync.enabled == data.keep_in_sync:
+            return await self._read(sync)
+        if data.keep_in_sync:
+            # An archived (disconnected or replaced) connection can only be turned off.
+            found = await self._r.connections.by_ids([sync.connection_id])
+            if not found or found[0].archived_at is not None:
+                raise _problem(ConflictError, "not_connected")
+        shipment = await self._r.lookups.shipment(shipment_id)
+        if shipment is None:  # pragma: no cover - access just found it
+            raise NotFoundError(copy.DRIVES["shipment_not_found"])
+        previous = sync.enabled
+        sync.enabled = data.keep_in_sync
+        sync.version += 1
+        await self._r.syncs.flush()
+        await self._r.syncs.refresh(sync)
+        state = copy.DRIVES["state_on" if data.keep_in_sync else "state_off"]
+        await self._audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SYNC_SUBJECT,
+            subject_id=sync.id,
+            summary=copy.DRIVES["sync_updated"].format(ref=shipment.ref, state=state),
+            changes={"keep_in_sync": {"from": previous, "to": data.keep_in_sync}},
+        )
+        await self._events.append(
+            self._ctx,
+            type="drive.sync_updated",
+            subject_type=SYNC_SUBJECT,
+            subject_id=sync.id,
+            payload={
+                "shipment_id": str(shipment_id),
+                "connection_id": str(sync.connection_id),
+                "keep_in_sync": data.keep_in_sync,
+                "state": state,
+            },
+        )
+        return await self._read(sync)
+
     async def get_syncs(self, shipment_id: uuid.UUID) -> ShipmentDriveSyncsRead:
         await self._access.require(SubjectType.SHIPMENT, shipment_id)
         syncs = await self._r.syncs.for_shipment(shipment_id)
@@ -509,7 +565,9 @@ class DriveService:
             )
             if a.action_type == ActionType.SAVE_TO_DRIVE.value
         ]
-        providers = {c.id: c.provider for c in await self._r.connections.live()}
+        connections = {
+            c.id: c for c in await self._r.connections.by_ids([s.connection_id for s in syncs])
+        }
         reads = []
         for sync in syncs:
             reads.append(
@@ -517,7 +575,7 @@ class DriveService:
                     sync,
                     uploads=[u for u in uploads if u.sync_id == sync.id],
                     pending=[a for a in pending if a.payload.get("sync_id") == str(sync.id)],
-                    provider=providers.get(sync.connection_id),
+                    connection=connections.get(sync.connection_id),
                 )
             )
         return ShipmentDriveSyncsRead(syncs=reads)
@@ -538,15 +596,15 @@ class DriveService:
         *,
         uploads: Sequence[DriveUpload] | None = None,
         pending: Sequence[Approval] | None = None,
-        provider: str | None = None,
+        connection: DriveConnection | None = None,
     ) -> ShipmentDriveSyncRead:
         if uploads is None:
             uploads = await self._r.uploads.for_syncs([sync.id])
         if pending is None:
             pending = await self._pending_for(sync)
-        if provider is None:
+        if connection is None:
             connection = await self._r.connections.get(sync.connection_id)
-            provider = connection.provider if connection else DriveProvider.GOOGLE_DRIVE.value
+        provider = connection.provider if connection else DriveProvider.GOOGLE_DRIVE.value
         return ShipmentDriveSyncRead(
             id=sync.id,
             shipment_id=sync.shipment_id,
@@ -557,6 +615,8 @@ class DriveService:
             last_synced_at=sync.last_synced_at,
             uploads=[DriveUploadRead.model_validate(u) for u in uploads],
             pending_approval_ids=[a.id for a in pending],
+            version=sync.version,
+            connection_live=connection is not None and connection.archived_at is None,
         )
 
     # ================================================================ import

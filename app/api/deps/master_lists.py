@@ -14,6 +14,7 @@ from app.repositories.master_list import (
     MasterListRepository,
     StandardCodeRepository,
 )
+from app.repositories.master_list_usage import MasterListUsageRepository
 from app.schemas.auth import CurrentUser
 from app.services.master_list_service import MasterListService
 
@@ -29,5 +30,6 @@ def get_master_list_service(
         standards=StandardCodeRepository(db),
         audit=AuditRepository(db),
         events=EventRepository(db),
+        usage=MasterListUsageRepository(db),
         permissions=current.permissions,
     )
