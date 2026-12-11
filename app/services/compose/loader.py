@@ -1213,7 +1213,9 @@ class SnapshotLoader:
             ComposeDocType.DRAFT,
             ComposeDocType.CUSTOMS_INV,  # --- #646
         ) and any(line.amount is None for line in lines):
-            raise ConflictError(copy.COMPOSE["unvalued_lines"])
+            raise ConflictError(
+                copy.COMPOSE["unvalued_lines"], details={"code": "unvalued_lines"}
+            )
 
     async def _shipment_line(
         self,
