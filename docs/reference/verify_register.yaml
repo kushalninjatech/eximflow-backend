@@ -4698,6 +4698,88 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- #174 TH identity and records
+  - id: TH-TIN-CHECK-DIGIT
+    country: TH
+    topic: 13-digit tax identification number check digit
+    assumed: The TIN (juristic person registration number, first digit 0) ends in a check digit, weights 13 down to 2, check = (11 - sum mod 11) mod 10; a mismatch warns and never blocks (ChecksumStatus.UNOFFICIAL).
+    used_in: Party and company tax ids.
+    why: If the rule is wrong for juristic numbers, a real number would be flagged (a warning only).
+    source: "No official text of the algorithm was found. The RD page (https://www.rd.go.th/english/6043.html) and the DBD home page (https://www.dbd.go.th/, body text did not load) were opened on 2026-12-11; neither gives the number's format or a check digit. The algorithm is the one widely used for the 13-digit Thai ID number."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/pack.py, text: "do not publish this algorithm"}
+  - id: TH-VAT-REGISTRATION
+    country: TH
+    topic: VAT registration
+    assumed: VAT registration is required when annual turnover exceeds THB 1.8 million, within 30 days; the registration certificate number is free text.
+    used_in: The VAT_REGISTRATION company registration.
+    why: A wrong threshold or window misleads a small exporter about when to register.
+    source: "RD (https://www.rd.go.th/english/6043.html), read 2026-12-11: 'has an annual turnover exceeding 1.8 million baht is subject to VAT'; registration 'before the operation of business or within 30 days after its income reaches the threshold'. Revenue Code s.85/1 (https://www.rd.go.th/english/37741.html), read 2026-12-11: application 'within 30 days'. The certificate number's shape was not found."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/pack.py, text: "VAT registration (RD, threshold"}
+  - id: TH-E-CUSTOMS-REGISTRATION
+    country: TH
+    topic: e-Customs paperless registration
+    assumed: Declarations are filed paperless after registering with the Customs Department, with a digital certificate from a certification authority; the registration number is free text and does not expire in the product.
+    used_in: The E_CUSTOMS_REGISTRATION company registration.
+    why: A missing registration blocks electronic declarations.
+    source: "Not opened. Seen only as search-result snippets on 2026-12-11 (customs.go.th pages, e-Customs user registration form, Notification 94/2564); customs.go.th returned HTTP 403 to automated reads and the form link returned 404."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/th/pack.py, text: "e-Customs paperless registration needs"}
+  - id: TH-TAX-RECORDS
+    country: TH
+    topic: Tax record retention (Revenue Code s.87/3)
+    assumed: A VAT registrant keeps tax invoices and supporting documents at least 5 years from the date of return filing or report making (counted from the return's filing deadline); up to 7 years if the Director-General requires; 2 years after ceasing business.
+    used_in: Retention of invoices; workspace deletion.
+    why: Deleting too early breaks s.87/3.
+    source: "RD Revenue Code ss.87-90 (https://www.rd.go.th/english/37747.html), read 2026-12-11: 'for at least 5 years as from the date of tax return filing or report making'; 'more than 5 years but not exceeding 7 years'; cessation: 'for 2 year'."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:TH:retention:TAX_RECORDS"}
+  - id: TH-ACCOUNTING-ACT-RETENTION
+    country: TH
+    topic: Accounting Act B.E. 2543 retention of accounts
+    assumed: Accounts and supporting documents are kept at least 5 years from closing the accounts (up to 7 if ordered); not modelled as a rule yet.
+    used_in: Retention of books and supporting documents.
+    why: If this period is longer than the Revenue Code's for some record, deleting at 5 years from filing breaks it.
+    source: "Not opened. Seen only in search-result snippets on 2026-12-11 (the DBD summary of the Accounting Act, https://www2.dbd.go.th/dbdweb_en/download/PDF_LAW/dbd_law_1_SummaryAccountingActBE2543.pdf); www2.dbd.go.th did not resolve. The section number is unclear (14 or 15)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/facts.py, text: "Accounting Act B.E. 2543 retention period"}
+  - id: TH-PDPA-TRANSFERS
+    country: TH
+    topic: PDPA cross-border transfers and localisation
+    assumed: No data localisation; transfers abroad need adequate protection or an exception (law, consent, contract, s.29 safeguards).
+    used_in: Residency advice for Thai workspaces (cell ap-1).
+    why: A localisation duty would stop a Thai workspace living in ap-1.
+    source: "PDPA B.E. 2562 unofficial English translation (https://mdes.go.th/law/detail/3577-Personal-Data-Protection-Act-B-E--2562--2019-), read 2026-12-11: s.28 'the destination country or international organization that receives such Personal Data shall have adequate data protection standard' with exceptions (1) compliance with law, (2) informed consent, (3) contract; s.29 intra-group policy or 'suitable protection measures'. The PDPC site (pdpc.or.th) returned HTTP 403; the PDPC notifications on ss.28-29 were not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:TH:residency:PDPA_TRANSFERS"}
+  - id: TH-CALENDAR
+    country: TH
+    topic: Business calendar and public holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TH, public), which lacks the 16 December 2026 special holiday, any 2027 special holiday and the Royal Ploughing Ceremony (13 May 2026; only in the package's `government` category, so it counts as a business day though government offices and Customs close). The package marks Khao Phansa (30 July 2026, 19 July 2027) as public; it may not be a bank holiday.
+    used_in: Business-day deadlines for Thailand.
+    why: A missing holiday puts a business-day deadline one day early (safe side) or wrongly counts a closed day.
+    source: "Bank of Thailand (https://www.bot.or.th/en/financial-institutions-holiday.html), read 2026-12-11: 'Wednesday 16th December 2026 has been declared an additional special holiday' for financial institutions. No Cabinet or Royal Gazette list for 2026 or 2027 could be read (the MFA holiday PDF was binary); other 2026 dates came from search results and the package only."
+    expert: customs broker
+    anchors:
+      - {data: "pack:TH:calendar"}
+  - id: TH-INVOICE-NUMBERING
+    country: TH
+    topic: Tax invoice numbering
+    assumed: The Revenue Code requires a serial number on a tax invoice but prescribes no format, length or gapless sequence.
+    used_in: Invoice numbering (CI); the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "RD Revenue Code s.86/4 (https://www.rd.go.th/english/37741.html), read 2026-12-11: particulars include 'serial number of tax invoice and, if any, of book'; s.86/5 lets the Director-General prescribe other particulars for some invoices."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/th/facts.py, text: "no statutory tax invoice number format"}
+  # --- end TH (#174)
   # --- KR (#135)
   - id: KR-BRN-CHECK-DIGIT
     country: KR
