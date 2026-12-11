@@ -168,10 +168,10 @@ async def test_ac6_unit_code_too_long(client: httpx.AsyncClient, ws: Workspace) 
     )
     assert patched.status_code == 422
     assert code(patched) == "unit_code_too_long"
-    # Package types keep the 16-character limit.
+    # Places keep the 16-character limit.
     nine = await client.post(
-        f"{LISTS}/package_types",
-        json={"code": "CRATE-L09", "name": "Large crate"},
+        f"{LISTS}/ports",
+        json={"code": "ICD-PATLI9", "name": "ICD Patli", "country_code": "IN", "place_kind": "icd"},
         headers=ws.headers(),
     )
     assert nine.status_code == 201, nine.text

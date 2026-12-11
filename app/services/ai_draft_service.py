@@ -80,6 +80,7 @@ from app.repositories.ai_draft import (
     MessageFacts,
     OrderFacts,
     RequirementFacts,
+    ShipmentFacts,
 )
 from app.repositories.intake import CatalogueItem, IntakeRepositories
 from app.repositories.letter_of_credit import LCTradeRepository
@@ -104,6 +105,12 @@ from app.services.lc_application_draft import ImportPOFacts, import_po_terms, lo
 from app.services.price_list_service import PriceListService
 from app.services.product_index_service import ProductIndexService
 from app.services.requirement_analysis_service import SEMANTIC_MIN_SCORE, exact_match
+from app.services.shipment_draft import (
+    booking_parties,
+    packing_rows,
+    port_times,
+    shipment_lines,
+)
 from app.services.subject_access import SubjectAccess
 from app.validators.hs import format_hs_code, normalize_hs_code
 
@@ -134,6 +141,9 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     # #693: a certificate is a document (or pasted text); the company profile has no subject.
     DraftKind.REGISTRATION: frozenset({SubjectType.DOCUMENT}),
     DraftKind.COMPANY_PROFILE: frozenset(),
+    # #694: a booking or packing list is drafted for a shipment (ports, lines, current booking).
+    DraftKind.SHIPMENT_BOOKING: frozenset({SubjectType.SHIPMENT}),
+    DraftKind.PACKING_LIST: frozenset({SubjectType.SHIPMENT}),
 }
 _ORDER_KINDS = frozenset({DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER})
 # --- #97 product: the facts sent to `hs_suggest`, the confidence cap and the suggestions kept.
@@ -211,6 +221,10 @@ class _Loaded:
     import_po: ImportPOFacts | None = None
     # --- #693: the source document (registration kind: `document_id`, record evidence).
     document: tuple[uuid.UUID, str] | None = None
+    # --- #694: the shipment subject, and the whole source text (year and day/month order of a
+    # time as written).
+    shipment: ShipmentFacts | None = None
+    source_text: str = ""
 
 
 @dataclass(slots=True)
@@ -367,6 +381,12 @@ class AIDraftService:
                 if not checks.is_filled(current, spec.form_path(p))
             }
             reading.gaps.extend(checks.check_generated(reading.offers, blocks, data.instruction))
+        loaded.source_text = "\n".join(
+            [
+                *(b.text for b in blocks),
+                *(e.quote or "" for o in reading.offers.values() for e in o.evidence),
+            ]
+        )
         matches = await self._match_products(spec, reading, loaded.catalogue, current)
         if Resolver.HS_CODES in spec.resolvers:
             # Outside any transaction, like the draft's own model call.
@@ -454,6 +474,15 @@ class AIDraftService:
                 if req is not None and req.customer_id is not None:
                     name = await repo.party_name(req.customer_id)
                     out.customer = (req.customer_id, name or "")
+            if (
+                subject is not None
+                and subject.type is SubjectType.SHIPMENT
+                and (
+                    Resolver.PORT_TIMES in spec.resolvers
+                    or Resolver.SHIPMENT_LINES in spec.resolvers
+                )
+            ):
+                out.shipment = await repo.shipment(subject.id)
             if Resolver.CATALOGUE in spec.resolvers:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
             if Resolver.HS_CODES in spec.resolvers or Resolver.REGISTRATION in spec.resolvers:
@@ -702,6 +731,8 @@ class AIDraftService:
         offers: dict[str, Offer] = {}
         gaps = list(reading.gaps)
         for path, offer in reading.offers.items():
+            if generic(path) == "packages.*.line_ref":
+                continue  # #694: the shipment line is resolved by code (`shipment_lines`)
             if generic(path) != "lines.*.product":
                 offers[spec.form_path(path)] = Offer(
                     spec.form_path(path),
@@ -767,6 +798,18 @@ class AIDraftService:
             offers = {p: o for p, o in offers.items() if not checks.is_filled(current, p)}
         if Resolver.REGISTRATION in spec.resolvers:
             gaps.extend(self._registration(loaded, offers, current))
+        if Resolver.BOOKING_PARTIES in spec.resolvers:
+            gaps.extend(booking_parties(loaded.shipment, offers, current))
+        if Resolver.PORT_TIMES in spec.resolvers:
+            gaps.extend(port_times(loaded.shipment, offers, current, loaded.source_text))
+        if Resolver.PACKING_ROWS in spec.resolvers:
+            gaps.extend(packing_rows(offers, current, spec.list_limits["packages"]))
+        if Resolver.SHIPMENT_LINES in spec.resolvers:
+            gaps.extend(
+                shipment_lines(
+                    loaded.shipment, reading.offers, offers, current, spec.list_limits["packages"]
+                )
+            )
         if Resolver.NO_BANK_DETAILS in spec.resolvers:
             for path, o in list(offers.items()):
                 if checks.has_bank_details(o.value):

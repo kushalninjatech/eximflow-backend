@@ -28,6 +28,7 @@ from app.core.copy.bank_charge_tariffs import MONEY_AT_RISK_REFUND_TEXT
 from app.core.money_at_risk_constants import (
     BANK_CHARGE_DISPUTE_DAYS,
     REFUND_HELD_AFTER_DAYS,
+    ChargeDisputeOutcome,
     MoneyAtRiskKind,
     MoneyAtRiskResolution,
     SuggestedActionCode,
@@ -220,7 +221,25 @@ def resolve_refund_held(state: SubjectState | None) -> MoneyAtRiskResolution:
     return MoneyAtRiskResolution.CLEARED
 
 
+# --- #876 from the bank's live answer to the charge dispute
 def resolve_bank_overcharge(state: SubjectState | None) -> MoneyAtRiskResolution:
-    """Always cleared: EximFlow has no record of the bank's refund yet (the dispute-outcome
-    follow-up adds recovered and lost)."""
+    """From the receipt's live answer from the bank (#876): refunded: recovered; declined: lost;
+    no answer: cleared (never lost without a record)."""
+    outcome = state.dispute_outcome if state is not None else None
+    if outcome == ChargeDisputeOutcome.REFUNDED.value:
+        return MoneyAtRiskResolution.RECOVERED
+    if outcome == ChargeDisputeOutcome.DECLINED.value:
+        return MoneyAtRiskResolution.LOST
     return MoneyAtRiskResolution.CLEARED
+
+
+def overcharge_recovered(state: SubjectState | None, last_amount: Decimal) -> Decimal | None:
+    """The money recovered on a refunded overcharge: the refund, capped at the overcharge (money
+    refunded beyond it was not the item); None unless refunded."""
+    if (
+        state is None
+        or state.dispute_outcome != ChargeDisputeOutcome.REFUNDED.value
+        or state.refunded_amount is None
+    ):
+        return None
+    return min(state.refunded_amount, last_amount)
