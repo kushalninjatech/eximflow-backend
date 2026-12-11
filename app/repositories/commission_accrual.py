@@ -181,6 +181,16 @@ class CommissionAccrualRepository(BaseRepository[CommissionAccrual]):
         stmt = select(Invoice.id, Invoice.ref).where(Invoice.id.in_(unique))
         return {r[0]: r[1] for r in (await self.db.execute(stmt)).all()}
 
+    async def credit_note_numbers(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
+        """Credit note id -> its number, in one query (ids that are not credit notes are absent)."""
+        unique = list(set(ids))
+        if not unique:
+            return {}
+        stmt = select(InvoiceNote.id, InvoiceNote.ref).where(
+            InvoiceNote.id.in_(unique), InvoiceNote.kind == "credit"
+        )
+        return {r[0]: r[1] for r in (await self.db.execute(stmt)).all()}
+
     async def invoice(self, invoice_id: uuid.UUID) -> Invoice | None:
         return (
             await self.db.execute(select(Invoice).where(Invoice.id == invoice_id))

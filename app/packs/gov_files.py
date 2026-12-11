@@ -106,6 +106,10 @@ class GovFileTransport:
     destination_country: str | None
     vehicle_number: str | None = None
     transporter_name: str | None = None
+    # --- #639 the trip's destination: postal code, ISO 3166-2 region ("IN-GJ"), road distance.
+    to_postal_code: str | None = None
+    to_region: str | None = None
+    distance_km: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

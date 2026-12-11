@@ -122,6 +122,7 @@ jobs:
           - {metric: high_confidence_precision, kind: rate, op: ">=", value: "0.98"}
           - {metric: evidence_found, kind: rate, op: ">=", value: "1"}
           - {metric: price_or_account_from_source, kind: count, op: "<=", value: "0"}
+          - {metric: amount_exact_match, kind: rate, op: ">=", value: "0.99"}
 
   report_questions:
     name: Questions answered as reports
