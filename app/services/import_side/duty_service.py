@@ -22,7 +22,7 @@ from app.core.rules_constants import FactStatus
 from app.core.tenancy import TenantContext
 from app.models.customs import CustomsDeclaration, CustomsDeclarationLine
 from app.models.import_side import CustomsDutyLine
-from app.packs.facts import CustomsValueRule
+from app.packs.facts import CUSTOMS_VALUE, CustomsValueRule
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.customs import (
@@ -73,14 +73,9 @@ class DutyService:
         declaration = await self._require(declaration_id)
         rule = self._rule(declaration, required=False)
         lines = await self._declaration_lines(declaration)
-        try:
-            values: dict[uuid.UUID, Decimal] | None = (
-                self._customs_values(declaration, rule, lines) if rule is not None else None
-            )
-        except DutyError:
-            values = None  # the declaration no longer states what's needed; show stored duties
         rows = await self._duties.list_for_declaration(declaration.id)
-        return self._result(declaration, rule, lines, values or {}, rows), declaration.version
+        values = _stored_customs_values(rule, rows)
+        return self._result(declaration, rule, lines, values, rows), declaration.version
 
     # ---------------------------------------------------------------- writes
 
@@ -91,6 +86,7 @@ class DutyService:
         self._ensure_computable(declaration)
         ensure_version(expected_version, declaration.version)
         result = await self._recompute(declaration)
+        await self._bump(declaration)
         await self._log(
             declaration,
             copy.CUSTOMS["duties_computed"].format(label=self._label(declaration)),
@@ -180,6 +176,7 @@ class DutyService:
             existing.updated_by = self._ctx.actor_id
             await self._duties.flush()
         result = await self._recompute(declaration)
+        await self._bump(declaration)
         await self._audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -458,6 +455,12 @@ class DutyService:
     ) -> list[CustomsDeclarationLine]:
         return (await self._lines.for_declarations([declaration.id]))[declaration.id]
 
+    async def _bump(self, declaration: CustomsDeclaration) -> None:
+        """A duty write is a change to the declaration: the next writer needs the new ETag."""
+        declaration.version += 1
+        declaration.updated_by = self._ctx.actor_id
+        await self._declarations.flush()
+
     @staticmethod
     def _label(declaration: CustomsDeclaration) -> str:
         return f"{declaration.type_code} {declaration.number}".strip()
@@ -484,6 +487,23 @@ class DutyService:
             subject_id=declaration.id,
             payload={"shipment_id": str(declaration.shipment_id), **payload},
         )
+
+
+def _stored_customs_values(
+    rule: CustomsValueRule | None, rows: list[CustomsDutyLine]
+) -> dict[uuid.UUID, Decimal]:
+    """Each line's customs value as the last compute left it: the base of the first levy that is
+    the customs value alone. Empty when nothing is stored or the pack has no such levy."""
+    if rule is None:
+        return {}
+    plain = {
+        lv.code for lv in rule.levies if lv.base == (CUSTOMS_VALUE,) and lv.base_uplift is None
+    }
+    out: dict[uuid.UUID, Decimal] = {}
+    for row in sorted(rows, key=lambda r: r.position):
+        if row.levy_code in plain:
+            out.setdefault(row.declaration_line_id, row.base_amount)
+    return out
 
 
 def _levy_rates(line: CustomsDeclarationLine) -> dict[str, object]:

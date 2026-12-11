@@ -135,7 +135,7 @@ async def test_ac1_india_import_levies_in_the_packs_order(
     did, [line_id] = await boe(client, ws, rates={"BCD": "7.5", "IGST": "18"})
     r = await compute(client, ws, did)
     result = await ok(r)
-    assert r.headers["ETag"] == 'W/"1"'
+    assert r.headers["ETag"] == 'W/"2"'  # a duty write moves the declaration's version
     assert result["declaration_id"] == did
     assert (result["currency"], result["basis"]) == ("INR", "CIF")
     assert result["value_total"] == "1000000.0000"
@@ -168,7 +168,7 @@ async def test_ac1_india_import_levies_in_the_packs_order(
     # the stored result reads the same
     got = await client.get(f"{URL}/{did}/duties", headers=ws.headers())
     assert (await ok(got)) == result
-    assert got.headers["ETag"] == 'W/"1"'
+    assert got.headers["ETag"] == 'W/"2"'
 
 
 async def test_compute_twice_replaces_the_computed_rows(
@@ -176,7 +176,7 @@ async def test_compute_twice_replaces_the_computed_rows(
 ) -> None:
     did, _ = await boe(client, ws, values=("1000", "2000"), rates={"BCD": "5", "IGST": "18"})
     first = await ok(await compute(client, ws, did))
-    second = await ok(await compute(client, ws, did))
+    second = await ok(await compute(client, ws, did, version=2))
     assert totals(first) == totals(second)
     assert first["duty_payable"] == second["duty_payable"] == "734.7000"
     async with tenant_session(ctx(ws), ws.sessions) as s:
@@ -318,19 +318,21 @@ async def test_ac5_an_entered_amount_survives_a_recompute_and_is_audited(
 ) -> None:
     did, [line_id] = await boe(client, ws, rates={"BCD": "7.5", "IGST": "18"})
     await ok(await compute(client, ws, did))
-    r = await put(client, ws, did, line_id, "bcd", "0")
+    r = await put(client, ws, did, line_id, "bcd", "0", version=2)
     result = await ok(r)
-    assert r.headers["ETag"] == 'W/"1"'
+    assert r.headers["ETag"] == 'W/"3"'
     assert totals(result) == {"BCD": "0.0000", "SWS": "0.0000", "IGST": "180000.0000"}
     assert result["duty_payable"] == "180000.0000"
     bcd = result["lines"][0]["duties"][0]
     assert (bcd["source"], bcd["rate"], bcd["amount"]) == ("entered", None, "0.0000")
     # a recompute keeps it
-    again = await ok(await compute(client, ws, did))
+    again = await ok(await compute(client, ws, did, version=3))
     assert totals(again) == totals(result)
     assert again["lines"][0]["duties"][0]["source"] == "entered"
     # a new amount replaces the old override
-    changed = await ok(await put(client, ws, did, line_id, "BCD", "1000", reason="Changed"))
+    changed = await ok(
+        await put(client, ws, did, line_id, "BCD", "1000", reason="Changed", version=4)
+    )
     assert changed["totals"][0]["amount"] == "1000.0000"
     async with tenant_session(ctx(ws), ws.sessions) as s:
         audit = (
@@ -465,7 +467,7 @@ async def test_ac8_permissions_and_tenants(
     assert denied_put.status_code == 403
     ops = await ws.add_member(Role.OPERATIONS)
     assert (
-        await client.post(f"{URL}/{did}/duties/compute", headers={**ops, **match(1)})
+        await client.post(f"{URL}/{did}/duties/compute", headers={**ops, **match(2)})
     ).status_code == 200
     other = other_ws.headers()
     assert (await client.get(f"{URL}/{did}/duties", headers=other)).status_code == 404
@@ -480,3 +482,40 @@ async def test_ac8_permissions_and_tenants(
     assert leak.status_code == 404
     missing = await client.get(f"{URL}/{uuid.uuid4()}/duties", headers=ws.headers())
     assert missing.status_code == 404
+
+
+async def test_two_writers_with_the_same_etag_the_second_gets_412(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    did, [line_id] = await boe(client, ws, rates={"BCD": "5", "IGST": "18"})
+    first = await put(client, ws, did, line_id, "BCD", "10", version=1)
+    assert first.status_code == 200
+    assert first.headers["ETag"] == 'W/"2"'
+    second = await put(client, ws, did, line_id, "BCD", "20", version=1)
+    assert second.status_code == 412
+    assert second.json()["details"]["current_version"] == 2
+    stale_compute = await compute(client, ws, did, version=1)
+    assert stale_compute.status_code == 412
+    # the declaration itself carries the new version
+    got = await client.get(f"{URL}/{did}", headers=ws.headers())
+    assert got.headers["ETag"] == 'W/"2"'
+
+
+async def test_the_stored_read_keeps_the_customs_value_of_the_last_compute(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    did, _ = await boe(
+        client,
+        ws,
+        rates={"BCD": "5", "IGST": "18"},
+        value_basis="FOB",
+        data={
+            "freight": {"amount": "100", "currency": "INR"},
+            "insurance": {"amount": "50", "currency": "INR"},
+        },
+    )
+    await ok(await compute(client, ws, did))
+    await set_data(ws, did, {})  # the declaration changes afterwards
+    got = await ok(await client.get(f"{URL}/{did}/duties", headers=ws.headers()))
+    assert got["lines"][0]["customs_value"] == "1000150.0000"
+    assert got["value_total"] == "1000150.0000"
