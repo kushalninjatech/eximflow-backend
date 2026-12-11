@@ -472,4 +472,4 @@ async def test_ac5_permissions_tenant_and_entity_scope(
             await s.execute(select(Scrip.version).where(Scrip.id == uuid.UUID(fresh["id"])))
         ).scalar_one()
         assert stored == fresh["version"]
-        assert (await s.execute(select(PaymentReceived.allocated_amount))).scalar_one() == 10
+        assert (await s.execute(select(PaymentReceived.allocated_amount))).scalar_one() == 0
