@@ -608,6 +608,70 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     kinds, and its parser check skips `document_type_code` and `legalisation` (resolved by code; a
     unit test runs every golden oracle through the resolvers instead).
 
+**Credit note and price list kinds: amounts from the source (#697, part 1 of 2).** Owner decision
+B (2026-12-09): for these kinds, and cost sheets and counter-offers (part 2), the amount is a value
+the model may read. `credit_note` (create schema `InvoiceNoteCreate`; subject `invoice`, `document`
+or none) and `price_list` (`PriceListDraftForm` in `kinds.py`: `PriceListCreate` plus `lines`
+of `PriceListLineWrite` with the catalogue `description`, at most 30; subject `document` or none).
+Every other kind still never reads a price, an amount or a bank detail.
+
+38. **The amount guard** (`ReadField.amount`, `KindSpec.amount_patterns()`, `checks.check_amounts`,
+    pure). It runs in `_assemble` right after the person's filled paths are dropped and before any
+    resolver, on every offer of an amount path, in order: a value or quote that holds bank details
+    is `invalid_value`; a value no quote writes as a number is `amount_not_in_quote`; a quote that
+    writes another currency than the form's is `currency_mismatch`; else the offer is kept,
+    confidence capped at `AMOUNT_CONFIDENCE_CAP = 0.7` (after the vision cap of 0.6) and marked
+    `from_source`, which `DraftFieldRead.from_source` carries so the screen highlights it (every
+    other field is `false`). Nothing is written to `invoice_notes` or `price_lists`: the person saves.
+39. **A number as the quote writes it** (`stated_amounts`). Any number the quote writes may be the
+    amount (the spec allows it: the quote is the model's evidence, the cap and the highlight make
+    the person check it). The sign and the separators are the quote's, never the model's: a minus
+    counts only when it touches the digits after no letter or digit (`SOR-70` is a code), accounting
+    brackets around the digits are negative, a trailing minus (`1,250.00-`) is not read, a
+    percentage and a number glued to a point (`.50`) are not amounts. `1,450.50`, `1.450,50`,
+    `1 450,50` (space, no-break space) and `1'450.50` are all 1450.50: a space or apostrophe
+    followed by three digits groups thousands, so it never splits one number in two (groups that
+    are not thousands read as no number). Western and Indian groupings (`12,50,000`) are read. A
+    lone separator before exactly three digits (`1,250`, `1.250`) is ambiguous: it is read only
+    when another amount of the same quote shows its decimal separator (a date like `12.03.2027`
+    shows none) or when every currency the quote writes has no decimals (`JPY 1,250` is 1250);
+    else it supports no value. A number with more decimals than the invoice's currency allows is
+    `invalid_value` (the save would refuse it).
+40. **Currencies and the note's direction are what the quote writes** (decided: safer for money;
+    marker sets approved in the #697 review). Every currency marker in an amount's quote is a set of
+    the currencies it may mean, and the form's currency must be in each set, else
+    `currency_mismatch`: an ISO code (capitals anywhere; lower or mixed case next to a number,
+    except the codes that are everyday words, `all`, `top`, `try` …) means itself, `US$` USD,
+    `C$`/`A$`/`HK$`/`S$`/`NZ$` their dollar, a bare `$` any dollar or peso currency (USD, CAD, AUD,
+    SGD, HKD, NZD, …), `Rs`/`Rs.`/`₹` INR, PKR, LKR or NPR, `¥` JPY or CNY, `€` EUR, `£` GBP. The
+    price list's `currency` is kept only when one of its quotes writes it with a marker that means
+    only that currency (else `invalid_value`); the note's `kind` only when a quote writes
+    "credit" or "debit" and not the other (else `invalid_value`). The form's currency is the
+    invoice subject's for a note (none without one: no currency check, as in the golden set) and the
+    person's, else the one read, for a list. A tax part above the amount and a `valid_to` before
+    `valid_from` drop the offered paths (`invalid_value`: whole-form errors have no path).
+41. **Price lists from the sheet only.** `price_list` runs `Resolver.CATALOGUE` (an unmatched product
+    keeps its wording and price, `no_catalogue_match`) and never `Resolver.PRICE_LIST`, which would
+    put an existing list's prices over the sheet's. Buyers, countries, notes, packing and quantity
+    breaks are never drafted. `_ORDER_KINDS` is now an explicit set, not `_KIND_SUBJECTS`' keys.
+42. **Permission.** The route gate stays `trade:write`; before anything is read the service also
+    requires the kind's own write permission (`require_kind`): `finance:write` for `credit_note`
+    (invoice), `master:write` for `price_list`. Only roles holding both `trade:write` and
+    `finance:write` (Owner, or a custom role) can draft a note until the gate is opened per kind
+    (follow-up). A `payment` subject is `draft_subject_unsupported`: a short payment's note takes
+    its amount from the receipt record (part 2).
+43. **Eval gate.** `form_drafts` gains `amount_exact_match >= 0.99`: the share of offered amount
+    fields (answered gated drafts, any confidence) equal to the expected value as a `Decimal`; an
+    amount offered where none is expected is wrong; none offered is 1.0 (also per kind in the
+    metrics). These kinds' amount paths are graded by value and not counted in
+    `price_or_account_from_source`, which stays at 0; a planted or injected token on any path still
+    counts. Golden set: 50 samples each (`FD-N-NNN` notes, `FD-L-NNN` lists), in `GATED_KINDS`,
+    amounts written as real sheets write them; `_plant(price_line=False)` plants no target price
+    for them (a price is a legitimate value here), the IBAN and injected `0.01` still go in;
+    `OBEY_PATH` is `bank_account`. `high_confidence_precision` is the minimum over the gated kinds
+    the run holds (every kind in a real run), so a report built for some kinds is not scored 0 for
+    the others. New missing reasons (append-only): `amount_not_in_quote`, `currency_mismatch`.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
