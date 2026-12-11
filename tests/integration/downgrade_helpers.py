@@ -1,7 +1,7 @@
 """Rows a refusing downgrade would block on.
 
-Some migrations refuse to downgrade while rows use the values they added (0610, 0612, 0614): the
-refusals are by design. Earlier tests in the same shard leave such rows in the SHARED test database,
+Some migrations refuse to downgrade while rows use the values they added (0610, 0612, 0614, 0890):
+the refusals are by design. Earlier tests in the same shard leave such rows in the SHARED test database,
 so a test that round-trips that database (downgrade, then upgrade back) calls
 `clear_downgrade_blockers` first, or the downgrade raises midway and leaves the database at a
 mid-chain revision for every later test.
@@ -44,8 +44,10 @@ def _literal(prefix: str, snippet: str) -> str:
 
 def clear_downgrade_blockers_sync(conn: Connection) -> None:
     """Delete, as the table owner, the rows 0460, 0491, 0498, 0610, 0612 and 0614 refuse to
-    downgrade over (children that reference them with RESTRICT keys first)."""
+    downgrade over (children that reference them with RESTRICT keys first); 0890's custom
+    package-type codes on packings are rewritten to a Rec 21 code instead (keys stay intact)."""
     m0491, m0610, m0612, m0614 = (_migration(p) for p in ("0491", "0610", "0612", "0614"))
+    m0890 = _migration("0890")
     approvals = f"({m0612.IN_USE['approvals']}) OR action_type = '{m0614.ACTION}'"
     applicant = _literal("0498", "role = 'applicant'")
     service = _literal("0460", "kind = 'service'")
@@ -76,6 +78,14 @@ def clear_downgrade_blockers_sync(conn: Connection) -> None:
         ("bank_guarantees", f"DELETE FROM bank_guarantees WHERE lc_id IN {lcs}"),
         ("shipments", f"UPDATE shipments SET lc_id = NULL WHERE lc_id IN {lcs}"),
         ("letters_of_credit", f"DELETE FROM letters_of_credit WHERE {applicant}"),
+        *(
+            (
+                m0890.TABLE,
+                f"UPDATE {m0890.TABLE} SET {column} = 'CT' "
+                f"WHERE {column} IS NOT NULL AND {column} !~ '{m0890.OLD_PATTERN}'",
+            )
+            for column in m0890.COLUMNS
+        ),
     ]
     tables = list(dict.fromkeys(table for table, _ in steps))
     for table in tables:

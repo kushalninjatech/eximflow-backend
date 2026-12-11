@@ -109,7 +109,9 @@ HsCode = Annotated[
     BeforeValidator(lambda v: v.replace(".", "").strip() if isinstance(v, str) else v),
     StringConstraints(pattern=r"^[0-9]{4,12}$"),
 ]
-PackageCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9]{2}$")]
+PackageCode = Annotated[
+    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1,7}$")
+]
 ContainerNumber = Annotated[str, AfterValidator(_container_number)]
 SizeType = Annotated[str, AfterValidator(_size_type)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]

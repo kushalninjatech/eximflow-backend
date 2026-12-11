@@ -13,6 +13,7 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.copy.master_lists_custom_package_types import MASTER_LISTS_CUSTOM_PACKAGE_TYPES
 from app.core.copy.master_lists_custom_units import MASTER_LISTS_CUSTOM_UNITS
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -25,6 +26,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.master_list_constants import (
     KIND_FIELDS,
+    PACKAGE_TYPE_CODE_MAX_LENGTH,
     REQUIRED_FIELDS,
     UNIT_CODE_MAX_LENGTH,
     EntryKind,
@@ -82,10 +84,30 @@ def unit_code_problems(kind: EntryKind, code: str | None) -> builtins.list[Field
     ]
 
 
+def package_type_code_problems(kind: EntryKind, code: str | None) -> builtins.list[FieldError]:
+    """A custom package-type code fits the `String(8)` package-type columns (#894)."""
+    if kind is not EntryKind.PACKAGE_TYPE or code is None:
+        return []
+    if len(code) <= PACKAGE_TYPE_CODE_MAX_LENGTH:
+        return []
+    msg = MASTER_LISTS_CUSTOM_PACKAGE_TYPES["package_type_code_too_long"]
+    return [
+        {
+            "loc": ["body", "code"],
+            "msg": msg.format(max=PACKAGE_TYPE_CODE_MAX_LENGTH),
+            "type": "package_type_code_too_long",
+        }
+    ]
+
+
+def code_length_problems(kind: EntryKind, code: str | None) -> builtins.list[FieldError]:
+    return unit_code_problems(kind, code) + package_type_code_problems(kind, code)
+
+
 def _raise_code(problems: builtins.list[FieldError]) -> None:
     if problems:
         raise UnprocessableError(
-            problems[0]["msg"], details={"code": "unit_code_too_long"}, errors=problems
+            problems[0]["msg"], details={"code": problems[0]["type"]}, errors=problems
         )
 
 
@@ -129,7 +151,7 @@ class MasterListService:
 
     async def create(self, kind: EntryKind, data: MasterEntryCreate) -> MasterEntryRead:
         values = data.model_dump(exclude_unset=False)
-        _raise_code(unit_code_problems(kind, values.get("code")))
+        _raise_code(code_length_problems(kind, values.get("code")))
         _raise(field_problems(kind, values))
         await self._check_references(kind, values)
         await self._check_code(kind, data.code, exclude=None)
@@ -164,7 +186,7 @@ class MasterListService:
         entry = await self._require(kind, entry_id, lock=True)
         ensure_version(expected_version, entry.version)
         changes = data.model_dump(exclude_unset=True)
-        _raise_code(unit_code_problems(kind, changes.get("code")))
+        _raise_code(code_length_problems(kind, changes.get("code")))
         merged = {
             f: getattr(entry, f) for f in (*ALL_KIND_FIELDS, "code", "name", "notes")
         } | changes
