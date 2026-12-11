@@ -4635,6 +4635,82 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- LK (#307)
+  - id: LK-TIN-SHAPE
+    country: LK
+    topic: Taxpayer Identification Number shape and check digit
+    assumed: The TIN is 9 digits with no check digit (format check only, ChecksumStatus.NONE).
+    used_in: The company's TIN (tax id), printed on trade documents; the first 9 digits of the VAT registration number.
+    why: A wrong shape refuses a real TIN or accepts a typo printed on every invoice.
+    source: "IRD Gazette Extraordinary 2481/22 (https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2481-22_E.pdf), read 2026-12-11: 'The Taxpayer Identification Number (TIN) of the supplier, consisting of nine (9) digits, issued by the Commissioner General of Inland Revenue'. No check digit is published on any page read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "9 digits with no published check digit"}
+  - id: LK-VAT-REGISTRATION
+    country: LK
+    topic: VAT registration for importers and exporters, and its number
+    assumed: A person importing or exporting goods for commercial purposes must be VAT registered; the VAT number is 13 digits (first 9 equal the TIN; permanent ends 7000, temporary 2525); only the length is checked. EximFlow only records the registration; nothing yet requires it.
+    used_in: The VAT_REGISTRATION company registration, printed on trade documents.
+    why: A wrong shape refuses the number on the IRD certificate; a missed obligation lets a trader ship without the registration Customs requires.
+    source: "Sri Lanka Customs e-Registration FAQ (https://www.customs.gov.lk/wp-content/uploads/2021/06/eReg-FAQs.pdf, 2021), read 2026-12-11: 'If you wish to import or export goods, you should have a valid VAT certificate. It may be either a temporary (ends with 2525) or a permanent (ends with 7000) VAT.' 'Characteristically, the 1st nine digits of the TIN and VAT should tally' 'The usual VAT certificate should contain a 13-digit number.' IRD notice SEC/PN/VAT/2026-03 (3 July 2026) restates the registration thresholds (LKR 15 million a quarter, LKR 60 million in twelve months). The 'mandatory for all commercial importers and exporters regardless of turnover' rule rests on research notes and secondary sources; no IRD or VAT Act text was read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "VAT registration is mandatory for persons importing or exporting goods"}
+      - {path: app/packs/lk/identity.py, text: "TODO(verify): 13 digits, first 9 equal to the TIN"}
+  - id: LK-CUSTOMS-REGISTRATIONS
+    country: LK
+    topic: Customs e-Registration, ASYCUDA World user and Web VAT Database registrations
+    assumed: Each is a registration a trader holds with Sri Lanka Customs; none has a published number shape, so they are free text without expiry.
+    used_in: The CUSTOMS_E_REGISTRATION, ASYCUDA_USER and WEB_VAT_DATABASE company registrations.
+    why: Customs facilities are suspended without notice when the VAT certificate behind the registration expires; a wrong shape would refuse real numbers.
+    source: "Sri Lanka Customs Registration Guide (https://www.customs.gov.lk/services/registration-guide/), read 2026-12-11: lists 'ASYCUDA World Registration', 'Web VAT Database Registration' and the e-Registration portal ereg.customs.gov.lk. The e-Registration FAQ (eReg-FAQs.pdf) says 'If the VAT is expired, your Customs facilities will be suspended without notice'. Number shapes and validity were not found."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/identity.py, text: "number shape of the Customs e-Registration"}
+      - {path: app/packs/lk/identity.py, text: "ASYCUDA World user registration is free text"}
+      - {path: app/packs/lk/identity.py, text: "Web VAT Database registration is free text"}
+  - id: LK-BUSINESS-RECORDS
+    country: LK
+    topic: Business records retention (Inland Revenue Act s.120, VAT Act s.20)
+    assumed: Records and source documents are kept 5 years from the transaction date (longer until the assessment time limit); the VAT duplicate tax invoice is kept 5 years after the end of its taxable period, which is not modelled separately.
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks the Act; the VAT rule can run months longer than 5 years from the invoice.
+    source: "Inland Revenue Act No. 24 of 2017, consolidated up to 2025 (https://www.ird.gov.lk/en/publications/Acts_Income%20Tax_2017/IRA_Cons_Act_-_2025_Changes.pdf), read 2026-12-11, s.120(6): 'A person required to prepare or retain records of a transaction under this Act shall retain such records (a) for a period of five years from the date on which the transaction took place; or (b) for a period exceeding five years, until expiration of the time limit for assessment of tax for any tax period to which the records are relevant and until any related proceedings have been completed.' VAT Act No. 14 of 2002 consolidation 2014, s.20(4): 'the duplicate of such invoice shall be retained by the person who makes such supply for a period of five years after the expiry of the taxable period in which such invoice was issued.' The consolidation is from 2014; later amendments not read."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:LK:retention:BUSINESS_RECORDS"}
+  - id: LK-CUSTOMS-RECORDS
+    country: LK
+    topic: Customs record keeping for import and export declarations
+    assumed: No Customs Ordinance retention period for import and export declarations is modelled; only the Inland Revenue Act rule applies.
+    used_in: Retention of customs declarations.
+    why: If the Customs Ordinance or a Customs rule sets a period, it is missing.
+    source: "Not found, 2026-12-11: the customs.gov.lk pages read (registration guide, TIN/VAT/CHA unit, importing and exporting goods) state no record-keeping period; the Customs Ordinance text was not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/lk/facts.py, text: "no Customs Ordinance record-keeping period"}
+  - id: LK-PDPA-TRANSFERS
+    country: LK
+    topic: PDPA cross-border transfers and localisation
+    assumed: Since Act No. 22 of 2025 a controller may transfer data abroad on compliance with Parts I and II and ss.20-25, the Authority's instruments, or a listed ground such as explicit consent; no data localisation for private controllers. Which Parts are in operation is not modelled.
+    used_in: "Residency advice for Sri Lankan workspaces (cell ap-1, a placeholder; the choice is the owner's)."
+    why: A transfer without the Authority's instruments would breach s.26.
+    source: "PDPA No. 9 of 2022 (https://www.dpa.gov.lk/acts/Data%20Protection%20Act%20SL%20-%20English%20(2).pdf), read 2026-12-11: original s.26(1) 'such personal data shall be processed only in Sri Lanka' for public authorities. Amendment Act No. 22 of 2025 s.10 (https://www.dpa.gov.lk/acts/22-2025_E_251104_201549%20(1).pdf), read 2026-12-11, replaces s.26: 'A controller or processor may engage in cross-border data flows, only where such controller or processor, ensures compliance with the provisions of Part I, Part II and sections 20, 21, 22, 23, 24 and 25' and adopts instruments specified by the Authority's directive, or on explicit consent (s.26(3)(a)) and other listed grounds. Operation dates not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:LK:residency:PDPA_TRANSFERS"}
+  - id: LK-CALENDAR
+    country: LK
+    topic: Business calendar, general and Poya holidays
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (LK) for 2026 and none for 2027 (the package has no 2027 data); the 2027 dates are kept in app.packs.lk.facts.PUBLIC_HOLIDAYS but do not yet reach business-day maths.
+    used_in: Business-day deadlines for Sri Lanka (customs and later tickets).
+    why: A missing holiday puts a business-day deadline one day early (safe side); Saturday as a working day would move deadlines later.
+    source: "Gazette Extraordinary 2438/22 of 27 May 2025, Public and Bank Holidays 2026 (https://srilankamirror.com/media/wordpress/uploads/2025/05/5bbb0b29bc2aca2d7a08-2438-22_E.pdf, a copy of the Government Printer's gazette), read 2026-12-11: 13 Poya days, 3 Jan, 1 Feb, 2 Mar, 1 Apr, 1 May (Vesak), 30 May (Adhi Poson), 29 Jun, 29 Jul, 27 Aug, 26 Sep, 25 Oct, 24 Nov, 23 Dec. Gazette Extraordinary 2493/05 of 16 June 2026, Public and Bank Holidays 2027 (https://documents.gov.lk/api/content-file-proxy?file=%2Fextra-gazette-content%2F2493-05_E_1784568247.pdf), read 2026-12-11: 12 Poya days, 22 Jan, 20 Feb, 22 Mar, 20 Apr, 19 May (Vesak), 18 Jun, 18 Jul, 16 Aug, 15 Sep, 15 Oct, 13 Nov, 13 Dec. The Labour Department (The Morning, 10 Apr 2026) says 2438/22 had not been amended. Saturday working for Customs not confirmed."
+    expert: customs broker
+    anchors:
+      - {data: "pack:LK:calendar"}
+      - {path: app/packs/lk/facts.py, text: "the `holidays` package has no Sri Lanka dates"}
+  # --- end LK (#307)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
