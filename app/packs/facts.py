@@ -641,6 +641,17 @@ class HolidaySource(StrEnum):
     PYTHON_HOLIDAYS = "python-holidays"
 
 
+@dataclass(frozen=True, slots=True)
+class PackHoliday:
+    """A public holiday the `holidays` package lacks (#970)."""
+
+    day: date
+    name: str  # non-empty, trimmed
+
+    def __post_init__(self) -> None:
+        _text(self.name, "holiday name")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PackCalendar(PackFact):
     weekend: tuple[Weekday, ...]
@@ -651,9 +662,18 @@ class PackCalendar(PackFact):
     # `holidays` package categories (#818); () = the package default (public)
     holiday_categories: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    # Dates the `holidays` package lacks (#970). For a year the package has no dates for, list
+    # the whole gazette for that year: listing any holiday in a year marks the year as known.
+    extra_holidays: tuple[PackHoliday, ...] = ()
+    # Swapped working days (e.g. a working Saturday): business days even on a weekend or holiday.
+    extra_working_days: tuple[date, ...] = ()
 
     def __post_init__(self) -> None:
         PackFact.__post_init__(self)
+        _unique((h.day for h in self.extra_holidays), "extra holiday days")
+        _unique(self.extra_working_days, "extra working days")
+        if {h.day for h in self.extra_holidays} & set(self.extra_working_days):
+            raise ValueError("a day is either a holiday or a working day")
         if not all(re.fullmatch(r"[a-z_]+", c) for c in self.holiday_categories):
             raise ValueError("holiday_categories are lower-case package category names")
         _unique(self.holiday_categories, "holiday categories")
