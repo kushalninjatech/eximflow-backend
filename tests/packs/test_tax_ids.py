@@ -30,7 +30,7 @@ from app.packs.eg.pack import validate_tax_registration_number
 from app.packs.id.pack import npwp16, validate_npwp
 from app.packs.jp.pack import corporate_number_check_digit, validate_corporate_number
 from app.packs.ke.pack import validate_pin
-from app.packs.kr.pack import validate_brn
+from app.packs.kr.identity import validate_brn
 from app.packs.ma.pack import validate_ice
 from app.packs.mx.pack import rfc_check_char, validate_rfc
 from app.packs.ng.pack import validate_tax_id as validate_ng_tax_id

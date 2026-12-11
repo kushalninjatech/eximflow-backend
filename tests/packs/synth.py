@@ -12,7 +12,7 @@ from collections.abc import Callable
 from app.packs.cn.pack import USCC_ALPHABET, uscc_check_char
 from app.packs.in_.tax_ids import PAN_HOLDER_TYPES
 from app.packs.jp.pack import corporate_number_check_digit
-from app.packs.kr.pack import brn_check_digit
+from app.packs.kr.identity import brn_check_digit
 from app.packs.ma.pack import ice_check_digits
 from app.packs.mx.pack import rfc_check_char
 from app.packs.th.pack import tin_check_digit

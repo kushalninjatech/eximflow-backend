@@ -4635,6 +4635,68 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- KR (#135)
+  - id: KR-BRN-CHECK-DIGIT
+    country: KR
+    topic: Business registration number check digit and bounds
+    assumed: The BRN is 10 digits with a weighted check digit (weights 1 3 7 1 3 7 1 3 5 plus floor(d9*5/10)) from Korean e-invoicing practice; a mismatch only warns. Tax office code of at least 101, business type other than 00 and serial other than 0000 are refused (secondary sources, pinned by older tests).
+    used_in: The company's BRN (tax id), printed on trade documents.
+    why: A wrong bound refuses a real BRN; the check digit is unofficial so it never blocks.
+    source: "No NTS (nts.go.kr) page giving the layout or algorithm was read on 2026-12-11; type ranges differ across secondary sources."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "KR BRN office, type and serial bounds"}
+  - id: KR-CORPORATE-REGISTRATION-NUMBER
+    country: KR
+    topic: Corporate registration number shape and check digit
+    assumed: The corporate registration number is 13 digits; the check digit (weights 1 2 alternating over 12 digits, mod 10) is from Korean software practice and only warns.
+    used_in: The CORPORATE_REGISTRATION_NUMBER tax id of Korean companies.
+    why: A wrong length refuses a real number; the check digit is unofficial so it never blocks.
+    source: "No official page giving the layout or algorithm was read on 2026-12-11."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "KR corporate registration number length"}
+  - id: KR-CUSTOMS-CLEARANCE-CODE
+    country: KR
+    topic: Customs clearance unique code format
+    assumed: The 통관고유부호 is accepted as free text (at most 64 characters).
+    used_in: The CUSTOMS_CLEARANCE_CODE company registration.
+    why: A wrong shape would refuse a real code; none is checked.
+    source: "UNI-PASS (https://unipass.customs.go.kr/csp/index.do), read 2026-12-11: lists the application and lookup services for the code; no format is stated on the page."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/kr/identity.py, text: "customs clearance unique code format"}
+  - id: KR-BONDED-RECORDS
+    country: KR
+    topic: Bonded cargo record retention
+    assumed: Bonded cargo entry/exit, manifest and bonded transport records are kept 2 years from acceptance of the relevant declaration.
+    used_in: Retention of bonded records (no product document type maps to it yet).
+    why: Deleting too early breaks Customs Act art. 12.
+    source: "Customs Act Enforcement Decree art. 3(1) (https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=관세법+시행령&joNo=000300&mode=11), read 2026-12-11: 5 years import records, 3 years export and re-export records, 2 years bonded cargo, manifest and bonded transport records, each 'from acceptance of the relevant declaration'."
+    expert: customs broker
+    anchors:
+      - {data: "pack:KR:retention:BONDED_CUSTOMS_RECORDS"}
+  - id: KR-CALENDAR
+    country: KR
+    topic: Business calendar and public office holidays
+    assumed: Weekend Saturday and Sunday; holidays and substitute holidays from the holidays package (KR, default category), which holds 17 July (Constitution Day) and its 2027 substitute.
+    used_in: Business-day deadlines for South Korea (customs tickets later).
+    why: A missing holiday puts a business-day deadline one day early; an extra one puts it late.
+    source: "Regulation on Public Offices' Holidays arts. 2 and 3 (https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=관공서의+공휴일에+관한+규정&joNo=000200&mode=11), read 2026-12-11: art. 2 lists Sundays, national days, 1 Jan, Seollal and Chuseok (day before, day, day after), Buddha's Birthday, 1 May, 5 May, 6 Jun, 25 Dec, election days and government-designated days; art. 3 gives substitutes. Whether 17 July is listed was not visible. Ad hoc designated days are not in the package."
+    expert: customs broker
+    anchors:
+      - {data: "pack:KR:calendar"}
+  - id: KR-INVOICE-NUMBERING
+    country: KR
+    topic: Electronic tax invoice numbering
+    assumed: No numbering rule is modelled; the electronic tax invoice approval number is issued by the NTS system.
+    used_in: Invoice numbering (CI).
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "Not read: no official page on the approval number was opened on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/kr/facts.py, text: "no invoice numbering rule modelled"}
+  # --- end KR (#135)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
