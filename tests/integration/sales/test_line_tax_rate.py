@@ -74,6 +74,42 @@ async def test_ac2_order_line_rate(client: httpx.AsyncClient, ws: Workspace) -> 
     seen = await ok(await client.get(f"{SO}/{so['id']}", headers=viewer))
     assert [ln["tax_rate_pct"] for ln in seen["lines"]] == ["12.0000", None]
 
+    # An amendment line without the field keeps the stored rate (clients that don't send it).
+    kept_line = {k: v for k, v in _amend_line(amended["lines"][0]).items() if k != "tax_rate_pct"}
+    r = await client.post(
+        f"{SO}/{so['id']}/amend",
+        json={
+            "reason": "Synthetic: quantity only",
+            "changes": {
+                "lines": [{**kept_line, "quantity": "1001"}, _amend_line(amended["lines"][1])]
+            },
+        },
+        headers=if_match(ws, amended["version"]),
+    )
+    amended = await ok(r)
+    assert [ln["tax_rate_pct"] for ln in amended["lines"]] == ["12.0000", None]
+    # An explicit null clears it.
+    r = await client.post(
+        f"{SO}/{so['id']}/amend",
+        json={
+            "reason": "Synthetic: rate not stated",
+            "changes": {
+                "lines": [
+                    _amend_line(amended["lines"][0], tax_rate_pct=None),
+                    _amend_line(amended["lines"][1]),
+                ]
+            },
+        },
+        headers=if_match(ws, amended["version"]),
+    )
+    amended = await ok(r)
+    assert [ln["tax_rate_pct"] for ln in amended["lines"]] == [None, None]
+    versions = await ok(await client.get(f"{SO}/{so['id']}/versions", headers=ws.headers()))
+    assert versions["versions"][-1]["changes"]["lines.1.tax_rate_pct"] == {
+        "from": "12.0000",
+        "to": None,
+    }
+
     bad_amend = await client.post(
         f"{SO}/{so['id']}/amend",
         json={

@@ -900,7 +900,10 @@ class SalesOrderService(OrderBase):
         line.discount_pct = item.discount_pct
         line.unit_cost = item.unit_cost
         line.supplier_id = item.supplier_id
-        line.tax_rate_pct = item.tax_rate_pct  # --- #640 line tax rate
+        # --- #640 line tax rate: only when sent, so clients that don't know the field keep it;
+        # an explicit null clears it.
+        if "tax_rate_pct" in item.model_fields_set:
+            line.tax_rate_pct = item.tax_rate_pct
 
     async def versions(self, sales_order_id: uuid.UUID) -> SalesOrderVersions:
         so = await self._require(sales_order_id)

@@ -35,6 +35,9 @@ rate (ADR 0123).
    assembler fills the line rate from shipment or order lines and the FX pair from the invoice's
    `booked_fx_rate` / `booked_base_currency` ("1 `currency` = `fx_rate` `fx_base_currency`");
    shipment inputs leave the FX pair None. Kinds may require `lines[].tax_rate_pct` or `fx_rate`.
+   `fx_rate` is the rate the invoice was booked at on the invoice date, **not** the CBIC-notified
+   customs rate on the shipping-bill date (Customs Act s.14): shipping-bill files must use
+   `declaration.exchange_rate`. #677 may add `fx_rate_date`.
 7. **The core never checks a rate against a country's list**: a pack's file `check` does (e.g.
    #677 checks the IRP's allowed `GstRt` values). No AI, route, permission or dependency is added.
 
