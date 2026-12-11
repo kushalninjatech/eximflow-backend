@@ -95,8 +95,7 @@ def test_ac3_records_in_malaysia() -> None:
     (records,) = [r for r in PACK.residency.rules if r.code == "ITA_RECORDS_IN_MALAYSIA"]
     assert records.records_in_country
     assert "s.82(8)" in records.legal_basis
-    assert records.authorisation is not None
-    assert "s.82(4)" in records.authorisation
+    assert records.authorisation is None  # s.82(4) waives s.82(1) only, not s.82(8)
     assert "my-1" in records.summary
     assert all(s.startswith("https://") for s in records.provenance.sources)
 

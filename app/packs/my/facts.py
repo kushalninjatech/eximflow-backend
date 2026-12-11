@@ -31,6 +31,9 @@ PDPA_AMENDMENT: Final = "https://www.pdp.gov.my/wp-content/uploads/2024/11/Act-A
 # Ministry of Foreign Affairs, High Commission in Abuja: "List of public holidays 2026".
 HOLIDAYS_2026: Final = "https://www.kln.gov.my/web/nga_abuja/holidays"
 
+# Prime Minister's Department list for 2027: did not load on 2026-12-11, not opened.
+HOLIDAYS_2027: Final = "https://www.kabinet.gov.my/storage/2026/08/HKA_2027.pdf"
+
 S82: Final = "Income Tax Act 1967 s.82"
 
 RETENTION: Final = (
@@ -70,18 +73,16 @@ RESIDENCY: Final = Residency(
             summary=(
                 "Records that relate to a business in Malaysia are kept and retained in Malaysia. "
                 "A Malaysian tenant's books and the documents behind them (invoices, declarations, "
-                "payment advices) belong in the Malaysian cell, my-1."
+                "payment advices) belong in the Malaysian cell, my-1. The Director General may waive s.82(1) "
+                "(the 7-year duty) under s.82(4), but that power does not reach s.82(8); the Act "
+                "states no route to keep records abroad."
             ),
             legal_basis=f"{S82}(8): 'All records that relate to any business in Malaysia shall be kept and retained in Malaysia.'",
             records_in_country=True,
-            authorisation=(
-                "The Director General may waive all or any of s.82(1) for a business or class of "
-                "records (s.82(4)); no procedure for storing records abroad is stated in the Act."
-            ),
             provenance=to_verify(
                 INCOME_TAX_ACT,
                 what=(
-                    "s.82(8) read in the Act. Ask LHDN or a tax adviser whether cloud storage "
+                    "s.82(8) read in the Act. Look in LHDN's public rulings on record keeping. Ask LHDN or a tax adviser whether cloud storage "
                     "abroad with a local copy satisfies it, and whether a s.82(4) waiver has ever "
                     "been given for it; if so, model that condition exactly (it changes the cell "
                     "decision)."
@@ -136,12 +137,13 @@ CALENDAR: Final = (
             "1 May, 17 May (Hari Raya Aidiladha), 20 May (Wesak), 6 Jun (Awal Muharam), 7 Jun "
             "(Agong's birthday), 15 Aug (Maulidur Rasul), 31 Aug, 16 Sep, 28 Oct (Deepavali), "
             "25 Dec. A holiday on a weekly rest day moves to the next day.",
-            "The holidays package (MY) lacks Deepavali (8 Nov 2026, 28 Oct 2027) and some "
-            "substitute days; the core calendar cannot add dates, so those days read as working "
-            "days until the package or the core catches up.",
+            "Gaps: 1 Jan 2026, 8-9 Nov 2026 (Deepavali and its substitute day) and 28 Oct 2027 "
+            "(Deepavali) count as business days, because the holidays package holds them only as "
+            "state holidays. Packs cannot add dates yet (follow-up #970).",
         ),
         provenance=to_verify(
             HOLIDAYS_2026,
+            HOLIDAYS_2027,
             what=(
                 "2026 dates from the Ministry of Foreign Affairs public holiday list (a federal "
                 "list for embassies, not the gazette). The Prime Minister's Department (Cabinet, "

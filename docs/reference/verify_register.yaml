@@ -4642,7 +4642,7 @@ items:
     assumed: "The TIN is a known letter prefix (IG individual; C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J, LE non-individual, plus E employer) and digits, at most 14 characters; a non-individual TIN ends in 0; no check digit is checked (ChecksumStatus.NONE). Whether IG TINs may end in any digit and whether E is a live prefix are not confirmed."
     used_in: The company's and parties' TIN (tax id), printed on trade documents and MyInvois e-invoices.
     why: A wrong prefix list refuses a real TIN or lets a typo onto every invoice.
-    source: "MyInvois SDK FAQ (https://sdk.myinvois.hasil.gov.my/faq/), read 2026-12-11: 'The new prefix for individual TIN is now IG'; 'Non-Individual TIN (with prefix C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J & LE)'; 'a maximum length of 14 characters including the prefix'; 'Non-Individual TIN always ends with zero 0'. The page states no check digit. E (employer) comes from the research note only and is not on this page."
+    source: "MyInvois SDK FAQ (https://sdk.myinvois.hasil.gov.my/faq/), read 2026-12-11: 'The new prefix for individual TIN is now IG'; 'Non-Individual TIN (with prefix C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J & LE)'; 'a maximum length of 14 characters including the prefix'; 'Non-Individual TIN always ends with zero 0'. The page states no check digit. E (employer) rests only on the research note (asean.md row 1) and is not on this page."
     expert: tax adviser
     anchors:
       - {path: app/packs/my/identity.py, text: "TODO(verify): prefixes are the MyInvois FAQ's non-individual list"}
@@ -4681,7 +4681,7 @@ items:
   - id: MY-RECORDS-IN-MALAYSIA
     country: MY
     topic: Business records kept in Malaysia (ITA s.82(8))
-    assumed: Records relating to a business in Malaysia must be kept in Malaysia; the only relief the Act states is the Director General's waiver of s.82(1) under s.82(4); no approval route for storing abroad is stated. A Malaysian tenant's cell is my-1.
+    assumed: Records relating to a business in Malaysia must be kept in Malaysia; the Director General's s.82(4) waiver covers s.82(1) only, not s.82(8), so no route for storing abroad is stated (ResidencyRule.authorisation is None). A Malaysian tenant's cell is my-1.
     used_in: Residency advice for Malaysian workspaces; cell choice.
     why: Hosting a Malaysian tenant's books outside Malaysia may breach s.82(8) (stop condition of #212).
     source: "Income Tax Act 1967 (https://www.hasil.gov.my/wp-content/uploads/20240521-akta-cukai-pendapatan-1967-akta-53.pdf), s.82, read 2026-12-11: '(8) All records that relate to any business in Malaysia shall be kept and retained in Malaysia.'; '(4) The Director General may waive all or any of the provisions of subsection (1) in respect of any business or records or any class or description of business or records.' LHDN's interpretation (cloud storage, a local copy) not found."
@@ -4701,7 +4701,7 @@ items:
   - id: MY-CALENDAR
     country: MY
     topic: Business calendar and federal holidays 2026-2027
-    assumed: Weekend Saturday and Sunday; federal holidays from the holidays package (MY), which lacks Deepavali (8 Nov 2026, 28 Oct 2027) and some substitute days; state holidays and state weekends are not modelled.
+    assumed: Weekend Saturday and Sunday; federal holidays from the holidays package (MY). Gaps - 1 Jan 2026, 8-9 Nov 2026 (Deepavali and its substitute) and 28 Oct 2027 (Deepavali) count as business days because the package holds them only as state holidays; packs cannot add dates yet (follow-up #970); state holidays and state weekends are not modelled.
     used_in: Business-day deadlines for Malaysia (K1/K2 and later tickets).
     why: A missing holiday puts a business-day deadline one day early; a state with another weekend differs.
     source: "Ministry of Foreign Affairs, public holidays 2026 (https://www.kln.gov.my/web/nga_abuja/holidays), read 2026-12-11: 1 Jan, 17 Feb, 20 Mar, 1 May, 27 May, 31 May, 1 Jun, 17 Jun, 25 Aug, 31 Aug, 16 Sep, 8 Nov, 25 Dec (a list for the Abuja mission, not the gazette). 2027: the Prime Minister's Department list (kabinet.gov.my HKA_2027.pdf) did not load; dates taken from FMM circular GI/15/2026 (27 Aug 2026) quoting it: national days 6-7 Feb, 10-11 Mar, 1 May, 17 May, 20 May, 6-7 Jun, 15 Aug, 31 Aug, 16 Sep, 28 Oct, 25 Dec."
