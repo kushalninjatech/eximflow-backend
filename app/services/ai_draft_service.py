@@ -30,7 +30,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import JsonValue
 
@@ -61,6 +61,7 @@ from app.core.exceptions import (
     AppError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     UnprocessableError,
     UpstreamUnavailableError,
 )
@@ -182,8 +183,13 @@ MAX_SCAN_PAGES = MAX_VISION_PAGES
 SourceMode = Literal["text", "ocr", "vision"]
 
 
-def kinds() -> list[AIDraftKindRead]:
-    """Every kind with its form paths (static)."""
+# --- #879: the permissions that may draft at least one kind (the routes' gate).
+DRAFT_PERMISSIONS: Final = frozenset(spec.permission for spec in KINDS.values())
+
+
+def kinds(permissions: frozenset[Permission] | None = None) -> list[AIDraftKindRead]:
+    """The kinds with their form paths, in `KINDS` order: every kind when `permissions` is None,
+    else only those whose save permission the set holds (#879)."""
     return [
         AIDraftKindRead(
             kind=spec.kind,
@@ -194,7 +200,17 @@ def kinds() -> list[AIDraftKindRead]:
             ],
         )
         for spec in KINDS.values()
+        if permissions is None or spec.permission in permissions
     ]
+
+
+def _kind_forbidden(spec: KindSpec) -> AppError:
+    """403 `draft_kind_forbidden` (#879): the caller cannot save this kind's form."""
+    return PermissionDeniedError(
+        copy.AI_DRAFTS["kind_forbidden"],
+        details={"code": "draft_kind_forbidden"},
+        context={"kind": spec.kind.value, "permission": spec.permission.value},
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,6 +373,8 @@ class AIDraftService:
 
     async def create(self, data: AIDraftCreate) -> AIDraftRead:
         spec = spec_for(data.kind)
+        if spec.permission not in self._permissions:  # --- #879: before any read or model call
+            raise _kind_forbidden(spec)
         current = data.current
         channel = _channel(current) if spec.kind is DraftKind.MESSAGE else None
         # A WhatsApp message has no subject: not asked for, not offered, not missing.
@@ -1473,6 +1491,10 @@ class AIDraftService:
                     details={"code": "ai_draft_not_found"},
                     context={"draft_id": str(draft_id)},
                 )
+            # --- #879: only a kind the caller may still draft (a role may change after drafting).
+            stored = next((k for k in KINDS.values() if k.kind.value == row.kind), None)
+            if stored is not None and stored.permission not in self._permissions:
+                raise _kind_forbidden(stored)
             if row.status != AIDraftStatus.OFFERED.value:
                 raise _code(ConflictError, "already_decided", "draft_already_decided")
             kept, changed = data.kept, data.changed

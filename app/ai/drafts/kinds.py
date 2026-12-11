@@ -25,6 +25,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from app.core import copy
+from app.core.permissions import Permission
 from app.schemas.auth import TenantUpdate
 from app.schemas.company import RegistrationCreate
 from app.schemas.letter_of_credit import LCCreate
@@ -125,6 +126,9 @@ class KindSpec:
     read_fields: tuple[ReadField, ...]
     # Form paths (with `*`) and their label keys, in form order.
     form_fields: tuple[tuple[str, str], ...]
+    # #879: the permission of the route that saves the kind's form (its manual twin); drafting
+    # the kind needs it (`AIDraftService.create`, `kinds(permissions)`). No default.
+    permission: Permission
     list_limits: Mapping[str, int] = field(default_factory=dict)
     resolvers: tuple[Resolver, ...] = ()
     # The values are written by the model (a message), not read from the source (#604).
@@ -194,6 +198,7 @@ MAX_EMAIL_DOMAINS = 5
 
 QUOTATION = KindSpec(
     kind=DraftKind.QUOTATION,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_quotation",
     create_schema=QuotationCreate,
     read_fields=(
@@ -235,6 +240,7 @@ QUOTATION = KindSpec(
 
 PARTY = KindSpec(
     kind=DraftKind.PARTY,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_party",
     create_schema=PartyCreate,
     read_fields=(
@@ -261,6 +267,7 @@ PARTY = KindSpec(
 
 CONTACT = KindSpec(
     kind=DraftKind.CONTACT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_contact",
     create_schema=ContactCreate,
     read_fields=(
@@ -281,6 +288,7 @@ CONTACT = KindSpec(
 
 MESSAGE = KindSpec(
     kind=DraftKind.MESSAGE,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_message",
     create_schema=MessageCreate,
     read_fields=(
@@ -316,6 +324,7 @@ _ORDER_LINE_FORM = (
 
 SALES_ORDER = KindSpec(
     kind=DraftKind.SALES_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_sales_order",
     create_schema=SalesOrderCreate,
     read_fields=(
@@ -354,6 +363,7 @@ SALES_ORDER = KindSpec(
 
 PURCHASE_ORDER = KindSpec(
     kind=DraftKind.PURCHASE_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_purchase_order",
     create_schema=PurchaseOrderCreate,
     read_fields=(
@@ -388,6 +398,7 @@ PURCHASE_ORDER = KindSpec(
 # --- #97 product
 PRODUCT = KindSpec(
     kind=DraftKind.PRODUCT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_product",
     create_schema=ProductCreate,
     read_fields=(
@@ -436,6 +447,7 @@ PRODUCT = KindSpec(
 # --- #693 registration and company_profile
 REGISTRATION = KindSpec(
     kind=DraftKind.REGISTRATION,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_registration",
     create_schema=RegistrationCreate,
     read_fields=(
@@ -485,6 +497,7 @@ _PROFILE_READ = (
 # `trade_roles`, `signatories` or a bank detail (bank accounts are their own form, ADR 0079).
 COMPANY_PROFILE = KindSpec(
     kind=DraftKind.COMPANY_PROFILE,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_company_profile",
     create_schema=TenantUpdate,
     read_fields=tuple(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PROFILE_READ),
@@ -498,6 +511,7 @@ MAX_PACKING_ROWS = 33  # 15 paths a row: the model chooses among at most 500 (se
 _CUTOFF_HINT = "date and time as written in the source, with the year and any zone it states"
 SHIPMENT_BOOKING = KindSpec(
     kind=DraftKind.SHIPMENT_BOOKING,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_shipment_booking",
     create_schema=BookingCreate,
     read_fields=(
@@ -617,6 +631,7 @@ _PACK_ROWS = (
 # are not read paths: the packing-list service computes them with `packing_math`.
 PACKING_LIST = KindSpec(
     kind=DraftKind.PACKING_LIST,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_packing_list",
     create_schema=PackingListWrite,
     read_fields=(
@@ -645,6 +660,7 @@ MAX_SUBSIDIARY_RISKS = 3
 # only checks what was read (`Resolver.DG`). `marine_pollutant` is never offered.
 PRODUCT_DG = KindSpec(
     kind=DraftKind.PRODUCT_DG,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_product_dg",
     create_schema=DGInfoWrite,
     read_fields=(
@@ -684,6 +700,7 @@ PRODUCT_DG = KindSpec(
 # and `name` are never offered: the person decides them.
 PARTY_DOCUMENT_REQUIREMENTS = KindSpec(
     kind=DraftKind.PARTY_DOCUMENT_REQUIREMENTS,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_party_document_requirements",
     create_schema=PartyDocumentRequirementCreate,
     read_fields=(
@@ -731,6 +748,7 @@ MAX_PRICE_LIST_LINES = 30
 
 CREDIT_NOTE = KindSpec(
     kind=DraftKind.CREDIT_NOTE,
+    permission=Permission.FINANCE_WRITE,  # --- #879
     label="kind_credit_note",
     create_schema=InvoiceNoteCreate,
     read_fields=(
@@ -784,6 +802,7 @@ class PriceListDraftForm(PriceListCreate):
 # read from the sheet, never from an existing list (no `Resolver.PRICE_LIST`).
 PRICE_LIST = KindSpec(
     kind=DraftKind.PRICE_LIST,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_price_list",
     create_schema=PriceListDraftForm,
     read_fields=(
@@ -854,6 +873,7 @@ KINDS: dict[DraftKind, KindSpec] = {
 # come from the PO by code (`Resolver.IMPORT_PO`). The form is `LCCreate` with role applicant.
 LC_APPLICATION = KindSpec(
     kind=DraftKind.LC_APPLICATION,
+    permission=Permission.FINANCE_WRITE,  # --- #879
     label="kind_lc_application",
     create_schema=LCCreate,
     read_fields=(

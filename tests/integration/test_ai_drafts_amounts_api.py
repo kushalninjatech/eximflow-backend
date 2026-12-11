@@ -275,12 +275,16 @@ async def test_ac8_permissions(
     no_subject = {"kind": "credit_note", "source": {"text": EMAIL}}
     r = await client.post(URL, json=no_subject, headers=sales)
     assert r.status_code == 403, r.text
-    # Finance holds finance:write but not trade:write (the route gate).
-    finance = await ws.add_member(Role.FINANCE)
-    r = await client.post(URL, json=note_body(rec.invoice["id"]), headers=finance)
-    assert r.status_code == 403, r.text
     assert fake_llm.calls == []
     assert await drafts_of(ws) == []
+    # --- #879: a kind needs the permission that saves its form; Finance holds finance:write.
+    finance = await ws.add_member(Role.FINANCE)
+    fake_llm.push(TASK, note_output())
+    r = await client.post(URL, json=note_body(rec.invoice["id"]), headers=finance)
+    assert r.status_code == 200, r.text
+    assert len(fake_llm.calls) == 1
+    assert len(await drafts_of(ws)) == 1
+    # --- end #879
     # Sales may draft a price list (master:write).
     fake_llm.push(TASK, sheet_output())
     r = await client.post(URL, json=list_body(), headers=sales)
