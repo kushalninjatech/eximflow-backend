@@ -169,3 +169,40 @@ async def test_a_document_set_send_records_its_out_of_date_items(
         i=uuid.UUID(sent["id"]),
     )
     assert {str(i) for i in stored[0][0]} == {merged["id"], stale["document_id"]}
+
+
+async def test_the_log_shows_out_of_date_when_sent_per_attachment(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    b = await buyer(client, ws)
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    stale, fresh = await flagged_and_current(client, ws, sid)
+    upload = await ok(
+        await client.post(
+            f"{API}/documents",
+            files={"file": ("bl.pdf", pdf((("a bill",),)), "application/pdf")},
+            data={"document_type_code": "BL", "shipment_id": sid},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    ids = [stale["document_id"], fresh["document_id"], upload["id"]]
+    await ok(
+        await client.post(f"{API}/messages", json=message(b, sid, ids), headers=ws.headers()), 201
+    )
+    # Reissue later: the log keeps the send-time value.
+    new = await client.post(
+        f"{GENERATED}/{stale['id']}/reissue", headers={**ws.headers(), "If-Match": 'W/"1"'}
+    )
+    assert new.status_code == 201, new.text
+    url = f"{API}/messages?subject_type=shipment&subject_id={sid}"
+    log = await ok(await client.get(url, headers=ws.headers()))
+    (entry,) = [e for e in log["items"] if e["direction"] == "outbound"]
+    flags = {a["document_id"]: a["out_of_date_when_sent"] for a in entry["attachments"]}
+    assert flags == {ids[0]: True, ids[1]: False, ids[2]: None}
+    assert [a["document_id"] for a in entry["attachments"]] == ids
+    assert entry["attachment_count"] == 3
+    # Tenant isolation is unchanged.
+    other = await client.get(url, headers=other_ws.headers())
+    assert other.status_code in (403, 404) or other.json()["items"] == []

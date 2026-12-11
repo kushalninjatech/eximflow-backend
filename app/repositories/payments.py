@@ -983,6 +983,27 @@ class IncentiveRepository(BaseRepository[IncentiveClaim]):
         stmt = select(func.count()).where(IncentiveClaim.status == "blocked")
         return int((await self.db.execute(stmt)).scalar_one())
 
+    # --- #880 refund account
+    async def open_for_entity(
+        self, entity_id: uuid.UUID, programme_codes: Sequence[str], statuses: Sequence[str]
+    ) -> builtins.list[uuid.UUID]:
+        """Ids of the entity's claims under `programme_codes` in `statuses`, in id order (the
+        caller locks each as it re-evaluates it)."""
+        if not programme_codes or not statuses:
+            return []
+        stmt = (
+            select(IncentiveClaim.id)
+            .where(
+                IncentiveClaim.entity_id == entity_id,
+                IncentiveClaim.programme_code.in_(list(programme_codes)),
+                IncentiveClaim.status.in_(list(statuses)),
+            )
+            .order_by(IncentiveClaim.id)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    # --- end #880
+
 
 class InvoiceNoteRepository(BaseRepository[InvoiceNote]):
     model = InvoiceNote

@@ -38,6 +38,13 @@ class DriveConnectionRepository(BaseRepository[DriveConnection]):
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def by_ids(self, ids: Sequence[uuid.UUID]) -> Sequence[DriveConnection]:
+        """Live and archived connections alike (a sync keeps pointing at an archived one)."""
+        if not ids:
+            return []
+        stmt = select(DriveConnection).where(DriveConnection.id.in_(ids))
+        return (await self.db.execute(stmt)).scalars().all()
+
     async def get_live(
         self, connection_id: uuid.UUID, *, lock: bool = False
     ) -> DriveConnection | None:
@@ -66,6 +73,16 @@ class ShipmentDriveSyncRepository(BaseRepository[ShipmentDriveSync]):
         stmt = select(ShipmentDriveSync).where(
             ShipmentDriveSync.shipment_id == shipment_id,
             ShipmentDriveSync.connection_id == connection_id,
+        )
+        if lock:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_for_shipment(
+        self, sync_id: uuid.UUID, shipment_id: uuid.UUID, *, lock: bool = False
+    ) -> ShipmentDriveSync | None:
+        stmt = select(ShipmentDriveSync).where(
+            ShipmentDriveSync.id == sync_id, ShipmentDriveSync.shipment_id == shipment_id
         )
         if lock:
             stmt = stmt.with_for_update()

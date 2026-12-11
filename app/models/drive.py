@@ -72,7 +72,7 @@ class DriveConnection(
     status: Mapped[str] = mapped_column(String(16), default=DriveConnectionStatus.PENDING)
 
 
-class ShipmentDriveSync(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
+class ShipmentDriveSync(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
     """A shipment saved to a drive: its folder there and whether new final versions follow."""
 
     __tablename__ = "shipment_drive_syncs"
