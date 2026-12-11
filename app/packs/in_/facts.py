@@ -456,7 +456,9 @@ CALENDAR: Final = (
             "14 April 2026 declared a holiday (DoPT O.M. of 9 April 2026) and Id-ul-Zuha moved "
             "from 27 to 28 May 2026 (PIB, 22 May 2026). The closure of Delhi offices on "
             "11 September 2026 (BRICS summit) is not a holiday and is not listed.",
-            "2027 follows DoPT O.M. F.No.12/2/2023-JCA (16 July 2026). Id-ul-Fitr, Id-ul-Zuha, "
+            "2027 follows DoPT O.M. F.No.12/2/2023-JCA (16 July 2026): Holi is on 23 March (the "
+            "holidays package has 22 March), Mahavir Jayanti on Monday 19 April (the package has "
+            "Sunday 18 April), and 14 April is a working day. Id-ul-Fitr, Id-ul-Zuha, "
             "Muharram and Id-e-Milad may move with the sighting of the moon; Dr. B.R. Ambedkar's "
             "birthday (14 April) is not on the 2027 list (it was declared separately in 2026).",
         ),
