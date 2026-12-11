@@ -175,9 +175,13 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
         if out_of_date is not None:  # --- #649
             # Scoped like the documents themselves: a member limited to some entities never sees
             # a flagged document of another one (ADR 0130; the subquery is entity-filtered).
+            # Current versions only (#1006): a superseded version keeps its flag as history but
+            # is not a document to fix any more.
             stmt = stmt.where(
                 GeneratedDocument.out_of_date.is_(out_of_date),
-                GeneratedDocument.document_id.in_(select(Document.id)),
+                GeneratedDocument.document_id.in_(
+                    select(Document.id).where(Document.is_current.is_(True))
+                ),
             )
         if inspection_id is not None:
             stmt = stmt.where(GeneratedDocument.inspection_id == inspection_id)

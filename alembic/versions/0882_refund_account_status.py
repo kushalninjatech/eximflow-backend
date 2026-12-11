@@ -1,7 +1,7 @@
 """company bank accounts: refund account status, date checked and note
 
 Revision ID: 0882
-Revises: 0872
+Revises: 0881
 Create Date: 2026-12-11
 
 Ticket #880. Some authorities pay a refund only into an account registered with them and validated
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0882"
-down_revision: str | None = "0872"
+down_revision: str | None = "0881"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

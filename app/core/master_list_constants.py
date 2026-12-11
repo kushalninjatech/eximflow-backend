@@ -44,6 +44,8 @@ CODE_PATTERN: Final = r"^[A-Z0-9][A-Z0-9_-]{1,15}$"
 CODE_RE: Final = re.compile(CODE_PATTERN)
 # A unit code is stored in `String(8)` unit columns across the records (#47).
 UNIT_CODE_MAX_LENGTH: Final = 8
+# A package-type code is stored in `String(8)` package-type columns across the records (#894).
+PACKAGE_TYPE_CODE_MAX_LENGTH: Final = 8
 
 # The columns only one kind may fill; the others must stay null (422 naming the field).
 KIND_FIELDS: Final[dict[EntryKind, tuple[str, ...]]] = {

@@ -15,7 +15,7 @@ from alembic.script import ScriptDirectory
 from pydantic import SecretStr
 from sqlalchemy.exc import DBAPIError
 
-from app.core.money_at_risk_constants import MoneyAtRiskKind, MoneyAtRiskResolution
+from app.core.money_at_risk_constants import MoneyAtRiskResolution
 from tests.integration.alerts.test_migration_0700 import _insert, _query
 from tests.integration.test_migrations import ROOT, empty_db
 
@@ -28,6 +28,15 @@ PARENT = str(
     .down_revision
 )
 TABLE = "money_at_risk_items"
+KINDS_0816 = (
+    "incentive_unclaimed",
+    "incentive_not_credited",
+    "scrip_expiring",
+    "proceeds_deadline",
+    "ebrc_missing",
+    "forward_cover_unused",
+    "lc_presentation_closing",
+)
 
 
 def _has_table(url: str) -> bool:
@@ -88,7 +97,8 @@ def test_round_trip(empty_db: Config) -> None:
             t=TABLE,
         )
     }
-    assert all(k.value in checks["ck_money_at_risk_items_kind_valid"] for k in MoneyAtRiskKind)
+    # 0816's own frozen kinds (#672's 0874 adds two more).
+    assert all(k in checks["ck_money_at_risk_items_kind_valid"] for k in KINDS_0816)
     assert all(
         r.value in checks["ck_money_at_risk_items_resolution_valid"] for r in MoneyAtRiskResolution
     )
