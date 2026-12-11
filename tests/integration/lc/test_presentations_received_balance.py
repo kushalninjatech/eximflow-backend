@@ -345,9 +345,11 @@ async def _payable_in_other_entity(
         ),
         201,
     )["id"]
+    # The payment's own rules check its purchase order in the payer's entities, so the moved
+    # payment carries none (the hook matches on amount, currency and supplier only).
     await sql(
         ws,
-        "UPDATE outgoing_payments SET entity_id = :e WHERE id = :i",
+        "UPDATE outgoing_payments SET entity_id = :e, purchase_order_id = NULL WHERE id = :i",
         e=uuid.UUID(entity_b),
         i=uuid.UUID(payable["outgoing_payment_id"]),
     )
