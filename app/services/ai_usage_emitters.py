@@ -235,3 +235,27 @@ def _uuids(values: Iterable[str]) -> list[uuid.UUID]:
         except ValueError:
             continue
     return out
+
+
+# --- #662 template from a sample
+async def template_sample(
+    meter: UsageMeter,
+    *,
+    run_id: uuid.UUID,
+    template_id: uuid.UUID,
+    ai_run_ids: Sequence[uuid.UUID] = (),
+) -> UsageRecorded:
+    """A designer template was drafted from a sample (one per run, like `ai_draft`; a failed
+    run is not counted)."""
+    return await meter.record(
+        Meter.AI_DRAFTS,
+        1,
+        usage_key(Meter.AI_DRAFTS, "template_sample", run_id),
+        feature="form_drafts",
+        subject_type="document_template",
+        subject_id=template_id,
+        ai_run_ids=ai_run_ids,
+    )
+
+
+# --- end #662

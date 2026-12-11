@@ -413,6 +413,100 @@ items:
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "whether TotInvValFc includes the IGST"}
   # --- end #677
+  # --- #639 e-way bill upload file
+  - id: IN-EWB-FILE
+    country: IN
+    topic: "E-way bill bulk-generation JSON for exports"
+    assumed: "The bulk file is {version, billLists[]} shaped by the portal's schema, version 1.0.0621; an export bill is supply type O, sub type 3 (Export), document INV, from the seller's GSTIN and address (state code from the GSTIN), to URP with bill-to state 99 (Other Country) and the ship-to PIN and state of the pre-carriage trip's destination (the port of exit), IGST only, Part B (road, vehicle, type R) only when the trip has a vehicle number."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A file the portal refuses means retyping every bill; a wrong destination or value misstates the movement under rule 138."
+    source: "https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_Attributes_new.xlsx sheets EWB Attributes (Version 1.0.0621), Schema, Validations, Sample JSON (version 1.0.1118), Master Codes; https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_JSON.json (version 1.0.0501); https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html; https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf v1.7 pp.27-32; https://docs.ewaybillgst.gov.in/Documents/GST_EWB_01.pdf; all read 2026-12-12. Check by uploading a synthetic file on the e-way bill portal."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:gov_file:IN_EWAYBILL_JSON"}
+      - {path: app/packs/in_/gov_files.py, text: "the bulk file's version string"}
+  - id: IN-EWB-STATES
+    country: IN
+    topic: "ISO 3166-2 region to GST state code"
+    assumed: "The GST state codes are the e-way bill list (24 Gujarat, 26 Dadra and Nagar Haveli and Daman and Diu, 38 Ladakh ...); the ISO 3166-2:IN codes, with superseded ones (OR, CT, UT, TG, DN, DD) taken as the same state, follow the holidays package's ISO list."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639): the trip's destination state."
+    why: "A wrong state code sends the bill to the wrong state, and the portal checks PIN against state."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/state-code.html and EWB_Attributes_new.xlsx Master Codes (States), read 2026-12-12; the ISO Online Browsing Platform was not read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the ISO 3166-2:IN codes against the ISO Online Browsing Platform"}
+  - id: IN-EWB-TRANS-TYPE
+    country: IN
+    topic: "Transaction type of an export e-way bill"
+    assumed: "An export moved from the seller to the port of exit is transaction type 1 (Regular), with the port's PIN and state as the ship-to fields."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the portal expects Bill To - Ship To (2), it may refuse the bill or ask for ship-to party details."
+    source: "EWB_Attributes_new.xlsx Master Codes (Transaction Type) and Validations item 9; https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf v1.7 p.32 (the four transaction types); neither names the export case; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "whether an export moved to the port of exit is Regular"}
+  - id: IN-EWB-DISTANCE-ZERO
+    country: IN
+    topic: "Distance 0 in the e-way bill bulk upload"
+    assumed: "A trip distance of 0 asks the portal for its PIN-to-PIN distance, as in the API; the distance is otherwise required and at most 4000 km."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the bulk upload refuses 0, the person must type the real distance (within +/-10% of the portal's)."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Validations (\"Passing '0' (Zero) is an indication that the user wants the system to take the distance as per the E Way Bill database\"); EWB_Attributes_new.xlsx says nothing on 0; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "that the bulk upload treats a distance of 0"}
+  - id: IN-EWB-ROUNDING
+    country: IN
+    topic: "Rounding of e-way bill values"
+    assumed: "Quantities round half up to 2 decimals, rupee values to 2; totals are sums of the rounded lines."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "Values off by more than the Rs 2 grace are refused."
+    source: "EWB_Attributes_new.xlsx Schema (values multipleOf 0.01, rates 0.001; quantity without a width) and Validations (Rs 2 difference); https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Data Structure (quantity Decimal(8,2)); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the e-way bill's rounding of quantities"}
+  - id: IN-EWB-RATES
+    country: IN
+    topic: "GST rates the e-way bill accepts"
+    assumed: "Any rate from 0 to 999.999 with at most 3 decimals is accepted except 0.5% (the e-invoice file's rule)."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A rate the portal does not allow makes it refuse the bill."
+    source: "EWB_Attributes_new.xlsx Validations Table 1 (rates \"applicable as on 1st October\": IGST 0, 0.1, 0.25, 3, 5, 12, 18, 28), which predates later rate changes; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the GST rates the e-way bill portal accepts today"}
+  - id: IN-EWB-EINVOICE-BLOCK
+    country: IN
+    topic: "E-way bills of e-invoicing suppliers"
+    assumed: "The bulk upload still takes an export invoice of a supplier enabled for e-invoicing; the file's notes warn that the portal may refuse it."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the portal blocks it, the e-way bill must be generated with the IRN on the e-invoice portal and this file is of no use to that supplier."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Validations (generation through the API is blocked for B2B and export tax invoices dated on or after 01/10/2020 of suppliers enabled for e-invoicing); the bulk upload is not mentioned; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "whether the bulk upload refuses an export invoice"}
+  - id: IN-EWB-LUT-RATE
+    country: IN
+    topic: "IGST rate on an export under LUT"
+    assumed: "An export under LUT states each line's GST rate as igstRate with IGST value 0; an IGST-paid export states the IGST value."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "The portal may expect rate 0 for a supply without payment, or refuse a rate with a zero value."
+    source: "EWB_Attributes_new.xlsx Validations (Outward - Export - Tax Invoice: \"tax rate need to be selected from the dropdown list\"; item 13: inter-State bills state IGST); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the IGST rate an export under LUT states"}
+  - id: IN-EWB-TEXT
+    country: IN
+    topic: "Characters in e-way bill names and addresses"
+    assumed: "Names and addresses are sent as typed (double quotes made single), cut to the schema widths; the transporter name is cut to 25 characters (the EWB Attributes sheet says Text(25), the Schema sheet maxLength 100)."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A character the portal does not take (a comma, say) makes it refuse the bill."
+    source: "EWB_Attributes_new.xlsx EWB Attributes (letters, digits and @ # - / & .) against https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html schema (\"Valid Special Chars #,-,/\"); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the characters e-way bill names and addresses may hold"}
+      - {path: app/packs/in_/gov_files.py, text: "the transporter name's width (25 or 100)"}
+  # --- end #639
   # --- #645 India certificates of origin (ADR 0713)
   - id: IN-COO-NONPREF
     country: IN
@@ -4463,7 +4557,7 @@ items:
   - id: ORIGIN-RCEP
     country: global
     topic: RCEP starter rules of origin
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. Rules are in HS 2022; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; per-Party dates: RCEP Secretariat, List of RCEP Parties Implementing the Agreement (https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf), read 2026-12-11 (ASEAN Secretariat notices unreadable, bot check); rows extracted by script, not yet checked line by line by a person."
@@ -4473,7 +4567,7 @@ items:
   - id: ORIGIN-EU-JP-EPA
     country: EU
     topic: EU-Japan EPA starter rules of origin
-    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only. Rules are in HS 2017; a worksheet whose product or tariff-shift input code was amended since then is refused (#943). Chapters 50-63 get no value tolerance (Art. 3.6(1)(b), read 2026-12-12); weight tolerances (Annex 3-A Notes 6-8) not applied (#944)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Japan EPA, OJ L 330, 27.12.2018, Chapter 3 and Annex 3-B (https://publications.europa.eu/resource/cellar/d40c8f20-09a4-11e9-81b4-01aa75ed71a1.0006.02/DOC_1) and Japan Customs' copy (https://www.customs.go.jp/roo/english/text/eu3.pdf), read 2026-12-10; HS 2017 codes not checked against HS 2022."
@@ -4483,7 +4577,7 @@ items:
   - id: ORIGIN-GB-JP-CEPA
     country: GB
     topic: UK-Japan CEPA starter rules of origin
-    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out). Rules are in HS 2017; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "UK-Japan CEPA, CS Japan No.1 (2020) CP 311 Volumes 1 and 3 on gov.uk (https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929193/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v3.pdf), read 2026-12-10; the exact entry-into-force day was not found in an English official source (MOFA refused automated reads)."
@@ -4493,7 +4587,7 @@ items:
   - id: ORIGIN-EU-VN-FTA
     country: EU
     topic: EU-Viet Nam FTA starter rules of origin
-    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). price_bases [EXW]: a worksheet on an FOB price is refused (#739)."
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). price_bases [EXW]: a worksheet on an FOB price is refused (#739). Chapters 50-63 get no value tolerance (Protocol 1 Art. 5(3)(b), read 2026-12-12); weight tolerances (Annex I Notes 6-7) not applied (#944)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
@@ -4503,7 +4597,7 @@ items:
   - id: ORIGIN-EU-KR-FTA
     country: EU
     topic: EU-Korea FTA starter rules of origin
-    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). Rules are in HS 2007; a worksheet whose product or tariff-shift input code was amended since then is refused (#943). Chapters 50-63 get no value tolerance (Protocol Art. 5(3), read 2026-12-12); weight tolerances (Annex I Notes 5-6) not applied (#944)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
@@ -4513,17 +4607,17 @@ items:
   - id: ORIGIN-IN-EFTA-TEPA
     country: IN
     topic: India-EFTA TEPA starter rules of origin
-    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). price_bases [EXW, FOB] with fob_rvc_uplift_pct 5: on an FOB price every RVC threshold is 5 points higher (note 9 makes the VNM limit 5 points stricter), capped at 100 (#739)."
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). price_bases [EXW, FOB] with fob_rvc_uplift_pct 5: on an FOB price every RVC threshold is 5 points higher (note 9 makes the VNM limit 5 points stricter), capped at 100 (#739). Art. 4(2) has no chapter exclusion; textile lines may use the 10 % value tolerance (#944), to confirm against India's CBIC notification."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
-    source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
+    source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads). Annex 2.A Art. 4(2) (https://www.efta.int/sites/default/files/documents/legal-texts/free-trade-relations/india/2.A%20-%20Rules%20of%20Origin.pdf), read 2026-12-12: tolerance of 10 % of the FOB value or ex-works price with no chapter exclusion (#944)."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/in_efta_tepa.yaml, text: "starter rules of origin for IN-EFTA-TEPA (#153)"}
   - id: ORIGIN-USMCA
     country: US
     topic: USMCA starter rules of origin
-    assumed: "Annex 4-B (HS 2012): 72 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded. National tariff-item rules (.aa/.bb) aren't modelled: a subheading with one inside it (e.g. 8504.40, where 8504.40.aa excludes 8471.49) is left out. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 4-B (HS 2012): 72 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded. National tariff-item rules (.aa/.bb) aren't modelled: a subheading with one inside it (e.g. 8504.40, where 8504.40.aa excludes 8471.49) is left out. Rules are in HS 2012; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "USMCA Chapter 4 and Annexes 4-A/4-B, USTR (https://ustr.gov/sites/default/files/files/agreements/FTA/USMCA/Text/04%20Rules%20of%20Origin.pdf), and CBP implementing instructions for the entry-into-force date, read 2026-12-10; HS 2012 codes not checked against HS 2022."
@@ -4533,7 +4627,7 @@ items:
   - id: ORIGIN-CPTPP
     country: global
     topic: CPTPP starter rules of origin
-    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. Rules are in HS 2012; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
@@ -5628,6 +5722,18 @@ items:
     anchors:
       - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
   # --- end #865
+  # --- #885 caution alert
+  - id: IN-UNREALISED-RESTRICTION
+    country: IN
+    topic: Restriction on further exports when proceeds stay unrealised beyond one year
+    assumed: "FEMA 23(R)/2026-RB Reg 13 applies 12 months (one year) after the due date of realisation as EximFlow holds it for a shipping bill (including an AD-bank extension), and the alert is raised per shipping bill."
+    used_in: Alerts feed kind `proceeds_caution_risk` (IN pack `CautionRule.restriction_after_months` = 12), a warning within 30 days of the limit and critical once past.
+    why: If the year counts from another date, or the AD bank applies the restriction per exporter rather than per bill, the alert fires too late or on the wrong bills.
+    source: "FEMA 23(R)/2026-RB of 13.01.2026 as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-12: Reg 13 'Unrealised exports': 'If the export proceeds of an exporter remain unrealised for a period beyond one year from the due date of realisation or extended period, if any, allowed by an Authorised Dealer, the exporter shall undertake further exports only against receipt of full advance or an irrevocable Letter of Credit.' It does not say whether the AD bank applies it per exporter or per shipping bill. A banker confirms how AD banks apply it today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "IN-UNREALISED-RESTRICTION"}
+  # --- end #885
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN
@@ -5640,6 +5746,18 @@ items:
     anchors:
       - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
   # --- end #348
+  # --- #943 origin HS editions
+  - id: ORIGIN-HS-EDITIONS
+    country: global
+    topic: Amended HS subheadings per edition (origin worksheets on older-edition agreements)
+    assumed: "app/rules/origin/hs_editions.yaml lists, per newer HS edition, the subheadings in the left-hand column of Table I of the WCO correlation tables (new or changed in scope): HS2012 459, HS2017 474, HS2022 537 codes, extracted by script from the PDFs' left-hand column. A HS 2022 code counts as changed since edition E when any later edition lists it (a code not on a newer list existed unchanged in the older edition). Table I - Annex of HS 2017 (Chapter 44, valid in 2017 only) is not included: it is safe to leave out, because every annex code but 4412.32 is on the main HS2017 list and 4412.32 is not a HS 2022 code. A worksheet on an agreement written in an older edition is refused when its product code, or a non-originating input's code on a tariff-shift rule, is changed (#943); mapping to the old code is a follow-up."
+    used_in: FTA origin worksheets (ADR 0287) on agreements with hs_edition before HS2022 (EU-KR-FTA, EU-JP-EPA, GB-JP-CEPA, CPTPP, USMCA).
+    why: A code missing from a list lets an amended subheading be matched against an older edition's rule (a false pass, duty plus penalties); an extra code only refuses a worksheet a customs broker then checks by hand.
+    source: "WCO, Correlation Tables HS 2017-2022, Table I (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2022/table-i_en.pdf?la=en); WCO, Correlation Tables HS 2012-2017, Table I rev. 1 (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2017/2016/table_i_trp1712_en_rev1.pdf?la=en) and its corrigenda 1 and 2; WCO, Correlation Tables HS 2007-2012, Table I rev. 3 (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2012/correlations-2007-2012/i_trp1207rev3eng.pdf?la=en) and its corrigenda 1 and 2 (already applied in rev. 3); all read 2026-12-12. The WCO says the tables are a guide with no legal status. Not cross-checked against the UNSD tables."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/hs_editions.yaml, text: "amended HS subheadings per edition (#943)"}
+  # --- end #943
   # --- #880 refund account
   - id: IN-IGST-REFUND-ACCOUNT
     country: IN

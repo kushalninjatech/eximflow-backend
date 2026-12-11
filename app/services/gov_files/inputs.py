@@ -245,6 +245,10 @@ def _transport(shipment: Shipment | None, trip: InlandTrip | None) -> GovFileTra
         destination_country=shipment.destination_country,
         vehicle_number=trip.vehicle_number if trip is not None else None,
         transporter_name=trip.transporter_name if trip is not None else None,
+        # --- #639 the trip's destination address
+        to_postal_code=trip.to_postal_code if trip is not None else None,
+        to_region=trip.to_region if trip is not None else None,
+        distance_km=trip.distance_km if trip is not None else None,
     )
 
 

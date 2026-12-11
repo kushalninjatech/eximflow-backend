@@ -32,7 +32,13 @@ AgreementCode = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1
 # line below it (up to 10).
 HsPrefix = Annotated[str, StringConstraints(pattern=r"^\d{2,10}$")]
 Percent = Annotated[Decimal, Field(ge=0, le=100, max_digits=7, decimal_places=4)]
+# An HS chapter, two digits (#944).
+Chapter = Annotated[str, StringConstraints(pattern=r"^\d{2}$")]
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_CHAPTER_RANGE = re.compile(r"^(\d{2})-(\d{2})$")
+# The textile and apparel chapters: a PSR line in one needs the agreement's tolerance article
+# checked for chapter exclusions first (#944).
+TEXTILE_CHAPTERS = frozenset(f"{c:02d}" for c in range(50, 64))
 
 
 class OriginRule(StrEnum):
@@ -72,6 +78,15 @@ class PriceBasis(StrEnum):
     FOB = "FOB"
 
 
+class HsEdition(StrEnum):
+    """The HS edition an agreement's product-specific rules are written in."""
+
+    HS2007 = "HS2007"
+    HS2012 = "HS2012"
+    HS2017 = "HS2017"
+    HS2022 = "HS2022"
+
+
 class OriginStatus(StrEnum):
     PASS = "pass"  # noqa: S105 - an outcome, not a password
     FAIL = "fail"
@@ -92,6 +107,22 @@ def _countries(codes: list[str]) -> list[str]:
     if bad:
         raise ValueError(f"{bad} must be ISO 3166-1 alpha-2 codes or regions {sorted(REGIONS)}")
     return codes
+
+
+def _chapters(value: object) -> object:
+    """Expand `"50-63"` into `"50"` ... `"63"`; single chapters pass through unchanged."""
+    if not isinstance(value, list):
+        return value
+    out: list[object] = []
+    for item in value:
+        if isinstance(item, str) and "-" in item:
+            m = _CHAPTER_RANGE.fullmatch(item.strip())
+            if m is None or int(m.group(1)) > int(m.group(2)):
+                raise ValueError(f"bad chapter range {item!r}")
+            out.extend(f"{c:02d}" for c in range(int(m.group(1)), int(m.group(2)) + 1))
+        else:
+            out.append(item.strip() if isinstance(item, str) else item)
+    return out
 
 
 def expand(codes: list[str]) -> frozenset[str]:
@@ -142,6 +173,50 @@ class Agreement(_Frozen):
     # Per-party entry into force (alpha-2 countries of `parties`); null = not in force for that
     # party. A party not listed uses `effective_from`.
     party_entry_into_force: dict[str, date | None] = Field(default_factory=dict)
+    # The HS edition of `psr` (#943); worksheet codes are HS 2022.
+    hs_edition: HsEdition = HsEdition.HS2022
+    # HS chapters whose products don't get the value de minimis (#944); the agreement gives them
+    # weight-based tolerances the engine doesn't apply, so they get none.
+    de_minimis_excluded_chapters: Annotated[list[Chapter], Field(max_length=99)] = Field(
+        default_factory=list
+    )
+    # True once someone checked the agreement's tolerance article for chapter exclusions (needed
+    # before a chapter 50-63 line can be loaded); set automatically when 50-63 are all excluded.
+    de_minimis_excluded_chapters_checked: bool = False
+
+    @field_validator("de_minimis_excluded_chapters", mode="before")
+    @classmethod
+    def _expand_chapters(cls, v: object) -> object:
+        return _chapters(v)
+
+    @field_validator("de_minimis_excluded_chapters")
+    @classmethod
+    def _chapter_list(cls, v: list[str]) -> list[str]:
+        repeated = sorted({c for c in v if v.count(c) > 1})
+        if repeated:
+            raise ValueError(f"chapter repeated {repeated}")
+        outside = [c for c in v if not 1 <= int(c) <= 97]
+        if outside:
+            raise ValueError(f"{outside} not an HS chapter (01-97)")
+        return sorted(v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _listing_is_checking(cls, data: object) -> object:
+        # Excluding all of chapters 50-63 means the tolerance article was read for textiles. A
+        # partial list doesn't: an unlisted textile line still needs an explicit `checked: true`.
+        if not isinstance(data, dict):
+            return data
+        try:
+            listed = _chapters(data.get("de_minimis_excluded_chapters"))
+        except ValueError:
+            return data  # the field validator refuses it with its own message
+        if (
+            isinstance(listed, list)
+            and {c for c in listed if isinstance(c, str)} >= TEXTILE_CHAPTERS
+        ):
+            return {**data, "de_minimis_excluded_chapters_checked": True}
+        return data
 
     @field_validator("parties", "cumulation", mode="before")
     @classmethod
@@ -181,7 +256,22 @@ class Agreement(_Frozen):
                 raise ValueError(
                     f"agreement {self.code}: {country} date {since} is before effective_from"
                 )
+        excluded = set(self.de_minimis_excluded_chapters)
+        unchecked = sorted(
+            {p[:2] for p in prefixes if p[:2] in TEXTILE_CHAPTERS and p[:2] not in excluded}
+        )
+        if unchecked and not self.de_minimis_excluded_chapters_checked:
+            raise ValueError(
+                f"agreement {self.code}: textile lines need de_minimis_excluded_chapters"
+                f" (chapters {unchecked}), or de_minimis_excluded_chapters_checked: true"
+            )
         return self
+
+    def de_minimis_for(self, hs_code: str) -> Decimal:
+        """0 for a product in an excluded chapter, else de_minimis_pct."""
+        if hs_code[:2] in self.de_minimis_excluded_chapters:
+            return Decimal(0)
+        return self.de_minimis_pct
 
     def in_force_from(self, country: str) -> date | None:
         """`party_entry_into_force[country]` if listed (None = not in force), else
