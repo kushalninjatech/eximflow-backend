@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -31,6 +32,15 @@ def _config(stack: PrivateStack) -> tuple[Config, str]:
     assert script is not None
     assert isinstance(script.down_revision, str)
     return cfg, script.down_revision
+
+
+async def _migrate(engine: AsyncEngine, step: Any, cfg: Config, target: str) -> None:
+    """Run an alembic step, then drop pooled connections: their cached statement plans (asyncpg)
+    went stale when the column types changed."""
+    try:
+        await asyncio.to_thread(step, cfg, target)
+    finally:
+        await engine.dispose()
 
 
 async def _version(engine: AsyncEngine) -> str:
@@ -112,7 +122,7 @@ async def test_downgrade_refuses_custom_package_codes(
     await _custom_packings(private_client, private_ws, "CRT-0890-A")
     before = await _version(engine)
     with pytest.raises(RuntimeError, match=r"0890 can't be downgraded: \d+ product packing"):
-        await asyncio.to_thread(command.downgrade, cfg, parent)
+        await _migrate(engine, command.downgrade, cfg, parent)
     # Nothing moved: still at the same revision with the wide columns and the rows intact.
     assert await _version(engine) == before
     assert await _widths(engine) == {"package_type": 8, "inner_package_type": 8}
@@ -127,7 +137,7 @@ async def test_downgrade_after_clearing_blockers(
     await _custom_packings(private_client, private_ws, "CRT-0890-B")
     try:
         await clear_downgrade_blockers(engine)
-        await asyncio.to_thread(command.downgrade, cfg, parent)
+        await _migrate(engine, command.downgrade, cfg, parent)
         assert await _version(engine) == parent
         assert await _widths(engine) == {"package_type": 2, "inner_package_type": 2}
         checks = await _checks(engine)
@@ -135,6 +145,6 @@ async def test_downgrade_after_clearing_blockers(
         assert all("{2}" in d for d in checks.values())
         assert set(await _codes(engine)) == {("CT", None), ("PX", "CT")}
     finally:
-        await asyncio.to_thread(command.upgrade, cfg, "head")
+        await _migrate(engine, command.upgrade, cfg, "head")
     assert await _widths(engine) == {"package_type": 8, "inner_package_type": 8}
     assert all("{1,7}" in d for d in (await _checks(engine)).values())
