@@ -20,7 +20,7 @@ class DeclarationProposalIn(StrictModel):
     document_id: uuid.UUID
 
 
-class ProposalSource(BaseModel):
+class DeclarationProposalSource(BaseModel):
     """Where a proposed value came from: the document's field (review status, text, evidence)."""
 
     path: str
@@ -33,7 +33,7 @@ class ProposalSource(BaseModel):
     page: int | None
 
 
-class ProposalIssue(BaseModel):
+class DeclarationProposalIssue(BaseModel):
     """What the country pack (or the declaration form) would refuse or warn about."""
 
     path: str
@@ -42,7 +42,7 @@ class ProposalIssue(BaseModel):
     severity: Literal["error", "warning"]
 
 
-class ProposalMismatch(BaseModel):
+class DeclarationProposalMismatch(BaseModel):
     """A difference between the document and the shipment's invoice side (ADR 0720 rules)."""
 
     field_key: str
@@ -69,7 +69,7 @@ class DeclarationProposalRead(BaseModel):
     existing_version: int | None
     create: DeclarationCreate | None
     update: DeclarationUpdate | None
-    sources: list[ProposalSource]
+    sources: list[DeclarationProposalSource]
     not_read: list[str]
-    issues: list[ProposalIssue]
-    mismatches: list[ProposalMismatch]
+    issues: list[DeclarationProposalIssue]
+    mismatches: list[DeclarationProposalMismatch]

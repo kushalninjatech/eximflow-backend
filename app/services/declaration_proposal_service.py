@@ -58,10 +58,10 @@ from app.rules.declaration_proposal import (
 )
 from app.schemas.customs import DeclarationCreate, DeclarationUpdate
 from app.schemas.declaration_proposal import (
+    DeclarationProposalIssue,
+    DeclarationProposalMismatch,
     DeclarationProposalRead,
-    ProposalIssue,
-    ProposalMismatch,
-    ProposalSource,
+    DeclarationProposalSource,
 )
 from app.services.customs_our_records import OurRecords
 from app.validators.arithmetic import round_money
@@ -137,7 +137,7 @@ class DeclarationProposalService:
         mapped = propose(country, schema_for(dtype), await self._stored(document.id))
         base_currency = await self._base_currency(pack, country)
         existing = await self._existing(shipment, country, dtype.code)
-        issues: list[ProposalIssue] = []
+        issues: list[DeclarationProposalIssue] = []
         proposed = _payload(mapped)
         create: DeclarationCreate | None = None
         update: DeclarationUpdate | None = None
@@ -240,7 +240,7 @@ class DeclarationProposalService:
         base_currency: str,
         values: Mapping[str, Any],
         lines: Sequence[Mapping[str, Any]],
-    ) -> list[ProposalIssue]:
+    ) -> list[DeclarationProposalIssue]:
         """The pack's own validation, as `CustomsDeclarationService` runs it before a write
         (`validate_declaration` is pure); nothing is written."""
         computed = _computed(dict(values), base_currency)
@@ -271,7 +271,7 @@ class DeclarationProposalService:
         )
         found, _, _ = validate_declaration(pack, dtype, d)
         return [
-            ProposalIssue(
+            DeclarationProposalIssue(
                 path=i.field,
                 code=i.code,
                 message=i.message,
@@ -284,13 +284,13 @@ class DeclarationProposalService:
 
     async def _mismatches(
         self, shipment: ShipmentFacts, country: str, mapped: MappedDeclaration
-    ) -> list[ProposalMismatch]:
+    ) -> list[DeclarationProposalMismatch]:
         """The document against the invoice side, with #647's rules and comparison."""
         ours, our_lines = await self._ours.values(shipment, SB_RULES, country)
         found = compare(_sb_values(mapped), _sb_lines(mapped), ours, our_lines, SB_RULES)
         refund = refund_match_fields(country, mapped.data)
         return [
-            ProposalMismatch(
+            DeclarationProposalMismatch(
                 field_key=f.field_key,
                 label=_label(f),
                 row_ref=f.row_ref,
@@ -309,8 +309,10 @@ class DeclarationProposalService:
 # ---------------------------------------------------------------- helpers
 
 
-def _source(source: Any) -> ProposalSource:
-    return ProposalSource(**{k: getattr(source, k) for k in ProposalSource.model_fields})
+def _source(source: Any) -> DeclarationProposalSource:
+    return DeclarationProposalSource(
+        **{k: getattr(source, k) for k in DeclarationProposalSource.model_fields}
+    )
 
 
 def _stored_field(f: DocumentField, evidence: Sequence[Any]) -> StoredField:
@@ -418,7 +420,9 @@ def _merged_line(line: Mapping[str, Any], stored: Mapping[str, Any] | None) -> d
     return out
 
 
-def _valid[M: BaseModel](model: type[M], body: dict[str, Any], issues: list[ProposalIssue]) -> M:
+def _valid[M: BaseModel](
+    model: type[M], body: dict[str, Any], issues: list[DeclarationProposalIssue]
+) -> M:
     """`body` as the declaration form takes it. A value the form refuses (too long, negative, a
     rate with too many decimals) is left out and listed as an error, never guessed; an item
     without a description is left out."""
@@ -431,7 +435,9 @@ def _valid[M: BaseModel](model: type[M], body: dict[str, Any], issues: list[Prop
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def _drop(body: dict[str, Any], exc: ValidationError, issues: list[ProposalIssue]) -> bool:
+def _drop(
+    body: dict[str, Any], exc: ValidationError, issues: list[DeclarationProposalIssue]
+) -> bool:
     changed = False
     lines: list[dict[str, Any]] = body.get("lines") or []
     gone: set[int] = set()
@@ -447,7 +453,7 @@ def _drop(body: dict[str, Any], exc: ValidationError, issues: list[ProposalIssue
             if key == "description":
                 gone.add(index)
                 issues.append(
-                    ProposalIssue(
+                    DeclarationProposalIssue(
                         path=f"lines.{n}.description",
                         code="line_without_description",
                         message=DECLARATION_PROPOSAL["line_without_description"].format(n=n),
@@ -475,7 +481,7 @@ def _drop(body: dict[str, Any], exc: ValidationError, issues: list[ProposalIssue
             changed |= body.pop(str(loc[0]), None) is not None
             path = str(loc[0])
         issues.append(
-            ProposalIssue(
+            DeclarationProposalIssue(
                 path=path,
                 code="value_unusable",
                 message=DECLARATION_PROPOSAL["value_unusable"],
