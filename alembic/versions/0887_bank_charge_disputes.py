@@ -1,7 +1,7 @@
 """bank charge disputes: the bank's answer (refunded/declined) on a receipt
 
 Revision ID: 0887
-Revises: 0874
+Revises: 0890
 Create Date: 2026-12-11
 
 Written by hand (ticket #876, ADR 0701 section "#876 bank charge disputes").
@@ -25,7 +25,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0887"
-down_revision: str | None = "0874"
+down_revision: str | None = "0890"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
