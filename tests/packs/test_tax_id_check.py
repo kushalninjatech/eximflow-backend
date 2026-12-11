@@ -95,6 +95,13 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #117 JP pack (unofficial check digit: a valid number is format-checked)
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        TaxIdStatus.FORMAT_CHECKED,
+    ),
     # --- #160 SG pack (UEN: three shapes, no published check letter)
     ("SG", "UEN", _fixed("53499999X"), TaxIdStatus.FORMAT_CHECKED),
     ("SG", "UEN", _fixed("201912345K"), TaxIdStatus.FORMAT_CHECKED),
@@ -172,6 +179,8 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #117 JP pack
+    ("JP", "QUALIFIED_INVOICE_ISSUER", "1234567890123"),
     # --- #160 SG pack
     ("SG", "UEN", "2019123456"),
     # --- end #160
@@ -204,6 +213,13 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #117 JP pack: sole proprietors' numbers are not Corporate Numbers, so it only warns
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        lambda v: v[0] + _bump_first_digit(v[1:]),
+    ),
     # --- #189 VN pack (MST check digit unofficial)
     ("VN", "MST", synth.mst, _bump_last_digit),
     # --- end #189
