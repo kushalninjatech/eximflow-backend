@@ -64,6 +64,7 @@ from app.schemas.product_catalog import (
     UnitConversionRead,
 )
 from app.schemas.reference import TariffLineRead
+from app.services.custom_package_types import CustomPackageRow, packing_defaults, pick_entries
 from app.services.packing_math import (
     PackingError,
     PackingSpec,
@@ -514,20 +515,25 @@ class ProductCatalogService:
         ensure_can_see_archived(self._permissions, include_archived)
         await self._product(product_id)
         rows = await self._r.packings.for_product(product_id, include_archived=include_archived)
-        names = await self._r.reference.package_types([r.package_type for r in rows])
+        names = await self._package_names([r.package_type for r in rows])
         return [_packing_read(r, names) for r in rows]
 
     async def get_packing(self, product_id: uuid.UUID, packing_id: uuid.UUID) -> PackingRead:
         await self._product(product_id)
         packing = await self._packing(product_id, packing_id)
-        names = await self._r.reference.package_types([packing.package_type])
-        return _packing_read(packing, names)
+        return _packing_read(packing, await self._package_names([packing.package_type]))
 
     async def create_packing(self, product_id: uuid.UUID, data: PackingCreate) -> PackingRead:
         product = await self._product(product_id, lock=True, write=True)
         values = data.model_dump(exclude_unset=False)
         values["quantity_unit"] = data.quantity_unit or product.unit
         values["container_fill"] = [c.model_dump() for c in data.container_fill or []]
+        code = values["package_type"]
+        standard = await self._r.reference.package_types([code])
+        entry = None if code in standard else (await self._custom_package_types([code])).get(code)
+        if entry is not None and entry.archived_at is None:
+            # A workspace's own package type lends its tare and size to a new packing (#894).
+            values.update(packing_defaults(entry, values, data.model_fields_set))
         checked = await self._checked_packing(product, values)
         live = await self._r.packings.for_product(product_id)
         if not live:
@@ -544,7 +550,7 @@ class ProductCatalogService:
             )
         )
         await self._r.packings.refresh(packing)
-        read = _packing_read(packing, await self._r.reference.package_types([packing.package_type]))
+        read = _packing_read(packing, await self._package_names([packing.package_type]))
         await self._record(
             product,
             summary=f"Packing {packing.name} added to {product.sku}",
@@ -575,9 +581,11 @@ class ProductCatalogService:
         current = {k: getattr(packing, k) for k in _PACKING_FIELDS}
         merged = {**current, **changes}
         # A weight or a dimension sent explicitly replaces the derived one it came from.
-        checked = await self._checked_packing(product, merged, derived_from=current, sent=changes)
+        checked = await self._checked_packing(
+            product, merged, derived_from=current, sent=changes, stored=current
+        )
         before = _packing_audit(
-            _packing_read(packing, await self._r.reference.package_types([packing.package_type]))
+            _packing_read(packing, await self._package_names([packing.package_type]))
         )
         for field, value in checked.items():
             setattr(packing, field, value)
@@ -587,7 +595,7 @@ class ProductCatalogService:
         packing.updated_by = self._ctx.actor_id
         await self._r.packings.flush()
         await self._r.packings.refresh(packing)
-        read = _packing_read(packing, await self._r.reference.package_types([packing.package_type]))
+        read = _packing_read(packing, await self._package_names([packing.package_type]))
         diff = changes_between(before, _packing_audit(read), fields=set(checked))
         if diff:
             await self._record(
@@ -693,6 +701,21 @@ class ProductCatalogService:
             )
         return packing
 
+    async def _custom_package_types(self, codes: Sequence[str]) -> dict[str, CustomPackageRow]:
+        """The workspace's own package types with these codes, one per code (#894)."""
+        wanted = sorted({c for c in codes if c})
+        if not wanted:
+            return {}
+        return pick_entries(await self._r.reference.custom_package_types(wanted))
+
+    async def _package_names(self, codes: Sequence[str]) -> dict[str, str]:
+        """Package-type names: the Rec 21 name, else the workspace's own (#894)."""
+        wanted = sorted({c for c in codes if c})
+        standard = await self._r.reference.package_types(wanted)
+        names = {code: p.name for code, p in standard.items()}
+        custom = await self._custom_package_types([c for c in wanted if c not in standard])
+        return names | {code: e.name for code, e in custom.items()}
+
     async def _checked_packing(
         self,
         product: Product,
@@ -700,18 +723,28 @@ class ProductCatalogService:
         *,
         derived_from: Mapping[str, Any] | None = None,
         sent: Mapping[str, Any] | None = None,
+        stored: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Validate a whole packing against reference data and the product's units; returns the
-        column values (derived gross/tare/net and volume filled in)."""
+        column values (derived gross/tare/net and volume filled in). A package type is a Rec 21
+        code or a live custom one; an archived custom one only where `stored` (the packing's
+        current values) already has it in that field."""
         v: dict[str, Any] = {k: values.get(k) for k in _PACKING_FIELDS}
         if derived_from is not None and sent is not None:
             v = _rederive(v, derived_from, sent)
         standard = unit_facts(await self._r.reference.units())
         facts = await self._facts()
-        codes = [c for c in (v["package_type"], v["inner_package_type"]) if c]
+        fields = [f for f in ("package_type", "inner_package_type") if v[f]]
+        codes = [v[f] for f in fields]
         known = await self._r.reference.package_types(codes)
-        for code in codes:
-            if code not in known:
+        custom = await self._custom_package_types([c for c in codes if c not in known])
+        for field in fields:
+            code = v[field]
+            if code in known:
+                continue
+            entry = custom.get(code)
+            in_use = stored is not None and stored.get(field) == code
+            if entry is None or (entry.archived_at is not None and not in_use):
                 _refuse("package_type_unknown", code=code)
         if (v["inner_package_type"] is None) != (v["inner_count"] is None):
             raise UnprocessableError(
@@ -852,12 +885,11 @@ def _tariff_line(line: TariffLine) -> TariffLineRead:
     )
 
 
-def _packing_read(packing: ProductPacking, names: Mapping[str, Any]) -> PackingRead:
-    package = names.get(packing.package_type)
+def _packing_read(packing: ProductPacking, names: Mapping[str, str]) -> PackingRead:
     return PackingRead.model_validate(
         {
             **{k: getattr(packing, k) for k in PackingRead.model_fields if hasattr(packing, k)},
-            "package_type_name": getattr(package, "name", None),
+            "package_type_name": names.get(packing.package_type),
             "container_fill": [ContainerFillRead(**c) for c in packing.container_fill],
         }
     )

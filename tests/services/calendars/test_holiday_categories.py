@@ -62,6 +62,8 @@ def test_packs_without_categories_keep_the_package_default() -> None:
         assert cal.holiday_country is not None
         sub = cal.holiday_subdivision
         expected = set(holidays.country_holidays(cal.holiday_country, subdiv=sub, years=2026))
+        # #978: plus the pack's own dates for 2026 (e.g. IN Id-ul-Zuha moved to 28 May)
+        expected |= {d for d in cal.pack_holidays if d.year == 2026}
         got = {
             d
             for d in (
