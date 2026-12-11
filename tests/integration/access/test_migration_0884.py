@@ -54,7 +54,7 @@ async def test_upgrade_downgrade(private_stack: PrivateStack) -> None:
         rule = (
             await conn.execute(
                 text(
-                    "SELECT confdeltype FROM pg_constraint"
+                    "SELECT CAST(confdeltype AS text) FROM pg_constraint"
                     " WHERE conname = 'fk_company_bank_accounts_bank_party_id_parties'"
                 )
             )
