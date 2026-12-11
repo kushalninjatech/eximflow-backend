@@ -24,7 +24,10 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party
-from app.models.reference import HsHeading
+from app.models.payments import Invoice
+from app.models.product import Product
+from app.models.reference import HsHeading, Port
+from app.models.shipment import Booking, Shipment, ShipmentLine
 from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
 
@@ -95,6 +98,48 @@ class OrderFacts:
     incoterm_place: str | None
     payment_terms: str | None
     lines: tuple[OrderLineFacts, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PortFacts:
+    """A port of the shipment and its IANA time zone (None when the reference has none)."""
+
+    unlocode: str
+    name: str
+    time_zone: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ShipmentLineFacts:
+    id: uuid.UUID
+    line_no: int
+    description: str
+    product_name: str | None
+    sku: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ShipmentFacts:
+    """What a booking or packing-list draft reads from the shipment (#694)."""
+
+    id: uuid.UUID
+    ref: str
+    pol: PortFacts | None
+    pod: PortFacts | None
+    lines: tuple[ShipmentLineFacts, ...]
+    booking_id: uuid.UUID | None  # the current booking
+    carrier_id: uuid.UUID | None
+    forwarder_id: uuid.UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceFacts:
+    """The invoice a credit or debit note is drafted for (#697): only its currency is used."""
+
+    id: uuid.UUID
+    ref: str | None
+    currency: str
+    status: str
 
 
 class DraftSourceRepository:
@@ -214,3 +259,46 @@ class DraftSourceRepository:
             so.id, so.ref, so.customer_id, so.currency, so.incoterm, so.incoterm_place,
             so.payment_terms, lines,
         )  # fmt: skip
+
+    async def invoice(self, invoice_id: uuid.UUID) -> InvoiceFacts | None:
+        inv = await self.db.get(Invoice, invoice_id)
+        if inv is None:
+            return None
+        return InvoiceFacts(inv.id, inv.ref, inv.currency, inv.status)
+
+    async def _port(self, unlocode: str | None) -> PortFacts | None:
+        if not unlocode:
+            return None
+        stmt = select(Port.unlocode, Port.name, Port.time_zone).where(Port.unlocode == unlocode)
+        row = (await self.db.execute(stmt)).first()
+        return None if row is None else PortFacts(str(row[0]), row[1], row[2])
+
+    async def shipment(self, shipment_id: uuid.UUID) -> ShipmentFacts | None:
+        sh = await self.db.get(Shipment, shipment_id)
+        if sh is None:
+            return None
+        stmt = (
+            select(ShipmentLine, Product.name, Product.sku)
+            .outerjoin(Product, Product.id == ShipmentLine.product_id)
+            .where(ShipmentLine.shipment_id == sh.id)
+            .order_by(ShipmentLine.line_no)
+        )
+        lines = tuple(
+            ShipmentLineFacts(ln.id, ln.line_no, ln.description, name, sku)
+            for ln, name, sku in (await self.db.execute(stmt)).all()
+        )
+        booking = (
+            await self.db.execute(
+                select(Booking).where(Booking.shipment_id == sh.id, Booking.is_current.is_(True))
+            )
+        ).scalar_one_or_none()
+        return ShipmentFacts(
+            sh.id,
+            sh.ref,
+            await self._port(sh.pol),
+            await self._port(sh.pod),
+            lines,
+            booking.id if booking else None,
+            booking.carrier_id if booking else None,
+            booking.forwarder_id if booking else None,
+        )

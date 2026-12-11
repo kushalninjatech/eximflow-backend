@@ -151,6 +151,9 @@ async def read_snapshot(scope: DeskScope, case: CaseRef, *, now: datetime) -> Sn
     await _incentives(scope, invoice, facts)
     bank = await _lc_maturity(scope, invoice, shipment.lc_id if shipment else None, facts)
     await _complaints(scope, invoice, now, facts)
+    # --- #883 bank advice chase
+    await _bank_advice(scope, invoice, tenant.country if tenant else None, facts)
+    # --- end #883
 
     wanted = [p for p in (invoice.customer_id, bank) if p is not None]
     names = await scope.repo(InvoiceRepository).party_names(wanted)
@@ -488,6 +491,9 @@ async def linked_records(
     for n in range(_count(snapshot.value("complaint.count"))):
         kind = snapshot.value(f"complaint.{n}.kind")
         add(kind if isinstance(kind, str) else "claim", snapshot.value(f"complaint.{n}.id"))
+    # --- #883 bank advice chase
+    out += await _remittance_links(scope, case.subject_id, rows, out)
+    # --- end #883
     return list(dict.fromkeys(out))
 
 
@@ -502,3 +508,158 @@ def _ids(snapshot: Snapshot, prefix: str) -> Sequence[str]:
         if isinstance(value, str):
             out.append(value)
     return out
+
+
+# --- #883 bank advice chase
+async def _bank_advice(
+    scope: DeskScope, invoice: Invoice, country: str | None, facts: dict[str, Fact]
+) -> None:
+    """`bank_advice.*`: payments realised against the invoice whose inward remittance is not
+    mapped yet (ADR 0456 "Bank advice chase (#883)"), and `party.ad_bank_<n>.*`, the bank party of
+    the company account each payment landed in. The rule is #865's IRM rule
+    (`export_proceeds_rules.irm_rule_applies`): only when the pack has a remittance scheme and an
+    export realisation scheme of two stages or more. A record counts while it is open at the
+    scheme's first stage with a payment and no live remittance allocation points to its invoice
+    or to its declaration. One payment, one entry (a payment split over records has one
+    remittance), oldest `realised_on` first, at most `MAX_BANK_ADVICE`. Reads are batched:
+    records, allocations, payments, accounts, parties (one statement each), then one contact read
+    per bank party."""
+    from app.core.bank_advice_constants import MAX_BANK_ADVICE
+    from app.core.constants import PartyRole
+    from app.models.party import Party
+    from app.models.payments import RealisationRecord
+    from app.repositories.bank_advice import BankAdviceRepository
+    from app.repositories.export_proceeds import ExportProceedsRepository
+    from app.repositories.money import FxFilters, RealisedFxRepository
+    from app.services.export_proceeds_rules import irm_rule_applies
+
+    pack = get_pack(country)
+    psrc = f"pack:{pack.code}"
+    src = f"invoice:{invoice.id}"
+    scheme = pack.realisation_for(TradeDirection.EXPORT)
+    rule = scheme is not None and irm_rule_applies(scheme, pack.remittance is not None)
+    facts["bank_advice.rule"] = fact(rule, P.DETERMINISTIC, psrc)
+    facts["bank_advice.document"] = fact(
+        pack.remittance.name if pack.remittance is not None else None, P.DETERMINISTIC, psrc
+    )
+    waiting: list[RealisationRecord] = []
+    if rule and scheme is not None and invoice.trade_direction == TradeDirection.EXPORT.value:
+        first = scheme.stages[0].code
+        rows, _ = await scope.repo(RealisationRepository).search(
+            statuses=[RealisationStatus.OPEN.value],
+            stage=None,
+            invoice_id=invoice.id,
+            shipment_id=None,
+            cursor=None,
+            limit=PAGE,
+        )
+        waiting = [
+            r
+            for r in rows
+            if r.status == RealisationStatus.OPEN.value
+            and r.current_stage == first
+            and r.payment_id is not None
+        ]
+    if waiting:
+        declarations = sorted(
+            {r.customs_declaration_id for r in waiting if r.customs_declaration_id}
+        )
+        mapped = await scope.repo(ExportProceedsRepository).allocations([invoice.id], declarations)
+        if any(a.invoice_id == invoice.id for a in mapped):
+            waiting = []
+        on_declarations = {a.customs_declaration_id for a in mapped}
+        waiting = [r for r in waiting if r.customs_declaration_id not in on_declarations]
+    # One entry per payment: its earliest `realised_on`, its records' amount on this invoice.
+    by_payment: dict[uuid.UUID, list[RealisationRecord]] = {}
+    for r in waiting:
+        if r.payment_id is not None:
+            by_payment.setdefault(r.payment_id, []).append(r)
+    entries = sorted(
+        ((min(x.realised_on for x in group), pid, group) for pid, group in by_payment.items()),
+        key=lambda e: (e[0], str(e[1])),
+    )[:MAX_BANK_ADVICE]
+    facts["bank_advice.count"] = fact(len(entries), P.DETERMINISTIC, src)
+    if not entries:
+        return
+    wanted = {pid for _, pid, _ in entries}
+    fx_rows = await scope.repo(RealisedFxRepository).rows(
+        FxFilters(invoice_id=invoice.id), limit=PAGE
+    )
+    into = {r.payment.id: r.payment.bank_account_id for r in fx_rows if r.payment.id in wanted}
+    batch = scope.repo(BankAdviceRepository)
+    accounts = await batch.accounts({a for a in into.values() if a is not None})
+    # A live, active party that still holds the role `bank`; else a person asks the bank.
+    banks: dict[uuid.UUID, Party] = {
+        p.id: p
+        for p in (
+            await batch.live_parties(
+                {a.bank_party_id for a in accounts.values() if a.bank_party_id}
+            )
+        ).values()
+        if p.is_active and PartyRole.BANK.value in (p.roles or [])
+    }
+    read: dict[uuid.UUID, str] = {}
+    for n, (realised_on, pid, group) in enumerate(entries):
+        psrc_ = f"payment:{pid}"
+        account_id = into.get(pid)
+        account = accounts.get(account_id) if account_id is not None else None
+        facts[f"bank_advice.{n}.payment_id"] = fact(str(pid), P.PERSON, psrc_)
+        facts[f"bank_advice.{n}.realised_on"] = fact(realised_on, P.PERSON, psrc_)
+        facts[f"bank_advice.{n}.amount"] = fact(
+            sum((x.amount for x in group), Decimal(0)), P.PERSON, psrc_
+        )
+        facts[f"bank_advice.{n}.currency"] = fact(group[0].currency, P.PERSON, psrc_)
+        facts[f"bank_advice.{n}.account"] = fact(
+            account.label[:120] if account is not None else None, P.PERSON, psrc_
+        )
+        bank = banks.get(account.bank_party_id) if account and account.bank_party_id else None
+        if bank is None:
+            continue
+        role = f"ad_bank_{n}"
+        if bank.id in read:
+            # The same bank as an earlier payment: its facts again, without another read.
+            before = read[bank.id]
+            for key in ("id", "name", "contact", "channel"):
+                if f"party.{before}.{key}" in facts:
+                    facts[f"party.{role}.{key}"] = facts[f"party.{before}.{key}"]
+            continue
+        read[bank.id] = role
+        await _party(scope, facts, role, bank.id, bank.display_name or bank.legal_name or "")
+
+
+async def _remittance_links(
+    scope: DeskScope,
+    invoice_id: uuid.UUID,
+    records: Sequence[object],
+    found: Sequence[tuple[str, uuid.UUID]],
+) -> list[tuple[str, uuid.UUID]]:
+    """Remittances whose mapping wakes the case (`remittance.allocated`,
+    `remittance.allocation_reversed`): those mapped live to the invoice or to its records'
+    declarations, and those received on one of the invoice's payments. A brand-new remittance
+    with no link to the invoice's payments cannot wake the case; the bank chase item's round
+    deadline brings the next turn."""
+    from app.models.payments import RealisationRecord
+    from app.repositories.export_proceeds import ExportProceedsRepository
+    from app.repositories.payments import RemittanceRepository
+
+    declarations = sorted(
+        {
+            r.customs_declaration_id
+            for r in records
+            if isinstance(r, RealisationRecord) and r.customs_declaration_id is not None
+        }
+    )
+    out: list[tuple[str, uuid.UUID]] = [
+        (SubjectType.INWARD_REMITTANCE.value, a.remittance_id)
+        for a in await scope.repo(ExportProceedsRepository).allocations([invoice_id], declarations)
+    ]
+    payments = list(dict.fromkeys(i for kind, i in found if kind == "payment"))
+    for pid in payments[:PAGE]:
+        rows, _ = await scope.repo(RemittanceRepository).search(
+            statuses=None, customer_id=None, payment_id=pid, q=None, cursor=None, limit=PAGE
+        )
+        out += [(SubjectType.INWARD_REMITTANCE.value, r.id) for r in rows]
+    return out
+
+
+# --- end #883
