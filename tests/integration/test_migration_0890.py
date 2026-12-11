@@ -120,13 +120,18 @@ async def test_downgrade_refuses_custom_package_codes(
     assert all("{1,7}" in d for d in (await _checks(engine)).values())
     assert len(await _checks(engine)) == 2
     await _custom_packings(private_client, private_ws, "CRT-0890-A")
-    before = await _version(engine)
-    with pytest.raises(RuntimeError, match=r"0890 can't be downgraded: \d+ product packing"):
-        await _migrate(engine, command.downgrade, cfg, parent)
-    # Nothing moved: still at the same revision with the wide columns and the rows intact.
-    assert await _version(engine) == before
-    assert await _widths(engine) == {"package_type": 8, "inner_package_type": 8}
-    assert set(await _codes(engine)) == {("CRT-L", None), ("PX", "CRT-L")}
+    try:
+        # Later migrations may sit on top of 0890: step down to it first, so the refusal is 0890's.
+        await _migrate(engine, command.downgrade, cfg, "0890")
+        assert await _version(engine) == "0890"
+        with pytest.raises(RuntimeError, match=r"0890 can't be downgraded: \d+ product packing"):
+            await _migrate(engine, command.downgrade, cfg, parent)
+        # Nothing moved: still at 0890 with the wide columns and the rows intact.
+        assert await _version(engine) == "0890"
+        assert await _widths(engine) == {"package_type": 8, "inner_package_type": 8}
+        assert set(await _codes(engine)) == {("CRT-L", None), ("PX", "CRT-L")}
+    finally:
+        await _migrate(engine, command.upgrade, cfg, "head")
 
 
 async def test_downgrade_after_clearing_blockers(
