@@ -24,6 +24,8 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party
+from app.models.reference import HsHeading
+from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
 
 
@@ -100,6 +102,18 @@ class DraftSourceRepository:
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def workspace_country(self, tenant_id: uuid.UUID) -> str | None:
+        """The workspace's own country (#97: the tariff a product's HS code is for)."""
+        stmt = select(Tenant.country).where(Tenant.id == tenant_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def hs_headings(self, codes: builtins.list[str]) -> dict[str, str]:
+        """#97: the 4-digit headings of our nomenclature among `codes` -> description."""
+        if not codes:
+            return {}
+        stmt = select(HsHeading.code, HsHeading.description).where(HsHeading.code.in_(codes))
+        return {str(code): desc for code, desc in (await self.db.execute(stmt)).all()}
 
     async def message(self, message_id: uuid.UUID) -> MessageFacts | None:
         m = (

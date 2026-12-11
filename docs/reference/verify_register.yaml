@@ -114,10 +114,10 @@ items:
     assumed: The fields drafted for an e-BRC (shipping bill, invoice, realised value, FIRA...) are the ones DGFT's upload asks for.
     used_in: e-BRC draft on the realisation record (never filed automatically).
     why: A missing field means the person retypes it at the bank or on the portal.
-    source: "DGFT eBRC technical specification v1.3 (https://content.dgft.gov.in/Website/eBRC%20Technical%20Specs%20Bulk%20Generation.pdf), read 2026-12-09, §4.3 Invoice IRM Mapping Message: contradicts the draft in part. It asks for sbCumInvoiceNumber, sbCumInvoiceDate, portCode, sbCumInvoiceValueinFCC, sbCumInvoiceFCC, billNo, irmIfscCode, irmAdCode, irmNumber, irmDt, irmFCC, irmPurposeCode, mappedIRMAmountFCC, isVostro, isThirdPartyExport, isGstAvail (with gstinInvoiceNumber/Date) and optional commission, discount, insurance, freight and other deductions; the draft lacks port code, IFSC, AD code, IRM date, purpose code and the GST invoice fields, and carries buyer name and country, which the message does not ask for. Draft unchanged here (a change of output, not a dated datum); a banker confirms the list. Trade Notice 33/2023-24 is the pilot launch notice and gives no field list."
+    source: "DGFT eBRC technical specification v1.3 (https://content.dgft.gov.in/Website/eBRC%20Technical%20Specs%20Bulk%20Generation.pdf), read 2026-12-09, §4.3 Invoice IRM Mapping Message: contradicts the draft in part. It asks for sbCumInvoiceNumber, sbCumInvoiceDate, portCode, sbCumInvoiceValueinFCC, sbCumInvoiceFCC, billNo, irmIfscCode, irmAdCode, irmNumber, irmDt, irmFCC, irmPurposeCode, mappedIRMAmountFCC, isVostro, isThirdPartyExport, isGstAvail (with gstinInvoiceNumber/Date) and optional commission, discount, insurance, freight and other deductions; before #641 the draft lacked port code, IFSC, AD code, IRM date and purpose code, and still lacks the GST invoice fields, and it carries buyer name and country, which the message does not ask for. Since #641 (read again 2026-12-11) the draft carries port_code (portCode: port of the shipping bill, 6), irm_number (irmNumber, 50), irm_date (irmDt, 'same as IRM shared by bank in DGFT', spec format ddMMyyyy, drafted ISO), irm_ifsc_code (irmIfscCode, 11), irm_ad_code (irmAdCode, 7), irm_currency (irmFCC), irm_mapped_amount (mappedIRMAmountFCC) and irm_purpose_code (irmPurposeCode, 5); a value that fails its shape is left out and listed in fields_to_check. Still not drafted (no data): billNo, isVostro, isThirdPartyExport, isGstAvail with gstinInvoiceNumber/Date, and the deductions; buyer name and country are kept though the message does not ask for them. Not found: which IRM date irmDt means (issue date or remittance date; the issue date is used first). A banker confirms the list. Trade Notice 33/2023-24 is the pilot launch notice and gives no field list."
     expert: banker
     anchors:
-      - {path: app/packs/in_/payments.py, text: "field list against the current DGFT e-BRC upload schema"}
+      - {path: app/packs/in_/payments.py, text: "which IRM date irmDt means"}
   - id: IN-EBRC-NET-VALUE
     country: IN
     topic: Which e-BRC amount to compare
@@ -270,14 +270,24 @@ items:
       - {data: "pack:IN:parameter:customs_duty_waiver_max"}
   - id: IN-DPDP-TRANSFERS
     country: IN
-    topic: Personal data leaving India
-    assumed: Transfers abroad are allowed unless the government restricts a notified country; none is notified.
-    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233).
-    why: A notified country would bar hosting or processing Indian tenants' personal data there.
-    source: DPDP Act 2023 s.16 and DPDP Rules 2025 r.15 (MeitY, Gazette of India).
+    topic: Personal data leaving India (DPDP Act s.16, from its commencement)
+    assumed: From 13.05.2027 personal data may be transferred abroad unless the government restricts a notified country (none is notified), and a data fiduciary meets any order on making personal data available to a foreign State or an entity it controls.
+    used_in: Residency notes shown at sign-up and the suggested cell (retention-residency, ADR 0233); GET /country-packs/IN shows the rule as not yet in force before that date.
+    why: A notified country would bar hosting or processing Indian tenants' personal data there; a wrong start date shows the wrong rule as in force.
+    source: "DPDP Act 2023 (https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf), read 2026-12-11: s.16(1) 'The Central Government may, by notification, restrict the transfer of personal data by a Data Fiduciary for processing to such country or territory outside India as may be so notified.'; DPDP Rules 2025, G.S.R. 846(E) of 13.11.2025 (https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf), read 2026-12-11: r.15 'Any personal data processed by a Data Fiduciary under the Act may be transferred outside the territory of India subject to the restriction that the Data Fiduciary shall meet such requirements as the Central Government may, by general or special order, specify in respect of making such personal data available to any foreign State, or to any person or entity under the control of or any agency of such a State.', r.1(4) 'Rules 3, 5 to 16, 22 and 23 shall come into force eighteen months after the date of publication of this Gazette'; G.S.R. 843(E) of 13.11.2025, Gazette of India No. 757 (https://egazette.gov.in/WriteReadData/2025/267647.pdf), read 2026-12-11: para (c) 'eighteen months from the date of publication of this gazette, on which the provision of sections 3 to 5, ... sections 11 to 17, ... and sub-section (2) of section 44 of the said Act shall come into force'. Commencement computed as 13.05.2027, kept as the conservative earlier date (orchestrator decision); General Clauses Act 1897 s.9 (excluding the first day of a period 'from' a date) may make it 14.05.2027, for the lawyer to confirm. Confirm 13 or 14 May (Gazette dated 13.11.2025, digitally signed 14.11.2025, PIB says notified 14 November) and that no country or r.15 order has been notified."
     expert: lawyer
     anchors:
-      - {data: "pack:IN:residency:DPDP_TRANSFERS"}
+      - {data: "pack:IN:residency:DPDP_TRANSFERS:2027-05-13.."}
+  - id: IN-IT-SPDI-TRANSFERS
+    country: IN
+    topic: Sensitive personal data leaving India until the DPDP Act s.16 commences (IT Act s.43A, SPDI Rules 2011 r.7)
+    assumed: Until 12.05.2027 sensitive personal data may go to a body in or outside India that ensures the same level of protection, only if needed for a lawful contract with the provider of the information or with the provider's consent; the rule ends when DPDP Act s.44(2)(a) omits IT Act s.43A.
+    used_in: Residency notes shown at sign-up; GET /country-packs/IN shows this rule as the one in force today.
+    why: A wrong condition or end date shows Indian tenants the wrong transfer rule for the period they are in.
+    source: "End date read 2026-12-11: DPDP Act 2023 s.44(2)(a) 'section 43A shall be omitted' (https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf) comes into force under G.S.R. 843(E) para (c) eighteen months from 13.11.2025 (https://egazette.gov.in/WriteReadData/2025/267647.pdf). Still to read: the Information Technology (Reasonable security practices and procedures and sensitive personal data or information) Rules 2011, G.S.R. 313(E) of 11.04.2011, r.7 (Gazette copy https://upload.indiacode.nic.in/showfile?actid=AC_CEN_45_76_00001_200021_1517807324077&type=rule&filename=GSR313E_10511%281%29_0.pdf timed out on 2026-12-11; no meity.gov.in copy found). The r.7 wording in the pack (same level of protection; only if necessary for a lawful contract or with the provider's consent) is unconfirmed until G.S.R. 313(E) r.7 is read; the end date 12.05.2027 follows the DPDP start date (see IN-DPDP-TRANSFERS: 13 May kept as the earlier date; General Clauses Act s.9 may make it 14 May)."
+    expert: lawyer
+    anchors:
+      - {data: "pack:IN:residency:IT_SPDI_TRANSFERS:..2027-05-12"}
   - id: IN-INVOICE-SERIAL
     country: IN
     topic: Tax invoice serial number
@@ -2394,7 +2404,7 @@ items:
     assumed: The India cell may send model calls to providers' global endpoints (`ai_allowed_regions = ["global"]`).
     used_in: AI_ALLOWED_REGIONS for the in-1 cell; the router skips candidates outside it.
     why: If a tenant or contract needs in-country processing, global endpoints would breach it.
-    source: DPDP Act and Rules; customer contracts; providers' data-residency pages.
+    source: "Read 2026-12-11: DPDP Act 2023 s.16 (https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf) is a negative list (transfers allowed unless the government notifies a restricted country; none notified) and DPDP Rules 2025 r.15 (https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf) adds only requirements on making data available to a foreign State, both in force from 13.05.2027 (G.S.R. 843(E), https://egazette.gov.in/WriteReadData/2025/267647.pdf); until then IT Act s.43A and SPDI Rules 2011 r.7 (see IN-IT-SPDI-TRANSFERS). Nothing in them requires in-country model calls for an ordinary data fiduciary. Still missing: each customer contract's data-location terms, and each model provider's data-residency and processing-location terms for the endpoints in ai_allowed_regions (not read)."
     expert: lawyer
     anchors:
       - {path: deploy/terraform/cells/ap-south-1/terraform.tfvars.example, text: "for the India cell"}
@@ -4285,10 +4295,10 @@ items:
   - id: ORIGIN-RCEP
     country: global
     topic: RCEP starter rules of origin
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only. One date (2023-01-01) for all 15 signatories although entry into force differs by Party (later Parties include PH, 2023-06-02; MM disputed; per-Party dates not read from an official source). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
-    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; rows extracted by script, not yet checked line by line by a person."
+    source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; per-Party dates: RCEP Secretariat, List of RCEP Parties Implementing the Agreement (https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf), read 2026-12-11 (ASEAN Secretariat notices unreadable, bot check); rows extracted by script, not yet checked line by line by a person."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
@@ -4315,7 +4325,7 @@ items:
   - id: ORIGIN-EU-VN-FTA
     country: EU
     topic: EU-Viet Nam FTA starter rules of origin
-    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price."
+    assumed: "Annex II to Protocol 1 as amended to HS 2022 by Trade Committee Decision 2/2024: 16 lines (CTH, CTH or MaxNOM, MaxNOM) loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price; ASEAN and Korean-fabric cumulation left out. effective_from 2024-01-01 is the HS 2022 version's date and is conservative (the agreement is in force since 2020-08-01). price_bases [EXW]: a worksheet on an FOB price is refused (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Viet Nam FTA, OJ L 186, 12.6.2020 (https://publications.europa.eu/resource/cellar/696cf988-ac72-11ea-bb7a-01aa75ed71a1.0006.01/DOC_1) and Decision 2/2024, OJ L 2024/838 (https://publications.europa.eu/resource/cellar/2d38035c-e013-11ee-a5fe-01aa75ed71a1.0006.01/DOC_1), read 2026-12-10."
@@ -4325,7 +4335,7 @@ items:
   - id: ORIGIN-EU-KR-FTA
     country: EU
     topic: EU-Korea FTA starter rules of origin
-    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
@@ -4335,7 +4345,7 @@ items:
   - id: ORIGIN-IN-EFTA-TEPA
     country: IN
     topic: India-EFTA TEPA starter rules of origin
-    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). The engine doesn't check the worksheet's price basis: the price entered must be the ex-works price (on an FOB price note 9 makes the VNM limit 5 points stricter, which the engine doesn't apply)."
+    assumed: "Appendix 2.A.1 (HS 2022, corrected version 2026-02): 47 lines in chapters 27, 73, 84, 85 ('CTH or VNM X %' as CTH_OR_RVC 100 - X on the ex-works price, CC, CTSH); de minimis 10 %; chapters 28-40 left out (chemical-reaction alternative in the section note). price_bases [EXW, FOB] with fob_rvc_uplift_pct 5: on an FOB price every RVC threshold is 5 points higher (note 9 makes the VNM limit 5 points stricter), capped at 100 (#739)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "India-EFTA TEPA Annex 2.A and Appendix 2.A.1 on efta.int (https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf), read 2026-12-10; India's CBIC origin-rules notification for TEPA not read (cbic.gov.in and commerce.gov.in refused automated reads)."
@@ -4355,13 +4365,14 @@ items:
   - id: ORIGIN-CPTPP
     country: global
     topic: CPTPP starter rules of origin
-    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. One date (2018-12-30) for all Parties although later Parties joined later (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12, UK 2024-12-15). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/cptpp.yaml, text: "starter rules of origin for CPTPP (#153)"}
+      - {path: app/rules/origin/agreements/cptpp.yaml, text: "CPTPP per-party dates (#739)"}
   # --- end #153
 
   # --- #335 Zoho Books adapter (ADR 0395)
@@ -4557,10 +4568,10 @@ items:
   - id: HK-CALENDAR
     country: HK
     topic: Business calendar and general holidays
-    assumed: Weekend Saturday and Sunday; holidays from the holidays package (HK), whose default (`public`) category omits Good Friday and the day following it, until follow-up #818 (PackCalendar holiday categories).
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (HK) `optional` category, which includes Good Friday and the day following it (the default `public` category omits them).
     used_in: Business-day deadlines for Hong Kong (TDEC and later tickets).
     why: A missing holiday puts a business-day deadline one day early (safe side); Saturday as a working day would move deadlines later.
-    source: "GovHK General holidays for 2026 (https://www.gov.hk/en/about/abouthk/holiday/2026.htm) and 2027 (https://www.gov.hk/en/about/abouthk/holiday/2027.htm), read 2026-12-10: 2026: 1 Jan, 17-19 Feb, 3, 4, 6, 7 Apr, 1 May, 25 May, 19 Jun, 1 Jul, 26 Sep, 1 Oct, 19 Oct, 25-26 Dec; 2027: 1 Jan, 6, 8, 9 Feb, 26, 27, 29 Mar, 5 Apr, 1 May, 13 May, 9 Jun, 1 Jul, 16 Sep, 1 Oct, 8 Oct, 25, 27 Dec; plus 'Every Sunday'. The holidays package 0.109 'optional' category matches both lists exactly; its default ('public') lacks Good Friday and the day following. Picking the category needs a core change (PackCalendar has no category field): follow-up #818. Saturday working for C&ED not confirmed."
+    source: "GovHK General holidays for 2026 (https://www.gov.hk/en/about/abouthk/holiday/2026.htm) and 2027 (https://www.gov.hk/en/about/abouthk/holiday/2027.htm), read 2026-12-10: 2026: 1 Jan, 17-19 Feb, 3, 4, 6, 7 Apr, 1 May, 25 May, 19 Jun, 1 Jul, 26 Sep, 1 Oct, 19 Oct, 25-26 Dec; 2027: 1 Jan, 6, 8, 9 Feb, 26, 27, 29 Mar, 5 Apr, 1 May, 13 May, 9 Jun, 1 Jul, 16 Sep, 1 Oct, 8 Oct, 25, 27 Dec; plus 'Every Sunday'. The holidays package 0.109 'optional' category matches both lists exactly; its default ('public') lacks Good Friday and the day following, so the HK calendar names 'optional' (PackCalendar.holiday_categories). Saturday working for C&ED not confirmed."
     expert: customs broker
     anchors:
       - {data: "pack:HK:calendar"}
@@ -4623,6 +4634,32 @@ items:
     anchors:
       - {path: docs/adr/0217-*.md, text: "`TODO(verify)`: a fixture per OS × three locales"}
   # --- end ADR 0217
+  # --- #865 export proceeds countdown
+  - id: IN-CAUTION-LIST
+    country: IN
+    topic: RBI caution list for unrealised export proceeds
+    assumed: No official source states after how many days overdue an exporter is caution-listed, so the IN pack carries no threshold and the export proceeds countdown shows `overdue`, never `caution`.
+    used_in: Export proceeds countdown per shipping bill (RLS-01, risk band `caution`).
+    why: If RBI or the AD banks apply a number of days, bills past it would show only `overdue` instead of the caution-list risk.
+    source: "FEMA 23(R)/2026-RB as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-11: Reg 13 restricts further exports to full advance or an irrevocable LC when proceeds stay unrealised more than one year past the due date; its proviso keeps exporters already on the Caution List on 30-09-2026 under the 2015 orders; no caution-listing period. A.P. (DIR Series) Circular No. 03 of 09-10-2020 (https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978), read 2026-12-11: caution-listing by the Reserve Bank on the AD bank's recommendation; no period stated. A banker confirms how AD banks recommend caution-listing today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
+  # --- end #865
+
+
+  # --- #348 SCOMET
+  - id: IN-SCOMET-REGIME
+    country: IN
+    topic: SCOMET as the India export-control regime (declared, not yet wired into the IN pack)
+    assumed: "India's export-control regime is SCOMET (DGFT), Appendix 3 to Schedule 2 of ITC(HS), list as on 23.09.2025 (Notification 31/2025-26); item codes are a category digit 0-8, a sub-category letter A-H and three digits with optional dotted paragraphs (0A101, 1C001, 6A001.a, 8C102.a); there is no not-listed code and no legend on controlled shipments; the general authorisations GAEC, GAET, GAEIS and GAED can be named as general licences; Category 1A chemicals (CWC Schedule 1) are prohibited for export and 1B chemicals (CWC Schedule 2) go only to States party to the Chemical Weapons Convention, against an export authorisation; category 0 is licensed by the Department of Atomic Energy and category 6 (Munitions List) by the Department of Defence Production."
+    used_in: app.packs.in_.export_controls.REGIMES (data only; the follow-up ticket wires it into the IN pack and switches the #116 checks on for Indian sellers).
+    why: A wrong code shape refuses valid SCOMET classifications or accepts junk; a missing general authorisation or licensing authority misleads the person deciding a line.
+    source: "DGFT Appendix 3 - SCOMET List, Updated SCOMET List 2025 (as on 23.09.2025) (https://content.dgft.gov.in/Website/dgftprod/82cccea3-646e-435c-876f-88476c4ed5ca/Updated%20SCOMET%20List%202025%20(as%20on%2023.09.2025).docx.pdf), read 2026-12-11: categories 0-8 ('Category 6 Munitions List', 'Category 7 Certain Emerging Technologies and related items', 'Category 8 Special Materials and Related Equipment ...'); items such as '0A101 Uranium containing the mixture of isotopes occurring in nature.', '1C001 Phosgene', '8A101 Components made from fluorinated compounds'; Category 0 'The licensing authority for items in this category is the Department of Atomic Energy'; Category 6 Note 3 'an authorization from Department of Defence Production, Ministry of Defence would be required for export of items in the Munitions list'; GAEC, GAET (Public Notice 52 of 27.03.2024), GAEIS (Public Notice 53 of 27.03.2024) and GAED named in the list. DGFT notifications (https://www.dgft.gov.in/CP/?opt=notification), read 2026-12-11: '31/2025-26 ... Updation in SCOMET List 2025 as on 23.09.2025 23/09/2025', no later SCOMET list update through 30.11.2026. Still to read: Handbook of Procedures chapter 10 for other general authorisations (GAICT, ...)."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
+  # --- end #348
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

@@ -1118,6 +1118,21 @@ class RemittanceAllocationRepository(BaseRepository[RemittanceAllocation]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    async def live_for_invoice_with_remittances(
+        self, invoice_id: uuid.UUID
+    ) -> builtins.list[tuple[RemittanceAllocation, InwardRemittance]]:
+        """The invoice's live mappings with their remittances, by remittance date then id."""
+        stmt = (
+            select(RemittanceAllocation, InwardRemittance)
+            .join(InwardRemittance, InwardRemittance.id == RemittanceAllocation.remittance_id)
+            .where(
+                RemittanceAllocation.invoice_id == invoice_id,
+                RemittanceAllocation.reversed_at.is_(None),
+            )
+            .order_by(InwardRemittance.remittance_date, RemittanceAllocation.id)
+        )
+        return [(a, r) for a, r in (await self.db.execute(stmt)).all()]
+
     async def live_for_invoice(self, invoice_id: uuid.UUID) -> int:
         stmt = select(func.count()).where(
             RemittanceAllocation.invoice_id == invoice_id,
