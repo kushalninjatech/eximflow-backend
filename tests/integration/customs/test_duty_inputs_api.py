@@ -4,7 +4,6 @@ the type list telling the form what to ask for, and the read of ORM-seeded input
 
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -107,15 +106,13 @@ async def test_ac2_compute_from_api_entered_inputs(
         "IGST": "194850.0000",
     }
     assert result["duty_payable"] == "277350.0000"
-    # recoverable as the pack states it: the IN rule leaves IGST's `recoverable` unset (None)
-    # today, so nothing counts as recoverable until the pack says so (#93's own test derives it
-    # the same way).
-    recoverable = {lv.code: lv.recoverable for lv in CUSTOMS_VALUE_RULES[0].levies}
-    expected = sum(
-        (Decimal(t["amount"]) for t in result["totals"] if recoverable[t["levy_code"]] is True),
-        Decimal(0),
-    )
-    assert Decimal(result["recoverable_tax"]) == expected
+    # the IN pack marks import IGST recoverable by default, BCD and SWS not (#1043)
+    assert {t["levy_code"]: t["recoverable"] for t in result["totals"]} == {
+        "BCD": False,
+        "SWS": False,
+        "IGST": True,
+    }
+    assert result["recoverable_tax"] == "194850.0000"
 
 
 async def test_ac3_patch_sets_clears_and_keeps_inputs(
