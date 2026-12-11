@@ -40,6 +40,10 @@ class DemandRowRead(BaseModel):
     line_no: int | None
     product_id: uuid.UUID
     product_sku: str
+    # The component this row measures, named so a screen needs no second lookup.
+    component_product_id: uuid.UUID
+    component_sku: str
+    component_name: str
     bom_id: uuid.UUID
     bom_revision: int
     required_qty: Decimal4
