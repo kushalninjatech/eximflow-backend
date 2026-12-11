@@ -106,6 +106,7 @@ def test_without_two_families_no_real_model_suite_runs_and_none_passes(
         "injection",
         "form_drafts",
         "report_questions",
+        "lc_clauses",  # --- #200
     }
     assert results.families.real_models is False
     assert all(g.status is GateStatus.NOT_RUN for g in results.gates.values())
@@ -142,6 +143,7 @@ def test_with_two_families_the_built_suites_run_and_the_planned_ones_say_why(
         "injection",
         "form_drafts",
         "report_questions",
+        "lc_clauses",  # --- #200
     ]
     intake = results.suite("intake")
     assert intake is not None
