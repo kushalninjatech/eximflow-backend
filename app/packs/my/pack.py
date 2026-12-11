@@ -1,9 +1,12 @@
-"""Malaysia (MY): skeleton pack, identity only. Tax ids, declarations and programmes come with the
-country tickets (ADR 0300)."""
+"""Malaysia (MY): identity and records (#212): the LHDN TIN, SSM, Dagang Net and MyTradeLink
+registrations, 7-year retention kept in Malaysia, PDPA transfers and the calendar. Declarations and
+programmes come with the next MY tickets (ADR 0300)."""
 
 from __future__ import annotations
 
 from app.packs.base import CountryPack, TariffSchedule
+from app.packs.my.facts import CALENDAR, RESIDENCY, RETENTION
+from app.packs.my.identity import REGISTRATIONS, TIN
 
 PACK = CountryPack(
     code="MY",
@@ -20,4 +23,9 @@ PACK = CountryPack(
         "https://github.com/kushalninjatech/eximflow-backend/blob/dev/docs/product/research/global/asean.md#malaysia-my",
         "https://www.customs.gov.my/ms/",
     ),
+    tax_ids=(TIN,),
+    registrations=REGISTRATIONS,
+    retention=RETENTION,
+    calendar=CALENDAR,
+    residency=RESIDENCY,
 )

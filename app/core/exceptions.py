@@ -256,6 +256,8 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
         error_message=exc.message,
         **exc.context,
     )
+    if (undeclared := _check_problem_code(request, exc)) is not None:  # --- #972 problem codes
+        return undeclared
     extra: dict[str, Any] = {}
     if exc.details:
         extra["details"] = exc.details
@@ -386,3 +388,53 @@ def _localize_problem(body: dict[str, Any], error_class: ErrorClass) -> None:
 
 
 # --- end #338
+
+
+# --- #972 problem codes (x-problem-codes)
+from app.core.config import get_settings  # noqa: E402
+from app.core.constants import AppEnv  # noqa: E402
+from app.core.problem_codes import GLOBAL_CODES, declared  # noqa: E402
+
+PROBLEM_CODE_UNDECLARED = "problem_code_undeclared"
+# The English problem titles by error class, for the OpenAPI examples (`app/api/openapi.py`).
+PROBLEM_TITLES_EN: dict[ErrorClass, str] = _TITLES
+
+
+def _check_problem_code(request: Request, exc: AppError) -> JSONResponse | None:
+    """A route that declares its problem codes (`problems(...)` in `openapi_extra`) raised a
+    `(code, status)` it didn't declare: log it; under `APP_ENV=test` answer 500
+    `problem_code_undeclared` so the route's tests fail until the declaration is fixed. Codeless
+    problems, global codes and routes that haven't opted in pass through (None)."""
+    code = (exc.details or {}).get("code")
+    if not isinstance(code, str) or code in GLOBAL_CODES:
+        return None
+    route = request.scope.get("route")
+    allowed = declared(getattr(route, "openapi_extra", None))
+    if allowed is None or (code, exc.http_status) in allowed:
+        return None
+    operation_id = getattr(route, "operation_id", None) or getattr(route, "name", None)
+    log.error(
+        PROBLEM_CODE_UNDECLARED,
+        trace_id=_trace_id(request),
+        operation_id=operation_id,
+        code=code,
+        status=exc.http_status,
+    )
+    if get_settings().app_env is not AppEnv.TEST:
+        return None
+    return problem(
+        ErrorClass.UNKNOWN,
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
+        "This route raised a problem code it does not declare.",
+        request,
+        {
+            "details": {
+                "code": PROBLEM_CODE_UNDECLARED,
+                "operation_id": operation_id,
+                "undeclared": {"code": code, "status": exc.http_status},
+            }
+        },
+    )
+
+
+# --- end #972
