@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -139,12 +139,15 @@ class PaymentService:
         lookups: PaymentLookups,
         realisation: RealisationService,
         signals: ShipmentSignals,
+        # --- #258 bank statements: builds the service that keeps an import's statement
+        statements: Callable[[], Awaitable[BankStatementService]] | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
         self._l = lookups
         self._realisation = realisation
         self._signals = signals
+        self._statements = statements
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -276,9 +279,8 @@ class PaymentService:
         data: bytes,
         *,
         default_currency: str | None,
-        # --- #258 bank statements: keep the file and every line as a statement record
+        # --- #258 bank statements: the file's name, kept with the statement
         filename: str | None = None,
-        statements: BankStatementService | None = None,
     ) -> StatementImportResult:
         try:
             parsed = parse_statement(data, default_currency=default_currency)
@@ -347,14 +349,14 @@ class PaymentService:
             await self._r.payments.refresh(payment)
         # --- #258 bank statements: credits link to the receipts above; debits are kept unmatched
         recorded = (
-            await statements.record_import(
+            await (await self._statements()).record_import(
                 parsed,
                 data,
                 filename=filename,
                 credits=keyed,
                 created={p.dedupe_key: p.id for p in created if p.dedupe_key is not None},
             )
-            if statements is not None
+            if self._statements is not None
             else None
         )
         # --- end #258

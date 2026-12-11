@@ -2454,7 +2454,13 @@ def get_payment_service(
         signals=signals,
         shipping_bills=get_shipping_bills(db, ctx),
     )
-    return PaymentService(ctx, repos, lookups, realisation, signals)
+    # --- #258 bank statements: an import also keeps the statement (built on first use)
+    from app.api.deps.bank_statements import bank_statement_factory
+
+    return PaymentService(
+        ctx, repos, lookups, realisation, signals, statements=bank_statement_factory(db, ctx)
+    )
+    # --- end #258
 
 
 def get_collections_service(
