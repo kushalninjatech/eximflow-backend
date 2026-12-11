@@ -266,6 +266,7 @@ CORS_HEADERS = (
     "idempotency-key",
     "last-event-id",
     "x-request-id",
+    "x-portal-workspace",
 )
 CORS_EXPOSE = ("x-request-id", "etag", "retry-after", "location")
 

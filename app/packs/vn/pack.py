@@ -11,6 +11,7 @@ from app.packs.base import (
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
+    RegistrationType,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
@@ -18,7 +19,9 @@ from app.packs.base import (
     first_valid,
 )
 from app.packs.vn.facts import (
+    CALENDAR,
     E_INVOICE,
+    NUMBERING,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
@@ -32,9 +35,11 @@ MST_RE = re.compile(r"\d{2}(?!0000000)\d{8}(?:(?!000)\d{3})?")
 PERSONAL_ID_RE = re.compile(r"\d{12}")
 
 
+# TODO(verify): MST check digit algorithm is not in an official text
 def mst_check_digit_ok(value: str) -> bool:
-    """Weights 31 29 23 19 17 13 7 5 3 on digits 1-9; check = 10 - (sum mod 11).
-    Not in Circular 86/2024 (community algorithm), hence UNOFFICIAL."""
+    """Weights 31 29 23 19 17 13 7 5 3 on digits 1-9; check = 10 - (sum mod 11), on the first
+    10 digits of a 13-digit code too. Not in Circular 86/2024 (community algorithm), hence
+    UNOFFICIAL: a mismatch warns, never blocks."""
     return 10 - weighted_sum(value[:9], (31, 29, 23, 19, 17, 13, 7, 5, 3)) % 11 == int(value[9])
 
 
@@ -61,12 +66,36 @@ def validate_mst(raw: str) -> Result[str]:
     return first_valid(raw, _mst, _personal_id)
 
 
+REGISTRATIONS = (
+    # TODO(verify): VNACCS user registration and digital signature, tax code as the key
+    RegistrationType(
+        "VNACCS_REGISTRATION",
+        "VNACCS/VCIS user registration (customs)",
+        hint=(
+            "the Terminal ID the customs portal gave when the company registered as a VNACCS "
+            "user with its tax code and digital signature"
+        ),
+    ),
+    RegistrationType(
+        "DIGITAL_SIGNATURE",
+        "Digital signature certificate (customs)",
+        hint=(
+            "serial number of the certificate registered with customs from a licensed provider "
+            "(FPT, BKAV, VNPT-CA, Viettel-CA and others); it expires and is renewed"
+        ),
+        expires=True,
+    ),
+)
+
 PACK = CountryPack(
     code="VN",
     name="Vietnam",
     default_currency="VND",
     fiscal_year_start_month=1,
     tariff=TariffSchedule(name="Vietnam Import-Export Tariff (AHTN)", import_digits=(8,)),
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    numbering=NUMBERING,
     tax_ids=(
         TaxIdType(
             "MST",
