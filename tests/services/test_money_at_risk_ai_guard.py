@@ -30,18 +30,13 @@ from app.core.approval_constants import (
     ActionType,
     ApprovalRoute,
     AutomationKey,
+    AutonomyLevel,
     RecipientClass,
     RiskFlag,
+    RouteReason,
     may_propose,
 )
-from app.core.autonomy import (
-    ActionView,
-    AutonomyLevel,
-    PolicyView,
-    RecipientView,
-    RouteReason,
-    decide_route,
-)
+from app.core.autonomy import ActionView, PolicyView, RecipientView, decide_route
 from app.core.constants import ActorType
 from app.core.copy.money_at_risk_ai import MONEY_AT_RISK_DRAFTS
 from app.core.money_at_risk_constants import SuggestedActionCode

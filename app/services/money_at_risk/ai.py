@@ -48,7 +48,7 @@ MONEY_AT_RISK_DRAFT_PROPOSED: Final = "money_at_risk.draft_proposed"
 # A number as people write it: 50000, 50,000.00, 3,36,400.00 (Indian grouping), 0377.
 _NUMBER = re.compile(r"\d+(?:,\d{2,3})*(?:\.\d+)?")
 # Bank details a draft must never carry: an IBAN, or a run of 9+ digits (an account number).
-_BANK_DETAILS = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b|\d{9,}")
+BANK_DETAILS = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b|\d{9,}")
 
 
 def numbers_in(text: str) -> list[Decimal]:
@@ -250,7 +250,7 @@ def check_draft(
 ) -> tuple[tuple[str, str] | None, DraftRefusal | None]:
     subject, body = output.subject.strip(), output.body.strip()
     text = f"{subject}\n{body}"
-    if _BANK_DETAILS.search(text):
+    if BANK_DETAILS.search(text):
         return None, "bank_details"
     if invented(text, draft_allowed(facts, today)):
         return None, "invented_number"
@@ -288,6 +288,21 @@ class DraftText:
 # ---------------------------------------------------------------- the model calls
 
 
+def rank_input(base_currency: str, today: date, facts: Sequence[RankFact]) -> ReaderInput:
+    """The rank task's input: the facts as one data block (they hold text people typed)."""
+    return ReaderInput(
+        items=[UntrustedText(rank_payload(base_currency, today, facts), source="our_records")],
+        context={"items": str(len(facts))},
+    )
+
+
+def draft_input(facts: DraftFacts) -> ReaderInput:
+    return ReaderInput(
+        items=[UntrustedText(draft_payload(facts), source="our_records")],
+        context={"action": facts.action},
+    )
+
+
 class MoneyAtRiskModelCalls:
     """Both tasks through the model router. Nothing here raises for a model problem: the caller
     keeps the deterministic list or the template."""
@@ -304,14 +319,7 @@ class MoneyAtRiskModelCalls:
         try:
             result = await self._rank.read(
                 ctx,
-                ReaderInput(
-                    items=[
-                        UntrustedText(
-                            rank_payload(base_currency, today, facts), source="our_records"
-                        )
-                    ],
-                    context={"items": str(len(facts))},
-                ),
+                rank_input(base_currency, today, facts),
                 workflow=WORKFLOW,
                 node="rank",
             )
@@ -331,10 +339,7 @@ class MoneyAtRiskModelCalls:
         try:
             result = await self._draft.read(
                 ctx,
-                ReaderInput(
-                    items=[UntrustedText(draft_payload(facts), source="our_records")],
-                    context={"action": facts.action},
-                ),
+                draft_input(facts),
                 workflow=WORKFLOW,
                 node="draft",
             )
