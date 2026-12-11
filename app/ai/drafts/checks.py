@@ -230,6 +230,14 @@ def parse_value(parser: Parser, raw: str) -> str | None:
 # ---------------------------------------------------------------- the reading
 
 
+def _parse_read(parser: Parser, raw: str) -> str | None:
+    """`parse_value` for what the model read. A time as written (#694) stays text: an offset the
+    model wrote is not trusted here, `port_times` reads the zone from the quote or the port."""
+    if parser is Parser.LOCAL_DATETIME:
+        return " ".join(raw.split()) or None
+    return parse_value(parser, raw)
+
+
 def _segments(path: str) -> list[str]:
     return path.split(".")
 
@@ -294,7 +302,7 @@ def read(
         if not evidence:
             out.gaps.append(Gap(f.path, "evidence_not_found"))
             continue
-        value = parse_value(rf.parser, f.value)
+        value = _parse_read(rf.parser, f.value)
         if value is None:
             out.gaps.append(Gap(f.path, "invalid_value"))
             continue
@@ -369,7 +377,7 @@ def read_vision(
         if not evidence:
             out.gaps.append(Gap(f.path, "evidence_not_found"))
             continue
-        value = parse_value(rf.parser, f.value)
+        value = _parse_read(rf.parser, f.value)
         if value is None or has_bank_details(value):
             out.gaps.append(Gap(f.path, "invalid_value"))
             continue

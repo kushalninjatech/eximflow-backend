@@ -519,13 +519,14 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     date and time as written; code reads it in the zone of the shipment's port of loading
     (`si_cutoff`, `vgm_cutoff`, `doc_cutoff`, `cy_cutoff`, `dg_cutoff`, `etd`) or discharge (`eta`),
     from `ports.time_zone`, and offers a UTC ISO string with the port's local time as display. An
-    explicit offset or zone in the text (`+05:30`, `UTC`, `Z`, a short list of named zones) wins; an
-    unknown named zone is `invalid_value`; no zone for the port is `port_timezone_unknown`. A clock
+    offset or zone wins only when a verified evidence quote itself writes it (`+05:30`, `UTC`, `Z`, a
+    short list of named zones; `IST` only at a port in Asia/Kolkata); one only the model wrote is
+    ignored and the time is read in the port's zone. An unknown named zone is `invalid_value`; no zone for the port is `port_timezone_unknown`. A clock
     time skipped by DST is `invalid_value`. A date and month both 12 or below follow the order of
     the source's other numeric dates, else `ambiguous_date`; a missing year takes the one year the
     source states, else `ambiguous_date`; a time with no clock time is `not_stated` (never midnight);
     a number the value writes that the source does not is `invalid_value`; `eta` before `etd` drops
-    both. `parse_value` already converts a value with an explicit offset and a clear date.
+    both. The reading keeps a time as text; `port_times` converts it.
 29. **Parties.** `carrier_id` / `forwarder_id` are not read paths. They are offered only from the
     shipment's current booking (record evidence), never when the person filled them.
 30. **Packing rows.** At most 33 rows (15 read paths a row; the model's choice list is capped at

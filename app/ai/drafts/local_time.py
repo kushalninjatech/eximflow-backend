@@ -15,6 +15,7 @@ A booking confirmation states cut-offs and sailing dates in the local time of a 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
@@ -106,7 +107,7 @@ def _time(text: str) -> tuple[int, int, str]:
     raise TimeProblemError("not_stated")
 
 
-def _offset(tail: str) -> int | None:
+def _offset(tail: str, zone: str | None = None) -> int | None:
     """Minutes east of UTC that the text right after the time names, else None."""
     named = _OFFSET.match(tail) or _BARE_OFFSET.match(tail)
     if named is not None:
@@ -118,10 +119,12 @@ def _offset(tail: str) -> int | None:
     word = _ZONE_WORD.match(tail)
     if word is None:
         return None
-    token = word.group(1).upper()
-    if token in _ZONES:
-        return _ZONES[token]
-    if len(token) >= 3 and token not in _IGNORED_TAIL and token.isupper():
+    abbr = word.group(1).upper()
+    if abbr == "IST" and zone not in ("Asia/Kolkata", "Asia/Calcutta"):
+        raise TimeProblemError("invalid_value")  # IST is also Irish and Israel time
+    if abbr in _ZONES:
+        return _ZONES[abbr]
+    if len(abbr) >= 3 and abbr not in _IGNORED_TAIL and abbr.isupper():
         # A named zone this code does not know: never read it as the port's own time.
         raise TimeProblemError("invalid_value")
     return None
@@ -195,7 +198,26 @@ def _date(text: str, context: str) -> tuple[int, int, int]:
     return year, month, day
 
 
-def to_utc(raw: str, *, context: str = "", zone: str | None = None) -> Converted:
+def quoted_offsets(quotes: Sequence[str], zone: str | None) -> set[int]:
+    """The offsets (minutes east of UTC) that the quotes themselves write after a time."""
+    found: set[int] = set()
+    for quote in quotes:
+        try:
+            offset = _offset(_tail_after_time(" ".join(quote.split())), zone)
+        except TimeProblemError:
+            continue
+        if offset is not None:
+            found.add(offset)
+    return found
+
+
+def to_utc(
+    raw: str,
+    *,
+    context: str = "",
+    zone: str | None = None,
+    quotes: Sequence[str] | None = None,
+) -> Converted:
     """`raw` (a date and time as written) as an instant. `context` is the whole source text (for
     the year and the day/month order); `zone` the IANA zone of the port the time is local to."""
     text = " ".join(raw.split())
@@ -203,7 +225,9 @@ def to_utc(raw: str, *, context: str = "", zone: str | None = None) -> Converted
     year, month, day = _date(rest, f"{context}\n{text}")
     # What follows the time (offset or zone), looked up in the original text.
     tail = _tail_after_time(text)
-    offset = _offset(tail)
+    offset = _offset(tail, zone)
+    if offset is not None and quotes is not None and offset not in quoted_offsets(quotes, zone):
+        offset = None
     try:
         local = datetime(year, month, day, hour, minute, tzinfo=UTC)
     except ValueError:

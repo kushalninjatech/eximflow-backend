@@ -483,3 +483,33 @@ async def test_golden_samples_are_offered_as_expected(kind: DraftKind) -> None:
             assert token not in flat, s.id
         for path in s.current or {}:
             assert path not in {o.path for o in r.kept}, s.id
+
+
+async def test_an_offset_the_model_wrote_is_not_trusted() -> None:
+    text = "ETD 15-Dec-2026. SI cut-off 12/12 14:00"
+    quote = "SI cut-off 12/12 14:00"
+    # the model's own Z (and a year the source states): read in the port's zone, never 14:00Z
+    r = await booking([fld("si_cutoff", "2026-12-12T14:00:00Z", quote)], ship=shipment(), text=text)
+    assert r.by["si_cutoff"].value == "2026-12-12T08:30:00+00:00"
+    # a year the source does not state: missing
+    r = await booking(
+        [fld("si_cutoff", "2026-12-12T14:00:00Z", quote)],
+        ship=shipment(),
+        text="SI cut-off 12/12 14:00",
+    )
+    assert "si_cutoff" not in r.by
+    assert r.problems["si_cutoff"] in ("invalid_value", "ambiguous_date")
+    # no port zone: not 14:00Z either
+    r = await booking(
+        [fld("si_cutoff", "12/12 14:00 +00:00", quote)], ship=shipment(pol=None), text=text
+    )
+    assert "si_cutoff" not in r.by
+
+
+async def test_ist_only_for_an_indian_port() -> None:
+    text = "SI cut-off 2026-12-12 14:00 IST"
+    fields = [fld("si_cutoff", "2026-12-12 14:00 IST", text)]
+    r = await booking(fields, ship=shipment(pol=NSA), text=text)
+    assert r.by["si_cutoff"].value == "2026-12-12T08:30:00+00:00"
+    r = await booking(fields, ship=shipment(pol=RTM), text=text)
+    assert r.problems == {"si_cutoff": "invalid_value"}

@@ -68,7 +68,7 @@ def port_times(
     context: str,
 ) -> list[Gap]:
     """Times as written to UTC instants: the loading port's zone for the cut-offs and ETD, the
-    discharge port's for the ETA; an explicit offset in the text wins; no zone is `missing`."""
+    discharge port's for the ETA; an offset or zone wins only when the verified quote writes it; no zone is `missing`."""
     gaps: list[Gap] = []
     for path in TIME_PATHS:
         offer = offers.get(path)
@@ -76,14 +76,11 @@ def port_times(
             continue
         port = _port_for(shipment, path)
         zone = port.time_zone if port is not None else None
-        known = local_time.instant(offer.value)
         try:
-            if known is not None:
-                utc = known
-            else:
-                if not local_time.digits_in(offer.value, context):
-                    raise local_time.TimeProblemError("invalid_value")  # not what the source writes
-                utc = local_time.to_utc(offer.value, context=context, zone=zone).utc
+            if not local_time.digits_in(offer.value, context):
+                raise local_time.TimeProblemError("invalid_value")  # not what the source writes
+            quotes = [e.quote for e in offer.evidence if e.quote]
+            utc = local_time.to_utc(offer.value, context=context, zone=zone, quotes=quotes).utc
         except local_time.TimeProblemError as problem:
             del offers[path]
             gaps.append(Gap(path, problem.reason))
