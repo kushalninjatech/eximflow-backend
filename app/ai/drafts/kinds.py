@@ -24,6 +24,8 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from app.core import copy
+from app.schemas.auth import TenantUpdate
+from app.schemas.company import RegistrationCreate
 from app.schemas.messaging import MessageCreate
 from app.schemas.orders import PurchaseOrderCreate, QuotationCreate, SalesOrderCreate
 from app.schemas.party import ContactCreate, PartyCreate
@@ -38,6 +40,8 @@ class DraftKind(StrEnum):
     SALES_ORDER = "sales_order"
     PURCHASE_ORDER = "purchase_order"
     PRODUCT = "product"
+    REGISTRATION = "registration"
+    COMPANY_PROFILE = "company_profile"
 
 
 class Parser(StrEnum):
@@ -69,6 +73,9 @@ class Resolver(StrEnum):
     COST_PRICE = "cost_price"  # purchase order lines.N.unit_price: the sales order's unit_cost
     # --- #97 product
     HS_CODES = "hs_codes"  # hs_code / hs_country from `hs_suggest`, each code checked by the pack
+    # --- #693 registration and company profile
+    REGISTRATION = "registration"  # type_code / number checked by the country pack, document_id
+    NO_BANK_DETAILS = "no_bank_details"  # a profile text that holds bank details is not offered
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,8 +400,78 @@ PRODUCT = KindSpec(
     resolvers=(Resolver.HS_CODES,),
 )
 
+# --- #693 registration and company_profile
+REGISTRATION = KindSpec(
+    kind=DraftKind.REGISTRATION,
+    label="kind_registration",
+    create_schema=RegistrationCreate,
+    read_fields=(
+        ReadField(
+            "type_code",
+            "type_code",
+            Parser.UPPER,
+            hint="the registration's code as the country's pack names it, e.g. IEC, GSTIN, EORI",
+        ),
+        ReadField("number", "number", hint="the registration number as printed"),
+        ReadField("country", "country", Parser.COUNTRY, hint="ISO 3166 two-letter country code"),
+        ReadField("issuer", "issuer", hint="the authority that issued the registration"),
+        ReadField("valid_from", "valid_from", Parser.DATE, hint="the date it is valid from"),
+        ReadField("valid_to", "valid_to", Parser.DATE, hint="the date it is valid until"),
+    ),
+    # `document_id` is the source document: code fills it. `entity_id`, `location_id` and
+    # `print_on_documents` are never offered.
+    form_fields=(
+        ("type_code", "type_code"),
+        ("number", "number"),
+        ("country", "country"),
+        ("issuer", "issuer"),
+        ("valid_from", "valid_from"),
+        ("valid_to", "valid_to"),
+        ("document_id", "document_id"),
+    ),
+    resolvers=(Resolver.REGISTRATION,),
+)
+
+_PROFILE_READ = (
+    ("legal_name", "legal_name", Parser.TEXT, "the registered company name"),
+    ("trade_name", "trade_name", Parser.TEXT, "the trading name, if different"),
+    ("registered_address.line1", "address_line1", Parser.TEXT, "street and number"),
+    ("registered_address.line2", "address_line2", Parser.TEXT, "building, area or landmark"),
+    ("registered_address.city", "address_city", Parser.TEXT, "the city or town"),
+    ("registered_address.region", "address_region", Parser.TEXT, "the state or region"),
+    ("registered_address.postal_code", "address_postal_code", Parser.TEXT, "postal or PIN code"),
+    (
+        "registered_address.country",
+        "address_country",
+        Parser.COUNTRY,
+        "ISO 3166 two-letter country code",
+    ),
+)
+
+# Only these; never `name`, `country`, `base_currency`, `timezone`, `locale`, the fiscal year,
+# `trade_roles`, `signatories` or a bank detail (bank accounts are their own form, ADR 0079).
+COMPANY_PROFILE = KindSpec(
+    kind=DraftKind.COMPANY_PROFILE,
+    label="kind_company_profile",
+    create_schema=TenantUpdate,
+    read_fields=tuple(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PROFILE_READ),
+    form_fields=tuple((p, k) for p, k, _, _ in _PROFILE_READ),
+    resolvers=(Resolver.NO_BANK_DETAILS,),
+)
+
 KINDS: dict[DraftKind, KindSpec] = {
-    s.kind: s for s in (QUOTATION, PARTY, CONTACT, MESSAGE, SALES_ORDER, PURCHASE_ORDER, PRODUCT)
+    s.kind: s
+    for s in (
+        QUOTATION,
+        PARTY,
+        CONTACT,
+        MESSAGE,
+        SALES_ORDER,
+        PURCHASE_ORDER,
+        PRODUCT,
+        REGISTRATION,
+        COMPANY_PROFILE,
+    )
 }
 
 

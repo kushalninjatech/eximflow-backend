@@ -52,6 +52,8 @@ MissingReason = Literal[
     "no_cost_price",
     "no_valid_hs_code",
     "hs_suggest_unavailable",
+    "registration_type_unknown",
+    "registration_invalid",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6

@@ -484,6 +484,30 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     `hs_code` is `invalid_value`. A scan read by vision caps the `hs_code` confidence at 0.6
     (`checks.VISION_CONFIDENCE_CAP`).
 
+**Registration and company profile kinds (#693).** `registration` (create schema
+`RegistrationCreate`; subject `document` or none) and `company_profile` (validated by
+`TenantUpdate`, the body of `PATCH /workspace`; no subject; source a document or pasted text).
+
+23. **Registration checks** (`Resolver.REGISTRATION`). The country is the person's `current.country`,
+    else the one read from the certificate, else the workspace's. `type_code` must be one of
+    `get_pack(country).registration_types()` (else missing `registration_type_unknown`; a country
+    without a pack only has `OTHER`). `number` goes through `pack.validate_registration`: invalid
+    is missing `registration_invalid`, valid is offered in the pack's normalised form. With no
+    known type the number cannot be checked, so it is not offered (`registration_type_unknown`).
+    The checks run after the person's filled paths were dropped, so their country and type decide.
+24. **`document_id`** is the source document, a `record` evidence item, never from the model.
+    `entity_id`, `location_id` and `print_on_documents` are never offered. A `valid_to` before
+    `valid_from` drops both offered dates (`invalid_value`): the schema's whole-form error has no path.
+25. **Company profile reads only** `legal_name`, `trade_name` and `registered_address.*`. `name`,
+    `country`, currency, time zone, locale, fiscal year, trade roles, signatories and bank details
+    are not read paths, so the model cannot name them (a planted instruction fails the narrowed
+    schema). A value that holds bank details is dropped (`Resolver.NO_BANK_DETAILS`). The draft
+    follows the route's `trade:write`; saving the form still needs `settings:manage`.
+26. **New missing reasons** (append-only): `registration_type_unknown`, `registration_invalid`.
+    Golden set: 50 samples each (`FD-P-2NN` registration, `FD-P-3NN` profile, continuing the
+    party's numbers for the scripted model's pattern); both kinds are in `GATED_KINDS`. The tests
+    that listed the gated kinds (tag coverage, report numbers) gained the two kinds.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
