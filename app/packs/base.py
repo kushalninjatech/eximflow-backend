@@ -616,12 +616,24 @@ class CautionRule:
     verified: bool = False
     verify: str | None = None
     notes: tuple[str, ...] = ()
+    # --- #885 caution alert: the regulator's restriction on further exports once proceeds stay
+    # unrealised this many months past the due date (None: the pack states none), in its words.
+    restriction_after_months: int | None = None
+    restriction_label: str | None = None
+    # --- end #885
 
     def __post_init__(self) -> None:
         if self.after_days_overdue is not None and not 1 <= self.after_days_overdue <= 3650:
             raise ValueError("a caution threshold is 1-3650 days overdue")
         if not self.sources:
             raise ValueError("a caution rule cites its sources")
+        # --- #885 caution alert
+        months = self.restriction_after_months
+        if months is not None and not 1 <= months <= 120:
+            raise ValueError("a restriction applies 1-120 months after the due date")
+        if months is not None and not (self.restriction_label or "").strip():
+            raise ValueError("a restriction states what it restricts (restriction_label)")
+        # --- end #885
 
 
 # --- end #865

@@ -18,6 +18,9 @@ currencies).
 - Price basis (#739): a basis the agreement doesn't accept raises `PriceBasisNotAcceptedError`; on
   an FOB price the agreement's `fob_rvc_uplift_pct` is added to every RVC threshold (at most 100).
   De minimis is not adjusted.
+- Textile carve-out (#944): a product in one of the agreement's `de_minimis_excluded_chapters` gets
+  no value de minimis (the agreement gives it weight tolerances, which aren't applied), so every
+  non-originating input must make the shift; `de_minimis_pct` shows the 0 applied.
 """
 
 from __future__ import annotations
@@ -144,6 +147,9 @@ def evaluate(
     cumulation = expand(agreement.cumulation) - parties
     rule = psr.rule
     digits = SHIFT_DIGITS.get(rule)
+    # The value tolerance this product gets: 0 in a chapter the agreement excludes (#944).
+    limit = agreement.de_minimis_for(hs_code)
+    excluded = hs_code[:2] in agreement.de_minimis_excluded_chapters
 
     findings: list[InputFinding] = []
     originating_value = non_originating_value = Decimal(0)
@@ -177,7 +183,7 @@ def evaluate(
         if not failing:
             tariff_shift_ok = True
             sentences.append(t["shift_all"].format(level=level))
-        elif share <= agreement.de_minimis_pct:
+        elif not excluded and share <= limit:
             tariff_shift_ok = de_minimis_used = True
             for i in failing:
                 findings[i] = findings[i].model_copy(
@@ -191,19 +197,32 @@ def evaluate(
                     count=len(failing),
                     level=level,
                     pct=pct_up(share),
-                    limit=plain(agreement.de_minimis_pct),
+                    limit=plain(limit),
                 )
             )
         else:
             tariff_shift_ok = False
-            sentences.append(
-                t["shift_failed"].format(
-                    count=len(failing),
-                    level=level,
-                    pct=pct_up(share),
-                    limit=plain(agreement.de_minimis_pct),
+            if excluded:
+                # No value tolerance at all (even for inputs worth 0): say why instead of a limit.
+                sentences.append(
+                    t["shift_failed_excluded"].format(
+                        count=len(failing), level=level, pct=pct_up(share)
+                    )
                 )
-            )
+                sentences.append(
+                    t["de_minimis_excluded"].format(
+                        agreement=agreement.name, chapter=hs_code[:2], level=level
+                    )
+                )
+            else:
+                sentences.append(
+                    t["shift_failed"].format(
+                        count=len(failing),
+                        level=level,
+                        pct=pct_up(share),
+                        limit=plain(limit),
+                    )
+                )
         checks.append(tariff_shift_ok)
 
     rvc_text: str | None = None
@@ -252,7 +271,7 @@ def evaluate(
         threshold_pct=threshold,
         tariff_shift_ok=tariff_shift_ok,
         de_minimis_used=de_minimis_used,
-        de_minimis_pct=plain(agreement.de_minimis_pct),
+        de_minimis_pct=plain(limit),
         non_originating_value=plain(non_originating_value),
         originating_value=plain(originating_value),
         inputs=findings,

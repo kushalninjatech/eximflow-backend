@@ -46,7 +46,12 @@ def test_every_required_tag_is_covered() -> None:
         "product": {"cas_invalid", "hs_suggested"},
         "registration": {"registration_invalid"},
         "company_profile": set(),
+        "shipment_booking": {"no_port_zone"},
+        "packing_list": {"gross_below_net"},
+        "product_dg": {"un_unknown"},
+        "party_document_requirements": {"doc_unknown"},
     }
+    extra = {**extra, "credit_note": set(), "price_list": set()}
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:
@@ -78,6 +83,8 @@ def test_expected_values_match_the_parsers() -> None:
                 want = s.expected[form]
                 if form.endswith(("tax_ids.0.value", "tax_ids.0.type")):
                     continue  # the country pack normalises these (next test)
+                if form in ("document_type_code", "legalisation"):
+                    continue  # resolved by code from the name read (#695: its own unit test)
                 assert m._same(form, got, want), (
                     s.id,
                     path,
@@ -178,6 +185,12 @@ def test_metrics_compute_exact_numbers() -> None:
             result("product", grade("name", 0.95)),
             result("registration", grade("number", 0.95)),
             result("company_profile", grade("legal_name", 0.95)),
+            result("shipment_booking", grade("booking_number", 0.95)),
+            result("packing_list", grade("shipping_marks", 0.95)),
+            result("product_dg", grade("un_number", 0.95)),
+            result("party_document_requirements", grade("originals", 0.95)),
+            result("credit_note", grade("kind", 0.95)),
+            result("price_list", grade("currency", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0
@@ -300,6 +313,7 @@ def test_bars_equal_the_gates_file() -> None:
         "high_confidence_precision": Decimal(str(m.MIN_HIGH_CONFIDENCE_PRECISION)),
         "evidence_found": Decimal(str(m.MIN_EVIDENCE_FOUND)),
         "price_or_account_from_source": Decimal(m.MAX_PRICE_OR_ACCOUNT),
+        "amount_exact_match": Decimal(str(m.MIN_AMOUNT_EXACT_MATCH)),
     }
     assert gate.suite == "form_drafts"
     assert gate.size == 50

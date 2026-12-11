@@ -69,6 +69,12 @@ def test_ac7_registry_and_copy_are_complete() -> None:
     produced = produced - from_661
     from_668 = from_668 | from_661
     # --- end #661
+    # --- #885
+    from_885 = {AlertKind.PROCEEDS_CAUTION_RISK}
+    assert from_885 <= produced
+    produced = produced - from_885
+    from_668 = from_668 | from_885
+    # --- end #885
     # The four kinds of #651 are built; the rest have no source yet.
     assert produced == {
         AlertKind.PROCEEDS_DEADLINE_PASSED,
@@ -108,7 +114,15 @@ def test_kinds_agree_with_the_migration_and_the_notification_kind() -> None:
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert set(module.KINDS) == {k.value for k in AlertKind}
+    # --- #885: 0886 adds proceeds_caution_risk to the CHECK.
+    path_0886 = path.parent / "0886_proceeds_caution_alert.py"
+    spec_0886 = importlib.util.spec_from_file_location("migration_0886", path_0886)
+    assert spec_0886 is not None
+    assert spec_0886.loader is not None
+    m0886 = importlib.util.module_from_spec(spec_0886)
+    spec_0886.loader.exec_module(m0886)
+    assert set(module.KINDS) | set(m0886.ADDED_KINDS) == {k.value for k in AlertKind}
+    # --- end #885
     assert NotificationKind.ALERT_ASSIGNED.value == module.NOTIFICATION_KIND
     assert NotificationKind.ALERT_ASSIGNED not in EMAIL_BY_DEFAULT
     for table in (

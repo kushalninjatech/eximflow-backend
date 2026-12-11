@@ -139,3 +139,29 @@ class ReportScheduleRead(BaseModel):
     updated_at: datetime
     archived_at: datetime | None
     version: int
+
+
+# --- #281 schedule runs
+from app.models.report_schedule import ScheduleRunTrigger as ScheduleRunTrigger  # noqa: E402
+
+
+class ScheduleRunRead(BaseModel):
+    """One run of a schedule: on time (`schedule`, with its slot) or a person's "Send now"
+    (`manual`). `error` is a code the frontend words (`creator_no_access`, `external_not_sent`,
+    ...); a `sent` run may carry `external_not_sent` when outside recipients were left out."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    schedule_id: uuid.UUID
+    ran_at: datetime
+    scheduled_for: datetime | None
+    status: ScheduleRunStatus
+    trigger: ScheduleRunTrigger
+    recipient_count: int
+    row_count: int | None
+    file_name: str | None
+    error: str | None
+
+
+# --- end #281
