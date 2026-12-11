@@ -102,7 +102,7 @@ def build_accounting_provider(
         return _quickbooks_provider(settings, on_credentials_refreshed)
     if provider is AccountingProviderKey.XERO:  # --- #336
         return _xero_provider(settings, on_credentials_refreshed)
-    # Every key has an adapter now; this guards a key added without one.
+    # TODO(verify): the Zoho Books, Xero and QuickBooks Online adapters (E10 adapter tickets).
     raise ConfigError(f"No accounting adapter for {provider.value!r} in this build yet.")
 
 
