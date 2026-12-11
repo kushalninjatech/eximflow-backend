@@ -210,6 +210,11 @@ def create_app() -> FastAPI:
 
     install_component_demand()
     # --- end #674
+    # --- #260 commissions payable: accrued, taken back and settled by invoice and payment events.
+    from app.services.commission_hooks import install as install_commission_hooks
+
+    install_commission_hooks()
+    # --- end #260
 
     app = FastAPI(
         title="EximFlow API",

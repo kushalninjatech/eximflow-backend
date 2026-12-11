@@ -11,7 +11,7 @@ orders, `rate_pct` and `amount` read as null.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import (
@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from app.core.access_policy import FieldClass
+from app.core.money_constants import CommissionAccrualStatus
 from app.core.order_constants import (
     CommissionAgreementStatus,
     CommissionBasis,
@@ -165,3 +166,50 @@ class SalesOrderAgentRead(SalesOrderRead):
     agreement matched, so no commission is set)."""
 
     warnings: list[CommissionWarning] = Field(default_factory=list)
+
+
+# --- #260 commissions payable (ADR 0411)
+class CommissionAccrualRead(BaseModel):
+    """One earning of a sales representative. `basis_amount` and `amount` read as null for readers
+    who can't see costs and margins on sales orders (`costs_visible: false`)."""
+
+    id: uuid.UUID
+    agent_id: uuid.UUID
+    agent_name: str | None
+    agreement_id: uuid.UUID
+    sales_order_id: uuid.UUID
+    order_ref: str | None
+    invoice_id: uuid.UUID
+    invoice_number: str | None
+    source_event: str
+    basis_amount: Decimal4 | None
+    amount: Decimal4 | None
+    currency: str
+    status: CommissionAccrualStatus
+    outgoing_payment_id: uuid.UUID | None
+    created_at: datetime
+    costs_visible: bool = True
+
+
+class CommissionSummaryRow(BaseModel):
+    """What one sales representative is owed in one currency."""
+
+    agent_id: uuid.UUID
+    agent_name: str | None
+    currency: str
+    accrued: Decimal4 | None
+    in_settlement: Decimal4 | None
+    settled: Decimal4 | None
+    costs_visible: bool = True
+
+
+class CommissionSettleRequest(StrictModel):
+    accrual_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=200)]
+
+
+class CommissionSettleResult(BaseModel):
+    outgoing_payment_id: uuid.UUID
+    accruals: list[CommissionAccrualRead]
+
+
+# --- end #260
