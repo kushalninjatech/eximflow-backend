@@ -56,3 +56,18 @@ Rec 21 code or a live custom package type (a standard code always wins); an arch
 valid only on a packing that already stores it in that field (else 422 `package_type_unknown`).
 A new packing in a custom type takes the type's tare (KGM only) and outer size (CMT) when it
 gives none (`app/services/custom_package_types.py`); updates never auto-fill.
+
+## Amendment (#896, 2026-12-11): archive and edit guards (decision 5 delivered)
+
+Decision 5's `409 in_use` now applies, with `details = {"code": "in_use", "count": n}`. There are
+two counts, both exact matches on the stored code in the tenant's own records (one row is one
+reference). **Archiving** (`DELETE`) counts open work only (ADR 0074): lines of open quotations,
+sales orders and purchase orders (units), and lines or packing-list rows of live shipments (units
+and package types), and live shipments naming the place as receipt or delivery place. Master data
+never blocks archiving, because archived codes stay valid on it (#47, #894). **Guarded edits**
+(`PATCH`) count open work plus live master data (products, product units, packings, price-list
+lines) and are refused with the same 409, which also lists `fields`, when the entry's `code`
+changes, or for a unit its `base_code`, `factor_to_base` or `unit_kind` changes. Names, notes,
+package size and tare, and the other place fields are never guarded. The `If-Match` check
+(412/428) runs first. Code: `app/repositories/master_list_usage.py`, `guarded_changes` in
+`app/services/master_list_service.py`.
