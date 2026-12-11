@@ -24,10 +24,9 @@ from app.services.calendars.business_days import calendar_for
 from app.validators.codes import ValidationCode
 from scripts import verify_report as vr
 from tests.packs.pack_contents import problems
+from tests.packs.synth import official_valid, tw_ubn
 
 REGISTER = Path(__file__).resolve().parents[2] / "docs" / "reference" / "verify_register.yaml"
-
-WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
 
 # The FIA attachment's worked examples (valid under the divisible-by-5 rule).
 FIA_VALID = ["04595257", "04595252", "10458575", "10458574", "10458570"]
@@ -46,54 +45,15 @@ WEEKDAY_HOLIDAYS = {
 }  # fmt: skip
 
 
-def official_total(value: str, seventh: int | None = None) -> int:
-    """The notice's Z: products written out, their digits added; `seventh` overrides the 7th
-    digit's contribution (1 or 0 when the 7th digit is 7)."""
-    total = 0
-    for i, (d, w) in enumerate(zip(value, WEIGHTS, strict=True)):
-        product = int(d) * w
-        if i == 6 and seventh is not None:
-            total += seventh
-        else:
-            total += sum(int(c) for c in str(product))
-    return total
-
-
-def official_valid(value: str) -> bool:
-    if value[6] == "7":
-        return any(official_total(value, s) % 5 == 0 for s in (1, 0))
-    return official_total(value) % 5 == 0
-
-
-def ubn(rng: random.Random, *, seventh: int | None = None) -> str:
-    """A random valid UBN: seven random digits, then the last digit the official rule accepts."""
-    while True:
-        body = [rng.randint(0, 9) for _ in range(7)]
-        if seventh is not None:
-            body[6] = seventh
-        elif body[6] == 7:
-            continue
-        head = "".join(map(str, body))
-        for last in rng.sample(range(10), 10):
-            if official_valid(head + str(last)):
-                return head + str(last)
-
-
-def ubn_not_seven(rng: random.Random) -> str:
-    return ubn(rng)
-
-
-def ubn_with_seven(rng: random.Random) -> str:
-    return ubn(rng, seventh=7)
-
-
 # ---------------------------------------------------------------------------------------------
 # AC1: UBN
 
 
 def test_ac1_ubn() -> None:
     rng = random.Random("tw-ubn")
-    valid = FIA_VALID + [ubn(rng) for _ in range(20)] + [ubn(rng, seventh=7) for _ in range(20)]
+    valid = (
+        FIA_VALID + [tw_ubn(rng) for _ in range(20)] + [tw_ubn(rng, seventh=7) for _ in range(20)]
+    )
     assert len(valid) >= 5
     for value in valid:
         assert official_valid(value), value
@@ -104,7 +64,7 @@ def test_ac1_ubn() -> None:
 
     # Invalid by the official rule: accepted with a warning (the algorithm is UNOFFICIAL).
     invalid = FIA_INVALID + [
-        v[:-1] + str((int(v[-1]) + 1) % 10) for v in (ubn(rng) for _ in range(10))
+        v[:-1] + str((int(v[-1]) + 1) % 10) for v in (tw_ubn(rng) for _ in range(10))
     ]
     assert len(invalid) >= 5
     for value in invalid:

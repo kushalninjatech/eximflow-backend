@@ -20,12 +20,10 @@ from app.packs.tax_id_check import allowed_types, assess_tax_id, assess_tax_ids
 from app.validators.codes import ValidationCode
 from tests.packs import synth
 from tests.packs.pack_baseline import NO_PACK_CODES
-from tests.packs.test_tw_identity import ubn_not_seven as _tw_ubn_not_seven
-from tests.packs.test_tw_identity import ubn_with_seven as _tw_ubn_with_seven
 
 
 def _tw_ubn_any(rng: random.Random) -> str:
-    return rng.choice((_tw_ubn_not_seven, _tw_ubn_with_seven))(rng)
+    return rng.choice((synth.tw_ubn_not_seven, synth.tw_ubn_with_seven))(rng)
 
 
 type Gen = Callable[[random.Random], str]
@@ -185,7 +183,7 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
     # --- #144 TW pack (the FIA divisible-by-5 rule, not an official check digit)
-    ("TW", "UBN", _tw_ubn_not_seven, _bump_last_digit),
+    ("TW", "UBN", synth.tw_ubn_not_seven, _bump_last_digit),
     # --- end #144
 ]
 

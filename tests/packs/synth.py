@@ -117,3 +117,48 @@ def ice(rng: random.Random) -> str:
 def many(gen: Callable[[random.Random], str], seed: int, n: int) -> list[str]:
     rng = random.Random(seed)
     return [gen(rng) for _ in range(n)]
+
+
+# Taiwan UBN, written out as in the FIA notice (an independent check of the pack's rule).
+TW_UBN_WEIGHTS = (1, 2, 1, 2, 1, 2, 4, 1)
+
+
+def tw_ubn_total(value: str, seventh: int | None = None) -> int:
+    """The notice's Z: products written out, their digits added; `seventh` overrides the 7th
+    digit's contribution (1 or 0 when the 7th digit is 7)."""
+    total = 0
+    for i, (d, w) in enumerate(zip(value, TW_UBN_WEIGHTS, strict=True)):
+        product = int(d) * w
+        if i == 6 and seventh is not None:
+            total += seventh
+        else:
+            total += sum(int(c) for c in str(product))
+    return total
+
+
+def official_valid(value: str) -> bool:
+    if value[6] == "7":
+        return any(tw_ubn_total(value, s) % 5 == 0 for s in (1, 0))
+    return tw_ubn_total(value) % 5 == 0
+
+
+def tw_ubn(rng: random.Random, *, seventh: int | None = None) -> str:
+    """A random valid UBN: seven random digits, then the last digit the official rule accepts."""
+    while True:
+        body = [rng.randint(0, 9) for _ in range(7)]
+        if seventh is not None:
+            body[6] = seventh
+        elif body[6] == 7:
+            continue
+        head = "".join(map(str, body))
+        for last in rng.sample(range(10), 10):
+            if official_valid(head + str(last)):
+                return head + str(last)
+
+
+def tw_ubn_not_seven(rng: random.Random) -> str:
+    return tw_ubn(rng)
+
+
+def tw_ubn_with_seven(rng: random.Random) -> str:
+    return tw_ubn(rng, seventh=7)

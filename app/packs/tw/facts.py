@@ -84,8 +84,7 @@ NUMBERING: Final = (
         document="CI",
         rule=(
             "No format is enforced on a commercial invoice. A uniform invoice (統一發票) carries "
-            "a 2-letter track and an 8-digit number, from tracks the tax authority prescribes "
-            "by month and invoice type; check one with validate_uniform_invoice_number."
+            "a 2-letter track and 8-digit number; check one with validate_uniform_invoice_number."
         ),
         # Not guessed: the uniform invoice shape was read only in a 2013 upload guideline.
         pattern=re.compile(r"\S(?:.*\S)?"),
