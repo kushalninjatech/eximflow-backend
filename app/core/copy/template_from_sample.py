@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Final
 
+from app.core.copy.ai_runs_api import AI_RUN_TASK_SUMMARIES
+
+AI_RUN_TASK_SUMMARIES["template_from_sample"] = "Drafted a template from a sample"
+
 TEMPLATE_SAMPLES: Final[dict[str, str]] = {
     "document_not_found": "The sample document was not found.",
     "document_not_ready": "The sample is still being prepared. Try again in a moment.",
