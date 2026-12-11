@@ -189,6 +189,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #189 VN pack (MST check digit unofficial)
+    ("VN", "MST", synth.mst, _bump_last_digit),
+    # --- end #189
     # --- #341 AU pack
     ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
     ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
