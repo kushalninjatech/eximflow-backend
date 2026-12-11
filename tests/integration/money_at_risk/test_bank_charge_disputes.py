@@ -164,7 +164,7 @@ async def test_ac1_record_and_list_answers(client: httpx.AsyncClient, ws: Worksp
     # Archived rows are for workspace admins (`ensure_can_see_archived`).
     r = await client.get(url, params={"include_archived": "true"}, headers=finance)
     assert r.status_code == 403, r.text
-    every =ok(await client.get(url, params={"include_archived": "true"}, headers=ws.headers()))
+    every = ok(await client.get(url, params={"include_archived": "true"}, headers=ws.headers()))
     assert [d["id"] for d in every] == [did]
     assert every[0]["archived_at"] is not None
     assert every[0]["version"] == 2
