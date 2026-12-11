@@ -4698,6 +4698,100 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- MY (#212)
+  - id: MY-TIN-SHAPE
+    country: MY
+    topic: LHDN TIN prefixes, length and check digit
+    assumed: "The TIN is a known letter prefix (IG individual; C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J, LE non-individual, plus E employer) and digits, at most 14 characters; a non-individual TIN ends in 0; no check digit is checked (ChecksumStatus.NONE). Whether IG TINs may end in any digit and whether E is a live prefix are not confirmed."
+    used_in: The company's and parties' TIN (tax id), printed on trade documents and MyInvois e-invoices.
+    why: A wrong prefix list refuses a real TIN or lets a typo onto every invoice.
+    source: "MyInvois SDK FAQ (https://sdk.myinvois.hasil.gov.my/faq/), read 2026-12-11: 'The new prefix for individual TIN is now IG'; 'Non-Individual TIN (with prefix C, CS, D, F, FA, PT, TA, TC, TN, TR, TP, J & LE)'; 'a maximum length of 14 characters including the prefix'; 'Non-Individual TIN always ends with zero 0'. The page states no check digit. E (employer) rests only on the research note (asean.md row 1) and is not on this page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): prefixes are the MyInvois FAQ's non-individual list"}
+  - id: MY-SSM-REGISTRATION
+    country: MY
+    topic: SSM business registration number shape
+    assumed: The SSM number is 12 digits since 11 October 2019; the older number (5 to 7 digits and a letter, such as 1312525-A) is still accepted, its shape assumed.
+    used_in: The SSM_REGISTRATION company registration.
+    why: A wrong shape refuses the number printed on the SSM certificate.
+    source: "SSM announcement (https://www.ssm.com.my/Lists/Announcement/AnnouncementDetails.aspx?ID=134), read 2026-12-11: '12 digit characters for company, business and Limited Liability Partnership beginning 11 October 2019'; example 201901000005 (1312525-A). The length of the transition period, the legacy shape and the entity-type digits were not stated."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): 12-digit shape (SSM notice)"}
+      - {path: app/packs/my/identity.py, text: "TODO(verify): the pre-2019 SSM number"}
+  - id: MY-DAGANG-MYTRADELINK
+    country: MY
+    topic: Dagang Net and MyTradeLink registrations
+    assumed: Applicants register with Dagang Net Technologies before applying for permits on MyTradeLink; both account ids are free text because no shape is published; whether e-declarations still go through Dagang Net (uCustoms status) is unknown.
+    used_in: The DAGANG_NET and MYTRADELINK company registrations.
+    why: A trader without either cannot file declarations or get permits.
+    source: "JKDM export procedure (https://www.customs.gov.my/en/business/import-export/export/export-procedure), read 2026-12-11: 'Semua permohonan permit boleh dibuat secara online melalui www.mytradelink.gov.my' and 'pemohon mesti mendaftar terlebih dahulu secara online dengan Dagang Net Technologies SdnBhd di www.dagangnet.com'. The page does not mention uCustoms."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/identity.py, text: "TODO(verify): Dagang Net Technologies registration is required"}
+      - {path: app/packs/my/identity.py, text: "TODO(verify): MyTradeLink permit applications need"}
+  - id: MY-BUSINESS-RECORDS
+    country: MY
+    topic: Business records retention (ITA s.82(1)(a))
+    assumed: Business records are kept 7 years from the end of the year to which the income relates (counted from the end of the tax year, the calendar year); where no return was furnished, 7 years from the end of the year it is furnished (s.82(1A)).
+    used_in: Retention of invoices, packing lists, declarations, payment advices and LCs; workspace deletion.
+    why: Deleting too early breaks s.82; the start event decides the earliest deletion date.
+    source: "Income Tax Act 1967 (https://www.hasil.gov.my/wp-content/uploads/20240521-akta-cukai-pendapatan-1967-akta-53.pdf), s.82, read 2026-12-11: '(1) ... every person carrying on a business (a) shall keep and retain in safe custody sufficient records for a period of seven years from the end of the year to which any income from that business relates ...'; '(1A) ... for a period of seven years after the end of the year in which the return is furnished.' Which document types count as records (s.82(9)) not checked."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MY:retention:BUSINESS_RECORDS"}
+  - id: MY-RECORDS-IN-MALAYSIA
+    country: MY
+    topic: Business records kept in Malaysia (ITA s.82(8))
+    assumed: Records relating to a business in Malaysia must be kept in Malaysia; the Director General's s.82(4) waiver covers s.82(1) only, not s.82(8), so no route for storing abroad is stated (ResidencyRule.authorisation is None). A Malaysian tenant's cell is my-1.
+    used_in: Residency advice for Malaysian workspaces; cell choice.
+    why: Hosting a Malaysian tenant's books outside Malaysia may breach s.82(8) (stop condition of #212).
+    source: "Income Tax Act 1967 (https://www.hasil.gov.my/wp-content/uploads/20240521-akta-cukai-pendapatan-1967-akta-53.pdf), s.82, read 2026-12-11: '(8) All records that relate to any business in Malaysia shall be kept and retained in Malaysia.'; '(4) The Director General may waive all or any of the provisions of subsection (1) in respect of any business or records or any class or description of business or records.' LHDN's interpretation (cloud storage, a local copy) not found."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:MY:residency:ITA_RECORDS_IN_MALAYSIA"}
+  - id: MY-PDPA-TRANSFERS
+    country: MY
+    topic: PDPA cross-border transfers after Act A1727
+    assumed: The s.129(1) whitelist is deleted; transfers abroad are allowed where the destination has a substantially similar law or adequate protection, or under the s.129(3) exceptions; no data localisation. Commencement dates of the amended s.129 are not stated.
+    used_in: Residency advice for Malaysian workspaces.
+    why: If the amended s.129 is not yet in force, the old whitelist rule still applies.
+    source: "Personal Data Protection (Amendment) Act 2024, Act A1727 (https://www.pdp.gov.my/wp-content/uploads/2024/11/Act-A1727.pdf), read 2026-12-11: s.1(2) 'comes into operation on a date to be appointed by the Minister by notification in the Gazette and the Minister may appoint different dates for ... different provisions'; s.12 'Section 129 of the principal Act is amended (a) by deleting subsection (1)' and 'A data controller may transfer any personal data of a data subject to ...'. Commencement notices and Guideline 3/2025 not read."
+    expert: lawyer
+    anchors:
+      - {data: "pack:MY:residency:PDPA_TRANSFERS"}
+  - id: MY-CALENDAR
+    country: MY
+    topic: Business calendar and federal holidays 2026-2027
+    assumed: Weekend Saturday and Sunday; federal holidays from the holidays package (MY). Gaps - 1 Jan 2026, 8-9 Nov 2026 (Deepavali and its substitute) and 28 Oct 2027 (Deepavali) count as business days because the package holds them only as state holidays; packs cannot add dates yet (follow-up #970); state holidays and state weekends are not modelled.
+    used_in: Business-day deadlines for Malaysia (K1/K2 and later tickets).
+    why: A missing holiday puts a business-day deadline one day early; a state with another weekend differs.
+    source: "Ministry of Foreign Affairs, public holidays 2026 (https://www.kln.gov.my/web/nga_abuja/holidays), read 2026-12-11: 1 Jan, 17 Feb, 20 Mar, 1 May, 27 May, 31 May, 1 Jun, 17 Jun, 25 Aug, 31 Aug, 16 Sep, 8 Nov, 25 Dec (a list for the Abuja mission, not the gazette). 2027: the Prime Minister's Department list (kabinet.gov.my HKA_2027.pdf) did not load; dates taken from FMM circular GI/15/2026 (27 Aug 2026) quoting it: national days 6-7 Feb, 10-11 Mar, 1 May, 17 May, 20 May, 6-7 Jun, 15 Aug, 31 Aug, 16 Sep, 28 Oct, 25 Dec."
+    expert: customs broker
+    anchors:
+      - {data: "pack:MY:calendar"}
+  - id: MY-INVOICE-NUMBERING
+    country: MY
+    topic: Receipt and invoice numbering
+    assumed: No numbering pattern is modelled; ITA s.82(1)(b) requires a printed, serially numbered receipt above RM150,000 (goods) or RM100,000 (services) gross takings, but states no pattern; e-invoice numbering belongs to the MY money ticket.
+    used_in: Invoice numbering (CI).
+    why: A missed rule would let receipts go out unnumbered.
+    source: "Income Tax Act 1967 s.82(1)(b), read 2026-12-11 (URL as MY-BUSINESS-RECORDS): 'shall issue a printed receipt serially numbered for every sum received'; s.82(2A) lets an e-invoice replace it."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/my/facts.py, text: "no statutory invoice numbering pattern modelled"}
+  - id: MY-CUSTOMS-RECORDS
+    country: MY
+    topic: Customs record keeping for K1/K2 declarations
+    assumed: No JKDM retention period for declarations is modelled; only ITA s.82 applies.
+    used_in: Retention of customs declarations.
+    why: If the Customs Act 1967 sets a period, it is missing.
+    source: "Not found, 2026-12-11: the Customs Act was not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/my/facts.py, text: "no customs (JKDM) record-keeping period"}
+  # --- end MY (#212)
   # --- VN identity and records (#189)
   - id: VN-VNACCS-REGISTRATION
     country: VN
