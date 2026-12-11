@@ -27,9 +27,11 @@ from app.schemas.drive import (
     DriveConnectStart,
     DriveImport,
     DrivesRead,
+    ShipmentDriveSyncRead,
     ShipmentDriveSyncsRead,
     ShipmentDriveSyncStart,
     ShipmentDriveSyncStarted,
+    ShipmentDriveSyncUpdate,
 )
 from app.services.drive_service import DriveService
 
@@ -149,6 +151,28 @@ async def get_shipment_drive_sync(
     shipment_id: uuid.UUID, service: DriveService = Depends(get_drive_service)
 ) -> ShipmentDriveSyncsRead:
     return await service.get_syncs(shipment_id)
+
+
+@shipments_router.patch(
+    "/{shipment_id}/drive-sync/{sync_id}",
+    response_model=ShipmentDriveSyncRead,
+    dependencies=DOCUMENTS_WRITE,
+    summary="Turn keep in sync on or off for a shipment's drive folder (proposes nothing)",
+    openapi_extra=screens("SHP-03"),
+)
+async def update_shipment_drive_sync(
+    shipment_id: uuid.UUID,
+    sync_id: uuid.UUID,
+    body: ShipmentDriveSyncUpdate,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+    service: DriveService = Depends(get_drive_service),
+) -> ShipmentDriveSyncRead:
+    read = await service.update_sync(
+        shipment_id, sync_id, body, expected_version=parse_if_match(if_match)
+    )
+    response.headers["ETag"] = etag_for(read.version)
+    return read
 
 
 @documents_router.post(

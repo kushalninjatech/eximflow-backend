@@ -13,6 +13,7 @@ from app.core.compose_constants import ComposeDocType, ExportFormat, GeneratedSt
 from app.core.rules_constants import Severity
 from app.schemas.common import StrictModel
 from app.schemas.pagination import Page
+from app.schemas.template_layout import TemplateLayout
 
 Variant = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -35,7 +36,9 @@ class DocumentTemplateCreate(StrictModel):
     locale: Locale = "en"
     name: TemplateName
     description: Annotated[str, Field(max_length=2000)] | None = None
-    source: TemplateSource
+    # Exactly one of `source` and `layout` (#333): a layout writes the source itself.
+    source: TemplateSource | None = None
+    layout: TemplateLayout | None = None
     letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] = Field(
         default_factory=list
     )
@@ -48,6 +51,7 @@ class DocumentTemplateUpdate(StrictModel):
     name: TemplateName | None = None
     description: Annotated[str, Field(max_length=2000)] | None = None
     source: TemplateSource | None = None
+    layout: TemplateLayout | None = None  # --- #333 (null: keep the source, drop the layout)
     letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] | None = None
     logo_document_id: uuid.UUID | None = None
     is_default: bool | None = None
@@ -72,6 +76,10 @@ class DocumentTemplateRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None = None
+    # --- #333 layouts
+    layout: TemplateLayout | None = None
+    layout_version: int | None = None
+    source_generated: bool = False
 
 
 class BuiltinTemplateRead(BaseModel):
@@ -258,7 +266,8 @@ class TemplatePreviewRequest(StrictModel):
     """Render a template source against synthetic data, without saving anything."""
 
     document_type_code: ComposeDocType
-    source: TemplateSource
+    source: TemplateSource | None = None
+    layout: TemplateLayout | None = None  # --- #333 (instead of `source`)
     letterhead_lines: Annotated[list[LetterheadLine], Field(max_length=8)] = Field(
         default_factory=list
     )

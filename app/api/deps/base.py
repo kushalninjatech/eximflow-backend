@@ -3032,6 +3032,8 @@ def get_owner_dashboard_service(
         alerts=AlertFeedService(ctx, db, current),
         # --- #661 money at risk
         money_at_risk=_money_at_risk_service(db, ctx, current, repos),
+        # --- #866 owed by the government
+        government=_government_owed_service(db, ctx),
     )
 
 
@@ -3056,6 +3058,19 @@ def _money_at_risk_service(
 
 
 # --- end #661
+
+
+# --- #866 owed by the government
+def _government_owed_service(db: AsyncSession, ctx: TenantContext) -> GovernmentOwedService:
+    from app.repositories.government_owed import GovernmentOwedRepository
+    from app.services.money_at_risk.government import GovernmentOwedService
+
+    return GovernmentOwedService(ctx, GovernmentOwedRepository(db), TenantRepository(db))
+
+
+if TYPE_CHECKING:
+    from app.services.money_at_risk.government import GovernmentOwedService
+# --- end #866
 
 
 # ---------------------------------------------------------------- sell extras (ADRs 0136-0138)

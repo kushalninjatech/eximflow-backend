@@ -5,7 +5,7 @@ computed on read from existing records; this table is bookkeeping only."""
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, Date, Index, String
@@ -29,6 +29,8 @@ class MoneyAtRiskItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         CheckConstraint(
             "resolution = 'recovered' OR recovered_amount IS NULL", name="recovered_amount_only"
         ),
+        # --- #671 AI layer
+        CheckConstraint("ai_rank >= 1", name="ai_rank_positive"),
     )
 
     item_key: Mapped[str] = mapped_column(String(130))
@@ -43,3 +45,9 @@ class MoneyAtRiskItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     resolved_on: Mapped[date | None] = mapped_column(Date, default=None)
     resolution: Mapped[str | None] = mapped_column(String(16), default=None)
     recovered_amount: Mapped[Decimal | None] = mapped_column(default=None)
+    # --- #671 AI layer: the latest ranking of the open items (null: not ranked, AI off or refused).
+    # `ai_runs` is partitioned, so `ai_run_id` has no foreign key.
+    ai_rank: Mapped[int | None] = mapped_column(default=None)
+    ai_explanation: Mapped[str | None] = mapped_column(String(240), default=None)
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    ai_ranked_at: Mapped[datetime | None] = mapped_column(default=None)

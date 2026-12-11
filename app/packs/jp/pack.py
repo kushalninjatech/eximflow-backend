@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 from app.core.constants import TradeDirection
 from app.packs.base import (
     ChecksumStatus,
@@ -13,39 +11,22 @@ from app.packs.base import (
     ProgrammeKind,
     TariffSchedule,
     TaxIdType,
-    check_tax_id,
 )
+from app.packs.jp.corporate import (
+    corporate_number_check_digit as corporate_number_check_digit,  # re-exported
+)
+from app.packs.jp.corporate import validate_corporate_number
 from app.packs.jp.facts import (
     ADVANCE_FILINGS,
+    CALENDAR,
     CUSTOMS_VALUE_RULES,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
-from app.validators.result import Result
+from app.packs.jp.identity import QUALIFIED_INVOICE_ISSUER, REGISTRATIONS
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
-CORPORATE_NUMBER_RE = re.compile(r"[1-9]\d{12}")
-
-
-def corporate_number_check_digit(base12: str) -> int:
-    """NTA spec: counting from the rightmost digit as position 1, odd positions weigh 1 and even
-    positions 2; check = 9 - (sum mod 9). The check digit is the FIRST digit."""
-    total = sum(int(d) * (2 if i % 2 else 1) for i, d in enumerate(reversed(base12)))
-    return 9 - total % 9
-
-
-def validate_corporate_number(raw: str) -> Result[str]:
-    return check_tax_id(
-        raw,
-        name="Corporate Number",
-        hint="13 digits",
-        pattern=CORPORATE_NUMBER_RE,
-        checksum=lambda v: corporate_number_check_digit(v[1:]) == int(v[0]),
-        checksum_status=ChecksumStatus.VERIFIED,
-    )
-
-
 PACK = CountryPack(
     code="JP",
     name="Japan",
@@ -63,7 +44,9 @@ PACK = CountryPack(
             checksum=ChecksumStatus.VERIFIED,
             hint="13 digits",
         ),
+        QUALIFIED_INVOICE_ISSUER,
     ),
+    registrations=REGISTRATIONS,
     declarations=(
         DeclarationType("EXPORT_DECLARATION", "Export declaration (輸出申告)", EXPORT, "NACCS"),
         DeclarationType("IMPORT_DECLARATION", "Import declaration (輸入申告)", IMPORT, "NACCS"),
@@ -86,10 +69,13 @@ PACK = CountryPack(
     sources=(
         "https://www.houjin-bangou.nta.go.jp/documents/checkdigit.pdf",
         "https://www.customs.go.jp/toukei/sankou/code/code_e.htm",
+        "https://www.invoice-kohyo.nta.go.jp/about-toroku/index.html",
+        "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
     ),
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
     customs_value=CUSTOMS_VALUE_RULES,
     advance_filings=ADVANCE_FILINGS,
     residency=RESIDENCY,
+    calendar=CALENDAR,
 )
