@@ -60,3 +60,21 @@ arithmetic belongs in the core.
 - Calendar-day and month deadlines that land on a weekend or holiday are not rolled forward, yet
   many customs rules say "next working day". `Deadline` cannot express that today. Follow-up: add
   a roll-forward flag to `Deadline` (pack framework change) and apply it in `due_date`.
+
+## Amendment (#970): pack-supplied dates
+
+- `PackCalendar` gains `extra_holidays` (`PackHoliday(day, name)`, dates the `holidays` package
+  lacks) and `extra_working_days` (swapped working days, e.g. a working Saturday). A day is never
+  in both. They carry the fact's provenance and validity window.
+- Pack dates are merged with the package, never a replacement. Precedence on a day, highest first:
+  workspace `extra_holidays`, workspace `removed_holidays` (business unless weekend), pack
+  `extra_working_days`, then package holiday, pack holiday or weekend (non-business).
+- Names: the package's name wins when both name a day; a pack-only holiday returns the pack's.
+- `holidays_known` is per year (`CountryCalendar.holidays_known_in`): true when the package
+  returns a date for the year or the pack lists a holiday in it. A pack that lists dates for a
+  year the package lacks must list the whole gazette for that year. `calendar_for` passes the
+  year of `on`.
+- Known edges: a workspace REMOVE on a pack working Saturday gives a non-business day (the
+  precedence above: the removal is business "unless weekend"). `holidays_known` reflects only the
+  year of the `calendar_for` date, so a deadline that crosses into a year with no dates does not
+  warn.

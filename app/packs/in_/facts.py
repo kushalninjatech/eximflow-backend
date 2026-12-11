@@ -27,6 +27,7 @@ from app.packs.facts import (
     ImportLevy,
     NumberingRule,
     PackCalendar,
+    PackHoliday,
     Residency,
     ResidencyRule,
     RetentionRule,
@@ -424,21 +425,71 @@ ADVANCE_FILINGS: Final = (
     ),
 )
 
+# --- #978 Official holiday lists (Central Government administrative offices, Delhi/New Delhi),
+# read 2026-12-11. The pack lists only where the `holidays` package differs from them.
+# 2026: DoPT O.M. F.No.12/2/2023-JCA of 3 July 2025, Annexure-I (copy circulated by ESIC).
+HOLIDAYS_2026: Final = "https://roup.esic.gov.in/attachments/circularfile/DOPR_Office_Memorandum_English_1764568540.pdf"
+# 2026 change: DoPT O.M. F.No.12/4/2020-JCA of 9 April 2026 declares Tuesday 14 April 2026 a
+# holiday "for all Central Government Offices including Industrial Establishments throughout
+# India" (copy circulated by ICMR).
+AMBEDKAR_2026: Final = (
+    "https://www.icmr.gov.in/icmrobject/uploads/Circular/1775813407_drbmambedkarjayanti2026.pdf"
+)
+# 2026 change: PIB (Ministry of Personnel), 22 May 2026: Delhi/New Delhi offices "shall remain
+# closed on 28th May, 2026 on account of Id-ul-Zuha (Bakrid) (in place of 27th May, 2026)".
+BAKRID_2026: Final = "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2264022"
+# 2027: DoPT O.M. F.No.12/2/2023-JCA of 16 July 2026, Annexure-I (forwarded by the Department of
+# Posts, No. Y-21/2/2026-PE-II-DOP of 8 September 2026).
+HOLIDAYS_2027: Final = "https://utilities.cept.gov.in/dop/pdfbind.ashx?id=15435"
+
 CALENDAR: Final = (
     PackCalendar(
         weekend=(Weekday.SAT, Weekday.SUN),
         holiday_source=HolidaySource.PYTHON_HOLIDAYS,
         holiday_country="IN",
+        notes=(
+            "Public holidays are those of Central Government administrative offices in "
+            "Delhi/New Delhi (Customs is a central department): the compulsory holidays plus the "
+            "three optional ones the Department of Personnel and Training (DoPT) fixes for "
+            "Delhi/New Delhi. Port-city state holidays are workspace overrides.",
+            "2026 follows DoPT O.M. F.No.12/2/2023-JCA (3 July 2025) with two later changes: "
+            "14 April 2026 declared a holiday (DoPT O.M. of 9 April 2026) and Id-ul-Zuha moved "
+            "from 27 to 28 May 2026 (PIB, 22 May 2026). The closure of Delhi offices on "
+            "11 September 2026 (BRICS summit) is not a holiday and is not listed.",
+            "2027 follows DoPT O.M. F.No.12/2/2023-JCA (16 July 2026): Holi is on 23 March (the "
+            "holidays package has 22 March), Mahavir Jayanti on Monday 19 April (the package has "
+            "Sunday 18 April), and 14 April is a working day. Id-ul-Fitr, Id-ul-Zuha, "
+            "Muharram and Id-e-Milad may move with the sighting of the moon; Dr. B.R. Ambedkar's "
+            "birthday (14 April) is not on the 2027 list (it was declared separately in 2026).",
+        ),
         provenance=to_verify(
             "https://pypi.org/project/holidays/",
             "docs/product/research/global/cross-cutting.md §G",
             "https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf",
+            HOLIDAYS_2026,
+            AMBEDKAR_2026,
+            BAKRID_2026,
+            HOLIDAYS_2027,
             what=(
                 "The Saturday-Sunday weekend is assumed (the research lists only countries whose "
                 "weekend differs); confirm against the official working week. The CBIC Customs "
                 "Manual 2025 makes all Saturdays except the second a working day for faceless "
-                "assessment groups."
+                "assessment groups. Confirm the Delhi/New Delhi central-government holiday list "
+                "is the right national calendar for customs and banks, and each year's "
+                "moon-sighting changes to the Islamic holidays."
             ),
+        ),
+        # Official dates the package lacks (DoPT lists above)
+        extra_holidays=(
+            PackHoliday(date(2026, 5, 28), "Id-ul-Zuha (Bakrid)"),
+            PackHoliday(date(2027, 3, 23), "Holi"),
+            PackHoliday(date(2027, 4, 19), "Mahavir Jayanti"),
+        ),
+        # Package weekday holidays the official lists don't have
+        extra_working_days=(
+            date(2026, 5, 27),  # Id-ul-Zuha moved to 28 May (PIB, 22 May 2026)
+            date(2027, 3, 22),  # the 2027 list has Holi on 23 March
+            date(2027, 4, 14),  # not on the 2027 list (Ambedkar's birthday)
         ),
     ),
 )

@@ -17,6 +17,9 @@ class MoneyAtRiskKind(StrEnum):
     EBRC_MISSING = "ebrc_missing"
     FORWARD_COVER_UNUSED = "forward_cover_unused"
     LC_PRESENTATION_CLOSING = "lc_presentation_closing"
+    # --- #672 refunds held and bank charges
+    REFUND_HELD = "refund_held"
+    BANK_OVERCHARGE = "bank_overcharge"
 
 
 class MoneyAtRiskResolution(StrEnum):
@@ -38,6 +41,9 @@ class SuggestedActionCode(StrEnum):
     CHASE_BANK_CERTIFICATE = "chase_bank_certificate"
     USE_OR_ROLL_OVER_COVER = "use_or_roll_over_cover"
     PRESENT_DOCUMENTS = "present_documents"
+    # --- #672 refunds held and bank charges
+    FOLLOW_UP_REFUND = "follow_up_refund"
+    DISPUTE_BANK_CHARGES = "dispute_bank_charges"
 
 
 # A scrip with a balance is listed this many days before it expires.
@@ -59,3 +65,14 @@ def money_key(kind: MoneyAtRiskKind | str, subject_type: str, subject_id: object
     """The alert key format (`kind:subject_type:subject_id`) with the money kind."""
     value = kind.value if isinstance(kind, MoneyAtRiskKind) else kind
     return f"{value}:{subject_type}:{subject_id}"
+
+
+# --- #672 refunds held and bank charges
+# An automatic export refund still unpaid this many days after the export declaration is "held"
+# (EximFlow's alert threshold, not a legal period).
+REFUND_HELD_AFTER_DAYS: Final = 30
+# Bank charges above the agreed tariff are listed for receipts this many days old at most.
+BANK_CHARGE_DISPUTE_DAYS: Final = 90
+# The kinds computed from records directly, with no alerts-feed kind behind them.
+NO_FEED_KINDS: Final = (MoneyAtRiskKind.REFUND_HELD, MoneyAtRiskKind.BANK_OVERCHARGE)
+BANK_CHARGE_TARIFF_SUBJECT: Final = "bank_charge_tariff"

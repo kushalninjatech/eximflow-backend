@@ -44,6 +44,8 @@ def test_every_required_tag_is_covered() -> None:
         "sales_order": set(),
         "purchase_order": set(),
         "product": {"cas_invalid", "hs_suggested"},
+        "registration": {"registration_invalid"},
+        "company_profile": set(),
     }
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
@@ -174,6 +176,8 @@ def test_metrics_compute_exact_numbers() -> None:
             result("sales_order", grade("currency", 0.95)),
             result("purchase_order", grade("currency", 0.95)),
             result("product", grade("name", 0.95)),
+            result("registration", grade("number", 0.95)),
+            result("company_profile", grade("legal_name", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0

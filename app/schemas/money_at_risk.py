@@ -3,9 +3,11 @@ record, with totals per kind and the money that was flagged and later came in.""
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.core.money_at_risk_constants import MoneyAtRiskKind, SuggestedActionCode
 from app.schemas.alerts import AlertSubject
@@ -38,6 +40,13 @@ class MoneyAtRiskLine(BaseModel):
     suggested_action: MoneyAtRiskAction
     # When the nightly snapshot first saw it (today when not yet snapshotted).
     first_seen_on: date
+    # --- #671 AI layer: the latest snapshot's AI rank (1 = first) and sentence; null when not
+    # ranked (AI off, refused, or beyond the items ranked).
+    ai_rank: int | None = None
+    ai_explanation: str | None = None
+    # Who the next step usually goes to (deterministic): the claim's broker, the forward's bank,
+    # the buyer before a proceeds deadline; null when the person picks.
+    suggested_party_id: uuid.UUID | None = None
 
 
 class MoneyAtRiskKindTotal(BaseModel):
@@ -45,6 +54,14 @@ class MoneyAtRiskKindTotal(BaseModel):
     label: str
     count: int
     total: MoneyFigure
+
+
+class MoneyAtRiskAI(BaseModel):
+    """The latest AI ranking (#671)."""
+
+    ranked_at: datetime
+    run_id: uuid.UUID
+    items_ranked: int
 
 
 class MoneyAtRisk(BaseModel):
@@ -64,3 +81,29 @@ class MoneyAtRisk(BaseModel):
     # At most 200, base amount first (largest first).
     items: list[MoneyAtRiskLine]
     truncated: bool
+    # --- #671: the latest AI ranking; null when never ranked, refused or AI off.
+    ai: MoneyAtRiskAI | None = None
+
+
+type MoneyAtRiskOrder = Literal["default", "ai"]
+
+
+class MoneyAtRiskDraftRequest(BaseModel):
+    """Draft the next step of one item as a message that waits in Approvals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    party_id: uuid.UUID
+    # Default: the party's first contact with an address for the channel.
+    contact_id: uuid.UUID | None = None
+    # Default: the party's preferred channel, else email.
+    channel: Literal["email", "whatsapp"] | None = None
+    # For the AI draft (and the approver); never sent as typed.
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+class MoneyAtRiskDraftResult(BaseModel):
+    approval_id: uuid.UUID
+    summary: str
+    status: str
+    ai_drafted: bool
