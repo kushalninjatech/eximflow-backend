@@ -333,7 +333,6 @@ async def test_ac4_draft_waits_in_approvals(
     item = by_subject(await get(client, finance))[claim]
     assert item["kind"] == "incentive_not_credited"
     assert item["suggested_party_id"] == broker
-    outbox_before = await _count(ws, "SELECT count(*) FROM outbox")
 
     made = await draft(client, finance, item["key"], broker, contact_id=None, note=None)
     assert made["ai_drafted"] is True
@@ -375,8 +374,22 @@ async def test_ac4_draft_waits_in_approvals(
         "approval_id": made["approval_id"],
         "ai_drafted": True,
     }
-    # Nothing leaves until the approval is decided.
-    assert await _count(ws, "SELECT count(*) FROM outbox") == outbox_before
+    # Nothing leaves until the approval is decided (the outbox may hold the "approval waiting"
+    # notice to members, which carries no approval; nothing is queued for this one).
+    assert (
+        await _count(
+            ws,
+            "SELECT count(*) FROM outbox WHERE approval_id = CAST(:a AS uuid)",
+            a=made["approval_id"],
+        )
+        == 0
+    )
+    [(outbox_item,)] = await _rows(
+        ws,
+        "SELECT outbox_item_id FROM approvals WHERE id = CAST(:a AS uuid)",
+        a=made["approval_id"],
+    )
+    assert outbox_item is None
 
 
 # ---------------------------------------------------------------- AC5

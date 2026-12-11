@@ -102,11 +102,15 @@ class MoneyAtRiskAIRepository:
         )
         # Core executemany on the session's connection (ORM bulk UPDATE matches by primary key).
         conn = await self.db.connection()
-        result = await conn.execute(
+        await conn.execute(
             stmt,
             [{"b_key": r.key, "b_rank": r.rank, "b_explanation": r.explanation} for r in ranked],
         )
-        return int(result.rowcount or 0)
+        # asyncpg reports no row count for an executemany: count what was stored.
+        stored = await self.db.scalar(
+            select(func.count(MoneyAtRiskItem.id)).where(MoneyAtRiskItem.ai_run_id == run_id)
+        )
+        return int(stored or 0)
 
     async def fields(self) -> dict[str, AIFields]:
         """The stored rank and sentence of every ranked open row (at most `AI_RANK_MAX`)."""

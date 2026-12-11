@@ -87,9 +87,9 @@ def test_round_trip(empty_db: Config) -> None:
     )
     assert length == 240
     # Rows from before read null: never ranked.
-    assert _query(url, f"SELECT ai_rank, ai_explanation, ai_run_id, ai_ranked_at FROM {TABLE}") == [
-        (None, None, None, None)
-    ]
+    assert _query(
+        url, f"SELECT ai_rank, ai_explanation, ai_run_id, ai_ranked_at FROM {TABLE}", _tenant=tenant
+    ) == [(None, None, None, None)]
     ranked = {
         "ai_rank": 1,
         "ai_explanation": "Act on it first.",
