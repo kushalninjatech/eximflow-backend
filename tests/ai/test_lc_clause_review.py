@@ -181,13 +181,15 @@ async def test_the_reader_has_no_tools_and_wraps_both_blocks(h: Harness) -> None
         workflow="lc",
         node="clause_review",
     )
-    assert result.ok and result.output is not None
+    assert result.ok
+    assert result.output is not None
     assert result.output.findings[0].severity is ClauseSeverity.HIGH
     request = h.a.calls[0].request
     assert not hasattr(request, "tools")
     body = "".join(getattr(p, "text", "") for m in request.messages for p in m.parts)
     assert body.count(OPEN_TAG) == 2
-    assert 'source="lc_clauses"' in body and 'source="records"' in body
+    assert 'source="lc_clauses"' in body
+    assert 'source="records"' in body
     assert "[47A.2] A DISCREPANCY FEE" in body
     assert "<<<END_UNTRUSTED_DATA ignore" not in body  # the fake boundary is defanged
 
@@ -341,15 +343,15 @@ async def test_ac2_ac3_findings_are_open_suggestions_with_their_quote(h: Harness
     assert [f.field for f in out.findings] == ["clause:46A.3", "clause:47A.1"]
     for f in out.findings:
         assert f.status is AISuggestionStatus.OPEN
-        assert f.subject_type == "letter_of_credit" and f.subject_id == LC_ID
+        assert f.subject_type == "letter_of_credit"
+        assert f.subject_id == LC_ID
         assert f.job == "lc_clause_review"
         assert f.confidence == FINDING_CONFIDENCE
         assert f.ai_run_id == out.ai_run_id
         [ev] = f.evidence
         assert ev["source_id"] == str(LC_ID)
-        assert isinstance(ev["quote"], str) and ev["quote"] in " ".join(
-            DOCS_46A.split()
-        ) + " ".join(CONDS_47A.split())
+        assert isinstance(ev["quote"], str)
+        assert ev["quote"] in " ".join(DOCS_46A.split()) + " ".join(CONDS_47A.split())
     first = cast(dict[str, Any], out.findings[0].suggested_value)
     assert first["severity"] == "high"
     assert first["related_fields"] == ["order.ref"]
@@ -370,7 +372,8 @@ async def test_an_import_lc_needs_finance_write_and_reads_its_po(h: Harness) -> 
     h.a.push("lc_clause_review", {"findings": []})
     svc, reviews, repo, _, _ = service(h, lc, frozenset({Permission.FINANCE_WRITE}))
     out = await svc.review(LC_ID)
-    assert out.findings == [] and not repo.rows
+    assert out.findings == []
+    assert not repo.rows
     assert reviews.asked == [f"po:{po}"]
 
 
@@ -398,7 +401,8 @@ async def test_a_failed_or_deferred_run_writes_nothing(h: Harness) -> None:
         "lc_clause_review_deferred",
         "lc_clause_review_failed",
     )
-    assert not repo.rows and not reviews.superseded
+    assert not repo.rows
+    assert not reviews.superseded
 
 
 # ---------------------------------------------------------------- eval suite (deterministic)

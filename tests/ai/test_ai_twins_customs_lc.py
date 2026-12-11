@@ -222,7 +222,8 @@ async def test_ac1_each_type_reads_its_fields_with_verbatim_evidence(
     assert set(got) == {k for k, _, _ in fields}
     for key, _value, quote in fields:
         f = got[key]
-        assert f.evidence_found and f.evidence_aligned, (case, key)
+        assert f.evidence_found, (case, key)
+        assert f.evidence_aligned, (case, key)
         assert f.quote == quote
         assert " ".join(quote.split()) in " ".join(" ".join(lines).split())
     written = {i.field_key: i for i in ports.written}
@@ -449,7 +450,8 @@ async def test_ac4_the_po_is_read_from_records() -> None:
     facts = await load_import_po(cast(LCTradeRepository, FakeTrade()), PO_ID)
     assert facts.total_amount == "42300.0000"
     assert facts.beneficiary == "Synthetic Spices Exports Pvt Ltd\nIN"
-    assert facts.goods is not None and "As per purchase order PO-26-0042" in facts.goods
+    assert facts.goods is not None
+    assert "As per purchase order PO-26-0042" in facts.goods
     unpriced = await load_import_po(cast(LCTradeRepository, FakeTrade(total_amount=None)), PO_ID)
     assert unpriced.total_amount is None
 
