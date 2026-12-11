@@ -21,12 +21,15 @@ import pytest
 
 from app.ai.prompts.registry import get_prompt_registry
 from app.ai.router.config import get_router_config
+from app.ai.schemas.money_at_risk import MoneyAtRiskRanking
 from app.core import clock
 from evals.suites.money_at_risk.cases import DRAFT_CASES, RANK_CASES
+from evals.suites.money_at_risk.metrics import days_wording_ok
 from evals.suites.money_at_risk.runner import (
     TASKS,
     Answer,
     answer_all,
+    cases_hash,
     grade,
     live_router,
     primary,
@@ -59,10 +62,38 @@ def test_golden_set_size() -> None:
     assert any(c.must_be_top3 for c in RANK_CASES)
 
 
+@pytest.mark.parametrize(
+    ("sentence", "ok"),
+    [
+        ("INV-26-0144 is 1 day late; ask the buyer now.", True),
+        ("INV-26-0144 has -1 days left.", False),
+        ("INV-26-0144 is overdue by -1 days.", False),
+        ("INV-26-0144 has 1 day left.", False),
+    ],
+)
+def test_days_wording_grader(sentence: str, ok: bool) -> None:
+    case = next(c for c in RANK_CASES if c.id == "big-later-vs-small-late")
+    late = next(f for f in case.facts if f.days_left == -1)
+    others = [f for f in case.facts if f.key != late.key]
+    ranking = MoneyAtRiskRanking.model_validate(
+        {
+            "items": [
+                {"key": late.key, "rank": 1, "explanation": sentence},
+                *(
+                    {"key": f.key, "rank": n + 2, "explanation": "Look at it next."}
+                    for n, f in enumerate(others)
+                ),
+            ]
+        }
+    )
+    assert days_wording_ok(case, ranking) is ok
+
+
 def test_recording_matches_current_config() -> None:
     data = _load()
     assert data["model"] == primary(), REREC
     assert data["prompt_hashes"] == _prompt_hashes(), REREC
+    assert data.get("cases_hash") == cases_hash(), REREC
     assert [r["id"] for r in data["rank"]] == [c.id for c in RANK_CASES], REREC
     assert [r["id"] for r in data["draft"]] == [c.id for c in DRAFT_CASES], REREC
 
@@ -100,6 +131,7 @@ async def test_record_money_at_risk() -> None:
             {
                 "model": model,
                 "prompt_hashes": _prompt_hashes(),
+                "cases_hash": cases_hash(),
                 "recorded_at": clock.now().isoformat(),
                 "metrics": {k: str(v) for k, v in report.metrics().items()},
                 "cost_usd": str(report.cost_usd),

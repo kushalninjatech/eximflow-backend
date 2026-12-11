@@ -123,7 +123,11 @@ class MoneyAtRiskAIRepository:
             if r[1] is not None
         }
 
-    async def ranking(self) -> AIRanking | None:
+    async def ranking(self, visible_keys: Collection[str]) -> AIRanking | None:
+        """The latest ranking as the caller sees it: `items_ranked` counts only the ranked rows
+        among `visible_keys` (the caller's own items, entity scope applied); None when none."""
+        if not visible_keys:
+            return None
         stmt = (
             select(
                 MoneyAtRiskItem.ai_run_id,
@@ -134,6 +138,7 @@ class MoneyAtRiskAIRepository:
                 MoneyAtRiskItem.ai_rank.is_not(None),
                 MoneyAtRiskItem.ai_run_id.is_not(None),
                 MoneyAtRiskItem.ai_ranked_at.is_not(None),
+                MoneyAtRiskItem.item_key.in_(list(visible_keys)),
             )
             .group_by(MoneyAtRiskItem.ai_run_id, MoneyAtRiskItem.ai_ranked_at)
             .order_by(MoneyAtRiskItem.ai_ranked_at.desc())

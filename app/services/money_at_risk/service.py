@@ -696,7 +696,7 @@ class MoneyAtRiskService:
             based.sort(key=lambda pair: _ai_order(ai_fields.get(pair[0].key)))
         shown = based[:MONEY_AT_RISK_MAX_ITEMS]
         suggested = await self._suggested([i for i, _ in shown], today)
-        ranking = await self._ai_rows.ranking()
+        ranking = await self._ai_rows.ranking([i.key for i in parts.items])
         first_seen = await self._items.first_seen([i.key for i, _ in shown])
         total = fig.make(Amount(i.currency, i.amount, 1) for i in parts.items)
         return MoneyAtRisk(

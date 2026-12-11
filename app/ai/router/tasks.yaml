@@ -600,7 +600,7 @@ tasks:
     fallbacks: [gpt-6-luna, claude-haiku-5-5]
     feature: collections
     mode: structured
-    prompt_version: v1
+    prompt_version: v2
     output_schema: money_at_risk_rank.v1
     temperature: 0
     effort: low

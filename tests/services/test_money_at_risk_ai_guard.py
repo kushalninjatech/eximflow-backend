@@ -22,7 +22,7 @@ from app.ai.router.budget import BudgetGuard
 from app.ai.router.config import get_router_config
 from app.ai.router.recording import InMemoryRecorder
 from app.ai.router.router import ModelRouter
-from app.ai.schemas.money_at_risk import MoneyAtRiskDraft
+from app.ai.schemas.money_at_risk import MoneyAtRiskDraft, MoneyAtRiskRanking
 from app.clients.budget.fake import MemoryBudgetStore
 from app.clients.llm.fake import FakeLLMProvider
 from app.core.ai_features import AIFeature
@@ -48,7 +48,9 @@ from app.services.money_at_risk.ai import (
     MoneyAtRiskModelCalls,
     RankFact,
     check_draft,
+    check_ranking,
     numbers_in,
+    rank_allowed,
     template_draft,
 )
 from tests.ai_switches import StubFeatures
@@ -307,3 +309,46 @@ def test_a_drafted_follow_up_always_asks_a_person_even_with_a_policy(
     )
     assert decision.route is ApprovalRoute.REQUIRE_APPROVAL
     assert decision.reason is RouteReason.RISK_FLAGS
+
+
+# ---------------------------------------------------------------- control characters (review)
+
+
+def test_control_characters_are_dropped_from_stored_sentences() -> None:
+    """A model returned "\\x83" for a "·" it could not encode, and "\\x02" elsewhere: neither
+    reaches a stored sentence or a message; a sentence that is nothing else is refused."""
+    answer = MoneyAtRiskRanking.model_validate(
+        with_items(
+            item(INVOICE, 1, "INV-26-0141\x02 is 9 days late;\nask the bank\x9f now."),
+            item(CLAIM, 2, "RoDTEP \x83 EXP-0377 is not credited yet."),
+        )
+    )
+    rows, refusal = check_ranking(answer, FACTS, rank_allowed(TODAY, FACTS))
+    assert refusal is None
+    assert rows is not None
+    assert [r.explanation for r in rows] == [
+        "INV-26-0141 is 9 days late; ask the bank now.",
+        "RoDTEP EXP-0377 is not credited yet.",
+    ]
+    only_controls = MoneyAtRiskRanking.model_validate(
+        with_items(item(INVOICE, 1, "\x83\x02"), item(CLAIM, 2))
+    )
+    assert check_ranking(only_controls, FACTS, rank_allowed(TODAY, FACTS)) == (
+        None,
+        "empty_explanation",
+    )
+
+
+def test_control_characters_are_dropped_from_a_draft_but_lines_stay() -> None:
+    draft = MoneyAtRiskDraft(
+        subject="RoDTEP\x83 credit for EXP-0377\n",
+        body="Dear Shah Customs Brokers,\n\nOur claim EXP-0377\x02 for INR 50,000.00 is not "
+        "credited yet.\x00\n\nKind regards,\nSynthetic Exports Pvt Ltd",
+    )
+    text, refusal = check_draft(draft, draft_facts(), TODAY)
+    assert refusal is None
+    assert text == (
+        "RoDTEP credit for EXP-0377",
+        "Dear Shah Customs Brokers,\n\nOur claim EXP-0377 for INR 50,000.00 is not credited "
+        "yet.\n\nKind regards,\nSynthetic Exports Pvt Ltd",
+    )

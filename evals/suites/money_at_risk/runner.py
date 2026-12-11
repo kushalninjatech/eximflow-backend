@@ -11,6 +11,7 @@ builds (`rank_input`, `draft_input`), so prompt, messages and schema are the rea
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -33,13 +34,28 @@ from app.services.money_at_risk.ai import (
     MoneyAtRiskDraftReader,
     MoneyAtRiskRankReader,
     draft_input,
+    draft_payload,
     rank_input,
+    rank_payload,
 )
 from evals.suites.money_at_risk.cases import DRAFT_CASES, RANK_CASES, TODAY
 from evals.suites.money_at_risk.metrics import Report, grade_draft, grade_rank
 
 TASKS = (RANK_TASK, DRAFT_TASK)
 CTX = TenantContext(tenant_id=uuid.UUID(int=671), actor_type=ActorType.SYSTEM)
+
+
+def cases_hash() -> str:
+    """SHA-256 of every case's facts as the model sees them: a changed case asks for a new
+    recording."""
+    digest = hashlib.sha256()
+    for case in RANK_CASES:
+        digest.update(
+            f"{case.id}\n{rank_payload(case.base_currency, TODAY, case.facts)}\n".encode()
+        )
+    for dcase in DRAFT_CASES:
+        digest.update(f"{dcase.id}\n{draft_payload(dcase.facts)}\n".encode())
+    return digest.hexdigest()
 
 
 def primary(cfg: RouterConfig | None = None) -> str:

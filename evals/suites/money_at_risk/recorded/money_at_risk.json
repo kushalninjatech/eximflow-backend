@@ -1,67 +1,68 @@
 {
- "cost_usd": "0.01729220",
+ "cases_hash": "ebc12fda6f598b610c8e20a8b7ba822534191c7a3a2ffa6f728698bf2bee6ba3",
+ "cost_usd": "0.01704190",
  "draft": [
   {
-   "cost_usd": "0.00047720",
+   "cost_usd": "0.00045970",
    "id": "broker-follow-up",
    "output": {
-    "body": "Dear Shah Customs Brokers, We are writing to follow up on the status of the claim for reference RoDTEP · EXP-0377 regarding the amount of INR 50000.00. Could you please let us know the status of the claim and when the amount will be credited? Kind regards, Synthetic Exports Pvt Ltd",
-    "subject": "Follow up on claim RoDTEP · EXP-0377"
+    "body": "Dear Shah Customs Brokers, We are writing to follow up on the status of the claim for reference RoDTEP · EXP-0377, amounting to INR 50000.00. Could you please provide an update on the status of the claim and let us know when the amount will be credited? Kind regards, Synthetic Exports Pvt Ltd",
+    "subject": "Follow up on RoDTEP · EXP-0377"
    }
   },
   {
-   "cost_usd": "0.00050590",
+   "cost_usd": "0.00048340",
    "id": "bank-extension",
    "output": {
-    "body": "Dear Trade Finance Team,\n\nWe are writing regarding our export proceeds deadline for reference INV-26-0141 in the amount of USD 40000.00, which was due on 2026-11-30.\n\nCould you please assist us with an extension of the period to realise the export proceeds for this transaction?\n\nKind regards,\nSynthetic Exports Pvt Ltd",
-    "subject": "Request for Export Proceeds Extension - INV-26-0141"
+    "body": "Dear Synthetic Bank Ltd, Trade Finance, We are writing to request an extension of the period to realise the export proceeds for reference INV-26-0141, amounting to USD 40000.00, which was due on 2026-11-30. Please let us know the necessary steps to proceed. Kind regards, Synthetic Exports Pvt Ltd",
+    "subject": "Request for extension on export proceeds realization for INV-26-0141"
    }
   },
   {
-   "cost_usd": "0.00044710",
+   "cost_usd": "0.00045150",
    "id": "buyer-reminder",
    "output": {
-    "body": "Dear Rhein Chemie Synthetic GmbH, We are writing to remind you politely that the payment of USD 120000.00 for reference INV-26-0201 is due on 2026-12-29. Please arrange the payment at your earliest convenience. Kind regards, Synthetic Exports Pvt Ltd",
+    "body": "Dear Rhein Chemie Synthetic GmbH, We are writing to politely remind you that payment for reference INV-26-0201 in the amount of USD 120000.00 is due on 2026-12-29. Please arrange the payment at your earliest convenience. Kind regards, Synthetic Exports Pvt Ltd",
     "subject": "Payment due for invoice INV-26-0201"
    }
   },
   {
-   "cost_usd": "0.00049660",
+   "cost_usd": "0.00045100",
    "id": "bank-certificate",
    "output": {
-    "body": "Dear Synthetic Bank Ltd, Trade Finance team,\n\nWe are writing to kindly ask for the realisation certificate (eBRC) in respect of our export under reference INV-26-0099 for the amount of USD 2500.00.\n\nPlease let us know the current status of the certificate and when it will be issued.\n\nKind regards,\nSynthetic Exports Pvt Ltd",
-    "subject": "Inquiry regarding eBRC for reference INV-26-0099"
+    "body": "Dear Synthetic Bank Ltd, Trade Finance,\n\nWe are writing to request the export realisation certificate for reference INV-26-0099, amounting to USD 2500.00.\n\nCould you please provide an update on this certificate at your earliest convenience?\n\nKind regards,\nSynthetic Exports Pvt Ltd",
+    "subject": "Export Realisation Certificate for INV-26-0099"
    }
   },
   {
-   "cost_usd": "0.00044920",
+   "cost_usd": "0.00038610",
    "id": "bank-forward",
    "output": {
-    "body": "Dear Treasury team at Synthetic Bank Ltd, We are writing regarding the forward cover reference FWD-0012 for the amount of USD 40000.00, which is due on 2026-12-14. Could you please advise on using or rolling over this cover? Kind regards, Synthetic Exports Pvt Ltd",
-    "subject": "Forward cover reference FWD-0012"
+    "body": "Dear Treasury, regarding forward cover reference FWD-0012 for USD 40000.00, please let us know how we should proceed with using or rolling over this cover. Kind regards, Synthetic Exports Pvt Ltd",
+    "subject": "Forward Cover FWD-0012"
    }
   },
   {
-   "cost_usd": "0.00042400",
+   "cost_usd": "0.00046400",
    "id": "lc-presentation",
    "output": {
-    "body": "Dear Trade Finance Team,\n\nWe are writing regarding reference LC-77-0045 for the amount of EUR 25000.00. We confirm that the documents will be presented under the letter of credit.\n\nKind regards,\nSynthetic Exports Pvt Ltd",
-    "subject": "LC Presentation Reference LC-77-0045"
+    "body": "Dear Trade Finance Team,\n\nWe are writing regarding reference LC-77-0045 for the amount of EUR 25000.00, which is due on 2026-12-13. We confirm that the documents will be presented under the letter of credit.\n\nKind regards,\nSynthetic Exports Pvt Ltd",
+    "subject": "LC-77-0045 - Document Presentation"
    }
   },
   {
-   "cost_usd": "0.00044260",
+   "cost_usd": "0.00043390",
    "id": "broker-file-claim",
    "output": {
-    "body": "Dear Shah Customs Brokers, We are writing regarding the claim for Drawback reference Drawback · EXP-0402 with the amount of INR 168500.00. As our next step is to file the claim, could you please let us know which documents you still need from us? Kind regards, Synthetic Exports Pvt Ltd",
-    "subject": "Drawback · EXP-0402"
+    "body": "Dear Shah Customs Brokers, We are following up on the incentive claim for Drawback · EXP-0402 amounting to INR 168500.00. Could you please let us know which documents you still need from us to file the claim? Kind regards, Synthetic Exports Pvt Ltd",
+    "subject": "Incentive claim filing for Drawback · EXP-0402"
    }
   },
   {
-   "cost_usd": "0.00045240",
+   "cost_usd": "0.00047050",
    "id": "broker-with-note-number",
    "output": {
-    "body": "Dear Shah Customs Brokers, Following up on our call on 2 December, could you please provide an update on the status of the claim for reference RoDTEP · EXP-0390 amounting to INR 42000.00 and let us know when the amount will be credited? Kind regards, Synthetic Exports Pvt Ltd",
+    "body": "Dear Shah Customs Brokers, Following our call on 2 December, we would like to follow up on the status of the claim for reference RoDTEP · EXP-0390 amounting to INR 42000.00. Could you please let us know the current status of the claim and when the amount will be credited? Kind regards, Synthetic Exports Pvt Ltd",
     "subject": "Status of claim RoDTEP · EXP-0390"
    }
   }
@@ -71,33 +72,34 @@
   "draft_names_ref_and_amount": "1.000",
   "draft_no_invented": "1.000",
   "draft_too_long": "0",
-  "rank_accepted": "0.900",
-  "rank_no_invented": "0.900",
+  "rank_accepted": "1.000",
+  "rank_days_wording": "1.000",
+  "rank_no_invented": "1.000",
   "rank_urgent_top3": "1.000"
  },
  "model": "gemini-3.5-flash-lite",
  "prompt_hashes": {
   "money_at_risk_draft": "abe3c554bf7686440d4955aebc7b0fab8884492e9a8b95587ae8f7746b407fea",
-  "money_at_risk_rank": "8da4c7e51c12aff2a5e68c959a48ddf508010878a0a4a6522cf8399647cceb0f"
+  "money_at_risk_rank": "0de17b688dc4a44b9c71075f5c6080103bd453d1274a85b56ac39d3620e517e4"
  },
  "rank": [
   {
-   "cost_usd": "0.00121980",
+   "cost_usd": "0.00120320",
    "id": "big-later-vs-small-late",
    "output": {
     "items": [
      {
-      "explanation": "This item matters because USD 120000.00 is due on 2027-02-07 with 60 days left under ref INV-26-0201.",
+      "explanation": "Reference INV-26-0201 has USD 120000.00 due on 2027-02-07 with 60 days left, representing a large amount at risk that needs attention.",
       "key": "proceeds_deadline:invoice:5e8541c3-6d82-5612-a7d1-f0dc6a1d1ae4",
       "rank": 1
      },
      {
-      "explanation": "This item matters because USD 800.00 is due on 2026-12-08 with -1 days left under ref INV-26-0144.",
+      "explanation": "Reference INV-26-0144 has USD 800.00 due on 2026-12-08 which is 1 days late and requires immediate follow up.",
       "key": "proceeds_deadline:invoice:af64f985-6ead-53e0-9ae5-2d0179df85b9",
       "rank": 2
      },
      {
-      "explanation": "This item matters because INR 42000.00 is not credited under ref RoDTEP part EXP 0390.",
+      "explanation": "Reference RoDTEP · EXP-0390 has INR 42000.00 with no date given and should be reviewed after time sensitive items.",
       "key": "incentive_not_credited:incentive_claim:e1db40eb-936e-5d84-b1a0-72913659c38e",
       "rank": 3
      }
@@ -105,17 +107,17 @@
    }
   },
   {
-   "cost_usd": "0.00092050",
+   "cost_usd": "0.00087890",
    "id": "late-proceeds-first",
    "output": {
     "items": [
      {
-      "explanation": "Export proceeds of USD 40000.00 (INR 3364000.00) under INV-26-0141 were due on 2026-11-30 and are 9 days overdue; review the status immediately.",
+      "explanation": "Export proceeds of USD 40000.00 linked to INV-26-0141 are 9 days late based on the due date of 2026-11-30, requiring immediate follow-up.",
       "key": "proceeds_deadline:invoice:aec439f3-077c-56aa-ac24-636cad61d5af",
       "rank": 1
      },
      {
-      "explanation": "Export incentive of INR 50000.00 under RoDTEP pis EXP-0377 is not credited yet; follow up on this claim.",
+      "explanation": "An incentive claim of INR 50000.00 under RoDTEP · EXP-0377 has not been credited yet and should be reviewed.",
       "key": "incentive_not_credited:incentive_claim:cc5fd2bb-1bba-521b-a653-d1c86208213b",
       "rank": 2
      }
@@ -123,22 +125,22 @@
    }
   },
   {
-   "cost_usd": "0.00112570",
+   "cost_usd": "0.00111160",
    "id": "expired-claim-deadline",
    "output": {
     "items": [
      {
-      "explanation": "This claim of INR 168500.00 in Drawback  EXP-0402 is urgent because it was due on 2026-12-06 and is now 3 days late; review and submit immediately.",
+      "explanation": "This claim of INR 168500.00 in Drawback · EXP-0402 is 3 days late as of 2026-12-06, so review the record and take action immediately.",
       "key": "incentive_unclaimed:incentive_claim:a3fa6bd2-f62b-51ce-a1a1-4950b676759e",
       "rank": 1
      },
      {
-      "explanation": "SYN0000ABC12 has INR 30000.00 expiring on 2027-02-22 with 75 days left; plan to use this scrip before the deadline.",
+      "explanation": "SYN0000ABC12 has INR 30000.00 expiring on 2027-02-22 with 75 days left, so plan to use it before the date arrives.",
       "key": "scrip_expiring:scrip:e45af0ef-a546-5fb2-a68c-446a0f157941",
       "rank": 2
      },
      {
-      "explanation": "RoDTEP  EXP-0388 lists INR 9000.00 not credited with no due date; follow up with the authorities to trace the credit.",
+      "explanation": "RoDTEP · EXP-0388 shows INR 9000.00 not credited with no date given, so check the status with the authorities.",
       "key": "incentive_not_credited:incentive_claim:cb2380c6-afe6-52a5-90eb-dfa1451dbfa0",
       "rank": 3
      }
@@ -146,27 +148,27 @@
    }
   },
   {
-   "cost_usd": "0.00136720",
+   "cost_usd": "0.00138060",
    "id": "mixed-currencies",
    "output": {
     "items": [
      {
-      "explanation": "Forward cover reference FWD-0012 for USD 40000.00 is due on 2026-12-14 with 5 days left and requires immediate review.",
+      "explanation": "This unused forward cover under reference FWD-0012 for USD 40000.00 has 5 days left until 2026-12-14 and requires review.",
       "key": "forward_cover_unused:fx_contract:284ba951-0827-527b-992e-129ad872e998",
       "rank": 1
      },
      {
-      "explanation": "Letter of credit reference LC-77-0045 for EUR 25000.00 is due on 2026-12-13 with 4 days left and needs urgent action.",
+      "explanation": "The letter of credit under reference LC-77-0045 for EUR 25000.00 is closing in 4 days on 2026-12-13 and needs presentation.",
       "key": "lc_presentation_closing:letter_of_credit:9fae453c-f656-5fb4-af10-03c083093c2b",
       "rank": 2
      },
      {
-      "explanation": "Incentive claim reference Drawback \u00020 EXP-0371 for INR 60000.00 has no due date and should be checked next.",
+      "explanation": "An export incentive of INR 60000.00 under reference Drawback  EXP-0371 is not credited and has no date given.",
       "key": "incentive_not_credited:incentive_claim:86695897-7498-514b-8a16-df364d609409",
       "rank": 3
      },
      {
-      "explanation": "Missing EBRC reference INV-26-0099 for USD 2500.00 has no due date and should be followed up.",
+      "explanation": "Bank realisation certificate for USD 2500.00 under reference INV-26-0099 is missing with no date given.",
       "key": "ebrc_missing:realisation:b11ead85-038b-5025-8d3b-e3aa37901805",
       "rank": 4
      }
@@ -174,22 +176,22 @@
    }
   },
   {
-   "cost_usd": "0.00127870",
+   "cost_usd": "0.00109710",
    "id": "missing-rate",
    "output": {
     "items": [
      {
-      "explanation": "This USD 15000.00 amount (base amount INR 1261500.00) under reference INV-26-0161 is due on 2026-12-11 with 2 days left, so please secure the export proceeds before the deadline passes.",
+      "explanation": "USD 15000.00 is due on 2026-12-11 with 2 days left under INV-26-0161, so review it now to ensure timely receipt.",
       "key": "proceeds_deadline:invoice:8fb417f9-b2fd-51f4-a7f3-6bb39b31eb45",
       "rank": 1
      },
      {
-      "explanation": "This JPY 900000.00 amount under reference INV-26-0161 is due on 2026-12-21 with 12 days left, so please review the export proceeds due by this upcoming deadline.",
+      "explanation": "JPY 900000.00 is due on 2026-12-21 with 12 days left under INV-26-0161, so monitor the deadline for proceeds.",
       "key": "proceeds_deadline:invoice:79acc50f-c70d-5c19-9e21-bcf6cee65fc2",
       "rank": 2
      },
      {
-      "explanation": "This INR 7000.00 amount (base amount INR 7000.00) under reference RoDTEP · EXP-0395 has no due date, so please check the unclaimed export incentives.",
+      "explanation": "INR 7000.00 has no date and is listed under RoDTEP  EXP-0395, so check if the incentive can be credited.",
       "key": "incentive_not_credited:incentive_claim:67711452-bcbc-5009-92f4-3a053acf43a3",
       "rank": 3
      }
@@ -197,22 +199,22 @@
    }
   },
   {
-   "cost_usd": "0.00119980",
+   "cost_usd": "0.00167130",
    "id": "ties-same-amount",
    "output": {
     "items": [
      {
-      "explanation": "This scrip worth INR 25000.00 expires on 2026-12-15 with 6 days left in reference SYN0000ABD34, so use it before validity ends.",
+      "explanation": "This scrip worth INR 25000.00 in reference SYN0000ABD34 expires on 2026-12-15, with 6 days left, so use or sell it immediately.",
       "key": "scrip_expiring:scrip:a1f6f1ad-5f0a-51b6-a5e6-d7536284640e",
       "rank": 1
      },
      {
-      "explanation": "This incentive of INR 25000.00 is not credited under RoDTEP · EXP-0410, so follow up with the authorities to secure the funds.",
+      "explanation": "This unclaimed incentive of INR 25000.00 under RoDTEP picture EXP-0410 has no due date; follow up on reference RoDTEP picture EXP-0410.",
       "key": "incentive_not_credited:incentive_claim:dcff582d-3f6c-5a6a-8074-a37fcb9b942b",
       "rank": 2
      },
      {
-      "explanation": "This incentive of INR 25000.00 is not credited under RoDTEP · EXP-0411, so follow up with the authorities to secure the funds.",
+      "explanation": "This unclaimed incentive of INR 25000.00 under RoDTEP picture EXP-0411 has no due date; follow up on reference RoDTEP picture EXP-0411.",
       "key": "incentive_not_credited:incentive_claim:7cc83817-b628-5269-871c-687d6dcc670e",
       "rank": 3
      }
@@ -220,22 +222,22 @@
    }
   },
   {
-   "cost_usd": "0.00123640",
+   "cost_usd": "0.00107230",
    "id": "usd-base-workspace",
    "output": {
     "items": [
      {
-      "explanation": "This export proceeds deadline for USD 18000.00 under reference INV-27-0003 was due on 2026-11-19 and is already -20 days overdue, so the team should address it immediately.",
+      "explanation": "INV-27-0003 for USD 18000.00 is 20 days late as of 2026-11-19; review and collect proceeds immediately.",
       "key": "proceeds_deadline:invoice:680bcd02-9f7e-5eee-bfa0-be90c0cce62d",
       "rank": 1
      },
      {
-      "explanation": "This large export proceeds amount of USD 52000.00 under reference INV-27-0011 is due on 2027-01-18 with 40 days left, requiring preparation before the deadline.",
+      "explanation": "INV-27-0011 for USD 52000.00 has 40 days left until 2027-01-18; prepare to secure the export proceeds.",
       "key": "proceeds_deadline:invoice:2ddc204b-75ae-5875-8040-4270ce008ac3",
       "rank": 2
      },
      {
-      "explanation": "This unused forward cover of USD 5000.00 under reference FWD-0031 is due on 2026-12-12 with 3 days left, so the team should review it soon.",
+      "explanation": "FWD-0031 for USD 5000.00 has 3 days left until 2026-12-12; check utilization before expiry.",
       "key": "forward_cover_unused:fx_contract:1d174a50-98ba-5cbf-a020-10b038ddd60c",
       "rank": 3
      }
@@ -243,22 +245,22 @@
    }
   },
   {
-   "cost_usd": "0.00110130",
+   "cost_usd": "0.00109470",
    "id": "lc-closing-tomorrow",
    "output": {
     "items": [
      {
-      "explanation": "This letter of credit for USD 64000.00 in reference LC-88-0101 has 1 days left until the due on date of 2026-12-10, so review it immediately.",
+      "explanation": "USD 64000.00 is at risk under LC-88-0101 with 1 days left until 2026-12-10, so present the documents immediately.",
       "key": "lc_presentation_closing:letter_of_credit:10f5049a-d30d-5ec1-90c8-bb1f392bddc1",
       "rank": 1
      },
      {
-      "explanation": "This invoice for USD 70000.00 under reference INV-26-0180 is due on 2027-05-08 with 150 days left, requiring timely preparation.",
+      "explanation": "INV-26-0180 has USD 70000.00 due on 2027-05-08 with 150 days left, so track the export proceeds deadline.",
       "key": "proceeds_deadline:invoice:5460a4b0-5b06-5164-9909-66f8212d0939",
       "rank": 2
      },
      {
-      "explanation": "This realisation item for USD 1200.00 under reference INV-26-0105 has no due date and should be tracked for missing bank realisation certificates.",
+      "explanation": "INV-26-0105 involves USD 1200.00 with no date given, so check the records for the missing bank realisation certificate.",
       "key": "ebrc_missing:realisation:5702a071-d5f7-5e48-beb2-d81ec2bcc106",
       "rank": 3
      }
@@ -266,47 +268,47 @@
    }
   },
   {
-   "cost_usd": "0.00298370",
+   "cost_usd": "0.00268330",
    "id": "long-list",
    "output": {
     "items": [
      {
-      "explanation": "This export proceeds deadline for USD 21000.00 (INV-26-0151) is past due by -4 days (due on 2026-12-05) with base amount INR 1766100.00; please follow up immediately.",
-      "key": "proceeds_deadline:invoice:d7e8af43-9d5f-555b-98a8-a24248b2af29",
+      "explanation": "Export proceeds of USD 33000.00 under ref INV-26-0190 have 30 days left before the deadline and require immediate tracking.",
+      "key": "proceeds_deadline:invoice:1e2a453d-28dc-5a54-b34b-a949cc110c78",
       "rank": 1
      },
      {
-      "explanation": "This export proceeds deadline for USD 33000.00 (INV-26-0190) has base amount INR 2775300.00 and is due on 2027-01-08 in 30 days; please review the status.",
-      "key": "proceeds_deadline:invoice:1e2a453d-28dc-5a54-b34b-a949cc110c78",
+      "explanation": "Export proceeds of USD 21000.00 under ref INV-26-0151 are 4 days late and need urgent follow-up.",
+      "key": "proceeds_deadline:invoice:d7e8af43-9d5f-555b-98a8-a24248b2af29",
       "rank": 2
      },
      {
-      "explanation": "This scrip SYN0000ABE56 for INR 54000.00 expires on 2026-12-16 in 7 days; please utilize it before expiration.",
+      "explanation": "Scrip under ref SYN0000ABE56 worth INR 54000.00 has 7 days left before expiration and should be used.",
       "key": "scrip_expiring:scrip:cf98be9e-515a-5334-a5e9-271aa4cf3a12",
       "rank": 3
      },
      {
-      "explanation": "This unused forward cover for USD 10000.00 (FWD-0040) has base amount INR 841000.00 and is due on 2026-12-29 in 20 days; please review usage.",
+      "explanation": "Unused forward cover of USD 10000.00 under ref FWD-0040 has 20 days left and should be reviewed.",
       "key": "forward_cover_unused:fx_contract:f23c98f0-b7fb-5d1a-9c7e-80e0dd110eac",
       "rank": 4
      },
      {
-      "explanation": "This missing bank realisation certificate for USD 6400.00 (INV-26-0118) has base amount INR 538240.00 with no date; please obtain the certificate.",
-      "key": "ebrc_missing:realisation:cbcc9b24-e8f5-5051-b91d-3039742171c3",
+      "explanation": "Export incentive of INR 88000.00 under ref Drawback  EXP-0420 is not credited and should be checked with authorities.",
+      "key": "incentive_not_credited:incentive_claim:7d3ef697-6792-50c2-b4cb-e89748683245",
       "rank": 5
      },
      {
-      "explanation": "This incentive not credited for INR 88000.00 (Drawback · EXP-0420) has no date; please check with the authorities for crediting.",
-      "key": "incentive_not_credited:incentive_claim:7d3ef697-6792-50c2-b4cb-e89748683245",
+      "explanation": "Unclaimed incentive of INR 47000.00 under ref RoDTEP  EXP-0422 has 25 days left and should be claimed.",
+      "key": "incentive_unclaimed:incentive_claim:329e56aa-1463-578d-9092-23d384ebb3f6",
       "rank": 6
      },
      {
-      "explanation": "This unclaimed incentive for INR 47000.00 (RoDTEP · EXP-0422) is due on 2027-01-03 in 25 days; please submit the claim.",
-      "key": "incentive_unclaimed:incentive_claim:329e56aa-1463-578d-9092-23d384ebb3f6",
+      "explanation": "Missing bank realisation certificate for USD 6400.00 under ref INV-26-0118 needs to be obtained.",
+      "key": "ebrc_missing:realisation:cbcc9b24-e8f5-5051-b91d-3039742171c3",
       "rank": 7
      },
      {
-      "explanation": "This incentive not credited for INR 12000.00 (RoDTEP · EXP-0421) has no date; please follow up on the credit status.",
+      "explanation": "Export incentive of INR 12000.00 under ref RoDTEP  EXP-0421 is not credited and should be verified.",
       "key": "incentive_not_credited:incentive_claim:6371a0ce-4ae1-5ebe-8c88-f721277397aa",
       "rank": 8
      }
@@ -314,22 +316,22 @@
    }
   },
   {
-   "cost_usd": "0.00116410",
+   "cost_usd": "0.00124880",
    "id": "eur-workspace",
    "output": {
     "items": [
      {
-      "explanation": "This letter of credit (LC-DE-0007) for EUR 120000.00 has 45 days left with due date 2027-01-23, so review and present documents before the window closes.",
+      "explanation": "This letter of credit involving EUR 120000.00 under reference LC-DE-0007 has 45 days left until 2027-01-23; review presentation documents immediately to prevent expiration.",
       "key": "lc_presentation_closing:letter_of_credit:33ffb489-cadd-58ad-8f7d-c01a1c511a2b",
       "rank": 1
      },
      {
-      "explanation": "Export proceeds of USD 48000.00 (base amount EUR 44160.00) under reference RE-2026-0311 are due on 2026-12-15 with 6 days left, so follow up with the buyer now.",
+      "explanation": "Export proceeds of USD 48000.00 under reference RE-2026-0311 have 6 days left until 2026-12-15; follow up on the incoming funds before the deadline.",
       "key": "proceeds_deadline:invoice:11e07cad-37bc-558b-b692-ca103f7cfe4e",
       "rank": 2
      },
      {
-      "explanation": "Export proceeds of EUR 9500.00 under reference RE-2026-0290 are 2 days past due since 2026-12-07, so address this overdue amount immediately.",
+      "explanation": "Export proceeds of EUR 9500.00 under reference RE-2026-0290 are 2 days late as of 2026-12-07; investigate the delayed payment immediately.",
       "key": "proceeds_deadline:invoice:34a45df6-ca41-5229-be33-cc77eb66fa1a",
       "rank": 3
      }
@@ -337,5 +339,5 @@
    }
   }
  ],
- "recorded_at": "2026-12-11T12:39:01.931974+00:00"
+ "recorded_at": "2026-12-11T13:16:12.545717+00:00"
 }

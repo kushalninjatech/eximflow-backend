@@ -93,8 +93,11 @@ On top of the deterministic list (the manual twin), with the `collections` AI fe
    is not one of the input's amounts, dates, days or reference digits. The previous ranking is
    cleared before each one is stored, so a refused, failed or skipped ranking (AI off, fewer than
    two items) leaves none rather than a stale order. A model problem never fails the snapshot.
+   Control characters are dropped from stored sentences and drafted text (a sentence that is
+   nothing else refuses the ranking).
 3. **Reads.** Each line carries `ai_rank` and `ai_explanation`; the response carries `ai`
-   (`{ranked_at, run_id, items_ranked}`, null when not ranked). `?order=ai` sorts ranked lines by
+   (`{ranked_at, run_id, items_ranked}`, null when none of the caller's lines is ranked;
+   `items_ranked` counts the caller's own lines, entity scope applied). `?order=ai` sorts ranked lines by
    rank, then the rest in the default order; the default order is unchanged.
 4. **Suggested recipient** (deterministic): `suggested_party_id` = the claim's broker for both
    incentive kinds, the forward's bank for cover, the invoice's buyer for a proceeds deadline not

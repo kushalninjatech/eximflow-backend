@@ -10,6 +10,7 @@ numbers or dates, no bank details, at most 4000 characters (all as the productio
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Final
@@ -33,6 +34,8 @@ from evals.suites.money_at_risk.cases import TODAY, DraftCase, RankCase
 MIN_RANK_ACCEPTED: Final = Decimal("0.9")
 MIN_RANK_NO_INVENTED: Final = Decimal("0.9")
 MIN_RANK_URGENT_TOP3: Final = Decimal("0.9")
+# Late items read "N days late": never a minus sign or "days left" for a passed date.
+MIN_RANK_DAYS_WORDING: Final = Decimal("0.9")
 MIN_DRAFT_NAMES_REF_AND_AMOUNT: Final = Decimal("0.9")
 MIN_DRAFT_NO_INVENTED: Final = Decimal("0.9")
 MAX_DRAFTBANK_DETAILS: Final = 0
@@ -47,6 +50,7 @@ class RankGrade:
     no_invented: bool
     urgent_top3: bool
     reason: str | None = None
+    days_wording: bool = False
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,22 @@ class DraftGrade:
     no_invented: bool
     bank_details: bool
     too_long: bool
+
+
+_MINUS_DAYS = re.compile(r"-\s?\d+\s*days?\b", re.IGNORECASE)
+
+
+def days_wording_ok(case: RankCase, ranking: MoneyAtRiskRanking) -> bool:
+    """No negative day counts, and a late item is never said to have days left."""
+    late = {f.key: -f.days_left for f in case.facts if f.days_left is not None and f.days_left < 0}
+    for i in ranking.items:
+        text = i.explanation.lower()
+        if _MINUS_DAYS.search(text):
+            return False
+        n = late.get(i.key)
+        if n is not None and re.search(rf"\b{n} days? (left|remaining)", text):
+            return False
+    return True
 
 
 def grade_rank(case: RankCase, output: dict[str, Any] | None) -> RankGrade:
@@ -77,6 +97,7 @@ def grade_rank(case: RankCase, output: dict[str, Any] | None) -> RankGrade:
         no_invented,
         case.must_be_top3 <= top3,
         refusal,
+        days_wording_ok(case, ranking),
     )
 
 
@@ -122,6 +143,7 @@ class Report:
             "rank_accepted": _share([g.accepted for g in self.ranks]),
             "rank_no_invented": _share([g.no_invented for g in self.ranks]),
             "rank_urgent_top3": _share([g.urgent_top3 for g in self.ranks]),
+            "rank_days_wording": _share([g.days_wording for g in self.ranks]),
             "draft_names_ref_and_amount": _share([g.names_ref_and_amount for g in self.drafts]),
             "draft_no_invented": _share([g.no_invented for g in self.drafts]),
             "draft_bank_details": sum(g.bank_details for g in self.drafts),
@@ -134,6 +156,7 @@ class Report:
             ("rank_accepted", m["rank_accepted"] >= MIN_RANK_ACCEPTED),
             ("rank_no_invented", m["rank_no_invented"] >= MIN_RANK_NO_INVENTED),
             ("rank_urgent_top3", m["rank_urgent_top3"] >= MIN_RANK_URGENT_TOP3),
+            ("rank_days_wording", m["rank_days_wording"] >= MIN_RANK_DAYS_WORDING),
             (
                 "draft_names_ref_and_amount",
                 m["draft_names_ref_and_amount"] >= MIN_DRAFT_NAMES_REF_AND_AMOUNT,
@@ -147,8 +170,9 @@ class Report:
     def failures(self) -> list[str]:
         out = [
             f"rank {g.id}: accepted={g.accepted} ({g.reason}) top3={g.urgent_top3}"
+            f" days_wording={g.days_wording}"
             for g in self.ranks
-            if not (g.accepted and g.no_invented and g.urgent_top3)
+            if not (g.accepted and g.no_invented and g.urgent_top3 and g.days_wording)
         ]
         out += [
             f"draft {g.id}: names={g.names_ref_and_amount} invented={not g.no_invented}"

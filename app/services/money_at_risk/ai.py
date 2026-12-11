@@ -47,6 +47,22 @@ MONEY_AT_RISK_DRAFT_PROPOSED: Final = "money_at_risk.draft_proposed"
 
 # A number as people write it: 50000, 50,000.00, 3,36,400.00 (Indian grouping), 0377.
 _NUMBER = re.compile(r"\d+(?:,\d{2,3})*(?:\.\d+)?")
+# C0 and C1 control characters (a model sometimes returns "\x83" for a "·" it could not encode).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_SPACES = re.compile(r"[ \t]{2,}")
+
+
+def one_line(text: str) -> str:
+    """A sentence to store: control characters (line breaks included) dropped, spaces collapsed."""
+    return _SPACES.sub(" ", _CONTROL.sub(" ", text)).strip()
+
+
+def without_controls(text: str) -> str:
+    """A message to send: control characters dropped except line breaks and tabs."""
+    return _CONTROL_BUT_LINES.sub("", text).strip()
+
+
 # Bank details a draft must never carry: an IBAN, or a run of 9+ digits (an account number).
 BANK_DETAILS = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b|\d{9,}")
 
@@ -140,7 +156,9 @@ def rank_allowed(today: date, facts: Sequence[RankFact]) -> frozenset[Decimal]:
     return allowed_numbers(*values)
 
 
-type RankRefusal = Literal["unknown_key", "duplicate_key", "ranks_not_1_to_n", "invented_number"]
+type RankRefusal = Literal[
+    "unknown_key", "duplicate_key", "ranks_not_1_to_n", "invented_number", "empty_explanation"
+]
 
 
 def check_ranking(
@@ -160,7 +178,9 @@ def check_ranking(
         return None, "ranks_not_1_to_n"
     if any(invented(i.explanation, allowed) for i in output.items):
         return None, "invented_number"
-    rows = [RankedRow(i.key, i.rank, i.explanation.strip()) for i in output.items]
+    rows = [RankedRow(i.key, i.rank, one_line(i.explanation)) for i in output.items]
+    if any(not r.explanation for r in rows):
+        return None, "empty_explanation"
     return sorted(rows, key=lambda r: r.rank), None
 
 
@@ -248,7 +268,9 @@ type DraftRefusal = Literal["invented_number", "bank_details", "missing_ref_or_a
 def check_draft(
     output: MoneyAtRiskDraft, facts: DraftFacts, today: date
 ) -> tuple[tuple[str, str] | None, DraftRefusal | None]:
-    subject, body = output.subject.strip(), output.body.strip()
+    subject, body = one_line(output.subject), without_controls(output.body)
+    if not subject or not body:
+        return None, "missing_ref_or_amount"
     text = f"{subject}\n{body}"
     if BANK_DETAILS.search(text):
         return None, "bank_details"

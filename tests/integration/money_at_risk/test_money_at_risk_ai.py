@@ -395,9 +395,10 @@ async def test_ac4_draft_waits_in_approvals(
 # ---------------------------------------------------------------- AC5
 
 
-async def test_ac5_draft_errors_permissions_and_isolation(
-    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
-) -> None:
+async def _claims_in_two_entities(
+    client: httpx.AsyncClient, ws: Workspace, *, per_entity: int = 1
+) -> tuple[str, str, dict[str, str]]:
+    """The default entity A, a second entity B, and claims in each (`a`, `b`, then `a1`...)."""
     entities = ok(await client.get(ENTITIES, headers=ws.headers()))["items"]
     a = next(e for e in entities if e["is_default"])["id"]
     b = ok(
@@ -417,10 +418,23 @@ async def test_ac5_draft_errors_permissions_and_isolation(
     await _lut(ws, b)
     claims: dict[str, str] = {}
     for name, entity in (("a", a), ("b", b)):
-        shipment = await make_shipment(client, _in(ws, entity))
-        claims[name] = await _claim(
-            ws, shipment["id"], "RODTEP", "claimed", expected="100", entity_id=uuid.UUID(entity)
-        )
+        for n in range(per_entity):
+            shipment = await make_shipment(client, _in(ws, entity))
+            claims[name if n == 0 else f"{name}{n}"] = await _claim(
+                ws,
+                shipment["id"],
+                "RODTEP",
+                "claimed",
+                expected=str(100 * (n + 1)),
+                entity_id=uuid.UUID(entity),
+            )
+    return a, b, claims
+
+
+async def test_ac5_draft_errors_permissions_and_isolation(
+    client: httpx.AsyncClient, ws: Workspace, other_ws: Workspace
+) -> None:
+    a, _b, claims = await _claims_in_two_entities(client, ws)
     broker, _ = await _broker(client, ws)
     owner = ws.headers()
     listed = by_subject(await get(client, owner))
@@ -514,3 +528,24 @@ async def test_ac6_suggested_party(client: httpx.AsyncClient, ws: Workspace) -> 
     assert items[ebrc]["suggested_party_id"] is None
     # Past the deadline the next step is the bank's extension: the person picks the bank.
     assert items[passed]["suggested_party_id"] is None
+
+
+# ---------------------------------------------------------------- entity scope of the ranking
+
+
+async def test_items_ranked_counts_only_the_callers_items(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    a, _, claims = await _claims_in_two_entities(client, ws, per_entity=2)
+    owner = ws.headers()
+    everything = await refresh(client, owner)
+    assert everything["ai"]["items_ranked"] == 4
+
+    member_a = await _limited(client, ws, a, Role.FINANCE)
+    mine = await get(client, member_a)
+    seen = {i["subject"]["id"] for i in mine["items"]}
+    assert seen == {claims["a"], claims["a1"]}
+    # The same run, counted over the member's own lines only.
+    assert mine["ai"]["run_id"] == everything["ai"]["run_id"]
+    assert mine["ai"]["items_ranked"] == 2
+    assert all(i["ai_rank"] is not None for i in mine["items"])
