@@ -1,7 +1,7 @@
 """saved views and view preferences accept the cases list page
 
 Revision ID: 0843
-Revises: 0835
+Revises: 0842
 Create Date: 2026-12-11
 
 Written by hand (ticket #873, the pattern of migration 0300).
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0843"
-down_revision: str | None = "0835"
+down_revision: str | None = "0842"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
