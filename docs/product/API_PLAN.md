@@ -256,6 +256,7 @@ Rules added by this plan:
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
 | `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change |
 | `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-03a, SHP-18 | P1 | main |
+| `GET/POST /shipments/{id}/pre-alerts` · `PATCH/DELETE …/{pre_alert_id}` | Supplier pre-alerts on an import shipment | SHP-23 | P1 | main |
 | `GET/POST /freight-quotes` · `GET/PUT /freight-quotes/{id}` · `POST …/{id}/confirm` · `POST …/{id}/select` · `POST …/{id}/request-booking` · `POST /freight-quotes/requests` · `POST /freight-quotes/compare` | Freight quotes for a shipment (`?shipment_id=`): request, enter by hand, compare landed cost, select → booking | SHP-19 | P1 | change |
 | `POST /freight-quotes/{id}/parse-reply` | Read a forwarder's reply into the quote (AI; manual twin: `PUT /freight-quotes/{id}`) | SHP-19 | AI | main |
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
@@ -280,6 +281,8 @@ Rules added by this plan:
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
 | `POST /customs-declarations/proposals {document_id}` | Propose the export declaration from the filed shipping bill's document (read or typed fields): a `create` body or an `update` with only the differing fields, each value's source field, what wasn't read, the pack's issues and the mismatches with the invoice (IGST refund flag); writes nothing, no AI (#648, ADR 0720) | CUS-04 | C4 | main |
+| `POST /customs-declarations/{id}/duties/compute` · `GET /customs-declarations/{id}/duties` | Import declaration duty and tax by the pack's levy formula: each line's customs value on the pack's basis (freight and insurance added by value when the declared basis is lower), every levy in the pack's order, rounded half-up per line to minor units; duty payable and recoverable tax; `If-Match` on compute; 422 `customs_value_rule_missing`, `customs_value_addition_missing`, `levy_rate_missing`; 409 `declaration_not_import`, `declaration_locked` (#93, BM-114) | CUS-07 | P1 | main |
+| `PUT /customs-declarations/{id}/duties/{line_id}/{levy_code} {amount, reason}` | Set one levy's amount on a line (an exemption or licence debit): stored as entered, audited with the reason, kept on every recompute (`If-Match`) | CUS-07 | P1 | main |
 
 ## 9. Letters of credit and bank (K)
 
