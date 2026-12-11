@@ -1,7 +1,7 @@
 """product packings accept the workspace's own package types
 
 Revision ID: 0890
-Revises: 0872
+Revises: 0882
 Create Date: 2026-12-11
 
 Written by hand (ticket #894; ADR 0255 amendment 2, ADR 0082).
@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0890"
-down_revision: str | None = "0872"
+down_revision: str | None = "0882"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
