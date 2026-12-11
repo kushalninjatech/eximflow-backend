@@ -36,6 +36,7 @@ from app.core.exceptions import (
     UnprocessableError,
 )
 from app.core.permissions import Permission
+from app.core.rules_constants import LCRole
 from app.core.subjects import SUBJECTS, SubjectType
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession
@@ -51,6 +52,8 @@ from app.schemas.ai_suggestion import (
 from app.schemas.pagination import Page
 
 T = copy.AI_SUGGESTIONS
+# --- #200: what reading an import LC needs (ADR 0397 §6).
+_IMPORT_LC_READ = frozenset({Permission.TRADE_READ, Permission.FINANCE_READ})
 
 
 class SuggestionApplier(Protocol):
@@ -251,6 +254,9 @@ class AISuggestionService:
             status=status.value if status else None,
             cursor=cursor,
             limit=limit,
+            hidden_lc_role=(
+                None if self._permissions >= _IMPORT_LC_READ else LCRole.APPLICANT.value
+            ),
         )
         return Page(items=[_read(r) for r in rows], next_cursor=next_cursor)
 
@@ -279,13 +285,16 @@ class AISuggestionService:
 
     async def _open(self, suggestion_id: uuid.UUID) -> AISuggestion:
         row = await self._suggestions.get_for_update(suggestion_id)
-        if row is None or rule_for(row.subject_type).read not in self._permissions:
+        rule = rule_for(row.subject_type) if row is not None else None
+        if row is not None and rule is not None:
+            rule = await self._lc_rule(row, rule)
+        if row is None or rule is None or rule.read not in self._permissions:
             raise NotFoundError(
                 T["not_found"],
                 details={"code": "ai_suggestion_not_found"},
                 context={"ai_suggestion_id": str(suggestion_id)},
             )
-        decide = rule_for(row.subject_type).decide
+        decide = rule.decide
         if decide not in self._permissions:
             raise PermissionDeniedError(
                 "You don't have permission to do that.",
@@ -295,6 +304,20 @@ class AISuggestionService:
         if row.status != AISuggestionStatus.OPEN.value:
             raise _code(ConflictError, "already_decided", status=row.status)
         return row
+
+    # --- #200 role-aware LC suggestions: an import (applicant) LC is finance's (ADR 0397 §6), so
+    # its suggestions need finance:read to see and finance:write to decide; export LCs keep the
+    # subject registry's trade permissions.
+    async def _lc_rule(self, row: AISuggestion, rule: SubjectRule) -> SubjectRule | None:
+        if row.subject_type != SubjectType.LETTER_OF_CREDIT.value:
+            return rule
+        if await self._suggestions.lc_role(row.subject_id) != LCRole.APPLICANT.value:
+            return rule
+        if not self._permissions >= _IMPORT_LC_READ:
+            return None
+        return SubjectRule(
+            decide=Permission.FINANCE_WRITE, read=Permission.FINANCE_READ, applier=rule.applier
+        )
 
     async def _decide(
         self, row: AISuggestion, status: AISuggestionStatus, reason: str | None

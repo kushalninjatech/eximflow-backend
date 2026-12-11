@@ -54,6 +54,7 @@ from app.repositories.messaging import (
     OutboundMessageRepository,
     ReceivedRow,
     SentRow,
+    generated_document_ids,
     out_of_date_documents,
     sent_filter,
     thread_filter,
@@ -65,6 +66,7 @@ from app.schemas.messaging import (
     AttachmentRef,
     CommunicationEntry,
     CommunicationLog,
+    LogAttachment,
     MessageCreate,
     OutboundMessageRead,
 )
@@ -473,8 +475,11 @@ class MessageService:
         )
         now = clock.now()
         names = await self._messages.contact_names([c for r in sent for c in r.message.contact_ids])
+        generated = await generated_document_ids(
+            self._documents.db, [d for r in sent for d in r.message.attachments]
+        )
         entries: builtins.list[CommunicationEntry] = [
-            *[self._sent_entry(r, now, names) for r in sent],
+            *[self._sent_entry(r, now, names, generated) for r in sent],
             *[self._received_entry(r) for r in received],
         ]
         entries.sort(key=lambda e: (e.at, e.id), reverse=True)
@@ -483,7 +488,9 @@ class MessageService:
         return CommunicationLog(items=page, next_cursor=next_cursor)
 
     @staticmethod
-    def _sent_entry(row: SentRow, now: datetime, names: dict[uuid.UUID, str]) -> CommunicationEntry:
+    def _sent_entry(
+        row: SentRow, now: datetime, names: dict[uuid.UUID, str], generated: set[uuid.UUID]
+    ) -> CommunicationEntry:
         m = row.message
         status = outbound_status(row, now)
         return CommunicationEntry(
@@ -498,6 +505,15 @@ class MessageService:
             status_label=copy.MESSAGE_STATUS_LABELS[status.value],
             thread_id=m.thread_id,
             attachment_count=len(m.attachments),
+            attachments=[
+                LogAttachment(
+                    document_id=d,
+                    out_of_date_when_sent=(d in m.out_of_date_document_ids)
+                    if d in generated
+                    else None,
+                )
+                for d in m.attachments
+            ],
             sent_by=m.created_by,
             contacts=[ContactRef(id=c, name=names.get(c)) for c in m.contact_ids],
             outbox_item_id=m.outbox_item_id,
