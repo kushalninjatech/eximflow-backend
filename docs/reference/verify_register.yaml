@@ -4635,6 +4635,91 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- PH (#243)
+  - id: PH-TIN
+    country: PH
+    topic: "TIN shape and branch code"
+    assumed: "The BIR TIN is 9 digits plus a branch code of 3 digits (older, 000 head office) or 5 digits (newer, 00000); no check digit is published, so only the shape is checked."
+    used_in: "The company's TIN (tax id), printed on trade documents."
+    why: "A wrong branch-code length refuses a real TIN or accepts a typo printed on every invoice."
+    source: "BIR RMC 5-2021 Annex B (https://bir-cdn.bir.gov.ph/local/pdf/RMC%20No.%205-2021%20Annex%20B.pdf), seen in a search snippet on 2026-12-11, not opened in full: 'the nine (9)-digit Taxpayer Identification Number (TIN) with five (5)-digit Branch Code of the Seller'. BIR eBIRForms installation guide (https://bir-cdn.bir.gov.ph/BIR/pdf/eBIRForms_Package_Installation%20User%20Guide%20ver1.1%20(1).pdf), snippet: 'the branch code consists of five digits (i.e. 00000)'. Older BIR forms and eFPS help describe a 12-digit TIN with a 3-digit branch code, 'defaulted to 000'; some form guidance speaks of a 14-digit TIN. Whether 5 digits replaced 3 is not stated."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "PH TIN shape, 9 digits"}
+  - id: PH-BOC-ACCREDITATION
+    country: PH
+    topic: "BOC accreditation (CPRS)"
+    assumed: "Importers and exporters are accredited by the Bureau of Customs through the Client Profile Registration System (CPRS); accreditation lasts 3 years; the certificate number has no known shape (free text)."
+    used_in: "The BOC_ACCREDITATION company registration (expiry reminders), later PH customs declarations."
+    why: "A wrong validity period gives wrong renewal reminders; a client not accredited cannot file."
+    source: "BOC CAO 01-2026 (https://customs.gov.ph/wp-content/uploads/2026/04/2026CAO-01-2026.pdf), seen in a search snippet on 2026-12-11, not opened in full: accreditation 'three years from issuance', amending CAO 07-2022; the CPRS account is activated and a Certificate of Accreditation generated on approval. Exporters in economic zones register under CMO 09-2026 (https://customs.gov.ph/wp-content/uploads/2026/06/2026CMO-09-2026.pdf), snippet only. Whether accreditation applies to ordinary exporters is not confirmed."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "BOC accreditation through CPRS"}
+  - id: PH-SEC-REGISTRATION
+    country: PH
+    topic: "SEC registration"
+    assumed: "Companies are registered with the SEC; the registration number has no shape the pack checks (free text, no expiry)."
+    used_in: "The SEC_REGISTRATION company registration."
+    why: "A wrong assumption about the number or expiry misleads the registrations screen."
+    source: "Not read: sec.gov.ph was not opened on 2026-12-11; the ticket names SEC (companies) registration. Confirm the number printed on the certificate of incorporation and whether it expires."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "SEC registration number format"}
+  - id: PH-DTI-REGISTRATION
+    country: PH
+    topic: "DTI business name registration"
+    assumed: "Sole proprietors register a business name with the DTI (BNRS); the number is free text and the registration lapses (modelled as expiring, period not stated)."
+    used_in: "The DTI_REGISTRATION company registration (renewal reminders)."
+    why: "A wrong validity gives wrong or missing renewal reminders."
+    source: "Not read: bnrs.dti.gov.ph was not opened on 2026-12-11; the ticket names DTI (sole proprietors) registration. Confirm the certificate number, the validity period and the renewal rule."
+    expert: lawyer
+    anchors:
+      - {path: app/packs/ph/identity.py, text: "DTI business name registration number"}
+  - id: PH-INVOICE-NUMBERING
+    country: PH
+    topic: "Invoice numbering"
+    assumed: "Invoices carry a serial number and are registered with the BIR (authority to print / EIS); no other shape is known, so any trimmed non-empty number is accepted."
+    used_in: "Invoice numbering (CI) for Philippine tenants."
+    why: "A missed rule lets invoices go out with non-compliant numbers."
+    source: "BIR RMC 5-2021 Annex B (https://bir-cdn.bir.gov.ph/local/pdf/RMC%20No.%205-2021%20Annex%20B.pdf), search snippet only on 2026-12-11. Research asean.md Philippines row 5 (EIS, not verified)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/ph/facts.py, text: "PH invoice numbering (BIR serially"}
+      - {data: "pack:PH:numbering:CI"}
+  - id: PH-BOOKS-RECORDS
+    country: PH
+    topic: "Books and records retention (NIRC s. 235, RR 17-2013 as amended by RR 5-2014)"
+    assumed: "Books of accounts, subsidiary books and other accounting records are kept 10 years from the day after the filing deadline (or the late filing date); hard copies the first 5 years, then electronic is enough."
+    used_in: "Retention of invoices and payment advices; workspace deletion."
+    why: "Deleting too early breaks the regulation; counting from the wrong event shortens the period."
+    source: "RR 5-2014 as reproduced by the Supreme Court e-library (https://elibrary.judiciary.gov.ph/thebookshelf/showdocsfriendly/10/78650), read 2026-12-11: 'for a period of ten (10) years reckoned from the day following the deadline in filing a return' or, 'if filed after the deadline, from the date of the filing of the return'; hard copies 'within the first five (5) years', thereafter 'only an electronic copy'; adopted 30 July 2014, filed 1 September 2014. The BIR's own copy was not found. RR 17-2013 (https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/10/67442), not opened. The research's '5 years' is the hard-copy part only."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:PH:retention:BOOKS_AND_RECORDS"}
+  - id: PH-DPA-2012
+    country: PH
+    topic: "Data Privacy Act 2012 cross-border position"
+    assumed: "No data localisation or transfer approval; s. 6 extraterritorial reach; s. 21 the controller stays accountable for transferred data."
+    used_in: "Residency and cell advice, data-processing terms for the workspace."
+    why: "A wrong reading blocks lawful overseas storage or lets a breach through."
+    source: "privacy.gov.ph Data Privacy Act page (https://privacy.gov.ph/data-privacy-act/) answered 403 on 2026-12-11; the rule is the research's reading (asean.md row 9)."
+    expert: lawyer
+    anchors:
+      - {data: "pack:PH:residency:DPA_2012"}
+  - id: PH-CALENDAR
+    country: PH
+    topic: "Public holidays 2026-2027"
+    assumed: "The regular holidays and special non-working days of Proclamation 1006 (2026) and 1427 (2027) as the holidays package lists them; special working days and local holidays are not modelled; weekend Saturday and Sunday."
+    used_in: "Business-day calculations for PH deadlines."
+    why: "A wrong holiday moves a customs or payment deadline."
+    source: "Official Gazette (https://www.officialgazette.gov.ph/2025/09/03/proclamation-no-1006-s-2025/ and https://www.officialgazette.gov.ph/section/proclamations/) answered 403 on 2026-12-11. The dates were read on a legal database's reproduction of the proclamations (not an official page) and are corroborated by the PCO release (https://mirror.pco.gov.ph/?p=197989); confirm against the Gazette text."
+    expert: customs broker
+    anchors:
+      - {data: "pack:PH:calendar"}
+  # --- end PH (#243)
+
+
   # --- AU (#341)
   - id: AU-ABN
     country: AU
