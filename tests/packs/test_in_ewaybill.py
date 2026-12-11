@@ -403,9 +403,7 @@ def test_ac5_more_problems() -> None:
     assert _problem(invoice(buyer=sez)) == EWB_SEZ_BUYER
     assert _problem(invoice(fx_rate=None)) == EWB_NO_INR_RATE
     assert _problem(invoice("EXP 26.27")) == EWB_BAD_DOC_NO.format(ref="EXP 26.27")
-    assert _problem(invoice(transport=transport(distance_km=4001))) == EWB_TOO_FAR.format(
-        km=4001
-    )
+    assert _problem(invoice(transport=transport(distance_km=4001))) == EWB_TOO_FAR.format(km=4001)
     assert _problem(invoice(transport=transport(distance_km=4000))) is None
     assert _problem(invoice(transport=transport(vehicle_number="12-34"))) == (
         EWB_BAD_VEHICLE.format(vehicle="1234")
@@ -447,9 +445,7 @@ def test_ac6_kind_to_verify() -> None:
     }  # fmt: skip
     assert kind.status is FactStatus.TO_VERIFY
     assert kind.provenance.sources
-    assert all(
-        s.startswith("https://docs.ewaybillgst.gov.in/") for s in kind.provenance.sources
-    )
+    assert all(s.startswith("https://docs.ewaybillgst.gov.in/") for s in kind.provenance.sources)
     keys = {key for key, _ in get_pack("IN").keyed_facts()}
     assert "gov_file:IN_EWAYBILL_JSON" in keys
 
