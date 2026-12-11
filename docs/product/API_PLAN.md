@@ -278,6 +278,7 @@ Rules added by this plan:
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
+| `POST /customs-declarations/proposals {document_id}` | Propose the export declaration from the filed shipping bill's document (read or typed fields): a `create` body or an `update` with only the differing fields, each value's source field, what wasn't read, the pack's issues and the mismatches with the invoice (IGST refund flag); writes nothing, no AI (#648, ADR 0720) | CUS-04 | C4 | main |
 
 ## 9. Letters of credit and bank (K)
 

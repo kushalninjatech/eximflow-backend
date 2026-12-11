@@ -522,6 +522,18 @@ items:
     anchors:
       - {path: app/packs/in_/compose_forms.py, text: "the AD bank letters (bill submission, IRM realisation, EDPMS closure)"}
   # --- end #680
+  # --- #648 shipping bill proposal: what holds up the IGST refund
+  - id: IN-IGST-REFUND-MATCH
+    country: IN
+    topic: Shipping bill fields matched with the GST invoice for the IGST refund (SB005)
+    assumed: "Only the invoice number is matched: an SB whose invoice number differs from the GST invoice (as declared in GSTR-1) gets SB005 and its IGST refund is held up. The invoice date and the IGST amount are not treated as refund-blocking differences."
+    used_in: Shipping bill proposal mismatches (`blocks_igst_refund`, app/packs/in_/customs.py IGST_REFUND_MATCH_FIELDS).
+    why: A refund-blocking difference shown as harmless (or the reverse) costs the exporter the IGST refund, which can't be fixed by amending the SB once the EGM is filed.
+    source: "Chennai Customs (CBIC), IGST Refund Response/Error Codes and Rectification procedure, Aug 2025 (https://chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: 'SB005 - Invalid Invoice Number: This common error arises when the invoice number declared in the Invoice Table in the SB does not match the one declared in GSTR-1 for the same supply ... If the SB itself contains the wrong invoice number, no amendment is possible once the EGM is filed.' SB000 is given when 'GSTIN, SB number, and Invoice Number match'; SB001 is the SB number, SB003 the GSTIN against the GST returns. No mention of the invoice date or IGST amount being matched; the CBIC circulars on SB005 (5/2018, 15/2018-Customs) were not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "the fields ICES matches for the IGST refund"}
+  # --- end #648
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
