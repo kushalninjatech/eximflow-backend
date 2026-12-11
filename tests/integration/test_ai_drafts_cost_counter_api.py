@@ -169,7 +169,9 @@ async def test_ac1_cost_sheet_draft_writes_nothing(
         for n in (0, 1)
     ]
     r = await client.put(
-        f"{QT}/{q['id']}/cost-sheet", json={"lines": lines}, headers=if_match(ws, 0)
+        f"{QT}/{q['id']}/cost-sheet",
+        json={"margin_pct": "10", "lines": lines},
+        headers=if_match(ws, 0),
     )
     assert r.status_code == 200, r.text
 
@@ -310,7 +312,10 @@ async def test_ac6_kinds_listed_and_ai_off(
     assert fake_llm.calls == []
     assert await drafts_of(ws) == []
     # The manual twins still work.
-    sheet = {"lines": [{"quotation_line_id": q["lines"][0]["id"], "unit_cost": "1180.00"}]}
+    sheet = {
+        "margin_pct": "10",
+        "lines": [{"quotation_line_id": q["lines"][0]["id"], "unit_cost": "1180.00"}],
+    }
     r = await client.put(f"{QT}/{q['id']}/cost-sheet", json=sheet, headers=if_match(ws, 0))
     assert r.status_code == 200, r.text
     answer = {"lines": [{"line_id": q["lines"][0]["id"], "decision": "accepted"}]}
