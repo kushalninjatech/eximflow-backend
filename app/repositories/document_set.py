@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.compose_constants import reissuable
 from app.models.compose import GeneratedDocument
 from app.models.document import Document
 from app.models.document_set import DocumentSet, DocumentSetItem
@@ -132,17 +133,28 @@ class DocumentSetRepository(BaseRepository[DocumentSet]):
 async def staleness_flags(
     db: AsyncSession, document_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
-    """`(out_of_date, changed_fields)` of the generated documents among these documents."""
+    """`(out_of_date, changed_fields)` of the generated documents among these documents.
+    `out_of_date` is true only for what a reissue acts on (`reissuable`, #1045): drafts and
+    superseded versions are never out of date."""
     if not document_ids:
         return {}
-    stmt = select(
-        GeneratedDocument.document_id,
-        GeneratedDocument.out_of_date,
-        GeneratedDocument.changed_fields,
-    ).where(GeneratedDocument.document_id.in_(document_ids))
+    stmt = (
+        select(
+            GeneratedDocument.document_id,
+            GeneratedDocument.out_of_date,
+            GeneratedDocument.changed_fields,
+            GeneratedDocument.status,
+            Document.is_current,
+        )
+        .join(Document, Document.id == GeneratedDocument.document_id)
+        .where(GeneratedDocument.document_id.in_(document_ids))
+    )
     return {
-        doc_id: (bool(flag), list(fields))
-        for doc_id, flag, fields in (await db.execute(stmt)).all()
+        doc_id: (
+            reissuable(out_of_date=bool(flag), status=status, is_current=bool(current)),
+            list(fields),
+        )
+        for doc_id, flag, fields, status, current in (await db.execute(stmt)).all()
     }
 
 
