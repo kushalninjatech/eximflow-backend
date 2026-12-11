@@ -8,12 +8,15 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
 from app.api.deps import get_idempotency_service, get_playbook_service, require
+from app.api.deps.playbook_apply import get_playbook_apply_service
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
 from app.schemas.pagination import Page
+from app.schemas.playbook_apply import PlaybookApplyResult
 from app.schemas.playbooks import PlaybookCreate, PlaybookRead, PlaybookUpdate
 from app.services.idempotency_service import IdempotencyService
+from app.services.playbook_apply_service import PlaybookApplyService
 from app.services.playbook_service import PlaybookService
 
 router = APIRouter(prefix="/playbooks", tags=["playbooks"])
@@ -123,6 +126,40 @@ async def archive_playbook(
 ) -> None:
     await service.archive(playbook_id, expected_version=parse_if_match(if_match))
 
+
+# --- #195 apply playbook
+apply_router = APIRouter(prefix="/shipments", tags=["playbooks"])
+
+
+@apply_router.post(
+    "/{shipment_id}/playbooks/{playbook_id}/apply",
+    response_model=PlaybookApplyResult,
+    dependencies=[Depends(require(Permission.TRADE_WRITE))],
+    summary="Apply a playbook: its steps become tasks on this shipment",
+    operation_id="apply_playbook",
+    openapi_extra=screens("TSK-04"),
+)
+async def apply_playbook(
+    shipment_id: uuid.UUID,
+    playbook_id: uuid.UUID,
+    request: Request,
+    service: Annotated[PlaybookApplyService, Depends(get_playbook_apply_service)],
+    idempotency: Annotated[IdempotencyService, Depends(get_idempotency_service)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> PlaybookApplyResult:
+    return await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=None,
+        status=status.HTTP_200_OK,
+        call=lambda: service.apply(shipment_id, playbook_id),
+        model=PlaybookApplyResult,
+    )
+
+
+# --- end #195
+EXTRA_ROUTERS: Final[list[tuple[int, APIRouter]]] = [(1171, apply_router)]
 
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 1170
