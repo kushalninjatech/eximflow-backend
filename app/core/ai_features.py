@@ -300,6 +300,32 @@ def decide(
     )
 
 
+def credit_pause_reason(credits: CreditPause, paused: Collection[str]) -> FeatureReason | None:
+    """Why usage limits (credits or a meter allowance) pause AI for the workspace, or None.
+
+    Asks `decide` itself, with every switch on, about the features a limit can pause, so the answer
+    is the reason `/ai/features` shows for them (one rule, #1030). Credit reasons win over the
+    allowance, as in `decide`."""
+    deployment = DeploymentSwitches(ai_enabled=True, features={})
+    known = {f.value: f for f in AIFeature}
+    candidates = sorted(CREDIT_PAUSABLE) + sorted(set(paused) - CREDIT_PAUSABLE)
+    for key in candidates:
+        feature = known.get(key)
+        if feature is None:
+            continue
+        reason = decide(
+            feature,
+            deployment,
+            {},
+            paused=paused,
+            credits_exhausted=credits.exhausted,
+            credits_cap_reached=credits.cap_reached,
+        ).reason
+        if reason in PAUSE_REASONS:
+            return reason
+    return None
+
+
 def master_decision(
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],

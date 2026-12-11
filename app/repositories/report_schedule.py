@@ -7,6 +7,7 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +18,7 @@ from app.core.pagination import clamp_limit, decode_cursor, encode_cursor
 from app.models.approval import Approval
 from app.models.dashboard import Dashboard
 from app.models.membership import Membership
-from app.models.report_schedule import ReportSchedule
+from app.models.report_schedule import ReportSchedule, ReportScheduleRun
 from app.models.user import User
 
 
@@ -165,3 +166,58 @@ class ReportScheduleRepository:
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     # --- end #890
+
+    # --- #281 schedule runs
+    async def add_run(self, run: ReportScheduleRun) -> ReportScheduleRun:
+        self.db.add(run)
+        await self.db.flush()
+        return run
+
+    async def run_for_slot(
+        self, schedule_id: uuid.UUID, scheduled_for: datetime
+    ) -> ReportScheduleRun | None:
+        """The scheduled run already written for this slot, if any."""
+        stmt = select(ReportScheduleRun).where(
+            ReportScheduleRun.schedule_id == schedule_id,
+            ReportScheduleRun.trigger == "schedule",
+            ReportScheduleRun.scheduled_for == scheduled_for,
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def list_runs(
+        self, schedule_id: uuid.UUID, *, cursor: str | None, limit: int | None
+    ) -> tuple[builtins.list[ReportScheduleRun], str | None]:
+        """Newest first by `(ran_at, id)` DESC, keyset-paged."""
+        stmt = select(ReportScheduleRun).where(ReportScheduleRun.schedule_id == schedule_id)
+        if cursor is not None:
+            after = decode_cursor(cursor, arity=2)
+            if not isinstance(after[0], datetime) or not isinstance(after[1], uuid.UUID):
+                raise BadRequestError("This page link is no longer valid. Reload the list.")
+            stmt = stmt.where(
+                tuple_(ReportScheduleRun.ran_at, ReportScheduleRun.id) < tuple_(*after)
+            )
+        size = clamp_limit(limit)
+        order = (ReportScheduleRun.ran_at.desc(), ReportScheduleRun.id.desc())
+        rows = list((await self.db.execute(stmt.order_by(*order).limit(size + 1))).scalars())
+        page = rows[:size]
+        if len(rows) <= size:
+            return page, None
+        last = rows[size - 1]
+        return page, encode_cursor((last.ran_at, last.id))
+
+    async def manual_runs_since(
+        self, schedule_id: uuid.UUID, since: datetime
+    ) -> builtins.list[datetime]:
+        """When this schedule's "Send now" runs after `since` ran, oldest first."""
+        stmt = (
+            select(ReportScheduleRun.ran_at)
+            .where(
+                ReportScheduleRun.schedule_id == schedule_id,
+                ReportScheduleRun.trigger == "manual",
+                ReportScheduleRun.ran_at > since,
+            )
+            .order_by(ReportScheduleRun.ran_at)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    # --- end #281

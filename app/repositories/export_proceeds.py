@@ -169,7 +169,14 @@ class ExportProceedsRepository:
             on_shipment,
             *self._live_invoices(),
         )
-        where = [*self._live_export(country), or_(~any_invoice, owed, open_record)]
+        # --- #884 bank confirmation: a bill the bank still shows open stays a candidate.
+        bank_open = exists().where(
+            _BankConfirmation.customs_declaration_id == CustomsDeclaration.id,
+            _BankConfirmation.bank_status == _BANK_OPEN,
+            *self._in_scope(_BankConfirmation),
+        )
+        # --- end #884
+        where = [*self._live_export(country), or_(~any_invoice, owed, open_record, bank_open)]
         if shipment_id is not None:
             where.append(CustomsDeclaration.shipment_id == shipment_id)
         if bank_code is not None:
@@ -379,3 +386,57 @@ class ExportProceedsRepository:
             )
             for row, ids in found.values()
         ]
+
+    # --- #884 bank confirmation
+    async def bank_confirmations(
+        self, declaration_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, BankConfirmationFact]:
+        """The bank's view recorded per shipping bill, one statement for all of them."""
+        if not declaration_ids:
+            return {}
+        c = _BankConfirmation
+        stmt = select(
+            c.customs_declaration_id,
+            c.bank_status,
+            c.confirmed_on,
+            c.note,
+            c.version,
+            c.updated_at,
+            c.updated_by,
+        ).where(c.customs_declaration_id.in_(declaration_ids), *self._in_scope(c))
+        return {
+            r[0]: BankConfirmationFact(
+                declaration_id=r[0],
+                bank_status=r[1],
+                confirmed_on=r[2],
+                note=r[3],
+                version=r[4],
+                updated_at=r[5],
+                updated_by=r[6],
+            )
+            for r in (await self.db.execute(stmt)).all()
+        }
+
+
+from datetime import datetime  # noqa: E402
+
+from app.core.export_proceeds_constants import BankProceedsStatus  # noqa: E402
+from app.models.proceeds_bank_confirmation import (  # noqa: E402
+    ProceedsBankConfirmation as _BankConfirmation,
+)
+
+_BANK_OPEN = BankProceedsStatus.OPEN.value
+
+
+@dataclass(frozen=True, slots=True)
+class BankConfirmationFact:
+    declaration_id: uuid.UUID
+    bank_status: str
+    confirmed_on: date
+    note: str | None
+    version: int
+    updated_at: datetime
+    updated_by: uuid.UUID | None
+
+
+# --- end #884

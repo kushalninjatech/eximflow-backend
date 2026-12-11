@@ -113,3 +113,50 @@ obtained, with de minimis). Today this lives in spreadsheets. The result must be
   (`origin_party_not_in_force`), and the validity start must be on or after the latest of
   `effective_from` and both parties' dates (`origin_agreement_not_in_force`). Existing worksheets
   are not backfilled; one the new rules refuse gets the 422 on its next update or confirm.
+
+## Amendment (#943, 2026-12)
+
+Each agreement's product-specific rules are keyed to the HS edition it was written in; products and
+inputs carry HS 2022 codes. Part 1 refuses where an amended code could give a false pass; part 2
+(mapping a changed code to the old edition's rule through the correlation tables) is a follow-up.
+
+- **Edition.** `Agreement.hs_edition` (`HS2007`, `HS2012`, `HS2017`, `HS2022`; default `HS2022`).
+  EU-KR-FTA is HS 2007, CPTPP and USMCA HS 2012, EU-JP-EPA and GB-JP-CEPA HS 2017, EU-VN-FTA,
+  IN-EFTA-TEPA and RCEP HS 2022. `GET /origin/agreements` returns it.
+- **Data.** `app/rules/origin/hs_editions.yaml` lists, per newer edition, the subheadings Table I of
+  the WCO correlation tables gives as new or changed in scope (2007-2012, 2012-2017, 2017-2022;
+  `to_verify`, register entry ORIGIN-HS-EDITIONS). A code changed since edition E when any later
+  edition lists it.
+- **Check.** `app/rules/origin/hs_editions.check_edition` (pure; the engine is unchanged) runs in
+  the service after the link checks and before `evaluate`: the product's code first, then, only on
+  a tariff-shift rule (`CC`, `CTH`, `CTSH`, `CTH_OR_RVC`), each non-originating input in order (a
+  4-digit input is changed when any changed code starts with it). The first hit is 422
+  `origin_hs_edition_changed` (`details.agreement_code`, `details.index` for an input). `RVC` and
+  `WO` rules don't read input codes, so their inputs aren't checked. A stored worksheet the check
+  refuses gets the 422 on its next update or confirm. HS 2028 is out of scope.
+
+## Amendment (#944, 2026-12)
+
+Several agreements don't apply their general value tolerance to textile and apparel products (HS
+chapters 50-63); they give them weight tolerances on the basic textile materials instead. Part 1
+fails safe: an excluded chapter gets no value tolerance. Part 2 (the weight tolerances, which need
+each input's weight and a migration) is a follow-up.
+
+- **Data.** `Agreement.de_minimis_excluded_chapters` (sorted 2-digit strings; YAML may write a
+  `"50-63"` range, expanded on load; a bad or reversed range, a repeat or a value outside 01-97 is
+  refused). Excluding all of 50-63 sets `de_minimis_excluded_chapters_checked`; a partial list
+  doesn't, so an unlisted textile line still needs an explicit `checked: true`.
+  `GET /origin/agreements` returns the list.
+- **Engine.** `Agreement.de_minimis_for(hs_code)` is 0 in an excluded chapter, else
+  `de_minimis_pct`; the tariff-shift branch and `OriginResult.de_minimis_pct` use it, so the result
+  never shows a tolerance it didn't apply. An excluded product never passes on de minimis, not even
+  with inputs worth 0. When one has an input that fails the shift, the explanation says why no
+  tolerance applied (`ORIGIN_RESULT["de_minimis_excluded"]`) instead of naming a 0 % limit.
+- **Guard.** An agreement with a PSR line in chapters 50-63 loads only if that chapter is excluded
+  or `de_minimis_excluded_chapters_checked` is true ("textile lines need
+  de_minimis_excluded_chapters"), so no textile line is loaded under an unread tolerance article.
+- **Shipped.** EU-KR-FTA (Protocol Art. 5(3)), EU-VN-FTA (Protocol 1 Art. 5(3)(b)) and EU-JP-EPA
+  (Art. 3.6(1)(b)) exclude 50-63. IN-EFTA-TEPA excludes none (Annex 2.A Art. 4(2) has no chapter
+  exception; checked, `to_verify` against India's CBIC notification). RCEP, CPTPP, USMCA and
+  GB-JP-CEPA are unchanged (not checked; none loads a textile line) until a follow-up adds their
+  exclusions.
