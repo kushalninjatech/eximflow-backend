@@ -67,7 +67,9 @@ from app.services.payments_support import pack_for, tenant_today
 from app.services.proceeds_deadlines import PROCEEDS_WINDOW_DAYS, proceeds_at_risk
 
 if TYPE_CHECKING:  # --- #661 (the money-at-risk service imports `period_start` from here)
-    from app.services.money_at_risk import MoneyAtRiskService
+    from app.schemas.money_at_risk import MoneyAtRiskLine  # --- #866
+    from app.services.money_at_risk import MoneyAtRiskParts, MoneyAtRiskService
+    from app.services.money_at_risk.government import GovernmentOwedService  # --- #866
 
 EXPECTED_DAYS = 30
 TOP = 10
@@ -98,6 +100,7 @@ class OwnerDashboardService:
         amounts_visible: bool,
         alerts: AlertFeedService,
         money_at_risk: MoneyAtRiskService | None = None,
+        government: GovernmentOwedService | None = None,  # --- #866
     ) -> None:
         self._ctx = ctx
         self._repo = repo
@@ -106,6 +109,7 @@ class OwnerDashboardService:
         self._visible = amounts_visible
         self._alerts = alerts
         self._money_at_risk = money_at_risk  # --- #661
+        self._government = government  # --- #866
 
     async def dashboard(self, period: DashboardPeriod) -> OwnerDashboard:
         now = clock.now()
@@ -305,7 +309,24 @@ class OwnerDashboardService:
                 if self._money_at_risk is not None and risk is not None
                 else None
             ),
+            # --- #866 owed by the government: over the lines the block above already collected.
+            owed_by_government=(
+                await self._government.block(_risk_lines(risk, fig), fig, today)
+                if self._government is not None and risk is not None
+                else None
+            ),
+            # --- end #866
         )
+
+
+# --- #866 owed by the government
+def _risk_lines(parts: MoneyAtRiskParts, fig: _Figures) -> list[MoneyAtRiskLine]:
+    from app.services.money_at_risk.service import lines_of  # (that module imports this one)
+
+    return lines_of(parts, fig)
+
+
+# --- end #866
 
 
 # --- #652 owner dashboard figures
