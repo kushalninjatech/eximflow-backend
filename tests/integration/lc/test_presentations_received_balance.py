@@ -326,8 +326,9 @@ async def test_ac4_pending_approvals_and_tolerance_count(
 async def _payable_in_other_entity(
     client: httpx.AsyncClient, ws: Workspace
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
-    """A payable presentation in the default entity whose drafted payment is in entity B, and a
-    finance member limited to B."""
+    """A payable presentation of an LC (without a purchase order) in entity B, set payable by a
+    caller working in the default entity: the drafted payment is in B (#962). Plus a finance
+    member limited to B."""
     lc = await issued_lc(client, ws)
     p = await _accepted(client, ws, lc)
     entity_b = ok(
@@ -344,14 +345,15 @@ async def _payable_in_other_entity(
         ),
         201,
     )["id"]
-    # #962: the LC, its purchase order and the presentation belong to entity B, while the caller
-    # works in the default entity. The payment is drafted in B with the purchase order kept.
-    assert lc["purchase_order_id"]
-    for table, key in (
-        ("letters_of_credit", lc["id"]),
-        ("purchase_orders", lc["purchase_order_id"]),
-        ("lc_presentations_received", p["id"]),
-    ):
+    # #962: the LC has no purchase order, so nothing but the LC says which entity the payment
+    # belongs to. The LC and the presentation are in entity B, the caller works in the default
+    # entity: the payment must land in B (it used to land in the caller's entity).
+    await sql(
+        ws,
+        "UPDATE letters_of_credit SET purchase_order_id = NULL WHERE id = :i",
+        i=uuid.UUID(lc["id"]),
+    )
+    for table, key in (("letters_of_credit", lc["id"]), ("lc_presentations_received", p["id"])):
         await sql(
             ws,
             f"UPDATE {table} SET entity_id = :e WHERE id = :i",
@@ -364,7 +366,7 @@ async def _payable_in_other_entity(
         "SELECT entity_id, purchase_order_id FROM outgoing_payments WHERE id = :i",
         i=uuid.UUID(payable["outgoing_payment_id"]),
     )
-    assert (str(pay_entity), str(pay_po)) == (entity_b, lc["purchase_order_id"])
+    assert (str(pay_entity), pay_po) == (entity_b, None)
     member = await ws.add_member(Role.FINANCE)
     me = ok(await client.get(f"{API}/me", headers=member))
     rows = ok(await client.get(f"{API}/workspace/members", headers=ws.headers()))
