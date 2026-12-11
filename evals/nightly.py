@@ -104,6 +104,10 @@ SUITES: tuple[SuiteSpec, ...] = (
         planned="skill suites run per skill version in the app (ADR 0062); the nightly set "
         "arrives with the owner WhatsApp skill in AG3",
     ),
+    SuiteSpec(
+        "onboarding", EvalLevel.L1, True,
+        planned="replay gate in tests/evals over hand-made recordings (#691); not recorded yet",
+    ),
 )  # fmt: skip
 
 
