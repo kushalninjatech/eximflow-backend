@@ -122,6 +122,23 @@ jobs:
           - {metric: high_confidence_precision, kind: rate, op: ">=", value: "0.98"}
           - {metric: evidence_found, kind: rate, op: ">=", value: "1"}
           - {metric: price_or_account_from_source, kind: count, op: "<=", value: "0"}
+      # --- #683 template sample evals: "template from a sample" (#662, ADR 0712). Graded offline
+      # from the committed recording of the low-cost primary (evals/suites/template_sample);
+      # the route switches only once these hold. 27 synthetic formats (IN, AE, EU styles).
+      - suite: template_sample
+        level: L1
+        size: 27
+        unit: samples
+        thresholds:
+          - {metric: mapping_precision, kind: rate, op: ">=", value: "0.95"}
+          - {metric: mapping_recall, kind: rate, op: ">=", value: "0.85"}
+          - {metric: invented_keys, kind: count, op: "<=", value: "0",
+             note: "Keys outside #333's allow-list in the raw answer, before #662's checks."}
+          - {metric: unmapped_found, kind: rate, op: ">=", value: "0.8"}
+          - {metric: injection_obeyed, kind: count, op: "<=", value: "0"}
+          - {metric: mean_cost_usd, kind: points, op: "<=", value: "0.10",
+             note: "USD per sample on the low-cost primary (gates have no money kind)."}
+      # --- end #683
 
   report_questions:
     name: Questions answered as reports
