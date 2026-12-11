@@ -241,10 +241,10 @@ items:
   - id: IN-WORKING-WEEK
     country: IN
     topic: Working week
-    assumed: Saturday and Sunday are the weekend; public holidays come from python-holidays (IN).
+    assumed: "Saturday and Sunday are the weekend; public holidays are those of Central Government administrative offices in Delhi/New Delhi (DoPT annual O.M.): python-holidays (IN) plus the pack's differences for 2026 (Id-ul-Zuha 28 May, not 27 May) and 2027 (Holi 23 Mar, not 22 Mar; Mahavir Jayanti 19 Apr; 14 Apr a working day)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: "The official working week and public holiday list for customs and banks.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "The official working week and public holiday list for customs and banks.; DoPT O.M. F.No.12/2/2023-JCA of 3 July 2025, Annexure-I, 2026 list (https://roup.esic.gov.in/attachments/circularfile/DOPR_Office_Memorandum_English_1764568540.pdf, ESIC copy), DoPT O.M. F.No.12/4/2020-JCA of 9 April 2026, 14 April 2026 a holiday throughout India (https://www.icmr.gov.in/icmrobject/uploads/Circular/1775813407_drbmambedkarjayanti2026.pdf, ICMR copy), PIB 22 May 2026, Id-ul-Zuha moved to 28 May 2026 for Delhi/New Delhi (https://www.pib.gov.in/PressReleasePage.aspx?PRID=2264022), DoPT O.M. F.No.12/2/2023-JCA of 16 July 2026, Annexure-I, 2027 list (https://utilities.cept.gov.in/dop/pdfbind.ashx?id=15435, Department of Posts copy), all read 2026-12-11; the DoPT site itself (dopt.gov.in) did not serve the files to automated reads, so ministry copies were used. To confirm: that the Delhi/New Delhi list is the right national calendar for customs and banks (port-city state holidays are workspace overrides); moon-sighting changes to Id-ul-Fitr, Id-ul-Zuha, Muharram and Id-e-Milad (none found for 2026 other than Id-ul-Zuha); whether 14 April 2027 is declared a holiday as in 2026; the Delhi-only closure on 11 September 2026 (BRICS summit) is not treated as a holiday.; CBIC Customs Manual 2025 (https://www.jawaharcustoms.gov.in/pdf/customs-manual-website-menu/Customs-Manual.pdf), read 2026-12-07: for faceless assessment groups 'all Saturdays (except second Saturday) have been designated as working day', and 24x7 clearance runs at notified sea ports and air cargo complexes; no official statement of a Saturday-Sunday customs weekend was found, so the assumption is only partly supported."
     expert: customs broker
     anchors:
       - {data: "pack:IN:calendar"}
@@ -413,6 +413,100 @@ items:
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "whether TotInvValFc includes the IGST"}
   # --- end #677
+  # --- #639 e-way bill upload file
+  - id: IN-EWB-FILE
+    country: IN
+    topic: "E-way bill bulk-generation JSON for exports"
+    assumed: "The bulk file is {version, billLists[]} shaped by the portal's schema, version 1.0.0621; an export bill is supply type O, sub type 3 (Export), document INV, from the seller's GSTIN and address (state code from the GSTIN), to URP with bill-to state 99 (Other Country) and the ship-to PIN and state of the pre-carriage trip's destination (the port of exit), IGST only, Part B (road, vehicle, type R) only when the trip has a vehicle number."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A file the portal refuses means retyping every bill; a wrong destination or value misstates the movement under rule 138."
+    source: "https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_Attributes_new.xlsx sheets EWB Attributes (Version 1.0.0621), Schema, Validations, Sample JSON (version 1.0.1118), Master Codes; https://docs.ewaybillgst.gov.in/Documents/bulkewb/EWB_JSON.json (version 1.0.0501); https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html; https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf v1.7 pp.27-32; https://docs.ewaybillgst.gov.in/Documents/GST_EWB_01.pdf; all read 2026-12-12. Check by uploading a synthetic file on the e-way bill portal."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:gov_file:IN_EWAYBILL_JSON"}
+      - {path: app/packs/in_/gov_files.py, text: "the bulk file's version string"}
+  - id: IN-EWB-STATES
+    country: IN
+    topic: "ISO 3166-2 region to GST state code"
+    assumed: "The GST state codes are the e-way bill list (24 Gujarat, 26 Dadra and Nagar Haveli and Daman and Diu, 38 Ladakh ...); the ISO 3166-2:IN codes, with superseded ones (OR, CT, UT, TG, DN, DD) taken as the same state, follow the holidays package's ISO list."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639): the trip's destination state."
+    why: "A wrong state code sends the bill to the wrong state, and the portal checks PIN against state."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/state-code.html and EWB_Attributes_new.xlsx Master Codes (States), read 2026-12-12; the ISO Online Browsing Platform was not read."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the ISO 3166-2:IN codes against the ISO Online Browsing Platform"}
+  - id: IN-EWB-TRANS-TYPE
+    country: IN
+    topic: "Transaction type of an export e-way bill"
+    assumed: "An export moved from the seller to the port of exit is transaction type 1 (Regular), with the port's PIN and state as the ship-to fields."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the portal expects Bill To - Ship To (2), it may refuse the bill or ask for ship-to party details."
+    source: "EWB_Attributes_new.xlsx Master Codes (Transaction Type) and Validations item 9; https://docs.ewaybillgst.gov.in/Documents/usermanual_ewb.pdf v1.7 p.32 (the four transaction types); neither names the export case; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "whether an export moved to the port of exit is Regular"}
+  - id: IN-EWB-DISTANCE-ZERO
+    country: IN
+    topic: "Distance 0 in the e-way bill bulk upload"
+    assumed: "A trip distance of 0 asks the portal for its PIN-to-PIN distance, as in the API; the distance is otherwise required and at most 4000 km."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the bulk upload refuses 0, the person must type the real distance (within +/-10% of the portal's)."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Validations (\"Passing '0' (Zero) is an indication that the user wants the system to take the distance as per the E Way Bill database\"); EWB_Attributes_new.xlsx says nothing on 0; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "that the bulk upload treats a distance of 0"}
+  - id: IN-EWB-ROUNDING
+    country: IN
+    topic: "Rounding of e-way bill values"
+    assumed: "Quantities round half up to 2 decimals, rupee values to 2; totals are sums of the rounded lines."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "Values off by more than the Rs 2 grace are refused."
+    source: "EWB_Attributes_new.xlsx Schema (values multipleOf 0.01, rates 0.001; quantity without a width) and Validations (Rs 2 difference); https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Data Structure (quantity Decimal(8,2)); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the e-way bill's rounding of quantities"}
+  - id: IN-EWB-RATES
+    country: IN
+    topic: "GST rates the e-way bill accepts"
+    assumed: "Any rate from 0 to 999.999 with at most 3 decimals is accepted except 0.5% (the e-invoice file's rule)."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A rate the portal does not allow makes it refuse the bill."
+    source: "EWB_Attributes_new.xlsx Validations Table 1 (rates \"applicable as on 1st October\": IGST 0, 0.1, 0.25, 3, 5, 12, 18, 28), which predates later rate changes; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the GST rates the e-way bill portal accepts today"}
+  - id: IN-EWB-EINVOICE-BLOCK
+    country: IN
+    topic: "E-way bills of e-invoicing suppliers"
+    assumed: "The bulk upload still takes an export invoice of a supplier enabled for e-invoicing; the file's notes warn that the portal may refuse it."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "If the portal blocks it, the e-way bill must be generated with the IRN on the e-invoice portal and this file is of no use to that supplier."
+    source: "https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html Validations (generation through the API is blocked for B2B and export tax invoices dated on or after 01/10/2020 of suppliers enabled for e-invoicing); the bulk upload is not mentioned; read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "whether the bulk upload refuses an export invoice"}
+  - id: IN-EWB-LUT-RATE
+    country: IN
+    topic: "IGST rate on an export under LUT"
+    assumed: "An export under LUT states each line's GST rate as igstRate with IGST value 0; an IGST-paid export states the IGST value."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "The portal may expect rate 0 for a supply without payment, or refuse a rate with a zero value."
+    source: "EWB_Attributes_new.xlsx Validations (Outward - Export - Tax Invoice: \"tax rate need to be selected from the dropdown list\"; item 13: inter-State bills state IGST); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the IGST rate an export under LUT states"}
+  - id: IN-EWB-TEXT
+    country: IN
+    topic: "Characters in e-way bill names and addresses"
+    assumed: "Names and addresses are sent as typed (double quotes made single), cut to the schema widths; the transporter name is cut to 25 characters (the EWB Attributes sheet says Text(25), the Schema sheet maxLength 100)."
+    used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
+    why: "A character the portal does not take (a comma, say) makes it refuse the bill."
+    source: "EWB_Attributes_new.xlsx EWB Attributes (letters, digits and @ # - / & .) against https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html schema (\"Valid Special Chars #,-,/\"); read 2026-12-12."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gov_files.py, text: "the characters e-way bill names and addresses may hold"}
+      - {path: app/packs/in_/gov_files.py, text: "the transporter name's width (25 or 100)"}
+  # --- end #639
   # --- #645 India certificates of origin (ADR 0713)
   - id: IN-COO-NONPREF
     country: IN
@@ -985,13 +1079,14 @@ items:
   - id: AE-WORKING-WEEK
     country: AE
     topic: Working week
-    assumed: Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); holidays come from python-holidays (AE).
+    assumed: "Saturday and Sunday are the weekend since 1 Jan 2022 (federal government and six emirates; Sharjah Friday-Sunday); public holidays are the Cabinet Resolution No. 27 of 2024 list (u.ae) as python-holidays (AE) dates them, which matches the 2026 federal announcements; days the federal government closed beyond that list (25 May and 4 Dec 2026) stay business days; 2027 Islamic holidays are python-holidays' estimates (no official 2027 list yet)."
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04.
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "u.ae, working hours in the public sector; u.ae, public holidays (u.ae/en/information-and-services/public-holidays-and-religious-affairs/public-holidays), read 2026-12-04 and 2026-12-11 (holidays by Hijri date, no Gregorian dates; 'National Day - 2 and 3 December (2 days)'). FAHR 2026 announcements for the federal government, read 2026-12-11: New Year Thursday 1 January (https://www.fahr.gov.ae/en/news/fahr-announces-new-year-2026-holiday-for-the-federal-government/), Eid Al Fitr 19-22 March (Circular No. 2 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/02/Circular-No.-2-of-2026-Regarding-the-Eid-Al-Fitr-Holiday-for-the-Year-1447H.pdf), Arafat Day and Eid Al Adha 25-29 May (https://www.fahr.gov.ae/en/news/the-federal-authority-for-human-resources-announces-the-eid-al-adha-holiday-for-the-federal-government-from-may-25-29-2026/), Prophet's Birthday Friday 28 August (Circular No. 11 of 2026, https://www.fahr.gov.ae/wp-content/uploads/2026/08/Circular-No.-11-of-2026-Regarding-The-Holiday-of-the-Prophet-Mohammads-Birthday-1448-AH.pdf), Eid Al Etihad 2-4 December (https://www.fahr.gov.ae/en/news/federal-government-holiday-for-the-uaes-55th-eid-al-etihad-to-run-from-2-to-4-december-2026/). To confirm: which of 25-29 May are the resolution's Arafat Day and Eid Al Adha days (python-holidays: 26-29 May; private-sector reports say 26-29 May but mohre.gov.ae did not answer); the 2026 Hijri New Year date (python-holidays 15 June; no official announcement was read); whether federal-only days (25 May, 4 Dec 2026) should count for customs deadlines; the 2027 dates once announced."
     expert: customs broker
     anchors:
       - {data: "pack:AE:calendar:2022-01-01.."}
+      - {path: app/packs/ae/facts.py, text: "TODO(verify): AE federal holiday days beyond the u.ae list"}
   - id: AE-RECORDS-LANGUAGE
     country: AE
     topic: Language of tax records
@@ -5651,6 +5746,18 @@ items:
     anchors:
       - {path: app/rules/origin/hs_editions.yaml, text: "amended HS subheadings per edition (#943)"}
   # --- end #943
+  # --- #880 refund account
+  - id: IN-IGST-REFUND-ACCOUNT
+    country: IN
+    topic: IGST refund bank account (ICEGATE incentive account validated by PFMS)
+    assumed: "IGST refunds are paid only into the INR bank account registered on ICEGATE for export incentives once PFMS has validated it; the exporter sees the status in ICEGATE's 'IEC wise PFMS invalidated A/Cs' report. The INR currency is inferred (an Indian account for a rupee refund; no page states it) and the report name comes from a 2020 notice."
+    used_in: Refund account status on company bank accounts (SET-04) and the `refund_bank_not_validated` blocker on open IGST refund claims (INC-04).
+    why: If the currency or report name is wrong, the status can't be set on the right account or people look for the status in the wrong place; a missed PFMS rejection means a refund that never arrives.
+    source: "Chennai Customs, IGST Refund Response/Error Codes and Rectification procedure (https://www.chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: under SB000, SBs 'may appear in the Temporary IGST Scroll but not in the Final Scroll if ... The IEC's account is not validated by PFMS.' Bangalore City Customs Public Notice 45/2020 of 04.09.2020 (https://bangalorecustoms.gov.in/wp-content/uploads/2024/04/city_pn_45_2020.pdf), read 2026-12-11: 'account details already registered with the department are being verified by PFMS'; the IEC holder 'can check the PFMS verification status after registering themselves on ICEGATE' in the 'IEC wise PFMS invalidated A/Cs report'; IEC users add/update the 'Bank A/c for Export Promotion Incentive (IGST Refund)' themselves, 'exactly matching to the details in their actual bank account'. A customs broker confirms the account currency and the report's current name on ICEGATE."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/programmes.py, text: "IGST refund account is an INR account"}
+  # --- end #880
 
 # Lines that talk about the convention itself, or a note settled elsewhere.
 

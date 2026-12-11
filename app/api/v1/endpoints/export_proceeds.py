@@ -44,6 +44,12 @@ async def list_export_proceeds(
     shipment_id: uuid.UUID | None = None,
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    # --- #884 bank confirmation
+    differs: Annotated[
+        bool | None,
+        Query(description="True: only bills whose bank view differs from our records"),
+    ] = None,
+    # --- end #884
 ) -> ExportProceedsPage:
     return await service.list(
         bands=band,
@@ -52,6 +58,7 @@ async def list_export_proceeds(
         shipment_id=shipment_id,
         cursor=cursor,
         limit=limit,
+        differs=differs,  # #884
     )
 
 

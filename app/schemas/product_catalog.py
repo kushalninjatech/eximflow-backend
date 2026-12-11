@@ -40,7 +40,9 @@ Decimal6 = Annotated[
 ]
 Quantity = Annotated[DecimalIn, Field(gt=0, max_digits=18, decimal_places=4)]
 Weight = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
-PackageCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9]{2}$")]
+PackageCode = Annotated[
+    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1,7}$")
+]
 ContainerCode = Annotated[
     str, BeforeValidator(_upper), StringConstraints(pattern=r"^[0-9A-Z]{2}[A-Z][0-9]$")
 ]

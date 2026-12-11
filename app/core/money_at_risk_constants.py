@@ -76,3 +76,14 @@ BANK_CHARGE_DISPUTE_DAYS: Final = 90
 # The kinds computed from records directly, with no alerts-feed kind behind them.
 NO_FEED_KINDS: Final = (MoneyAtRiskKind.REFUND_HELD, MoneyAtRiskKind.BANK_OVERCHARGE)
 BANK_CHARGE_TARIFF_SUBJECT: Final = "bank_charge_tariff"
+
+
+# --- #876 bank charge disputes
+class ChargeDisputeOutcome(StrEnum):
+    """The bank's answer to a request to refund bank charges above the agreed tariff."""
+
+    REFUNDED = "refunded"
+    DECLINED = "declined"
+
+
+BANK_CHARGE_DISPUTE_SUBJECT: Final = "bank_charge_dispute"

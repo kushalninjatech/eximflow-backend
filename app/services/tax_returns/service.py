@@ -14,12 +14,14 @@ from __future__ import annotations
 import calendar
 import hashlib
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from app.core import clock
 from app.core.constants import AuditAction
+from app.core.copy.tax_return_blockers import TAX_RETURN_BLOCKERS
 from app.core.copy.tax_returns import TAX_RETURN_EVENTS, TAX_RETURNS
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.ids import new_id
@@ -152,6 +154,18 @@ def resolve_exporter_gstin(
     return None, GstinSource.POOLED
 
 
+# --- #881 pre-check blockers
+class ClaimReevaluator(Protocol):
+    """Re-runs the claims' blocker rules (`IncentiveService.reevaluate`, #880)."""
+
+    async def reevaluate(
+        self, claim_ids: Sequence[uuid.UUID], *, because: str
+    ) -> list[uuid.UUID]: ...
+
+
+# --- end #881
+
+
 class TaxReturnService:
     def __init__(
         self,
@@ -162,6 +176,7 @@ class TaxReturnService:
         bills: ShippingBillDirectory,
         audit: AuditRepository,
         events: EventRepository,
+        claims: ClaimReevaluator | None = None,  # --- #881 pre-check blockers
     ) -> None:
         self._ctx = ctx
         self._uploads = uploads
@@ -170,6 +185,7 @@ class TaxReturnService:
         self._bills = bills
         self._audit = audit
         self._events = events
+        self._claims = claims  # --- #881 pre-check blockers
 
     # ================================================================ kinds
 
@@ -337,6 +353,23 @@ class TaxReturnService:
                 "line_count": upload.line_count,
             },
         )
+        # --- #881 pre-check blockers: the period's open refund claims of the entity re-checked
+        # against the new version, in this unit of work.
+        if self._claims is not None:
+            start, end = _month(period)
+            found = await self._uploads.open_refund_claims(
+                entity_id=entity_id,
+                programme_code=kind.refund_programme,
+                statuses=OPEN_STATUSES,
+                start=start,
+                end=end,
+            )
+            if found:
+                await self._claims.reevaluate(
+                    [c.claim.id for c in found],
+                    because=TAX_RETURN_BLOCKERS["rechecked"].format(name=kind.name, period=period),
+                )
+        # --- end #881
         return _upload_read(upload), True
 
     # ================================================================ reads

@@ -72,3 +72,33 @@ here is a plain email address.
   `active` (the person resumes nothing).
 - The runs ticket must refuse to send to outside recipients unless the schedule is `active` and
   its fingerprint equals `approved_fingerprint`.
+
+## Runs (#281, part 1)
+
+- **Timer per slot.** Timing uses the timers system (ADR 0022/0042), not Celery beat: kind
+  `report_schedule.run`, subject the schedule, payload `{schedule_id, scheduled_for}`, dedupe key
+  `report_schedule.run:{id}:{slot}`. `arm_schedule` (in `app/services/report_schedule_runner.py`)
+  keeps exactly one pending timer at `next_run_at`; every write that sets it (create, update,
+  pause/resume, archive/restore, the approval's decision) cancels the schedule's pending timers
+  and re-arms; the handler arms the next slot without cancelling the timer that is firing.
+- **Slot guard.** A run happens only if, under the schedule's row lock, it is live, `active` and
+  `next_run_at == scheduled_for`; a partial unique index on `(schedule_id, scheduled_for) WHERE
+  trigger = 'schedule'` (migration 0901) backs it, so a redelivered timer never sends twice.
+- **Missed slots are skipped**, not caught up: after a run, `next_run_at = next_run(cadence,
+  max(now, scheduled_for))`.
+- **Rendering** walks the report engine with the creator's current access (custom role
+  included): their hidden columns are never in the file. A saved-view target uses the view's
+  filters, grouping, sort and columns. The file is stored under `report-schedules/{run_id}` and
+  one `notification.email` per active member recipient carries it (ADR 0076 amendment 2). Runs
+  are system writes: `last_run_*` and `next_run_at` change without bumping `version`; each run is
+  audited and emits `report_schedule.run_sent|run_skipped|run_failed`.
+- **Error codes** on a run: `creator_no_access` (the schedule is also paused, event
+  `report_schedule.paused` with `reason`), `saved_view_unavailable`, `report_unavailable`,
+  `too_many_rows`, `target_not_supported`, `external_not_sent`, `render_failed` (an unexpected
+  error on a timer's second attempt; the first is retried by the dispatcher).
+- **"Send now"** runs in the request (`manual`), never moves `next_run_at`, works on active and
+  paused schedules, at most 5 an hour per schedule counted from the run log (429
+  `send_now_limited`); 409 `schedule_not_sendable` when pending approval, rejected or archived.
+- **Part-1 limits.** Outside recipients are never sent (the run records `external_not_sent`;
+  part 2 sends them under the standing approval); dashboard targets fail with
+  `target_not_supported` (part 3).

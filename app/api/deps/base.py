@@ -194,6 +194,7 @@ from app.repositories.party_merge import PartyMergeRepository
 from app.repositories.party_summary import PartySummaryRepository
 from app.repositories.payments import (
     FxRateRepository,
+    IncentiveRepository,
     InvoiceRepository,
     PaymentLookups,
     PaymentRepositories,
@@ -274,7 +275,12 @@ from app.services.api_key_service import ApiKeyService
 from app.services.approval_service import ApprovalApplier, ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
-from app.services.bank_account_service import ApprovalSettler, BankAccountService, BankSettings
+from app.services.bank_account_service import (
+    ApprovalSettler,
+    BankAccountService,
+    BankSettings,
+    RefundRecheck,  # --- #880 refund account
+)
 from app.services.bank_submission_service import BankSubmissionService
 from app.services.buyer_po_service import (
     BuyerPoGate,
@@ -327,7 +333,7 @@ from app.services.imports.opening.refs import WorkspaceFacts
 from app.services.inbox_actions_service import InboxActionsService
 from app.services.inbox_ai_service import InboxAIService
 from app.services.inbox_service import InboxService
-from app.services.incentive_service import IncentiveService
+from app.services.incentive_service import IncentiveService, RefundPrecheckSource  # --- #881
 from app.services.inspection_service import InspectionService
 from app.services.integration_service import IntegrationService
 from app.services.interaction_service import InteractionService
@@ -384,6 +390,7 @@ from app.services.recovery_wording import (
     TemplateRecoveryWriter,
 )
 from app.services.reference_service import ReferenceRepositories, ReferenceService
+from app.services.refund_account_service import RefundAccountService  # --- #880 refund account
 from app.services.remittance_service import RemittanceService
 from app.services.report_service import ReportService
 from app.services.requirement_analysis_service import RequirementAnalysisService
@@ -1160,6 +1167,7 @@ def bank_account_service(
     reveal: bool,
     settler: ApprovalSettler | None = None,
     permissions: frozenset[Permission] = frozenset(),
+    refund_recheck: RefundRecheck | None = None,  # --- #880 refund account
 ) -> BankAccountService:
     return BankAccountService(
         ctx,
@@ -1173,6 +1181,7 @@ def bank_account_service(
         settler=settler,
         settings=BankSettings(cooling=timedelta(hours=get_settings().bank_change_cooling_hours)),
         permissions=permissions,
+        refund_recheck=refund_recheck,  # --- #880 refund account
     )
 
 
@@ -1658,7 +1667,50 @@ def get_bank_account_service(
         reveal=field_visible(current.policy, FieldClass.BANK, SensitiveResource.BANK_ACCOUNT),
         settler=approvals,
         permissions=current.permissions,
+        refund_recheck=_refund_recheck(db, ctx, current, approvals),  # --- #880 refund account
     )
+
+
+# --- #880 refund account
+def _refund_recheck(
+    db: AsyncSession, ctx: TenantContext, current: CurrentUser, approvals: ApprovalService
+) -> RefundRecheck:
+    """After a bank PATCH resets a refund status, or an archive: re-evaluate the entity's open
+    claims in the request's transaction. Built only when called, so other bank routes pay nothing
+    (and add no dependency to the route)."""
+
+    async def recheck(account_id: uuid.UUID, archived: bool) -> object:
+        repos, lookups, signals = _payment_parts(db, ctx)
+        features = get_ai_feature_service(db, ctx)
+        incentives = IncentiveService(
+            ctx,
+            repos,
+            lookups,
+            approvals,
+            amounts_visible=_amounts_visible(current),
+            signals=signals,
+            draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
+            shipping_bills=get_shipping_bills(db, ctx),
+            relief_ledger=get_relief_ledger(db, ctx),
+            precheck=_refund_precheck(db, ctx),  # --- #881
+        )
+        refunds = RefundAccountService(
+            ctx,
+            accounts=CompanyBankAccountRepository(db),
+            entities=LegalEntityRepository(db),
+            tenants=TenantRepository(db),
+            claims=IncentiveRepository(db),
+            incentives=incentives,
+            bank=bank_account_service(db, ctx, reveal=False),
+            audit=AuditRepository(db),
+            events=EventRepository(db),
+        )
+        return await refunds.account_changed(account_id, archived=archived)
+
+    return recheck
+
+
+# --- end #880
 
 
 def get_memory_service(
@@ -2578,7 +2630,33 @@ async def get_incentive_service(
         draft_amendments=await features.enabled(AIFeature.COLLECTIONS),
         shipping_bills=get_shipping_bills(db, ctx),
         relief_ledger=get_relief_ledger(db, ctx),  # #297 relief ledgers (ADR 0376)
+        precheck=_refund_precheck(db, ctx),  # --- #881
     )
+
+
+# --- #881 pre-check blockers
+def _refund_precheck(db: AsyncSession, ctx: TenantContext) -> RefundPrecheckSource:
+    """The uploaded tax returns' check of a claim. Every IncentiveService that re-evaluates
+    claims carries it, or the evaluation would drop a `tax_return_*` blocker. Its inner
+    TaxReturnService has no `claims`, so there is no loop."""
+    from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
+    from app.services.tax_returns.precheck import RefundPrecheck
+    from app.services.tax_returns.service import TaxReturnService
+
+    return RefundPrecheck(
+        TaxReturnService(
+            ctx,
+            TaxReturnRepository(db),
+            TaxReturnLineRepository(db),
+            LegalEntityRepository(db),
+            get_shipping_bills(db, ctx),
+            AuditRepository(db),
+            EventRepository(db),
+        )
+    )
+
+
+# --- end #881
 
 
 # ---------------------------------------------------------------- Smart inbox + Orders AI analysis

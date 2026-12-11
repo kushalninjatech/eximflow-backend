@@ -13,6 +13,7 @@ from datetime import date
 
 from sqlalchemy import ColumnElement, func, or_, select, update
 
+from app.core.refund_account_constants import RefundAccountStatus
 from app.models.company import (
     ApprovalLimitSettings,
     CompanyBankAccount,
@@ -245,6 +246,23 @@ class CompanyBankAccountRepository(BaseRepository[CompanyBankAccount]):
         if keep is not None:
             stmt = stmt.where(CompanyBankAccount.id != keep)
         await self.db.execute(stmt.execution_options(synchronize_session="fetch"))
+
+    # --- #880 refund account
+    async def refund_accounts(
+        self, entity_id: uuid.UUID, *, currency: str | None = None
+    ) -> builtins.list[CompanyBankAccount]:
+        """The entity's live accounts registered for refunds (status other than `none`), of
+        `currency` when given."""
+        stmt = select(CompanyBankAccount).where(
+            CompanyBankAccount.entity_id == entity_id,
+            CompanyBankAccount.archived_at.is_(None),
+            CompanyBankAccount.refund_account_status != RefundAccountStatus.NONE.value,
+        )
+        if currency is not None:
+            stmt = stmt.where(CompanyBankAccount.currency == currency)
+        return list((await self.db.execute(stmt.order_by(CompanyBankAccount.id))).scalars())
+
+    # --- end #880
 
 
 class PaymentTermRepository(BaseRepository[PaymentTerm]):
