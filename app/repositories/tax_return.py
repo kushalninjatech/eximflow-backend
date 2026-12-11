@@ -212,6 +212,19 @@ class TaxReturnRepository(BaseRepository[TaxReturnUpload]):
         )
         return [OpenClaim(c, i, loc) for c, i, loc in (await self.db.execute(stmt)).all()]
 
+    async def bill_from_location(self, shipment_id: uuid.UUID) -> uuid.UUID | None:
+        """The branch the shipment's invoice's order bills from, when it names one (#919)."""
+        stmt = (
+            select(SalesOrder.bill_from_location_id)
+            .join(Invoice, Invoice.sales_order_id == SalesOrder.id)
+            .where(
+                Invoice.shipment_id == shipment_id, SalesOrder.bill_from_location_id.is_not(None)
+            )
+            .order_by(Invoice.created_at, Invoice.id)
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
 
 class TaxReturnLineRepository(BaseRepository[TaxReturnLine]):
     model = TaxReturnLine
@@ -231,3 +244,39 @@ class TaxReturnLineRepository(BaseRepository[TaxReturnLine]):
             .order_by(TaxReturnLine.line_no, TaxReturnLine.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def for_declaration(
+        self,
+        *,
+        entity_id: uuid.UUID,
+        kind_code: str,
+        number: str,
+        declared_on: date | None,
+        port_code: str | None,
+    ) -> builtins.list[tuple[TaxReturnLine, str]]:
+        """The entity's current uploads' lines for one shipping bill, as `(line, tax id)`,
+        newest upload first: the declaration number (trimmed, upper-cased) and, when known, its
+        date and port (a number is unique only per port) (#955)."""
+        stmt = (
+            select(TaxReturnLine, TaxReturnUpload.tax_id)
+            .join(TaxReturnUpload, TaxReturnUpload.id == TaxReturnLine.upload_id)
+            .where(
+                TaxReturnUpload.entity_id == entity_id,
+                TaxReturnUpload.kind_code == kind_code,
+                TaxReturnUpload.superseded_at.is_(None),
+                func.upper(func.trim(TaxReturnLine.declaration_number)) == number.strip().upper(),
+            )
+            .order_by(
+                TaxReturnUpload.created_at.desc(),
+                TaxReturnUpload.id.desc(),
+                TaxReturnLine.line_no,
+                TaxReturnLine.id,
+            )
+        )
+        if declared_on is not None:
+            stmt = stmt.where(TaxReturnLine.declaration_date == declared_on)
+        if port_code:
+            stmt = stmt.where(
+                func.upper(func.trim(TaxReturnLine.port_code)) == port_code.strip().upper()
+            )
+        return [(line, tax_id) for line, tax_id in (await self.db.execute(stmt)).all()]
