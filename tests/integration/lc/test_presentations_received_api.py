@@ -365,7 +365,9 @@ async def test_ac2_accept_with_approval_and_utilisation(
     # A clean presentation is accepted at once: 200, no approval.
     clean = await record(client, ws, lc, discrepancies=[], amount="1000.00")
     assert clean["discrepant"] is False
-    r = await act(client, ws, clean, "decide", {"decision": "accept"})
+    r = await act(
+        client, ws, clean, "decide", {"decision": "accept", "reason": "Bank confirmed the drawing"}
+    )
     done = ok(r)
     assert (done["status"], done["approval_id"]) == ("accepted", None)
     assert r.headers["etag"] == 'W/"2"'
@@ -373,7 +375,13 @@ async def test_ac2_accept_with_approval_and_utilisation(
 
     # Changed (version) after it was sent for approval: the applier refuses.
     changed = await record(client, ws, lc, amount="500.00")
-    r = await act(client, ws, changed, "decide", {"decision": "accept"})
+    r = await act(
+        client,
+        ws,
+        changed,
+        "decide",
+        {"decision": "accept", "reason": "Bank confirmed the drawing"},
+    )
     assert r.status_code == 202
     approval_id = r.json()["approval_id"]
     await sql(
