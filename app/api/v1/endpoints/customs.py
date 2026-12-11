@@ -258,6 +258,41 @@ async def decide_customs_checklist_finding(
 # --- end #647
 
 
+# --- #648 shipping bill proposal (ADR 0720)
+from app.api.deps.declaration_proposal import get_declaration_proposal_service  # noqa: E402
+from app.schemas.declaration_proposal import (  # noqa: E402
+    DeclarationProposalIn,
+    DeclarationProposalRead,
+)
+from app.services.declaration_proposal_service import DeclarationProposalService  # noqa: E402
+
+Proposals = Annotated[DeclarationProposalService, Depends(get_declaration_proposal_service)]
+
+
+@router.post(
+    "/customs-declarations/proposals",
+    response_model=DeclarationProposalRead,
+    # `update` lists only the fields to change: unset fields stay out of the response.
+    response_model_exclude_unset=True,
+    dependencies=WRITE,
+    openapi_extra=screens("CUS-04"),
+    summary="Propose the export declaration from its filed document",
+)
+async def propose_customs_declaration(
+    body: DeclarationProposalIn, service: Proposals
+) -> DeclarationProposalRead:
+    """Maps the filed shipping bill's fields (read or typed) to the origin pack's export
+    declaration: a `create` body for `POST /customs-declarations`, or, when the shipment already
+    has one, an `update` with only the differing fields for `PATCH` (`If-Match` with
+    `existing_version`). Each value names its field; `not_read` lists what is missing, `issues`
+    what the pack would refuse, `mismatches` the differences from the invoice. Writes nothing and
+    uses no AI."""
+    return await service.propose(body.document_id)
+
+
+# --- end #648
+
+
 # ---------------------------------------------------------------- declarations (CUS-01/04/05)
 
 

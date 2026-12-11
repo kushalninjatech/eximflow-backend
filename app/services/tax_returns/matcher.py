@@ -45,13 +45,16 @@ class ClaimCandidate:
     tax_amount: Decimal | None
     invoice_number: str | None
     invoice_date: date | None
+    # The exporter's tax id declared on the declaration (#919), upper-cased; None when not.
+    gstin: str | None = None
 
 
 _ORDER: Final = {
     TaxReturnMatchStatus.MISMATCH: 0,
     TaxReturnMatchStatus.MISSING_FROM_RETURN: 1,
-    TaxReturnMatchStatus.NOT_IN_RECORDS: 2,
-    TaxReturnMatchStatus.MATCHED: 3,
+    TaxReturnMatchStatus.NO_RETURN_UPLOADED: 2,
+    TaxReturnMatchStatus.NOT_IN_RECORDS: 3,
+    TaxReturnMatchStatus.MATCHED: 4,
 }
 
 
@@ -197,6 +200,27 @@ def match(
                 diffs=[],
             )
         )
+    return finish(rows)
+
+
+def no_return(c: ClaimCandidate) -> TaxReturnCheckRow:
+    """The row of a claim whose GSTIN has no upload for the period (#919)."""
+    return TaxReturnCheckRow(
+        status=TaxReturnMatchStatus.NO_RETURN_UPLOADED,
+        claim_id=c.claim_id,
+        declaration_id=c.declaration_id,
+        shipment_id=c.shipment_id,
+        invoice_id=c.invoice_id,
+        declaration_number=c.declaration_number,
+        declaration_date=c.declaration_date,
+        invoice_number=c.invoice_number,
+        line=None,
+        diffs=[],
+    )
+
+
+def finish(rows: list[TaxReturnCheckRow]) -> tuple[list[TaxReturnCheckRow], TaxReturnCheckCounts]:
+    """Sort rows into the screen's order and count them per status."""
     rows.sort(
         key=lambda r: (
             _ORDER[r.status],
@@ -206,9 +230,13 @@ def match(
         )
     )
     counts = TaxReturnCheckCounts(
-        **{s.value: sum(1 for r in rows if r.status is s) for s in TaxReturnMatchStatus}
+        **{
+            s.value: sum(1 for r in rows if r.status is s)
+            for s in TaxReturnMatchStatus
+            if s is not TaxReturnMatchStatus.NO_RETURN_UPLOADED
+        }
     )
     return rows, counts
 
 
-__all__ = ["ClaimCandidate", "match"]
+__all__ = ["ClaimCandidate", "finish", "match", "no_return"]

@@ -40,6 +40,8 @@ class ShippingBillRef:
     exited_on: date | None = None
     # Pack facts the incentive rules read (India: rodtep_claimed, drawback_claimed, egm_filed).
     facts: Mapping[str, object] = field(default_factory=dict)
+    # The exporter's tax registration declared on the bill (India: the GSTIN), when it names one.
+    gstin: str | None = None
 
     def same_number(self, number: str, filed_on: date | None = None) -> bool:
         """Numbers compare punctuation- and case-insensitively; dates only when both are known."""

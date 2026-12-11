@@ -88,6 +88,7 @@ from app.services.quality.evaluation import ParameterRule
 from app.services.quality.formatting import specification_text
 from app.services.shipments import packing
 from app.services.shipments.execution import row_facts
+from app.services.tenant_time import tenant_today
 
 # Documents that tell the buyer where to pay (ADR 0078), and the bill of exchange and covering
 # letter that name our bank (ADR 0095).
@@ -1966,7 +1967,6 @@ class SnapshotLoader:
         from app.repositories.export_controls import ExportControlClassificationRepository
         from app.services.compose.context import ExportControlLineSnap, ExportControlSnap
         from app.services.export_controls import evaluation
-        from app.services.payments_support import tenant_today
 
         db = self._r.templates.db
         lookups = ExportControlLookups(db)
