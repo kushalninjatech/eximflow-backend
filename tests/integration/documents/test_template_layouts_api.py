@@ -187,11 +187,13 @@ async def test_ac5_hand_written_templates_are_unchanged_and_updates_version(
     )
     assert both.status_code == 422
     assert "layout_and_source" in both.text
-    # A hand-written source drops the layout.
+    # A hand-written source drops the layout. It must still print the values the
+    # agreement check needs, so edit the generated source rather than replace it.
     cur = (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json()
+    edited = cur["source"] + "<p>y</p>"
     raw = await client.patch(
         f"{TEMPLATES}/{made['id']}",
-        json={"source": "<p>y</p>"},
+        json={"source": edited},
         headers=ws.headers() | if_match(cur["version"]),
     )
     assert raw.status_code == 200, raw.text
@@ -199,7 +201,7 @@ async def test_ac5_hand_written_templates_are_unchanged_and_updates_version(
         raw.json(),
         (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json(),
     ):
-        assert body["source"] == "<p>y</p>"
+        assert body["source"] == edited
         assert body["layout"] is None
         assert body["layout_version"] is None
         assert body["source_generated"] is False
