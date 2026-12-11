@@ -482,6 +482,25 @@ class MoneyAtRiskService:
         rates = await listed_rates(self._repos, parts.currencies - {base}, base, parts.actx.today)
         return await self._build(parts, Figures(base, rates), rates_list(rates))
 
+    async def lines(self) -> MoneyAtRiskLines:
+        """Every line (no 200 cap), in the list's order, with the rates it used (#866: the
+        government view totals over every line). `first_seen_on` is today on these lines (the
+        snapshot table is not read); the list's own lines carry the real date."""
+        parts = await self.parts(kinds=ALL_KINDS)
+        base = parts.actx.base_currency
+        rates = await listed_rates(self._repos, parts.currencies - {base}, base, parts.actx.today)
+        fig = Figures(base, rates)
+        return MoneyAtRiskLines(
+            generated_at=parts.actx.now,
+            as_of=parts.actx.today,
+            base_currency=base,
+            rates=rates_list(rates),
+            missing_rates=missing_of(parts, rates_list(rates)),
+            lines=lines_of(parts, fig),
+            fig=fig,
+            capped=bool(parts.capped),
+        )
+
     async def refresh(self, kinds: Sequence[MoneyAtRiskKind] = ()) -> MoneyAtRisk:
         tenant = await TenantRepository(self._db).get(self._ctx.tenant_id)
         if tenant is None:  # pragma: no cover - the request resolved its workspace
@@ -578,6 +597,35 @@ class MoneyAtRiskService:
             # More lines than shown, or a rule read as many records as it reads (more may exist).
             truncated=len(based) > len(shown) or bool(parts.capped),
         )
+
+
+@dataclass(frozen=True)
+class MoneyAtRiskLines:
+    """Every money-at-risk line before the list's cap, with the figures' rates (#866)."""
+
+    generated_at: datetime
+    as_of: date
+    base_currency: str
+    rates: builtins.list[FxRateUsed]
+    missing_rates: builtins.list[str]
+    lines: builtins.list[MoneyAtRiskLine]
+    fig: Figures
+    # A rule read as many records as it reads: more may exist.
+    capped: bool = False
+
+
+def missing_of(parts: MoneyAtRiskParts, rates: builtins.list[FxRateUsed]) -> builtins.list[str]:
+    return sorted(
+        {c for c in parts.currencies if c != parts.actx.base_currency} - {r.currency for r in rates}
+    )
+
+
+def lines_of(parts: MoneyAtRiskParts, fig: Figures) -> builtins.list[MoneyAtRiskLine]:
+    """All lines in the list's order (largest base amount first), uncapped."""
+    today = parts.actx.today
+    based = [(i, fig.make([Amount(i.currency, i.amount, 1)]).base) for i in parts.items]
+    based.sort(key=lambda pair: order_key(pair[0], pair[1]))
+    return [_line(i, base, today, today) for i, base in based]
 
 
 def rates_list(rates: dict[str, BaseRate]) -> builtins.list[FxRateUsed]:

@@ -16,7 +16,7 @@ from app.core.money_constants import (
     ProceedsSource,
 )
 from app.core.payment_constants import AgeingBucket
-from app.schemas.alerts import AlertCounts
+from app.schemas.alerts import AlertCounts, AlertSubject
 from app.schemas.common import Decimal4
 from app.schemas.money import FxRateUsed, MoneyFigure
 from app.schemas.operations import AtRiskShipment
@@ -180,6 +180,9 @@ class OwnerDashboard(BaseModel):
     # --- end #652
     # --- #661: null without `finance:read` (amounts hidden).
     money_at_risk: MoneyAtRiskBlock | None = None
+    # --- #866 owed by the government: null without `finance:read`.
+    owed_by_government: GovernmentOwedBlock | None = None
+    # --- end #866
 
 
 # --- #670 owner dashboard: profit of the shipments invoiced in the period
@@ -224,6 +227,26 @@ class MoneyAtRiskBlock(BaseModel):
     count: int
     href: str
 
+
+# --- #866 owed by the government
+class GovernmentOwedOldest(BaseModel):
+    subject: AlertSubject
+    group_label: str
+    days_waiting: int
+    currency: str
+    amount: Decimal4
+
+
+class GovernmentOwedBlock(BaseModel):
+    """The same total and count as `GET /money-at-risk/government`, and its oldest line."""
+
+    total: MoneyFigure
+    count: int
+    oldest: GovernmentOwedOldest | None
+    href: str
+
+
+# --- end #866
 
 OwnerDashboard.model_rebuild()
 # --- end #661
