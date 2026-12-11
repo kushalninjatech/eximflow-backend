@@ -1,0 +1,15 @@
+{
+  "Invoices": [
+    {
+      "InvoiceID": "a1000000-0000-4000-8000-000000000001",
+      "Status": "AUTHORISED",
+      "Payments": [],
+      "CreditNotes": [
+        {
+          "CreditNoteID": "b2000000-0000-4000-8000-000000000001",
+          "AppliedAmount": 118.0
+        }
+      ]
+    }
+  ]
+}

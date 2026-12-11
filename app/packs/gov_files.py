@@ -86,6 +86,9 @@ class GovFileLine:
     unit_value: Decimal | None
     amount: Decimal | None
     currency: str | None
+    # --- #640 line tax rate (ADR 0745): the seller-country indirect-tax rate, percent; None when
+    # the line doesn't state one (0 = zero-rated or exempt).
+    tax_rate_pct: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -124,6 +127,10 @@ class GovFileInput:
     declaration: GovFileDeclaration | None
     transport: GovFileTransport | None
     entity_country: str
+    # --- #640 line tax rate (ADR 0745): the invoice's booked FX rate, "1 `currency` = fx_rate
+    # `fx_base_currency`" (ADR 0123); None for shipments and invoices without a booked rate.
+    fx_rate: Decimal | None = None
+    fx_base_currency: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

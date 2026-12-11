@@ -18,6 +18,7 @@ from sqlalchemy import (
     Date,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -458,6 +459,7 @@ class SalesOrderLine(_PricedLine, Base):
             "opening_shipped_qty >= 0 AND cancelled_qty + opening_shipped_qty <= quantity",
             name="opening_shipped_qty_range",
         ),
+        _percent("tax_rate_pct"),  # --- #640 line tax rate (ADR 0745)
     )
 
     sales_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -477,6 +479,9 @@ class SalesOrderLine(_PricedLine, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True
     )
+    # --- #640 line tax rate (ADR 0745): the seller-country indirect-tax rate for the goods, in
+    # percent, whether or not tax is charged. NULL = not stated; 0 = zero-rated or exempt.
+    tax_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), default=None)
 
 
 # ---------------------------------------------------------------- purchase orders

@@ -164,8 +164,11 @@ class DocumentRepository(BaseRepository[Document]):
         limit: int | None,
         include_archived: bool = False,
         hide_cost: bool = False,
+        hide_types: Sequence[str] = (),  # --- #258
     ) -> tuple[builtins.list[Document], str | None]:
         stmt = select(Document)
+        if hide_types:
+            stmt = stmt.where(Document.document_type_code.notin_(list(hide_types)))
         if hide_cost:
             # Supplier-cost documents stay out for roles that may not see costs (ADR 0025).
             stmt = stmt.where(~cost_bearing())

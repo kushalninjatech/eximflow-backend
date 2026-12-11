@@ -147,6 +147,7 @@ LINE_FIELDS = (
     "discount_pct",
     "unit_cost",
     "supplier_id",
+    "tax_rate_pct",  # --- #640 line tax rate (ADR 0745); not a cost key
 )
 COST_KEYS = frozenset(
     {
@@ -183,6 +184,7 @@ def build_lines(
             unit_cost=ln.unit_cost,
             cost_source=CostSource.MANUAL.value if ln.unit_cost is not None else None,
             supplier_id=ln.supplier_id,
+            tax_rate_pct=ln.tax_rate_pct,  # --- #640 line tax rate
         )
         for no, ln in enumerate(data, start=1)
     ]
@@ -898,6 +900,10 @@ class SalesOrderService(OrderBase):
         line.discount_pct = item.discount_pct
         line.unit_cost = item.unit_cost
         line.supplier_id = item.supplier_id
+        # --- #640 line tax rate: only when sent, so clients that don't know the field keep it;
+        # an explicit null clears it.
+        if "tax_rate_pct" in item.model_fields_set:
+            line.tax_rate_pct = item.tax_rate_pct
 
     async def versions(self, sales_order_id: uuid.UUID) -> SalesOrderVersions:
         so = await self._require(sales_order_id)

@@ -82,6 +82,7 @@ LINE_FIELDS = (
     "value_currency",
     "origin_country",
     "marks_and_numbers",
+    "tax_rate_pct",  # --- #640 line tax rate (ADR 0745)
 )
 
 
