@@ -83,7 +83,7 @@ class DocumentTemplate(
     is_default: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
     # --- #333 layouts: the designer's blocks; when set, `source` is generated from them
-    layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), default=None)
     layout_version: Mapped[int | None] = mapped_column(default=None)
     # --- end #333 layouts
 
