@@ -206,7 +206,7 @@ async def test_ac1_seven_kinds_with_totals_in_base(
     assert d["recovered_since"] == "2026-04-01"
     assert d["truncated"] is False
     by_kind = {i["kind"]: i for i in d["items"]}
-    assert sorted(by_kind) == sorted(KINDS)
+    assert sorted(by_kind) == sorted(KINDS[:7])  # #672: the seven of `_seven`
     assert len(d["items"]) == 7
     expected = {
         "incentive_unclaimed": ("INR", "168500.0000", "168500.0000"),

@@ -447,7 +447,8 @@ async def test_ac5_totals_dashboard_and_filter(client: httpx.AsyncClient, ws: Wo
         ("bank_overcharge", over),
     }
     assert amounts(d["total"]) == [("INR", "18450.0000", 1), ("USD", "21.3500", 1)]
-    assert Decimal(d["total"]["base"]) == Decimal("18450") + Decimal("21.35") * Decimal("84.10")
+    # 18,450 + 21.35 x 84.10 = 20,245.535, rounded to the base currency's minor unit.
+    assert d["total"]["base"] == "20245.5400"
     by_kind = {i["kind"]: i for i in d["items"]}
     assert by_kind["bank_overcharge"]["base_amount"] == "1795.5350"
     assert [k["kind"] for k in d["kinds"]] == NINE
