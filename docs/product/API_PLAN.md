@@ -337,6 +337,8 @@ Rules added by this plan:
 | `POST /document-sets/{id}/reissue` | Reissue every out-of-date document of a set and swap the items (#681) | DOC-10, DOC-12 | P1 | main |
 | `/courier-dispatches` CRUD | Courier dispatches of original documents: courier, AWB, contents, recipient; prepared → sent → delivered or returned, stamps the dates; tracking link from a static template (#300, ADR 0357) | DOC-11 | P1 | main |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
+| `POST /document-templates/from-sample` | Draft an inactive designer template from an uploaded sample (PDF, scan, Word, Excel) with AI; unmapped values listed (#662) | TPL-01/04 | C1 | main |
+| `GET /document-templates/from-sample/{template_sample_run_id}` | A template drafted from a sample, with what it could not map and the fields added by default (#662) | TPL-01/04 | C1 | main |
 | `GET /document-templates/layout-schema` | Block kinds, allowed values and default labels for the template designer (#333: layouts stored as data) | TPL-04 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
