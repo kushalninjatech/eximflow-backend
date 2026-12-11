@@ -52,6 +52,7 @@ def test_every_required_tag_is_covered() -> None:
         "party_document_requirements": {"doc_unknown"},
     }
     extra = {**extra, "credit_note": set(), "price_list": set()}
+    extra = {**extra, "cost_sheet": set(), "counter_offer": set()}  # --- #878
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:
