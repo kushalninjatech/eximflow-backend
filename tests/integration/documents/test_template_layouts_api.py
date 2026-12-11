@@ -35,7 +35,18 @@ def full_layout(title: str = "COMMERCIAL INVOICE", **meta_label: str) -> dict[st
             {
                 "id": "b4",
                 "kind": "parties",
-                "items": on(("seller", "Seller"), ("buyer", "Buyer"), ("consignee", "Consignee")),
+                "items": on(
+                    ("seller", "Seller"),
+                    ("buyer", "Buyer"),
+                    ("consignee", "Consignee"),
+                    ("notify", "Notify"),
+                ),
+            },
+            {"id": "b10", "kind": "goods", "options": {"heading": "Goods"}},
+            {
+                "id": "b11",
+                "kind": "references",
+                "items": on(("lc.number", "Credit no.")),
             },
             {
                 "id": "b5",
