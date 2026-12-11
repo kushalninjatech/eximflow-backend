@@ -38,15 +38,15 @@ def body(**overrides: Any) -> dict[str, Any]:
 
 
 async def import_shipment(client: httpx.AsyncClient, ws: Workspace) -> tuple[str, str]:
-    supplier = await make_party(client, ws, name=SUPPLIER, roles=["supplier"], country="CN")
+    supplier = await make_party(client, ws, name=SUPPLIER, roles=["supplier"], country="DE")
     shipment = await make_shipment(
         client,
         ws,
         supplier,
         trade_direction="import",
-        origin_country="CN",
+        origin_country="DE",
         destination_country="IN",
-        pol="CNSZX",
+        pol="DEHAM",
         pod="INNSA",
     )
     return str(shipment["id"]), supplier
