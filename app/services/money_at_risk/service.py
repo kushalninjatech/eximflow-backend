@@ -44,6 +44,7 @@ from app.core.money_at_risk_constants import (
     MONEY_AT_RISK_REFRESHED,
     MONEY_AT_RISK_SUBJECT,
     MONEY_AT_RISK_TENANT_TASK,
+    NO_FEED_KINDS,
     MoneyAtRiskKind,
     MoneyAtRiskResolution,
     SuggestedActionCode,
@@ -107,6 +108,16 @@ from app.services.money_at_risk.ai import (
     RankOutcome,
     template_draft,
 )
+from app.services.money_at_risk.refunds_and_charges import (  # --- #672
+    BANK_OVERCHARGE_FEED_KIND,
+    REFUND_HELD_FEED_KIND,
+    Direct,
+    DirectItem,
+    collect_bank_overcharges,
+    collect_refunds_held,
+    resolve_bank_overcharge,
+    resolve_refund_held,
+)
 from app.services.money_figures import Amount, Figures, listed_rates
 from app.services.money_support import rate_used
 from app.services.owner_dashboard_service import period_start
@@ -119,11 +130,13 @@ _SUBJECT_TYPES: Final = frozenset(t.value for t in SubjectType)
 # --- end #671
 
 type Rule = Callable[[DbSession, AlertContext], Awaitable[list[RawAlert]]]
+# --- #672 a kind computed from records directly (no feed alert behind it)
+type DirectRule = Callable[[DbSession, AlertContext], Awaitable[Direct]]
 
 _PROCEEDS = ProceedsAlertSource()
 
 # Per money kind: the feed kind whose source decides who may read it, and the rule function.
-RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule]]] = {
+RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     MoneyAtRiskKind.INCENTIVE_UNCLAIMED: (AlertKind.INCENTIVE_UNCLAIMED, incentives_unclaimed),
     MoneyAtRiskKind.INCENTIVE_NOT_CREDITED: (
         AlertKind.INCENTIVE_NOT_CREDITED,
@@ -134,6 +147,9 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule]]] = {
     MoneyAtRiskKind.EBRC_MISSING: (AlertKind.EBRC_MISSING, ebrc_missing),
     MoneyAtRiskKind.FORWARD_COVER_UNUSED: (AlertKind.FORWARD_COVER_MATURING, forward_cover),
     MoneyAtRiskKind.LC_PRESENTATION_CLOSING: (AlertKind.LC_PRESENTATION_CLOSING, lc_presentations),
+    # --- #672 refunds held and bank charges: the feed kind only decides who may read them
+    MoneyAtRiskKind.REFUND_HELD: (REFUND_HELD_FEED_KIND, collect_refunds_held),
+    MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
 }
 
 # The feed kind a raw alert carries → the money kind.
@@ -205,6 +221,34 @@ def risk_item(raw: RawAlert, today: date) -> RiskItem | None:
     )
 
 
+def direct_item(item: DirectItem, today: date) -> RiskItem | None:
+    """--- #672 the item of a kind computed without the feed; `None` for an amount of 0."""
+    if item.amount <= 0:
+        return None
+    raw = item.raw
+    return RiskItem(
+        key=money_key(item.kind, raw.subject_type, raw.subject_id),
+        kind=item.kind,
+        raw=raw,
+        currency=item.currency,
+        amount=item.amount,
+        action=item.action,
+        passed=raw.due_on is not None and raw.due_on < today,
+    )
+
+
+# --- #672 one item per claim: a held refund replaces the claim's incentive item.
+CLAIM_KINDS: Final = frozenset(
+    {MoneyAtRiskKind.INCENTIVE_UNCLAIMED, MoneyAtRiskKind.INCENTIVE_NOT_CREDITED}
+)
+
+
+def one_item_per_claim(items: Sequence[RiskItem]) -> builtins.list[RiskItem]:
+    """--- #672 drop the incentive items of claims listed as `refund_held`."""
+    held = {i.raw.subject_id for i in items if i.kind is MoneyAtRiskKind.REFUND_HELD}
+    return [i for i in items if not (i.kind in CLAIM_KINDS and i.raw.subject_id in held)]
+
+
 def order_key(item: RiskItem, base_amount: Decimal | None) -> tuple[int, Decimal, int, int, str]:
     """Base amount, largest first; items without one after those with one (largest original
     amount first); then the earliest due date (none last); then the key."""
@@ -238,6 +282,8 @@ def explanation(item: RiskItem, today: date) -> str:
         when=when_text((due - today).days) if due is not None else MONEY_AT_RISK_TEXT["no_date"],
         customer=raw.params.get("customer") or MONEY_AT_RISK_TEXT["no_customer"],
     )
+    if item.kind in NO_FEED_KINDS:  # --- #672 their own params (programme, bank, date, ...)
+        params.update(raw.params)
     return MONEY_AT_RISK_EXPLANATIONS[template_key].format_map(params)
 
 
@@ -245,6 +291,11 @@ def resolution_for(
     kind: MoneyAtRiskKind, subject_type: str, state: SubjectState | None
 ) -> MoneyAtRiskResolution:
     """How an item that is no longer produced ended, from its record now."""
+    # --- #672 the two kinds without a feed alert resolve by their own rules
+    if kind is MoneyAtRiskKind.REFUND_HELD:
+        return resolve_refund_held(state if subject_type == "incentive_claim" else None)
+    if kind is MoneyAtRiskKind.BANK_OVERCHARGE:
+        return resolve_bank_overcharge(state)
     cleared = MoneyAtRiskResolution.CLEARED
     if state is None:
         return cleared
@@ -349,8 +400,12 @@ async def collect(
     per key, and the kinds whose rule hit its cap (`MAX_PER_SOURCE`)."""
     out: dict[str, RiskItem] = {}
     capped: set[MoneyAtRiskKind] = set()
+    # --- #672 the incentive kinds need the held refunds, to list each claim once
+    run = set(kinds)
+    if run & CLAIM_KINDS:
+        run.add(MoneyAtRiskKind.REFUND_HELD)
     for kind in ALL_KINDS:
-        if kind not in kinds:
+        if kind not in run:
             continue
         feed_kind, rule = RULES[kind]
         source = source_for(feed_kind)
@@ -358,14 +413,26 @@ async def collect(
             continue
         if permissions is not None and source.read_permission not in permissions:
             continue
-        raws = await rule(db, actx)
+        result = await rule(db, actx)
+        # --- #672 a kind without a feed alert returns its items directly
+        if isinstance(result, Direct):
+            if result.capped:
+                capped.add(kind)
+            for direct in result.items:
+                found = direct_item(direct, actx.today)
+                if found is not None and found.kind is kind:
+                    out.setdefault(found.key, found)
+            continue
+        raws = result
         if len(raws) >= MAX_PER_SOURCE:
             capped.add(kind)
         for raw in raws:
             item = risk_item(raw, actx.today)
             if item is not None and item.kind is kind:
                 out.setdefault(item.key, item)
-    return Collected(list(out.values()), frozenset(capped))
+    # --- #672 one item per claim, then only the kinds asked for
+    items = [i for i in one_item_per_claim(list(out.values())) if i.kind in kinds]
+    return Collected(items, frozenset(c for c in capped if c in kinds))
 
 
 @contextmanager
@@ -619,6 +686,25 @@ class MoneyAtRiskService:
         base = parts.actx.base_currency
         rates = await listed_rates(self._repos, parts.currencies - {base}, base, parts.actx.today)
         return await self._build(parts, Figures(base, rates), rates_list(rates), order)
+
+    async def lines(self) -> MoneyAtRiskLines:
+        """Every line (no 200 cap), in the list's order, with the rates it used (#866: the
+        government view totals over every line). `first_seen_on` is today on these lines (the
+        snapshot table is not read); the list's own lines carry the real date."""
+        parts = await self.parts(kinds=ALL_KINDS)
+        base = parts.actx.base_currency
+        rates = await listed_rates(self._repos, parts.currencies - {base}, base, parts.actx.today)
+        fig = Figures(base, rates)
+        return MoneyAtRiskLines(
+            generated_at=parts.actx.now,
+            as_of=parts.actx.today,
+            base_currency=base,
+            rates=rates_list(rates),
+            missing_rates=missing_of(parts, rates_list(rates)),
+            lines=lines_of(parts, fig),
+            fig=fig,
+            capped=bool(parts.capped),
+        )
 
     async def refresh(self, kinds: Sequence[MoneyAtRiskKind] = ()) -> MoneyAtRisk:
         tenant = await TenantRepository(self._db).get(self._ctx.tenant_id)
@@ -881,6 +967,35 @@ class MoneyAtRiskService:
             status=approval.status.value,
             ai_drafted=ai_drafted,
         )
+
+
+@dataclass(frozen=True)
+class MoneyAtRiskLines:
+    """Every money-at-risk line before the list's cap, with the figures' rates (#866)."""
+
+    generated_at: datetime
+    as_of: date
+    base_currency: str
+    rates: builtins.list[FxRateUsed]
+    missing_rates: builtins.list[str]
+    lines: builtins.list[MoneyAtRiskLine]
+    fig: Figures
+    # A rule read as many records as it reads: more may exist.
+    capped: bool = False
+
+
+def missing_of(parts: MoneyAtRiskParts, rates: builtins.list[FxRateUsed]) -> builtins.list[str]:
+    return sorted(
+        {c for c in parts.currencies if c != parts.actx.base_currency} - {r.currency for r in rates}
+    )
+
+
+def lines_of(parts: MoneyAtRiskParts, fig: Figures) -> builtins.list[MoneyAtRiskLine]:
+    """All lines in the list's order (largest base amount first), uncapped."""
+    today = parts.actx.today
+    based = [(i, fig.make([Amount(i.currency, i.amount, 1)]).base) for i in parts.items]
+    based.sort(key=lambda pair: order_key(pair[0], pair[1]))
+    return [_line(i, base, today, today) for i, base in based]
 
 
 def rates_list(rates: dict[str, BaseRate]) -> builtins.list[FxRateUsed]:

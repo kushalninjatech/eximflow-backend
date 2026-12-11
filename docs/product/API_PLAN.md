@@ -94,6 +94,7 @@ Rules added by this plan:
 | `GET /invitations/{id}/preview` | Public accept-invitation page: workspace name, initial and country, role, inviter's first name, masked address, status and expiry (no auth; 30 per minute per IP) | ACC-03 | C0 | main |
 | `GET /registration-types` · `GET /registrations` · `POST` · `GET/PATCH/DELETE /registrations/{id}` | IEC, GSTIN, AD codes, LUT, RCMC, AEO with expiry; validated by country pack (types per pack) | SET-03, ONB-01, CUS (LUT) | C0 | main |
 | `GET /bank-accounts` · `POST` · `GET/PATCH/DELETE /bank-accounts/{id}` | Company bank accounts (current, EEFC, AD code); default for PI and invoices | SET-04, ONB-02 | C0 | main |
+| `GET/POST /bank-accounts/{id}/charge-tariffs` · `DELETE …/{tariff_id}` | Agreed bank charges per company bank account, compared with charges on receipts (money at risk) | SET-04 | C7 | main |
 | `GET/POST /locations` · `GET/PATCH/DELETE /locations/{id}` | Branches, plants, warehouses with address, time zone and their own registrations (`GET /registrations?location_id=`); orders reference ship-from, bill-from and ship-to locations (ADR 0130) | SET-05 | P1 | main |
 | `GET/POST /entities` · `GET/PATCH/DELETE /entities/{id}` · `GET /entities/{id}/numbering-series` · `PUT /entities/{id}/numbering-series/{key}` · `GET /entities/group-summary` · `GET /entities/intercompany-links` | Legal entities in one workspace across countries: profile, country pack, base currency, own numbering; the default one mirrors the company profile; group summary without inter-company double counting (ADR 0130) | SET-18 | P1 | main |
 | `GET/PUT /workspace/members/{id}/entities` | Limit a member to some entities (`X-Entity-Id` chooses the entity new records go to) | SET-06, SET-18 | P1 | main |
@@ -295,6 +296,7 @@ Rules added by this plan:
 | `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
 | `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | main |
+| `POST /letters-of-credit/{id}/clause-review` | AI review of the 46A/47A clauses against the order and shipment (`lc_clause_review`, Document check): each finding quotes its clause verbatim and is an open AI suggestion on the LC; the scrutiny checklist is unchanged; 409 `ai_feature_disabled` with AI off (#200) | LC-03b | C4 | main |
 | `POST /letters-of-credit/{id}/links` · `DELETE /letters-of-credit/{id}/links/{id}` | Link to sales orders and shipments (unlink archives the link) | LC-06 | C4 | main |
 | `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | main |
 | `GET/POST /orders/sales-orders/{id}/lc-terms-sheets` · `GET/PATCH /orders/sales-orders/{id}/lc-terms-sheets/{id}` · `POST /orders/sales-orders/{id}/lc-terms-sheets/{id}/mark-sent` | LC terms sheet before the LC is opened: the clauses we can comply with, from the order, rule packs and UCP 600 defaults, generated through compose (ADR 0137) | LC-07 | P1 | main |
@@ -409,6 +411,7 @@ Rules added by this plan:
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
 | `GET /dashboards/owner/profit` | Profit of the shipments invoiced in the period, best and worst (from the per-shipment margin) | HOM-04 | C7 | main |
 | `GET /money-at-risk` · `POST /money-at-risk/refresh` · `POST /money-at-risk/{key}/draft` | Money about to be lost or left unclaimed, per record, with totals and the recovered figure (ADR 0701) | HOM-04 | C7 | main |
+| `GET /money-at-risk/government` | Owed by the government: refunds, drawback, incentives and unused scrips per programme with days waiting and next action (view over money at risk) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |
 | `GET /reports/{key}?filters&group_by&cursor` | Report data: order-book, shipment-register, pending-documents, ageing, realisation, incentives, export-register (C7); lc, sales, margin, freight, licences (P1) | RPT-02–14 | C7 / P1 | main |
