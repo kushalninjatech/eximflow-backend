@@ -923,6 +923,7 @@ _REGULAR_TRANSACTION: Final = 1
 # KM" and Validations item 28. 0 asks the portal for its PIN-to-PIN distance ([E2]).
 # TODO(verify): that the bulk upload treats a distance of 0 as the API does.
 _DISTANCE_MAX: Final = 4000
+_TRANSPORTER_NAME_MAX: Final = 25
 # [E1] `docNo` Text(16); [E5] p.32: letters, digits, / and - only.
 _EWB_DOC_NO: Final = re.compile(r"[A-Za-z0-9/-]{1,16}")
 # [E1] `hsnCode`: "Valid 4 digits or 8 digits HSN code is allowed".
@@ -1158,7 +1159,9 @@ def _bill(inp: GovFileInput) -> dict[str, _Value]:
     if vehicle is not None:
         bill["transMode"] = _ROAD  # Part B: [E1] item 15, the vehicle number on a road trip
     bill["transDistance"] = transport.distance_km
-    _put(bill, "transporterName", transport.transporter_name, 100)
+    # [E1] "EWB Attributes" `transporterName` Text(25); its "Schema" sheet says maxLength 100.
+    # TODO(verify): the transporter name's width (25 or 100); cut to 25, which meets both.
+    _put(bill, "transporterName", transport.transporter_name, _TRANSPORTER_NAME_MAX)
     if vehicle is not None:
         bill["vehicleNo"] = vehicle
         bill["vehicleType"] = _REGULAR_VEHICLE  # [E1] item 21

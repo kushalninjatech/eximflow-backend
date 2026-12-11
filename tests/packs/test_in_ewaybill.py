@@ -328,6 +328,14 @@ def test_ac4_build_igst_paid_and_edges() -> None:
     assert bill["itemList"][0]["quantity"] == Decimal("1000.13")
 
 
+def test_ac4_transporter_name_width() -> None:
+    # EWB Attributes `transporterName` Text(25) (the Schema sheet says 100): cut to 25.
+    long_name = "Synthetic Roadways and Logistics Private Limited"
+    [bill] = bills(invoice(transport=transport(transporter_name=long_name)))
+    assert bill["transporterName"] == long_name[:25]
+    assert len(bill["transporterName"]) == 25
+
+
 def test_ac4_deterministic() -> None:
     inputs = (invoice(), invoice("EXP/26-27/0099", tax_treatment_code="EXPORT_IGST_PAID"))
     first = build_ewaybill(inputs, ON)

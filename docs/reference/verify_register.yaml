@@ -498,13 +498,14 @@ items:
   - id: IN-EWB-TEXT
     country: IN
     topic: "Characters in e-way bill names and addresses"
-    assumed: "Names and addresses are sent as typed (double quotes made single), cut to the schema widths."
+    assumed: "Names and addresses are sent as typed (double quotes made single), cut to the schema widths; the transporter name is cut to 25 characters (the EWB Attributes sheet says Text(25), the Schema sheet maxLength 100)."
     used_in: "E-way bill upload file (IN_EWAYBILL_JSON, #639)."
     why: "A character the portal does not take (a comma, say) makes it refuse the bill."
     source: "EWB_Attributes_new.xlsx EWB Attributes (letters, digits and @ # - / & .) against https://docs.ewaybillgst.gov.in/apidocs/version1.03/generate-eway-bill.html schema (\"Valid Special Chars #,-,/\"); read 2026-12-12."
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/gov_files.py, text: "the characters e-way bill names and addresses may hold"}
+      - {path: app/packs/in_/gov_files.py, text: "the transporter name's width (25 or 100)"}
   # --- end #639
   # --- #645 India certificates of origin (ADR 0713)
   - id: IN-COO-NONPREF

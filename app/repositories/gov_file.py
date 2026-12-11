@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from app.core.constants import TradeDirection  # --- #639
 from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import InvoiceStatus
-from app.core.shipment_constants import TripLeg  # --- #639
+from app.core.shipment_constants import TripLeg, TripStatus  # --- #639
 from app.models.company import CompanyRegistration  # --- #340
 from app.models.customs import CustomsDeclaration
 from app.models.gov_file import GovFileRun
@@ -144,7 +144,7 @@ class GovFileRepository(BaseRepository[GovFileRun]):
 
     async def inland_trips(self, shipment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, InlandTrip]:
         """Each shipment's first inland trip; for an export shipment, its latest pre-carriage trip
-        when it has one (#639: the trip to the port of exit)."""
+        that isn't cancelled, when it has one (#639: the trip to the port of exit)."""
         if not shipment_ids:
             return {}
         stmt = (
@@ -160,6 +160,7 @@ class GovFileRepository(BaseRepository[GovFileRun]):
             if (
                 direction == TradeDirection.EXPORT.value
                 and trip.leg == TripLeg.PRE_CARRIAGE.value
+                and trip.status != TripStatus.CANCELLED.value
                 and trip.shipment_id not in pre_carriage
             ):
                 pre_carriage[trip.shipment_id] = trip  # newest first, so the latest is kept

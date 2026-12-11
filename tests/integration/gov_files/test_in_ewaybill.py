@@ -166,6 +166,16 @@ async def test_ac3_pre_carriage_trip_used(
 
     # Export: the latest pre-carriage trip, though an on-carriage trip came after it.
     assert await chosen_trips(ws, shp["id"]) == {uuid.UUID(shp["id"]): uuid.UUID(pre["id"])}
+    # A later pre-carriage trip that is cancelled isn't chosen.
+    dropped = await add_trip(client, ws, shp, "pre_carriage", **{**PORT, "distance_km": 9})
+    r = await client.patch(
+        f"{API}/shipments/{shp['id']}/trips/{dropped['id']}",
+        json={"status": "cancelled", "notes": "Truck not available (synthetic)"},
+        headers={**ws.headers(), "If-Match": f'W/"{dropped["version"]}"'},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "cancelled"
+    assert await chosen_trips(ws, shp["id"]) == {uuid.UUID(shp["id"]): uuid.UUID(pre["id"])}
     run = ok(await generate(client, ws, inv["id"]), 201)
     [bill] = json.loads(await stored(ws, storage, run["document_id"]), parse_float=Decimal)[
         "billLists"
