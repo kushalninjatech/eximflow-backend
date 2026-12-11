@@ -231,6 +231,9 @@ class BankAccountService:
     ) -> CompanyBankAccountRead:
         values = normalise_bank_values(data.model_dump(), country=data.country)
         self._require_number(values)
+        # --- #883 bank advice chase
+        await self._check_bank_party(values.get("bank_party_id"))
+        # --- end #883
         # The account belongs to a legal entity; one default per entity and currency (ADR 0130).
         requested = values.pop("entity_id", None)
         entity_id = (
@@ -263,6 +266,10 @@ class BankAccountService:
         changes = data.model_dump(exclude_unset=True)
         country = changes.get("country") or row.country
         changes = normalise_bank_values(changes, country=country)
+        # --- #883 bank advice chase
+        if "bank_party_id" in changes:
+            await self._check_bank_party(changes["bank_party_id"])
+        # --- end #883
         fields = sorted(changes)
         before = _bank_snapshot(row, fields)
         for field, value in changes.items():
@@ -299,8 +306,36 @@ class BankAccountService:
 
     def _company_read(self, row: CompanyBankAccount) -> CompanyBankAccountRead:
         return CompanyBankAccountRead(
-            **self._base_read(row), kind=row.kind, entity_id=row.entity_id
+            **self._base_read(row),
+            kind=row.kind,
+            entity_id=row.entity_id,
+            # --- #883 bank advice chase
+            bank_party_id=row.bank_party_id,
+            # --- end #883
         )
+
+    # --- #883 bank advice chase
+    async def _check_bank_party(self, party_id: uuid.UUID | None) -> None:
+        """The bank party of a company account: a live party of this workspace (RLS hides
+        another's, so its id is "not found") that holds the role `bank`."""
+        from app.core.constants import PartyRole
+        from app.core.copy.bank_advice_chase import BANK_ADVICE
+
+        if party_id is None:
+            return
+        party = await self._parties.get_live(party_id)
+        if party is None:
+            raise UnprocessableError(
+                BANK_ADVICE["bank_party_not_found"],
+                details={"code": "bank_party_not_found", "field": "bank_party_id"},
+            )
+        if PartyRole.BANK.value not in (party.roles or []):
+            raise UnprocessableError(
+                BANK_ADVICE["bank_party_role"],
+                details={"code": "bank_party_role", "field": "bank_party_id"},
+            )
+
+    # --- end #883
 
     async def _log_company(
         self,

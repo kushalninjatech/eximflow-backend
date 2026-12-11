@@ -164,6 +164,10 @@ def candidates_for(
                 out.append(_maturity(snapshot, item, now))
             case "complaint_open":
                 out.append(wait(item, reason="complaint_open", label=C["wait_complaint"]))
+            # --- #883 bank advice chase
+            case "bank_advice_missing":
+                out.append(_bank_advice(snapshot, item, part))
+            # --- end #883
     return out
 
 
@@ -345,6 +349,66 @@ def _index(snapshot: Snapshot, prefix: str, record_id: str) -> int:
         ),
         0,
     )
+
+
+# --- #883 bank advice chase
+def _bank_advice(snapshot: Snapshot, item: OpenItem, part: str) -> CandidateType:
+    """Ask the exporter's own bank (the bank party of the account the payment landed in) for the
+    inward remittance document of the payment; from round 1 the body says it is a reminder. A
+    task for a person without a bank party or contact (never a guess at another bank)."""
+    payment_id, _, round_text = part.rpartition(":")
+    n = next(
+        (
+            i
+            for i in range(count(snapshot.value("bank_advice.count")))
+            if snapshot.value(f"bank_advice.{i}.payment_id") == payment_id
+        ),
+        0,
+    )
+    ref = invoice_ref(snapshot)
+    document = _s(snapshot.value("bank_advice.document")) or ""
+    pccy = _s(snapshot.value(f"bank_advice.{n}.currency")) or currency(snapshot)
+    value = _d(snapshot.value(f"bank_advice.{n}.amount")) or Decimal(0)
+    on = as_day(snapshot.value(f"bank_advice.{n}.realised_on"))
+    account = _s(snapshot.value(f"bank_advice.{n}.account")) or C["no_account"]
+    values = {
+        "document": document,
+        "amount": money(value, pccy),
+        "date": on.isoformat() if on else "-",
+        "invoice": ref,
+        "account": account,
+    }
+    role = f"ad_bank_{n}"
+    party = _s(snapshot.value(f"party.{role}.id"))
+    contact = _s(snapshot.value(f"party.{role}.contact"))
+    channel = _s(snapshot.value(f"party.{role}.channel"))
+    if party is None or contact is None or channel is None:
+        return _ask(item, title=C["task_bank_advice"].format(**values), label=C["ask_bank_advice"])
+    bank = _s(snapshot.value(f"party.{role}.name")) or C["no_bank"]
+    to = (uuid.UUID(party), uuid.UUID(contact), Channel(channel), bank)
+    follow_up = round_text.isdigit() and int(round_text) >= 1
+    label = C["message_bank_advice"].format(bank=bank, document=document)
+    draft = _draft(
+        snapshot,
+        action=ActionType.SEND_MESSAGE,
+        to=to,
+        summary=label,
+        subject=C["bank_advice_subject"].format(**values),
+        body=C["bank_advice_body_follow_up" if follow_up else "bank_advice_body"].format(
+            greeting=bank, **values
+        ),
+        reasoning=Reasoning(
+            trigger=C["bank_advice_trigger"].format(**values),
+            reasoning=C["bank_advice_reasoning"].format(**values),
+            if_approved=C["message_if_approved"].format(party=bank),
+        ),
+        value=value,
+        ccy=pccy,
+    )
+    return proposal(item, draft=draft, label=label, priority=25)
+
+
+# --- end #883
 
 
 __all__ = ["candidates_for"]

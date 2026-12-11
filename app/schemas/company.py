@@ -209,11 +209,19 @@ class CompanyBankAccountCreate(_BankCreate):
     ad_code: BankCode | None = None
     # The legal entity that holds it (default: the caller's entity, else the default one).
     entity_id: uuid.UUID | None = None
+    # --- #883 bank advice chase
+    # The bank party behind the account (a live party with role `bank`).
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
 
 
 class CompanyBankAccountUpdate(_BankFields):
     kind: BankAccountKind | None = None
     ad_code: BankCode | None = None
+    # --- #883 bank advice chase
+    # The bank party behind the account; an explicit null clears it.
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> CompanyBankAccountUpdate:
@@ -267,6 +275,9 @@ class CompanyBankAccountRead(_BankRead):
     kind: BankAccountKind
     ad_code: str | None
     entity_id: uuid.UUID | None = None
+    # --- #883 bank advice chase
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
 
 
 class PartyBankAccountRead(_BankRead):
