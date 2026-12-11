@@ -88,6 +88,23 @@ MONEY_AT_RISK_DRAFTS: Final[dict[str, dict[str, str]]] = {
             "needed.\n\nKind regards,\n{company}"
         ),
     },
+    # --- #672 kinds (refund held, bank charges above the agreed tariff)
+    "follow_up_refund": {
+        "subject": "Refund held for {ref}",
+        "body": (
+            "Dear {party},\n\nThe refund of {amount} for {ref} has not been paid yet (expected "
+            "by {date}). Could you let us know what holds it and when it will be paid?\n\n"
+            "Kind regards,\n{company}"
+        ),
+    },
+    "dispute_bank_charges": {
+        "subject": "Bank charges on {ref}",
+        "body": (
+            "Dear {party},\n\nThe charges deducted on {ref} are {amount} above our agreed tariff. "
+            "Please review them and refund the difference (dispute by {date}).\n\n"
+            "Kind regards,\n{company}"
+        ),
+    },
 }
 
 MONEY_AT_RISK_AI_TEXT: Final[dict[str, str]] = {
