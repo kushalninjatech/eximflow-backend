@@ -95,6 +95,15 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     # --- #48 HK pack (BRN: 8 digits, no check digit)
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
+    # --- #160 SG pack (UEN: three shapes, no published check letter)
+    ("SG", "UEN", _fixed("53499999X"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("201912345K"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("T09LL0001B"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #160
+    # --- #212 MY pack (TIN: prefix + digits, no check digit)
+    ("MY", "TIN", _fixed("C2584563200"), TaxIdStatus.FORMAT_CHECKED),
+    ("MY", "TIN", _fixed("IG12345678901"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #212
     # --- #243 PH pack (TIN: 9 digits + 3- or 5-digit branch, no check digit)
     ("PH", "TIN", _fixed("123-456-789-000"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #243
@@ -163,6 +172,12 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     # --- #48 HK pack
     ("HK", "BRN", "1234567"),
     # --- end #48
+    # --- #160 SG pack
+    ("SG", "UEN", "2019123456"),
+    # --- end #160
+    # --- #212 MY pack
+    ("MY", "TIN", "X123"),
+    # --- end #212
     # --- #243 PH pack
     ("PH", "TIN", "123456789"),
     # --- end #243
@@ -189,6 +204,9 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     # --- #79 TR pack
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #189 VN pack (MST check digit unofficial)
+    ("VN", "MST", synth.mst, _bump_last_digit),
+    # --- end #189
     # --- #341 AU pack
     ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
     ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
