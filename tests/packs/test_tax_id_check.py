@@ -15,7 +15,6 @@ import pytest
 from app.core.setup_constants import UNTYPED_TAX_IDS, TaxIdCheck, TaxIdStatus
 from app.packs.base import ChecksumStatus
 from app.packs.eu.vat import MEMBER_STATES, validate_vat
-from app.packs.kr.identity import crn_check_digit
 from app.packs.registry import get_pack, list_packs
 from app.packs.tax_id_check import allowed_types, assess_tax_id, assess_tax_ids
 from app.validators.codes import ValidationCode
@@ -23,11 +22,6 @@ from tests.packs import synth
 from tests.packs.pack_baseline import NO_PACK_CODES
 
 type Gen = Callable[[random.Random], str]
-
-
-def _kr_crn(rng: random.Random) -> str:
-    body = "".join(rng.choices(string.digits, k=12))
-    return body + str(crn_check_digit(body))
 
 
 def _fixed(value: str) -> Gen:
@@ -102,7 +96,7 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
     # --- end #48
     # --- #135 KR pack (corporate registration number: unofficial check digit)
-    ("KR", "CORPORATE_REGISTRATION_NUMBER", _kr_crn, TaxIdStatus.FORMAT_CHECKED),
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, TaxIdStatus.FORMAT_CHECKED),
     # --- end #135
 ]
 
@@ -163,7 +157,6 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     ("HK", "BRN", "1234567"),
     # --- end #48
     # --- #135 KR pack
-    ("KR", "CORPORATE_REGISTRATION_NUMBER", "123456789012"),
     # --- end #135
 ]
 
@@ -182,7 +175,7 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
     # --- #135 KR pack
-    ("KR", "CORPORATE_REGISTRATION_NUMBER", _kr_crn, _bump_last_digit),
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, _bump_last_digit),
     # --- end #135
 ]
 

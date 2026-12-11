@@ -4639,9 +4639,9 @@ items:
   - id: KR-BRN-CHECK-DIGIT
     country: KR
     topic: Business registration number check digit and bounds
-    assumed: The BRN is 10 digits with a weighted check digit (weights 1 3 7 1 3 7 1 3 5 plus floor(d9*5/10)) from Korean e-invoicing practice; a mismatch only warns. Tax office code of at least 101, business type other than 00 and serial other than 0000 are refused (secondary sources, pinned by older tests).
+    assumed: The BRN is 10 digits with a weighted check digit (weights 1 3 7 1 3 7 1 3 5 plus floor(d9*5/10)) from Korean e-invoicing practice; a mismatch only warns. Tax office code below 101, business type 00 and serial 0000 only warn (bounds from secondary sources, unsourced); only the 10-digit length blocks, and that length is not cited from an official NTS page.
     used_in: The company's BRN (tax id), printed on trade documents.
-    why: A wrong bound refuses a real BRN; the check digit is unofficial so it never blocks.
+    why: Bounds and check digit are unofficial so they never block; a wrong bound would otherwise refuse a real BRN.
     source: "No NTS (nts.go.kr) page giving the layout or algorithm was read on 2026-12-11; type ranges differ across secondary sources."
     expert: tax adviser
     anchors:
@@ -4649,9 +4649,9 @@ items:
   - id: KR-CORPORATE-REGISTRATION-NUMBER
     country: KR
     topic: Corporate registration number shape and check digit
-    assumed: The corporate registration number is 13 digits; the check digit (weights 1 2 alternating over 12 digits, mod 10) is from Korean software practice and only warns.
+    assumed: The corporate registration number is 13 digits (other lengths up to 20 digits only warn); the check digit (weights 1 2 alternating over 12 digits, mod 10) is from Korean software practice and only warns.
     used_in: The CORPORATE_REGISTRATION_NUMBER tax id of Korean companies.
-    why: A wrong length refuses a real number; the check digit is unofficial so it never blocks.
+    why: The length and check digit are unofficial so they never block.
     source: "No official page giving the layout or algorithm was read on 2026-12-11."
     expert: lawyer
     anchors:

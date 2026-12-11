@@ -292,9 +292,11 @@ def test_npwp_forms() -> None:
 
 
 def test_korea_brn_office_code() -> None:
-    assert validate_brn("100-01-00010").code is ValidationCode.TAX_ID_PREFIX
-    assert validate_brn("101-00-00010").code is ValidationCode.TAX_ID_FORMAT
-    assert validate_brn("101-01-00000").code is ValidationCode.TAX_ID_FORMAT
+    for raw in ("100-01-00010", "101-00-00010", "101-01-00000"):
+        r = validate_brn(raw)
+        assert r.ok, raw
+        prefix = [w for w in r.warnings if w.code is ValidationCode.TAX_ID_PREFIX]
+        assert len(prefix) == 1, raw
 
 
 def test_thailand_first_digit() -> None:

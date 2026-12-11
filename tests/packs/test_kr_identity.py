@@ -15,7 +15,6 @@ from app.packs.facts import FactStatus, HolidaySource, StartEvent, Weekday
 from app.packs.kr import PACK
 from app.packs.kr.identity import (
     brn_check_digit,
-    crn_check_digit,
     validate_brn,
     validate_corporate_registration_number,
 )
@@ -29,11 +28,6 @@ from tests.packs.pack_contents import problems
 REGISTER = Path(__file__).resolve().parents[2] / "docs" / "reference" / "verify_register.yaml"
 
 
-def _crn(rng: random.Random) -> str:
-    body = "".join(str(rng.randint(0, 9)) for _ in range(12))
-    return body + str(crn_check_digit(body))
-
-
 def test_ac1_brn() -> None:
     rng = random.Random("kr-brn")
     for _ in range(8):
@@ -43,7 +37,7 @@ def test_ac1_brn() -> None:
             ok = validate_brn(form)
             assert (ok.ok, ok.value, ok.warnings) == (True, raw, ()), form
         assert PACK.validate_tax_id("BRN", dashed).value == raw
-    assert brn_check_digit("123456789") == brn_check_digit("123456789")
+    assert brn_check_digit("123456789") == 1
 
 
 @pytest.mark.parametrize("raw", ["", "12345", "123456789012", "123-45-6789A", "ABCDEFGHIJ"])
@@ -69,7 +63,7 @@ def test_ac1_brn_wrong_check_digit_warns_never_blocks() -> None:
 def test_ac2_corp_and_customs_codes() -> None:
     rng = random.Random("kr-crn")
     for _ in range(6):
-        raw = _crn(rng)
+        raw = synth.kr_crn(rng)
         for form in (raw, f"{raw[:6]}-{raw[6:]}"):
             ok = validate_corporate_registration_number(form)
             assert (ok.ok, ok.value, ok.warnings) == (True, raw, ()), form
@@ -77,9 +71,12 @@ def test_ac2_corp_and_customs_codes() -> None:
         warned = validate_corporate_registration_number(wrong)
         assert warned.ok
         assert [w.code for w in warned.warnings] == [ValidationCode.TAX_ID_CHECKSUM]
-    for raw in ("12345", "12345678901234", "12345678901A2"):
-        bad = validate_corporate_registration_number(raw)
-        assert (bad.ok, bad.code) == (False, ValidationCode.TAX_ID_FORMAT), raw
+    for raw in ("12345", "12345678901234"):  # length not cited officially: warns, never blocks
+        odd = validate_corporate_registration_number(raw)
+        assert odd.ok, raw
+        assert [w.code for w in odd.warnings] == [ValidationCode.TAX_ID_FORMAT], raw
+    bad = validate_corporate_registration_number("12345678901A2")
+    assert (bad.ok, bad.code) == (False, ValidationCode.TAX_ID_FORMAT)
     crn = PACK.tax_id_type("CORPORATE_REGISTRATION_NUMBER")
     assert crn is not None
     assert crn.checksum is ChecksumStatus.UNOFFICIAL
@@ -109,7 +106,7 @@ def test_ac3_retention() -> None:
 
 OFFICIAL_2026 = {
     date(2026, 1, 1), date(2026, 2, 16), date(2026, 2, 17), date(2026, 2, 18),
-    date(2026, 3, 2), date(2026, 5, 5), date(2026, 5, 25), date(2026, 6, 3),
+    date(2026, 3, 2), date(2026, 5, 1), date(2026, 5, 5), date(2026, 5, 25), date(2026, 6, 3),
     date(2026, 8, 17), date(2026, 9, 24), date(2026, 9, 25), date(2026, 10, 5),
     date(2026, 10, 9), date(2026, 12, 25),
 }  # fmt: skip

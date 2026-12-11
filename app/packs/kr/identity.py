@@ -6,7 +6,8 @@ verify by an expert (TICKET_STANDARD §10):
   the application form (https://unipass.customs.go.kr/csp/index.do); the page states no format.
 - No official page read here publishes the BRN or corporate registration number layout or check
   digit. Both algorithms below come from Korean e-invoicing practice, so a mismatch warns and
-  never blocks; only the length (10 / 13 digits) is checked.
+  never blocks. The BRN length (10 digits) is NOT cited from an official NTS page; the corporate
+  registration number length (13 digits) is not cited either, so another length only warns.
 """
 
 from __future__ import annotations
@@ -16,14 +17,18 @@ from typing import Final
 
 from app.packs.base import ChecksumStatus, RegistrationType, TaxIdType, check_tax_id
 from app.validators.checksums import weighted_sum
-from app.validators.result import Result
+from app.validators.codes import ValidationCode
+from app.validators.result import Result, passed, warning
 
 BRN_HINT: Final = "10 digits, like 123-45-67890"
 CRN_HINT: Final = "13 digits, like 110111-1234567"
-# NNN-NN-NNNNN: tax office (>= 101), business type (!= 00), serial (!= 0000), check digit. These
-# bounds come from secondary sources (existing tests pin them); TODO(verify): KR BRN office, type and serial bounds
-BRN_RE: Final = re.compile(r"\d{3}(?!00)\d{2}(?!0000)\d{4}\d")
-CRN_RE: Final = re.compile(r"\d{13}")
+# NNN-NN-NNNNN: tax office, business type, serial, check digit. Only the 10-digit length blocks.
+# The office (>= 101), type (!= 00) and serial (!= 0000) bounds come from secondary sources, so
+# they only warn. TODO(verify): KR BRN office, type and serial bounds
+BRN_RE: Final = re.compile(r"\d{10}")
+CRN_LENGTH: Final = 13
+# TODO(verify): KR corporate registration number length (13 assumed; other lengths warn)
+CRN_RE: Final = re.compile(r"\d{1,20}")
 
 
 def brn_check_digit(first9: str) -> int:
@@ -41,27 +46,47 @@ def crn_check_digit(first12: str) -> int:
 
 
 def validate_brn(raw: str) -> Result[str]:
-    """10 digits (dashes and spaces ignored), tax office >= 101; a wrong check digit warns."""
-    return check_tax_id(
+    """10 digits (dashes and spaces ignored); a wrong check digit or an unusual office (< 101),
+    type (00) or serial (0000) warns."""
+    r = check_tax_id(
         raw,
         name="Business registration number",
         hint=BRN_HINT,
         pattern=BRN_RE,
-        bad_prefix=lambda v: v[:3] if int(v[:3]) < 101 else None,
         checksum=lambda v: brn_check_digit(v[:9]) == int(v[9]),
         checksum_status=ChecksumStatus.UNOFFICIAL,
     )
+    v = r.value
+    if not r.ok or v is None:
+        return r
+    if int(v[:3]) < 101 or v[3:5] == "00" or v[5:9] == "0000":
+        return passed(
+            v,
+            *r.warnings,
+            warning(
+                ValidationCode.TAX_ID_PREFIX, name="Business registration number", prefix=v[:3]
+            ),
+        )
+    return r
 
 
 def validate_corporate_registration_number(raw: str) -> Result[str]:
-    """13 digits (dashes and spaces ignored); a wrong check digit warns."""
-    return check_tax_id(
+    """Digits (dashes and spaces ignored); a length other than 13 or a wrong check digit warns."""
+    r = check_tax_id(
         raw,
         name="Corporate registration number",
         hint=CRN_HINT,
         pattern=CRN_RE,
-        checksum=lambda v: crn_check_digit(v[:12]) == int(v[12]),
+        checksum=lambda v: len(v) != CRN_LENGTH or crn_check_digit(v[:12]) == int(v[12]),
         checksum_status=ChecksumStatus.UNOFFICIAL,
+    )
+    v = r.value
+    if not r.ok or v is None or len(v) == CRN_LENGTH:
+        return r
+    return passed(
+        v,
+        *r.warnings,
+        warning(ValidationCode.TAX_ID_FORMAT, name="Corporate registration number", hint=CRN_HINT),
     )
 
 

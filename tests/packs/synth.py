@@ -12,7 +12,7 @@ from collections.abc import Callable
 from app.packs.cn.pack import USCC_ALPHABET, uscc_check_char
 from app.packs.in_.tax_ids import PAN_HOLDER_TYPES
 from app.packs.jp.pack import corporate_number_check_digit
-from app.packs.kr.identity import brn_check_digit
+from app.packs.kr.identity import brn_check_digit, crn_check_digit
 from app.packs.ma.pack import ice_check_digits
 from app.packs.mx.pack import rfc_check_char
 from app.packs.th.pack import tin_check_digit
@@ -96,6 +96,11 @@ def th_tin(rng: random.Random) -> str:
 def kr_brn(rng: random.Random) -> str:
     body = str(rng.randint(101, 999)) + f"{rng.randint(1, 99):02d}" + f"{rng.randint(1, 9999):04d}"
     return body + str(brn_check_digit(body))
+
+
+def kr_crn(rng: random.Random) -> str:
+    body = _d(rng, 12)
+    return body + str(crn_check_digit(body))
 
 
 def jp_corporate(rng: random.Random) -> str:
