@@ -26,6 +26,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import ClassVar, Final, Literal
 
+import structlog
+
 from app.ai.readers.base import Reader, ReaderInput, UntrustedText
 from app.ai.router.router import ModelRouter
 from app.ai.schemas.money_at_risk import MoneyAtRiskDraft, MoneyAtRiskRanking
@@ -34,8 +36,6 @@ from app.core.exceptions import AIFeatureDisabledError
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.repositories.money_at_risk_ai import RankedRow
-
-log = get_logger("money_at_risk.ai")
 
 # The open items ranked per snapshot (the first ones in the deterministic order).
 AI_RANK_MAX: Final = 30
@@ -103,6 +103,12 @@ def invented(text: str, allowed: frozenset[Decimal]) -> list[Decimal]:
 
 
 # ---------------------------------------------------------------- rank
+
+
+def _log() -> structlog.stdlib.BoundLogger:
+    """The logger, looked up per call: a module-level one is cached on first use and
+    structlog.testing.capture_logs would miss it when another test logged first."""
+    return get_logger("money_at_risk.ai")
 
 
 @dataclass(frozen=True)
@@ -348,11 +354,13 @@ class MoneyAtRiskModelCalls:
         except AIFeatureDisabledError:
             return RankOutcome("ai_off", [])
         if not result.ok or result.output is None:
-            log.info("money_at_risk.rank_failed", run_id=str(result.run.id), reason=result.reason)
+            _log().info(
+                "money_at_risk.rank_failed", run_id=str(result.run.id), reason=result.reason
+            )
             return RankOutcome("failed", [], result.run.id, result.reason)
         rows, refusal = check_ranking(result.output, facts, rank_allowed(today, facts))
         if rows is None:
-            log.warning("money_at_risk.rank_refused", run_id=str(result.run.id), reason=refusal)
+            _log().warning("money_at_risk.rank_refused", run_id=str(result.run.id), reason=refusal)
             return RankOutcome("refused", [], result.run.id, refusal)
         return RankOutcome("ranked", rows, result.run.id)
 
@@ -368,10 +376,12 @@ class MoneyAtRiskModelCalls:
         except AIFeatureDisabledError:
             return None
         if not result.ok or result.output is None:
-            log.info("money_at_risk.draft_failed", run_id=str(result.run.id), reason=result.reason)
+            _log().info(
+                "money_at_risk.draft_failed", run_id=str(result.run.id), reason=result.reason
+            )
             return None
         text, refusal = check_draft(result.output, facts, today)
         if text is None:
-            log.warning("money_at_risk.draft_refused", run_id=str(result.run.id), reason=refusal)
+            _log().warning("money_at_risk.draft_refused", run_id=str(result.run.id), reason=refusal)
             return None
         return DraftText(text[0], text[1], True, result.run.id)
