@@ -1048,6 +1048,59 @@ items:
   # --- end #126
 
   # ------------------------------------------------------------------------- others
+  # --- BD (#262)
+  - id: BD-ETIN-BIN-SHAPE
+    country: BD
+    topic: e-TIN and BIN shapes and check digits
+    assumed: The e-TIN is 12 digits and the BIN 13 digits (a 9-digit core plus a 4-digit VAT division code; the older 9-digit form is accepted); neither has a published check digit (format check only, ChecksumStatus.NONE).
+    used_in: The company's e-TIN and BIN (tax ids), printed on trade documents.
+    why: A wrong shape refuses a real number or accepts a typo printed on every invoice; a real check digit would catch typos.
+    source: "NBR VAT compliance guide (https://nbr.gov.bd/taxtypes/vat-compliance-guides/details/6/eng) states the BIN duty; the 12 and 13 digit shapes come from the research notes (south-asia.md Bangladesh row 1), which cite a non-official page. No check-digit algorithm was found on an official page, 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/bd/identity.py, text: "BIN is 13 digits (9-digit core"}
+      - {path: app/packs/bd/identity.py, text: "e-TIN is 12 digits with no published"}
+  - id: BD-ERC-IRC
+    country: BD
+    topic: ERC and IRC validity, renewal and number
+    assumed: ERC and IRC (CCI&E, Importers, Exporters and Indentors (Registration) Order 2023) expire; the person enters the expiry printed on the certificate and reminders run from it; the number is free text.
+    used_in: The ERC and IRC company registrations and their expiry reminders.
+    why: Exporting or importing on a lapsed registration is refused by banks and customs.
+    source: "CCI&E (https://ccie.gov.bd), 2026-12-11: only the home page was readable; the 2023 Order's text and its validity and renewal clause were not found on an official page (news reports of a five-year validity are not sources). The Bangladesh Bank circular FEPD-1 No. 26 of 30.07.2026 cited in the research notes refused automated reads."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/bd/identity.py, text: "ERC/IRC validity and renewal under the 2023 Order"}
+  - id: BD-PDP-LOCALISATION
+    country: BD
+    topic: Personal data protection and localisation
+    assumed: The Personal Data Protection Ordinance 2025 (and the 2026 Bill) requires 'confidential' and 'restricted' personal data to be stored in Bangladesh; other transfers abroad need equivalent protection.
+    used_in: Residency advice for Bangladesh workspaces (cell in-1 suggested).
+    why: If localisation covers ordinary business records, a non-Bangladesh cell is unlawful for them.
+    source: "No official text read, 2026-12-11 (dpp.gov.bd gave its home page only). The summary comes from news reports in the research notes."
+    expert: lawyer
+    anchors:
+      - {data: "pack:BD:residency:PDP_ORDINANCE_LOCALISATION"}
+  - id: BD-CALENDAR
+    country: BD
+    topic: Business calendar and government holidays
+    assumed: Weekend Friday and Saturday; holidays from the holidays package (BD), whose lunar dates are approximate.
+    used_in: Business-day deadlines for Bangladesh.
+    why: A missed holiday or wrong weekend moves a business-day deadline by a day.
+    source: "Cabinet Division (https://cabinet.gov.bd), 2026-12-11: home page only; the 2026 and 2027 holiday notices were not readable. The package's fixed national days are 21 Feb, 26 Mar, 1 May, 5 Aug, 16 Dec and 25 Dec."
+    expert: customs broker
+    anchors:
+      - {data: "pack:BD:calendar"}
+  - id: BD-INVOICE-NUMBERING
+    country: BD
+    topic: VAT invoice numbering (Mushak 6.3)
+    assumed: No numbering pattern is modelled; the Act only requires a serially numbered tax invoice.
+    used_in: Invoice numbering (CI); the numbering tier row once a NoRule can be stated.
+    why: A prescribed Mushak 6.3 pattern would be missed.
+    source: "VAT and SD Act 2012 (as enacted, read 2026-12-11) s.51(1): 'issue a serially numbered tax invoice containing' the serial number, time and date; no pattern. The Mushak form rules were not found on an official page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/bd/facts.py, text: "no statutory invoice numbering pattern"}
+  # --- end BD (#262)
   - id: BD-STAT-SUFFIX
     country: BD
     topic: Statistical suffix on declarations
@@ -1897,7 +1950,7 @@ items:
     assumed: Accounts, documents and records, customs documentation included, are kept 5 years from the end of the calendar year (VAT and SD Act 2012 s.107, as enacted).
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: VAT and Supplementary Duty Act 2012 s.107, current consolidated text (NBR).
+    source: "VAT and Supplementary Duty Act 2012 (https://bangladeshtradeportal.gov.bd/kcfinder/upload/files/Value%20Added%20Tax%20and%20Supplementary%20Duty%20Act,%202012%20English.pdf; bdlaws.minlaw.gov.bd/act-1180.html, not opened in a browser), read 2026-12-11: s.107(1) 'Every taxpayer shall, in such form and manner as may be prescribed, keep, upto 5 (five) years, all accounts, documents, and other records of his economic activity'; s.107(2)(d) 'all customs documentation relating to imports and exports of goods by the person'. The 2012 text as enacted; later amendments and the start of the period (none named) not checked."
     expert: tax adviser
     anchors:
       - {data: "pack:BD:retention:VAT_RECORDS"}
