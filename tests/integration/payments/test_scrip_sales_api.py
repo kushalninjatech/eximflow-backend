@@ -246,7 +246,7 @@ async def test_ac4_unpaid_sales_and_the_register_report(
     a = await record(client, ws, issued_on="2026-11-01")
     b = await record(client, ws, issued_on="2026-11-02")
     c = await record(client, ws, programme_code="ROSCTL", issued_on="2026-11-03")
-    a = await sell(client, ws, a, "50000", "49000", payment_due_on="2026-11-25")
+    a = await sell(client, ws, a, "50000", "49000", on="2026-11-20", payment_due_on="2026-11-25")
     a = ok(await utilise(client, ws, a, "25000"))
     b = await sell(client, ws, b, "50000", "48000", payment_due_on="2026-12-20")
     b = ok(await receive(client, ws, b, "20000"))

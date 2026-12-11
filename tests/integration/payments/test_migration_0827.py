@@ -96,9 +96,10 @@ def test_round_trip_and_backfill(empty_db: Config) -> None:
     _q(
         url,
         "INSERT INTO scrips (id, tenant_id, number, pack_code, programme_code, currency,"
-        " face_value, issued_on, expires_on, balance_amount, status, version) VALUES"
+        " face_value, issued_on, expires_on, utilised_amount, transferred_amount, balance_amount,"
+        " status, version) VALUES"
         f" ('{scrip}', '{tenant}', 'SYN-1', 'IN', 'RODTEP', 'INR', 1000, '2026-11-01',"
-        " '2028-11-01', 700, 'partly_used', 1)",
+        " '2028-11-01', 100, 200, 700, 'partly_used', 1)",
         tenant,
     )
     _q(
