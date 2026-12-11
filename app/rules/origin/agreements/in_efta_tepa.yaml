@@ -2,6 +2,10 @@
 # rules (HS 2022, corrected version agreed and published 2026-02). In force
 # 1 October 2025.
 # - de minimis: Annex 2.A Art. 4.2 10 % of the FOB value or ex-works price.
+# - textile carve-out (#944): none. Annex 2.A Art. 4(2) gives "10% of the FOB value or
+#   ex-works price of the product" with no chapter exception (EFTA copy, URL in
+#   source_citation, read 2026-12-12), so de_minimis_excluded_chapters is empty and
+#   checked. To confirm against India's CBIC notification (not read).
 # - value rules: 'VNM X %' is the maximum non-originating share of the ex-works price
 #   (Appendix 2.A.1 definition (e)); loaded as RVC (build-down) of 100 - X on the
 #   ex-works price. On an FOB price the limit is 5 points lower (note 9): price_bases
@@ -18,6 +22,8 @@ parties: ["IN", "CH", "LI", "IS", "NO"]
 effective_from: 2025-10-01
 hs_edition: HS2022
 de_minimis_pct: 10
+de_minimis_excluded_chapters: []
+de_minimis_excluded_chapters_checked: true
 rvc_method: build_down
 cumulation: []
 price_bases: [EXW, FOB]

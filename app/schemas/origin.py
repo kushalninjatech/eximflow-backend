@@ -178,3 +178,6 @@ class OriginAgreementRead(BaseModel):
     # The HS edition the agreement's rules are written in (#943); worksheet codes are HS 2022,
     # and one amended since this edition is refused (422 `origin_hs_edition_changed`).
     hs_edition: HsEdition
+    # HS chapters (2 digits, sorted) whose products get no value de minimis (#944): the agreement
+    # gives them weight-based textile tolerances, which aren't applied.
+    de_minimis_excluded_chapters: list[str]

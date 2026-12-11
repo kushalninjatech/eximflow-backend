@@ -252,6 +252,7 @@ class OriginWorksheetService:
                 fob_rvc_uplift_pct=plain(a.fob_rvc_uplift_pct),
                 party_entry_into_force=dict(a.party_entry_into_force),
                 hs_edition=a.hs_edition,
+                de_minimis_excluded_chapters=list(a.de_minimis_excluded_chapters),
             )
             for a in self._agreements.all()
         ]
