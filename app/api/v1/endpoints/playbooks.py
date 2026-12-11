@@ -137,7 +137,7 @@ apply_router = APIRouter(prefix="/shipments", tags=["playbooks"])
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
     summary="Apply a playbook: its steps become tasks on this shipment",
     operation_id="apply_playbook",
-    openapi_extra=screens("TSK-04"),
+    openapi_extra=screens("TSK-03", "TSK-04"),
 )
 async def apply_playbook(
     shipment_id: uuid.UUID,
