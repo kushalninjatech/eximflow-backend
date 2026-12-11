@@ -4633,6 +4633,20 @@ items:
     anchors:
       - {path: docs/adr/0217-*.md, text: "`TODO(verify)`: a fixture per OS × three locales"}
   # --- end ADR 0217
+  # --- #865 export proceeds countdown
+  - id: IN-CAUTION-LIST
+    country: IN
+    topic: RBI caution list for unrealised export proceeds
+    assumed: No official source states after how many days overdue an exporter is caution-listed, so the IN pack carries no threshold and the export proceeds countdown shows `overdue`, never `caution`.
+    used_in: Export proceeds countdown per shipping bill (RLS-01, risk band `caution`).
+    why: If RBI or the AD banks apply a number of days, bills past it would show only `overdue` instead of the caution-list risk.
+    source: "FEMA 23(R)/2026-RB as amended (https://rbi.org.in/SCRIPTS/BS_FemaNotifications.aspx?Id=13277), read 2026-12-11: Reg 13 restricts further exports to full advance or an irrevocable LC when proceeds stay unrealised more than one year past the due date; its proviso keeps exporters already on the Caution List on 30-09-2026 under the 2015 orders; no caution-listing period. A.P. (DIR Series) Circular No. 03 of 09-10-2020 (https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx?Id=11978), read 2026-12-11: caution-listing by the Reserve Bank on the AD bank's recommendation; no period stated. A banker confirms how AD banks recommend caution-listing today."
+    expert: banker
+    anchors:
+      - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
+  # --- end #865
+
+
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN
