@@ -289,3 +289,34 @@ class PipelineStageKey(StrEnum):
 
 
 # --- end #652
+
+
+# --- #260 commissions payable (ADR 0411)
+class OutgoingPaymentPurpose(StrEnum):
+    """Why a payment out was made, when it isn't a supplier payment (null = a supplier payment)."""
+
+    COMMISSION = "commission"
+
+
+class CommissionAccrualStatus(StrEnum):
+    """Where an accrued commission stands: owed, on a drafted payment, paid, or reversed."""
+
+    ACCRUED = "accrued"
+    IN_SETTLEMENT = "in_settlement"
+    SETTLED = "settled"
+    REVERSED = "reversed"
+
+
+class CommissionSourceEvent(StrEnum):
+    """What caused an accrual; with the source reference it is the accrual's identity."""
+
+    INVOICE_FINALISED = "invoice_finalised"
+    PAYMENT_ALLOCATED = "payment_allocated"
+    ALLOCATION_REVERSED = "allocation_reversed"
+    CREDIT_NOTE = "credit_note"
+    CREDIT_NOTE_ADJUSTED = "credit_note_adjusted"
+    INVOICE_CANCELLED = "invoice_cancelled"
+    ORDER_FIRST_INVOICE = "order_first_invoice"
+
+
+# --- end #260
