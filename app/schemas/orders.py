@@ -519,6 +519,8 @@ class QuotationAccept(StrictModel):
 
 class SalesOrderLineIn(_CostedLineIn):
     product_id: uuid.UUID
+    # --- #640 line tax rate (ADR 0745): seller-country indirect-tax rate, percent; not a cost.
+    tax_rate_pct: Percent | None = None
 
 
 class _SalesOrderTerms(StrictModel):
@@ -595,6 +597,8 @@ class SalesOrderLineRead(_CostedLineRead):
     cancelled_qty: Decimal4 = Decimal(0)
     # Shipped before the workspace started (an imported open order, ADR 0114).
     opening_shipped_qty: Decimal4 = Decimal(0)
+    # --- #640 line tax rate (ADR 0745)
+    tax_rate_pct: Decimal4 | None = None
 
 
 OpeningQty = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
@@ -679,6 +683,8 @@ class SalesOrderAmendLine(_CostedLineIn):
 
     id: uuid.UUID | None = None
     product_id: uuid.UUID
+    # --- #640 line tax rate (ADR 0745)
+    tax_rate_pct: Percent | None = None
 
 
 class SalesOrderAmendChanges(_Charges, _SalesOrderTerms):
