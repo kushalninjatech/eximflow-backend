@@ -102,9 +102,9 @@ class ProductPacking(
             unique=True,
             postgresql_where=text("is_default AND archived_at IS NULL"),
         ),
-        CheckConstraint("package_type ~ '^[A-Z0-9]{2}$'", name="package_type_format"),
+        CheckConstraint("package_type ~ '^[A-Z0-9][A-Z0-9_-]{1,7}$'", name="package_type_format"),
         CheckConstraint(
-            "inner_package_type IS NULL OR inner_package_type ~ '^[A-Z0-9]{2}$'",
+            "inner_package_type IS NULL OR inner_package_type ~ '^[A-Z0-9][A-Z0-9_-]{1,7}$'",
             name="inner_package_type_format",
         ),
         CheckConstraint("quantity_per_package > 0", name="quantity_positive"),
@@ -141,12 +141,13 @@ class ProductPacking(
         ForeignKey("products.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(120))
-    # UN/ECE Rec 21 package type (DR drum, BG bag, CT carton, PX pallet...).
-    package_type: Mapped[str] = mapped_column(String(2))
+    # UN/ECE Rec 21 package type (DR drum, BG bag, CT carton, PX pallet...) or the workspace's
+    # own (master lists, #894).
+    package_type: Mapped[str] = mapped_column(String(8))
     quantity_per_package: Mapped[Decimal] = mapped_column()
     # Rec 20 unit of `quantity_per_package`; converts to the product's unit.
     quantity_unit: Mapped[str] = mapped_column(String(8))
-    inner_package_type: Mapped[str | None] = mapped_column(String(2), default=None)
+    inner_package_type: Mapped[str | None] = mapped_column(String(8), default=None)
     inner_count: Mapped[int | None] = mapped_column(default=None)
     # Per package, in `weight_unit` (Rec 20 weight unit).
     net_weight: Mapped[Decimal | None] = mapped_column(default=None)

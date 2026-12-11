@@ -40,3 +40,19 @@ the 16-character limit. `UnitCode` in `app/schemas/common.py` takes the same alp
 so custom units can be stored on records and convert exactly (`with_custom_units`,
 `app/services/product_units.py`); archived units keep converting existing records but are refused
 in new unit conversions (`unit_unknown`).
+
+## Amendment (#894, 2026-12-11): package-type codes are at most 8 characters
+
+Decision 2 is narrowed for **package types** too: a custom package-type code is at most 8
+characters (`^[A-Z0-9][A-Z0-9_-]{1,7}$`), because the shipment columns a package type is written
+to (`shipment_lines.package_type`, `packing_list_packages.package_type`) are `String(8)`. A longer
+`code` on `POST`/`PATCH /master-lists/package_types` is refused with 422,
+`details.code = "package_type_code_too_long"`, error `loc ["body","code"]`. Places keep the
+16-character limit; package-type entries already stored with 9–16 characters stay readable but
+can't be used on records. `PackageCode` (`app/schemas/product_catalog.py`,
+`app/schemas/shipment.py`) takes the same alphabet and length, and migration 0890 widens
+`product_packings.package_type`/`inner_package_type` to `String(8)`. A product packing accepts a
+Rec 21 code or a live custom package type (a standard code always wins); an archived one stays
+valid only on a packing that already stores it in that field (else 422 `package_type_unknown`).
+A new packing in a custom type takes the type's tare (KGM only) and outer size (CMT) when it
+gives none (`app/services/custom_package_types.py`); updates never auto-fill.

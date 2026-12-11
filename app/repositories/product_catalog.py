@@ -18,7 +18,7 @@ from app.models.product_catalog import ProductClassification, ProductPacking, Pr
 from app.models.reference import ContainerType, PackageType, TariffLine, Unit
 from app.repositories.archive import SAMPLE, Dependents
 from app.repositories.base import BaseRepository
-from app.repositories.master_list import custom_unit_entries
+from app.repositories.master_list import custom_package_type_entries, custom_unit_entries
 
 
 class ProductClassificationRepository(BaseRepository[ProductClassification]):
@@ -149,6 +149,10 @@ class CatalogReferenceRepository:
             return {}
         stmt = select(PackageType).where(PackageType.code.in_(codes))
         return {p.code: p for p in (await self.db.execute(stmt)).scalars()}
+
+    async def custom_package_types(self, codes: Sequence[str]) -> builtins.list[MasterListEntry]:
+        """The workspace's own package types with these codes, live and archived (#894)."""
+        return await custom_package_type_entries(self.db, codes)
 
     async def container_types(self, codes: Sequence[str]) -> set[str]:
         if not codes:
