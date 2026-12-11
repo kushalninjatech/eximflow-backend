@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 # Re-exported for the endpoints (which never import models).
 from app.models.scrip import ScripMovementKind as ScripMovementKind
+from app.models.scrip import ScripSalePaymentStatus as ScripSalePaymentStatus
 from app.models.scrip import ScripStatus as ScripStatus
 from app.schemas.common import CurrencyCode, Decimal4, StrictModel
 from app.schemas.money import Money, MoneyOrZero, Notes, Reason
@@ -86,6 +88,41 @@ class ScripTransfer(StrictModel):
     price: MoneyOrZero
     # Defaults to today.
     on: date | None = None
+    # --- #868 scrip sale
+    # The buyer as a party of the workspace (the name above stays what was typed).
+    buyer_party_id: uuid.UUID | None = None
+    # When the buyer must pay: the sale date or later (default: the sale date).
+    payment_due_on: date | None = None
+    # --- end #868
+
+
+# --- #868 scrip sale
+class ScripSaleReceiptCreate(StrictModel):
+    amount: Money
+    # Defaults to today (workspace zone); never after today.
+    received_on: date | None = None
+    # The bank receipt (Payments) this money is: its allocated amount grows by `amount`.
+    payment_id: uuid.UUID | None = None
+    # The bank reference (UTR).
+    reference: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+
+
+class ScripSaleReceiptRead(BaseModel):
+    id: uuid.UUID
+    amount: Decimal4
+    received_on: date
+    payment_id: uuid.UUID | None
+    reference: str | None
+    created_at: datetime
+    created_by: uuid.UUID | None
+    reversed_at: datetime | None
+    reversal_reason: str | None
+
+
+# --- end #868
 
 
 class ScripMovementRead(BaseModel):
@@ -104,6 +141,19 @@ class ScripMovementRead(BaseModel):
     created_by: uuid.UUID | None
     reversed_at: datetime | None
     reversal_reason: str | None
+    # --- #868 scrip sale (all null for a utilisation)
+    buyer_party_id: uuid.UUID | None = None
+    # (amount - price) / amount * 100, 2 dp, as a string ("2.00").
+    discount_pct: Decimal | None = None
+    payment_due_on: date | None = None
+    received_amount: Decimal4 | None = None
+    # price - received (0 when paid); null when the sale isn't tracked.
+    outstanding_amount: Decimal4 | None = None
+    payment_status: ScripSalePaymentStatus | None = None
+    payment_status_label: str | None = None
+    # Reversed ones included, in the order recorded.
+    receipts: list[ScripSaleReceiptRead] = Field(default_factory=list)
+    # --- end #868
 
 
 class ScripRead(BaseModel):
@@ -134,3 +184,64 @@ class ScripRead(BaseModel):
     amounts_visible: bool = True
     version: int
     created_at: datetime
+    # --- #868 scrip sale
+    # Sum of what live, tracked sales still owe.
+    sale_outstanding: Decimal4 = Decimal(0)
+    # --- end #868
+
+
+# --- #868 scrip sale
+class ScripSaleRead(BaseModel):
+    """One row of the unpaid-sales list (a live transfer)."""
+
+    movement_id: uuid.UUID
+    scrip_id: uuid.UUID
+    scrip_number: str
+    programme_code: str
+    programme_name: str
+    currency: str
+    amount: Decimal4
+    price: Decimal4
+    discount: Decimal4
+    discount_pct: Decimal
+    on: date
+    counterparty: str
+    buyer_party_id: uuid.UUID | None
+    payment_due_on: date | None
+    received_amount: Decimal4
+    outstanding_amount: Decimal4 | None
+    payment_status: ScripSalePaymentStatus
+    payment_status_label: str
+    # Days past the due date while still open, else null.
+    days_overdue: int | None
+
+
+class ScripSummaryLine(BaseModel):
+    """One programme in one currency (currencies are never summed)."""
+
+    programme_code: str
+    programme_name: str
+    currency: str
+    scrip_count: int
+    issued: Decimal4
+    used: Decimal4
+    sold: Decimal4
+    lapsed: Decimal4
+    balance: Decimal4
+    sales_count: int
+    sale_price: Decimal4
+    discount: Decimal4
+    average_discount_pct: Decimal | None
+    received: Decimal4
+    outstanding: Decimal4
+    open_sales_count: int
+
+
+class ScripSummary(BaseModel):
+    as_of: date
+    issued_from: date | None
+    issued_to: date | None
+    lines: list[ScripSummaryLine]
+
+
+# --- end #868
