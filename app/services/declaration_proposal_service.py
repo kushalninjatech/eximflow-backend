@@ -36,6 +36,7 @@ from app.packs.customs import (
     schema_for,
     validate_declaration,
 )
+from app.packs.in_.gstr1 import IN_GSTR1
 from app.packs.registry import declarations_of, get_pack
 from app.repositories.customs import (
     CustomsDeclarationLineRepository,
@@ -49,10 +50,15 @@ from app.repositories.document import (
     FieldEvidenceRepository,
 )
 from app.repositories.extraction import ExtractionRunRepository
+from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
 from app.rules.customs_checklist import CORE_RULES, Finding, Line, Value, compare
 from app.rules.declaration_proposal import (
+    GstLine,
     MappedDeclaration,
     StoredField,
+    gst_amount_differences,
+    gst_invoice_number,
+    gst_lines_of,
     propose,
     refund_match_fields,
 )
@@ -64,6 +70,7 @@ from app.schemas.declaration_proposal import (
     DeclarationProposalSource,
 )
 from app.services.customs_our_records import OurRecords
+from app.services.tax_returns.service import resolve_exporter_gstin
 from app.validators.arithmetic import round_money
 
 EXPORT_DECL: Final = "EXPORT_DECL"
@@ -106,6 +113,8 @@ class DeclarationProposalService:
         declarations: CustomsDeclarationRepository,
         lines: CustomsDeclarationLineRepository,
         ours: OurRecords,
+        gst_lines: TaxReturnLineRepository,
+        tax_returns: TaxReturnRepository,
     ) -> None:
         self._ctx = ctx
         self._documents = documents
@@ -116,6 +125,8 @@ class DeclarationProposalService:
         self._declarations = declarations
         self._lines = lines
         self._ours = ours
+        self._gst_lines = gst_lines
+        self._tax_returns = tax_returns
 
     async def propose(self, document_id: uuid.UUID) -> DeclarationProposalRead:
         document = await self._document(document_id)
@@ -160,7 +171,7 @@ class DeclarationProposalService:
             )
         preview["value_basis"] = preview.get("value_basis") or schema_for(dtype).value_basis
         issues += self._pack_issues(pack, dtype, base_currency, preview, preview_lines)
-        mismatches = await self._mismatches(shipment, country, mapped)
+        mismatches, notes = await self._mismatches(shipment, country, mapped)
         return DeclarationProposalRead(
             document_id=document.id,
             shipment_id=shipment.id,
@@ -175,6 +186,7 @@ class DeclarationProposalService:
             not_read=list(mapped.not_read),
             issues=issues,
             mismatches=mismatches,
+            notes=notes,
         )
 
     # ---------------------------------------------------------------- loading
@@ -284,12 +296,29 @@ class DeclarationProposalService:
 
     async def _mismatches(
         self, shipment: ShipmentFacts, country: str, mapped: MappedDeclaration
-    ) -> list[DeclarationProposalMismatch]:
-        """The document against the invoice side, with #647's rules and comparison."""
+    ) -> tuple[list[DeclarationProposalMismatch], list[str]]:
+        """The document against the invoice side, with #647's rules and comparison. For a
+        shipping bill on payment of IGST, SB005's invoice number is compared with the GST invoice
+        filed in GSTR-1 (the uploaded Table 6A line of this shipping bill) when there is one, and
+        the IGST amount and taxable value are checked against it too (#955)."""
         ours, our_lines = await self._ours.values(shipment, SB_RULES, country)
-        found = compare(_sb_values(mapped), _sb_lines(mapped), ours, our_lines, SB_RULES)
         refund = refund_match_fields(country, mapped.data)
-        return [
+        notes: list[str] = []
+        every = await self._gst_side(shipment, mapped) if refund else []
+        gst = [ln for ln in every if ln.tax_paid]
+        unpaid = [ln for ln in every if not ln.tax_paid]
+        if refund:
+            if gst:
+                sb_number = mapped.extra.get("invoice.number")
+                number = gst_invoice_number(
+                    str(_field_data(sb_number)) if sb_number is not None else None, gst
+                )
+                if number is not None:
+                    ours["invoice.number"] = Value(number, source="GSTR1")
+            elif not every:
+                notes.append(DECLARATION_PROPOSAL["no_gstr1_line"])
+        found = compare(_sb_values(mapped), _sb_lines(mapped), ours, our_lines, SB_RULES)
+        out = [
             DeclarationProposalMismatch(
                 field_key=f.field_key,
                 label=_label(f),
@@ -304,6 +333,83 @@ class DeclarationProposalService:
             for f in found
             if f.result in _DIFFERENCES
         ]
+        if unpaid:
+            out.append(
+                DeclarationProposalMismatch(
+                    field_key="customs.export_tax_basis",
+                    label=DECLARATION_PROPOSAL["gstr1_without_payment"],
+                    row_ref=None,
+                    result="blocking",
+                    rule="gstr1_without_payment",
+                    declaration_value=DECLARATION_PROPOSAL["gstr1_on_payment"],
+                    invoice_value=DECLARATION_PROPOSAL["gstr1_filed_without_payment"],
+                    invoice_source="GSTR1",
+                    blocks_igst_refund=True,
+                )
+            )
+        if gst:
+            igst = _number(mapped.data.get("igst_amount"))
+            taxable = _number(mapped.header.get("base_value"))
+            keys = {
+                "igst_amount": ("customs.export_tax_amount", "gstr1_igst_amount"),
+                "taxable_value": ("customs.taxable_value", "gstr1_taxable_value"),
+            }
+            for diff in gst_amount_differences(igst, taxable, gst):
+                key, label = keys[diff.kind]
+                out.append(
+                    DeclarationProposalMismatch(
+                        field_key=key,
+                        label=DECLARATION_PROPOSAL[label],
+                        row_ref=None,
+                        result="check",
+                        rule="gstr1_amount",
+                        declaration_value=f"{diff.shipping_bill:.2f}",
+                        invoice_value=f"{diff.gstr1:.2f}",
+                        invoice_source="GSTR1",
+                        blocks_igst_refund=False,
+                    )
+                )
+        return out, notes
+
+    async def _gst_side(self, shipment: ShipmentFacts, mapped: MappedDeclaration) -> list[GstLine]:
+        """The GSTR-1 Table 6A lines uploaded for this shipping bill (number, date and port) of
+        its exporter's GSTIN, resolved as the IGST pre-check does (#919): the declared one, the
+        branch its invoice bills from, the entity's only one, else pooled across GSTINs. Never
+        another registration's lines."""
+        number = mapped.header.get("number")
+        declared_on = mapped.header.get("declaration_date")
+        office = mapped.header.get("customs_office")
+        if shipment.entity_id is None or not isinstance(number, str):
+            return []
+        rows = await self._gst_lines.for_declaration(
+            entity_id=shipment.entity_id,
+            kind_code=IN_GSTR1.code,
+            number=number,
+            declared_on=declared_on if isinstance(declared_on, date) else None,
+            port_code=office if isinstance(office, str) else None,
+        )
+        if not rows:
+            return []
+        declared = mapped.data.get("gstin")
+        gstin, _ = resolve_exporter_gstin(
+            declared if isinstance(declared, str) else None,
+            await self._tax_returns.bill_from_location(shipment.id),
+            await self._tax_returns.entity_registrations(shipment.entity_id, IN_GSTR1.tax_id_type),
+        )
+        return gst_lines_of(
+            [
+                GstLine(
+                    ln.invoice_number,
+                    ln.taxable_value,
+                    ln.tax_amount,
+                    tax_id,
+                    ln.upload_id,
+                    ln.tax_paid,
+                )
+                for ln, tax_id in rows
+            ],
+            gstin,
+        )
 
 
 # ---------------------------------------------------------------- helpers

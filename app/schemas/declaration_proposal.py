@@ -73,3 +73,5 @@ class DeclarationProposalRead(BaseModel):
     not_read: list[str]
     issues: list[DeclarationProposalIssue]
     mismatches: list[DeclarationProposalMismatch]
+    # Plain-language notes on how the comparison was made (#955), e.g. no GSTR-1 line uploaded.
+    notes: list[str] = []
