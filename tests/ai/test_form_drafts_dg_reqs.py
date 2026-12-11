@@ -178,6 +178,37 @@ async def test_a_flash_point_without_its_unit_is_never_guessed() -> None:
     assert r.missing["flash_point_c"] == "invalid_value"
 
 
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Flash point \u2013 25 °C", "-25"),  # an en dash and a space are not a minus
+        ("Flash point - 25 °C", "-25"),
+        ("IMDG: 3 F-E, S-E", "3"),  # the F of an EmS code is not °F
+        ("IMDG: 3 F-E, S-E", "-16.11"),
+    ],
+)
+async def test_a_sign_or_unit_the_text_does_not_write_is_not_read(text: str, value: str) -> None:
+    r = await dg([fld("flash_point_c", value, text)], text=text)
+    assert "flash_point_c" not in r.by
+    assert r.missing["flash_point_c"] == "invalid_value"
+
+
+async def test_a_dash_before_spaced_digits_reads_the_number_as_written() -> None:
+    text = "Flash point \u2013 25 °C"
+    r = await dg([fld("flash_point_c", "25", text)], text=text)
+    assert r.values["flash_point_c"] == "25"
+
+
+async def test_a_class_must_be_written_as_a_class() -> None:
+    text = "UN 1830, Class 8, PG 3"
+    r = await dg([fld("imdg_class", "3", text)], text=text)
+    assert r.missing["imdg_class"] == "invalid_value"
+    r = await dg([fld("imdg_class", "8", text)], text=text)
+    assert r.values["imdg_class"] == "8"
+    r = await dg([fld("imdg_class", "2.1", "Division 2.1")], text="Division 2.1")
+    assert r.values["imdg_class"] == "2.1"
+
+
 async def test_not_regulated_offers_nothing() -> None:
     text = "SECTION 14: Not regulated for transport."
     fields = [
@@ -412,6 +443,10 @@ async def test_ac3_persons_document_type_wins() -> None:
         ("MSDS", "MSDS"),
         ("Bill of lading (draft)", "BL_DRAFT"),
         ("Consular invoice", None),
+        ("Draft", None),  # a word, not the bill-of-exchange code
+        ("Other", None),
+        ("Bill of exchange", "DRAFT"),
+        ("Health certificate", "HEALTH"),
         ("Certificate", None),
     ],
 )

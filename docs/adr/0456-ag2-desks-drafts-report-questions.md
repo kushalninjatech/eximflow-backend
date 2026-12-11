@@ -552,10 +552,13 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
 33. **DG facts only from the source** (`Resolver.DG`, `app/services/dg_requirement_draft.py`).
     `un_number`, `imdg_class`, `subsidiary_risks.*` and `packing_group` are parsed by
     `normalize_un_number` / `normalize_hazard_class` / `normalize_packing_group` and kept only when a
-    verified evidence quote itself writes the parsed value (`UN 1263` for `1263`, `Class 3` for `3`,
-    `PG II` or `PG 2` for `II`); a value only the model wrote is `invalid_value`, never filled from
+    verified evidence quote itself writes the parsed value (`UN 1263` for `1263`; `Class 3`,
+    `Division 2.1` or `risk 8` for a class, so "Class 8, PG 3" never quotes class 3; `PG II` or
+    `PG 2` for `II`); a value only the model wrote is `invalid_value`, never filled from
     the DG list or model knowledge. `flash_point_c` is kept only when the quote writes the number with
     its unit: °C as is, °F converted by code to °C (2 decimals, half up); no unit is `invalid_value`.
+    A minus counts only when it touches the digits (an en dash or a spaced dash is punctuation), and
+    a unit only when it is a lone C or F (the F of an EmS code like `F-E` is not one).
     `marine_pollutant` is not a read path.
 34. **DG list.** The person's UN number and class are read first (lesson s11). A UN number the DG
     list does not have is `un_number_unknown` on `un_number`, and class and packing group are not
@@ -564,9 +567,11 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     number (and class, when it matches) is `invalid_value`. The list is a `DgTable` injected into
     `AIDraftService` (`dg_table`); the licensed IMDG list is not in the repo, so until it is the
     default is `SAMPLE_DG_TABLE` and a real UN number outside it comes out `un_number_unknown`
-    (refused, never guessed). Wiring the licensed list is a follow-up.
+    (refused, never guessed; the copy says it is not in the list EximFlow has yet, not that the
+    number is wrong). Wiring the licensed list is a follow-up.
 35. **Document type** (`Resolver.DOC_TYPE`). The read `document_type` (as named) is kept only when
-    its quote writes it, then resolved to a `copy.DOCUMENT_TYPES` code: the code itself, a catalogue
+    its quote writes it, then resolved to a `copy.DOCUMENT_TYPES` code: the code itself (except codes
+    that are plain words, `WORD_CODES`: "Draft" is not the bill of exchange), a catalogue
     name (case- and space-insensitive; two codes with one name take the catalogue's first), a short
     alias (`DOCUMENT_ALIASES`: "Certificate of origin" -> `COO`, "Fumigation certificate" -> `FUMIG`
     …: the catalogue's names carry qualifiers buyers do not write), else a catalogue name without its

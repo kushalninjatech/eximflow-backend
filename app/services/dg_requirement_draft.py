@@ -62,7 +62,11 @@ def _digits(un: str) -> str:
 
 
 def _class_pattern(cls: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<![\d.]){re.escape(cls)}(?![\dA-Za-z]|\.\d)", re.IGNORECASE)
+    """The class written after "class", "division" or "risk" ("Class 8, PG 3" never quotes 3)."""
+    return re.compile(
+        rf"\b(?:class|division|div\.|risk)\W{{0,3}}{re.escape(cls)}(?![\dA-Za-z]|\.\d)",
+        re.IGNORECASE,
+    )
 
 
 _ARABIC_PG = {"I": "1", "II": "2", "III": "3"}
@@ -76,7 +80,9 @@ def _pg_pattern(pg: str) -> re.Pattern[str]:
 
 
 _TEMPERATURE = re.compile(
-    r"(?<![\d.,])(?P<n>[-\u2212\u2013]?\s?\d+(?:[.,]\d+)?)\s*(?:°|º|deg\.?\s*|degrees\s+)?(?P<u>[CF])(?![A-Za-z])",
+    # A sign only when it touches the digits (an en dash or a spaced dash is punctuation); the
+    # unit is a lone C or F (the F of an EmS code like "F-E" is not one).
+    r"(?<![\d.,])(?P<n>[-\u2212]?\d+(?:[.,]\d+)?)\s*(?:°|º|deg\.?\s*|degrees\s+)?(?P<u>[CF])(?![A-Za-z-])",
     re.IGNORECASE,
 )
 _HUNDREDTH = Decimal("0.01")
@@ -91,7 +97,7 @@ def _flash_point(offer: Offer) -> tuple[str, str] | None:
         return None
     for quote in _quotes(offer):
         for m in _TEMPERATURE.finditer(quote):
-            raw = re.sub(r"\s", "", m.group("n")).replace("\u2212", "-").replace("\u2013", "-")
+            raw = re.sub(r"\s", "", m.group("n")).replace("\u2212", "-")
             try:
                 number = Decimal(raw.replace(",", "."))
             except InvalidOperation:
@@ -196,6 +202,8 @@ DOCUMENT_ALIASES: dict[str, str] = {
     "bill of exchange": "DRAFT",
     "material safety data sheet": "SDS",
 }
+# Codes that are also plain words: "Draft" or "Other" written by a buyer is not the code.
+WORD_CODES = frozenset({"DRAFT", "OTHER", "HEALTH", "HALAL", "QUOTATION"})
 _QUALIFIER = re.compile(r"\s*\([^)]*\)\s*$")
 
 
@@ -204,12 +212,12 @@ def _fold(text: str) -> str:
 
 
 def document_code(name: str, catalogue: Mapping[str, str]) -> str | None:
-    """The catalogue code a document name means: the code itself, a catalogue name, a known short
+    """The catalogue code a document name means: the code itself (not a word code), a catalogue name, a known short
     name, else a catalogue name without its bracketed qualifier when exactly one has it. When two
     codes share a name (`SDS`, `MSDS`), the first in the catalogue is the one."""
     key = _fold(name)
     code = name.strip().upper().replace(" ", "_")
-    if code in catalogue:
+    if code in catalogue and code not in WORD_CODES:
         return code
     by_name: dict[str, str] = {}
     for k, v in catalogue.items():

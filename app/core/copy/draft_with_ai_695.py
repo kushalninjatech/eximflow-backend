@@ -25,7 +25,7 @@ for _key, _label in {
     "notes": "Notes",
 }.items():
     AI_DRAFT_FIELDS[_key] = _label
-AI_DRAFT_MISSING["un_number_unknown"] = "Not in our dangerous-goods list: check the UN number"
+AI_DRAFT_MISSING["un_number_unknown"] = "Not in the dangerous goods list EximFlow has yet"
 AI_DRAFT_MISSING["document_type_unknown"] = "Not a document type we know"
 
 
