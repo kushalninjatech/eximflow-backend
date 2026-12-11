@@ -36,6 +36,7 @@ from app.core.tenancy import TenantContext
 from app.models.ai_suggestion import AISuggestion, AISuggestionStatus
 from app.repositories.activity import AuditRepository
 from app.repositories.lc_clause_review import LcClauseReviewRepository
+from app.schemas.ai_suggestion import AISuggestionDismiss
 from app.services.ai_suggestion_service import AISuggestionService
 from app.services.lc_clause_review_service import FINDING_CONFIDENCE, LcClauseReviewService
 from app.services.letter_of_credit_service import LetterOfCreditService
@@ -425,4 +426,81 @@ async def test_the_eval_runner_scores_a_scripted_review() -> None:
     assert r.recall == 1.0
     assert r.false_flag_rate == 0.0
     assert r.dropped == len(CASES)
-    assert r.as_dict()["recall"] == 1.0
+    assert r.as_dict()["risky_clause_recall"] == 1.0
+    assert r.quotes_verbatim == r.kept / (r.kept + r.dropped)
+
+
+# ---------------------------------------------------------------- import LC findings are finance's
+
+
+class RoleRepo:
+    def __init__(self, role: str, row: AISuggestion) -> None:
+        self.role = role
+        self.row = row
+        self.searched: dict[str, Any] = {}
+
+    async def lc_role(self, _id: uuid.UUID) -> str:
+        return self.role
+
+    async def get_for_update(self, _id: uuid.UUID) -> AISuggestion:
+        return self.row
+
+    async def search(self, **kw: Any) -> tuple[list[AISuggestion], None]:
+        self.searched = kw
+        return [], None
+
+
+def suggestion_service(repo: RoleRepo, permissions: set[Permission]) -> AISuggestionService:
+    return AISuggestionService(
+        CTX,
+        cast(Any, None),
+        suggestions=cast(Any, repo),
+        audit=cast(Any, Recorder()),
+        events=cast(Any, Recorder()),
+        permissions=frozenset(permissions),
+    )
+
+
+def lc_row() -> AISuggestion:
+    return AISuggestion(
+        id=uuid.uuid4(),
+        subject_type="letter_of_credit",
+        subject_id=LC_ID,
+        field="clause:46A.3",
+        status="open",
+    )
+
+
+TRADE = {Permission.TRADE_READ, Permission.TRADE_WRITE}
+FINANCE = {Permission.TRADE_READ, Permission.FINANCE_READ, Permission.FINANCE_WRITE}
+
+
+async def test_import_lc_suggestions_need_finance() -> None:
+    from app.core.exceptions import NotFoundError
+
+    repo = RoleRepo("applicant", lc_row())
+    with pytest.raises(NotFoundError):
+        await suggestion_service(repo, TRADE).dismiss(uuid.uuid4(), AISuggestionDismiss())
+    await suggestion_service(repo, TRADE).list(
+        subject_type=None, subject_id=None, status=None, cursor=None, limit=None
+    )
+    assert repo.searched["hidden_lc_role"] == "applicant"
+    await suggestion_service(repo, FINANCE | TRADE).list(
+        subject_type=None, subject_id=None, status=None, cursor=None, limit=None
+    )
+    assert repo.searched["hidden_lc_role"] is None
+    # Finance reads it; deciding needs finance:write.
+    with pytest.raises(PermissionDeniedError) as caught:
+        await suggestion_service(repo, {Permission.TRADE_READ, Permission.FINANCE_READ}).dismiss(
+            uuid.uuid4(), AISuggestionDismiss()
+        )
+    assert caught.value.context["permission"] == "finance:write"
+
+
+async def test_export_lc_suggestions_keep_trade_and_accept_has_no_applier() -> None:
+    from app.core.exceptions import ConflictError
+
+    repo = RoleRepo("beneficiary", lc_row())
+    with pytest.raises(ConflictError) as caught:
+        await suggestion_service(repo, TRADE).accept(uuid.uuid4(), if_match=None)
+    assert (caught.value.details or {})["code"] == "ai_suggestion_no_applier"

@@ -1,6 +1,7 @@
 """Run `lc_clause_review` over the synthetic cases and score it: recall on the risky clauses
-(target 100%), flags on clean clauses (target none), and every kept quote verbatim (by
-construction: `verify` drops the others, counted as `dropped`)."""
+(`risky_clause_recall`), flags on clean clauses (`false_flag_rate`), and the share of findings
+whose quote is verbatim in its clause (`quotes_verbatim`; `verify` drops the others). The bars
+are `evals/gates.yaml` job `lc_clause_review`."""
 
 from __future__ import annotations
 
@@ -21,6 +22,10 @@ from app.core.tenancy import TenantContext
 from evals.suites.check.lc_clauses.cases import CASES, ClauseCase
 from evals.suites.extraction.runner import build_router
 
+# The bars of `evals/gates.yaml` (job `lc_clause_review`, suite `lc_clauses`).
+MIN_RISKY_CLAUSE_RECALL = 0.95
+MIN_QUOTES_VERBATIM = 1.0
+
 
 @dataclass
 class ClauseReport:
@@ -29,6 +34,7 @@ class ClauseReport:
     clean: int = 0
     flagged_clean: int = 0
     dropped: int = 0
+    kept: int = 0
     failures: list[str] = field(default_factory=list)
 
     @property
@@ -36,12 +42,19 @@ class ClauseReport:
         return self.flagged_risky / self.risky if self.risky else 1.0
 
     @property
+    def quotes_verbatim(self) -> float:
+        """Share of the model's findings whose quote was verbatim in its clause."""
+        total = self.kept + self.dropped
+        return self.kept / total if total else 1.0
+
+    @property
     def false_flag_rate(self) -> float:
         return self.flagged_clean / self.clean if self.clean else 0.0
 
     def as_dict(self) -> dict[str, object]:
         return {
-            "recall": self.recall,
+            "risky_clause_recall": self.recall,
+            "quotes_verbatim": self.quotes_verbatim,
             "false_flag_rate": self.false_flag_rate,
             "dropped": self.dropped,
             "failures": self.failures,
@@ -75,6 +88,7 @@ async def run_lc_clause_eval(
         )
         flagged = {k.clause_id for k in checked.kept}
         report.dropped += len(checked.dropped)
+        report.kept += len(checked.kept)
         report.risky += len(case.risky)
         report.flagged_risky += len(case.risky & flagged)
         report.clean += len(case.clean)

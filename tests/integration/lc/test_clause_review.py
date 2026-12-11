@@ -30,6 +30,7 @@ from app.models.ai_suggestion import AISuggestion
 from app.repositories.ai_run import ai_run_repositories
 from app.services.ai_run_service import AIRunService
 from tests.ai.conftest import config, task
+from tests.integration.buying.support import import_po, masters
 from tests.integration.conftest import Workspace
 from tests.integration.rules.helpers import create_lc
 
@@ -207,3 +208,82 @@ async def test_permissions_and_tenant_isolation(
         TenantContext(tenant_id=other_ws.tenant_id, actor_type=ActorType.SYSTEM), other_ws.sessions
     ) as s:
         assert (await s.scalar(select(func.count()).select_from(AISuggestion))) == 0
+
+
+# ---------------------------------------------------------------- import LCs are finance's (ADR 0397 §6)
+
+
+IMPORT_46A = (
+    "+COMMERCIAL INVOICE IN 3 ORIGINALS\n"
+    "+INSPECTION CERTIFICATE ISSUED BY APPLICANT'S NOMINATED SURVEYOR ONLY"
+)
+
+
+async def import_lc(client: httpx.AsyncClient, ws: Workspace) -> dict[str, Any]:
+    m = await masters(client, ws)
+    po = await import_po(client, ws, m)
+    body = {
+        "role": "applicant",
+        "purchase_order_id": po["id"],
+        "expiry_date": "2027-03-31",
+        "currency": "USD",
+        "amount": "2500",
+        "documents_required_text": IMPORT_46A,
+    }
+    r = await client.post(URL, json=body, headers=ws.headers())
+    assert r.status_code == 201, r.text
+    lc: dict[str, Any] = r.json()
+    return lc
+
+
+async def test_trade_only_member_cannot_see_or_decide_import_lc_findings(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider
+) -> None:
+    lc = await import_lc(client, ws)
+    trade_only = await ws.add_member(Role.OPERATIONS)
+    # The review of an import LC needs finance (refused before any model call).
+    r = await review(client, lc["id"], trade_only)
+    assert r.status_code == 403, r.text
+    assert fake_llm.calls == []
+
+    fake_llm.push(TASK, {"findings": [finding("46A.2", "APPLICANT'S NOMINATED SURVEYOR ONLY")]})
+    r = await review(client, lc["id"], ws.headers())
+    assert r.status_code == 200, r.text
+    [kept] = r.json()["findings"]
+
+    params = {"subject_type": "letter_of_credit", "subject_id": lc["id"]}
+    seen = (await client.get(SUGGESTIONS, params=params, headers=trade_only)).json()
+    assert seen["items"] == []
+    for verb in ("dismiss", "accept"):
+        r = await client.post(f"{SUGGESTIONS}/{kept['id']}/{verb}", json={}, headers=trade_only)
+        assert r.status_code == 404, r.text
+
+    finance = await ws.add_member(Role.FINANCE)
+    listed = (await client.get(SUGGESTIONS, params=params, headers=finance)).json()
+    assert [i["id"] for i in listed["items"]] == [kept["id"]]
+    r = await client.post(
+        f"{SUGGESTIONS}/{kept['id']}/dismiss", json={"reason": "surveyor agreed"}, headers=finance
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "dismissed"
+
+
+async def test_export_lc_findings_stay_trade_and_accept_has_no_applier(
+    client: httpx.AsyncClient, ws: Workspace, fake_llm: FakeLLMProvider
+) -> None:
+    lc = await create_lc(client, ws)
+    inspection = clause_id_of(lc, "INSPECTION CERTIFICATE ISSUED BY APPLICANT")
+    fake_llm.push(TASK, {"findings": [finding(inspection, "ISSUED BY APPLICANT")]})
+    trade_only = await ws.add_member(Role.OPERATIONS)
+    r = await review(client, lc["id"], trade_only)
+    assert r.status_code == 200, r.text
+    [kept] = r.json()["findings"]
+    params = {"subject_type": "letter_of_credit", "subject_id": lc["id"]}
+    seen = (await client.get(SUGGESTIONS, params=params, headers=trade_only)).json()
+    assert [i["id"] for i in seen["items"]] == [kept["id"]]
+    # A finding has nothing to write to the LC: accepting it is refused, it stays open.
+    r = await client.post(f"{SUGGESTIONS}/{kept['id']}/accept", json={}, headers=trade_only)
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "ai_suggestion_no_applier"
+    rows = await suggestion_rows(ws)
+    assert [row.status for row in rows] == ["open"]
