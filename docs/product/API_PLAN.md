@@ -265,7 +265,7 @@ Rules added by this plan:
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
 | `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
 | `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
-| `POST/GET /shipments/{id}/drive-sync` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
+| `POST/GET /shipments/{id}/drive-sync` · `PATCH /shipments/{id}/drive-sync/{sync_id}` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
 
 ## 8. Customs (J)
 
