@@ -1,0 +1,11 @@
+{
+  "Invoices": [
+    {
+      "InvoiceID": "i0000000-0000-4000-8000-000000000001",
+      "InvoiceNumber": "EXP-INV-0098",
+      "Type": "ACCREC",
+      "Status": "AUTHORISED",
+      "Total": 1180.0
+    }
+  ]
+}

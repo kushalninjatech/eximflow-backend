@@ -4392,6 +4392,23 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  # --- #336 Xero adapter (ADR 0395)
+  - id: ENG-XERO
+    country: global
+    topic: Xero API details the published reference leaves open
+    assumed: Read on 2026-12-11 against Xero's Accounting OpenAPI document; the developer pages are browser-rendered, so the figures only they state came from search snippets. Open - the rate limits (60 a minute, 5000 a day, 5 at once), the 30 minute access token and 30 minute refresh-token grace period, that GET /Payments accepts where=Reference, the wording of Xero's error for an organisation without multi-currency (we also check GET /Currencies first), and how bank charges are booked (payments with charges are refused).
+    used_in: Xero sync of contacts, invoices, credit notes and payments.
+    why: A wrong rate direction, account or charge posting books money wrongly in the customer's books.
+    source: Xero Accounting API reference (developer.xero.com, XeroAPI/Xero-OpenAPI) and a demo organisation.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/xero.py, text: "access tokens last 30 minutes"}
+      - {path: app/clients/accounting/xero.py, text: "that `where=Reference"}
+      - {path: app/clients/accounting/xero.py, text: "the wording Xero uses for an organisation"}
+      - {path: app/clients/accounting/xero.py, text: "Xero's payment has no bank-charge field"}
+      - {path: app/clients/accounting/xero.py, text: "the limits (60 a minute, 5000 a day per tenant"}
+  # --- end #336
+
   # --- #654 Tally purchase vouchers (ADR 0732)
   - id: IN-TALLY-GST-SPLIT
     country: IN

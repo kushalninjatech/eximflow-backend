@@ -1,0 +1,4 @@
+{
+  "Title": "TooManyRequests",
+  "Detail": "the API rate limit for your organisation/application pairing has been exceeded"
+}
