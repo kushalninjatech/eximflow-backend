@@ -4635,6 +4635,59 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- JP (#117)
+  - id: JP-QUALIFIED-INVOICE-NUMBER
+    country: JP
+    topic: Qualified invoice issuer registration number shape and check digit
+    assumed: The number is "T" + 13 digits (hint and block on shape). For a corporation the 13 digits are its Corporate Number, so the Corporate Number check digit is tried and a mismatch only warns (ChecksumStatus.UNOFFICIAL), because other businesses get 13 digits that are not Corporate Numbers.
+    used_in: The company's qualified invoice issuer number (tax id), printed on trade documents.
+    why: A wrong shape refuses a real registration number or accepts a typo printed on every invoice.
+    source: "NTA invoice publication site, What is a registration number (https://www.invoice-kohyo.nta.go.jp/about-toroku/index.html), read 2026-12-11: businesses with a Corporate Number have 'T' + Corporate Number (13 digits); others (sole proprietors, associations without legal personality) have 'T' + 13 digits that are not a My Number and do not repeat a Corporate Number. Search page (https://www.invoice-kohyo.nta.go.jp/): 'registration number (13 half-width digits, without the T)'. The Corporate Number check digit algorithm is NTA's (https://www.houjin-bangou.nta.go.jp/documents/checkdigit.pdf)."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "T followed by 13 digits"}
+  - id: JP-NACCS-TRADER-CODE
+    country: JP
+    topic: NACCS importer/exporter code shape
+    assumed: The importer/exporter code (輸出入者コード) is kept as free text (up to 64 characters); no shape is checked.
+    used_in: The NACCS_TRADER_CODE company registration.
+    why: A guessed shape would refuse real codes; free text accepts a typo.
+    source: "No official page giving the code's shape was read (2026-12-11). The NTA pages that were readable that day did not describe it; customs.go.jp NACCS pages were not opened for this."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "no published shape for the NACCS importer/exporter code was read"}
+  - id: JP-CORPORATION-TAX-RETENTION
+    country: JP
+    topic: Retention of corporation tax books and documents
+    assumed: Blue-return corporations keep books and documents 7 years from the day two months after the end of the financial year (10 years for a year whose loss is carried forward), counted here from the annual return's due date plus the engine's margin year.
+    used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
+    why: Counting from the wrong date deletes statutory records early or keeps them too long.
+    source: "Ministry of Finance Ordinance on the Corporation Tax Act, art. 59 and art. 26-3, as served by e-Gov (https://laws.e-gov.go.jp/law/340M50000040012), read 2026-12-11 through the e-Gov law-data API. White-return corporations were not checked."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:JP:retention:CORPORATION_TAX_BOOKS"}
+      - {data: "pack:JP:retention:CORPORATION_TAX_LOSS_YEAR_BOOKS"}
+  - id: JP-HOLIDAY-CALENDAR
+    country: JP
+    topic: National holidays 2026-2027 and the working week
+    assumed: Saturday and Sunday are the weekend; the 2026 and 2027 national holidays, substitute holidays included, are the Cabinet Office list, which the holidays package's default category matches in full. Customs and NACCS closing days beyond them are not modelled.
+    used_in: Business-day arithmetic for deadlines and due dates.
+    why: A missed holiday moves a deadline by a day.
+    source: "Cabinet Office, National holidays for 2026 and 2027 (https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html), read 2026-12-11, and its syukujitsu.csv for 2026-2027."
+    expert: customs broker
+    anchors:
+      - {data: "pack:JP:calendar"}
+  - id: JP-INVOICE-NUMBERING
+    country: JP
+    topic: Qualified invoice content and numbering
+    assumed: Japan has no statutory sequential invoice numbering rule that the product enforces; a qualified invoice carries the issuer's name and registration number, the date, the description, the amounts by tax rate with the applicable rate, the tax amount and the recipient's name.
+    used_in: Invoice numbering (CI) and the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out non-compliant.
+    source: "Consumption Tax Act art. 57-4(1) via e-Gov (https://laws.e-gov.go.jp/law/363AC0000000108), read 2026-12-11: lists those contents and no sequential number; the Enforcement Order and the invoice rules were not read for a numbering rule."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/jp/identity.py, text: "no invoice numbering rule is modelled"}
+  # --- end JP (#117)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
