@@ -27,6 +27,7 @@ from app.schemas.compose import (
     DocumentTemplateUpdate,
     TemplatePreviewRequest,
 )
+from app.schemas.template_layout import TemplateLayoutSchemaRead
 from app.services.document_template_service import DocumentTemplateService
 from app.services.record_support import ensure_can_see_archived
 
@@ -64,6 +65,21 @@ async def list_builtin_templates(
     return service.builtins()
 
 
+# --- #333 layouts
+@router.get(
+    "/layout-schema",
+    response_model=TemplateLayoutSchemaRead,
+    operation_id="get_template_layout_schema",
+    openapi_extra=screens("TPL-01", "TPL-02", "TPL-04"),
+)
+async def get_template_layout_schema(
+    service: DocumentTemplateService = Depends(get_document_template_service),
+) -> TemplateLayoutSchemaRead:
+    """Every block kind the designer offers, the values each may print and their default labels."""
+    return service.layout_schema()
+
+
+# --- end #333
 @router.post(
     "/preview",
     response_class=HTMLResponse,

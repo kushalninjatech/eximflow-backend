@@ -95,6 +95,8 @@ Rules added by this plan:
 | `GET /registration-types` · `GET /registrations` · `POST` · `GET/PATCH/DELETE /registrations/{id}` | IEC, GSTIN, AD codes, LUT, RCMC, AEO with expiry; validated by country pack (types per pack) | SET-03, ONB-01, CUS (LUT) | C0 | main |
 | `GET /bank-accounts` · `POST` · `GET/PATCH/DELETE /bank-accounts/{id}` | Company bank accounts (current, EEFC, AD code); default for PI and invoices | SET-04, ONB-02 | C0 | main |
 | `GET/POST /bank-accounts/{id}/charge-tariffs` · `DELETE …/{tariff_id}` | Agreed bank charges per company bank account, compared with charges on receipts (money at risk) | SET-04 | C7 | main |
+| `PUT /bank-accounts/{bank_account_id}/refund-status` · `GET /refund-account-rules` | Refund account status per company bank account (IN: ICEGATE/PFMS); a not-validated account blocks the open IGST refund claims (#880) | SET-04 | C6 | main |
+| `GET/POST /payments/{id}/charge-disputes` · `DELETE …/{dispute_id}` | The bank's answer to a bank-charge dispute (refunded/declined); resolves bank overcharges recovered or lost (money at risk) | RCP-01 | C7 | main |
 | `GET/POST /locations` · `GET/PATCH/DELETE /locations/{id}` | Branches, plants, warehouses with address, time zone and their own registrations (`GET /registrations?location_id=`); orders reference ship-from, bill-from and ship-to locations (ADR 0130) | SET-05 | P1 | main |
 | `GET/POST /entities` · `GET/PATCH/DELETE /entities/{id}` · `GET /entities/{id}/numbering-series` · `PUT /entities/{id}/numbering-series/{key}` · `GET /entities/group-summary` · `GET /entities/intercompany-links` | Legal entities in one workspace across countries: profile, country pack, base currency, own numbering; the default one mirrors the company profile; group summary without inter-company double counting (ADR 0130) | SET-18 | P1 | main |
 | `GET/PUT /workspace/members/{id}/entities` | Limit a member to some entities (`X-Entity-Id` chooses the entity new records go to) | SET-06, SET-18 | P1 | main |
@@ -107,6 +109,7 @@ Rules added by this plan:
 | `GET/POST /payment-terms` · `GET/PATCH/DELETE /payment-terms/{id}` | Reusable structured payment terms (advance %, LC, days) | SET-10, QUO-02, SO-02a | C1 | main |
 | `GET/PUT /settings/purchasing` | Matching tolerances, over-receipt allowance, default match type, lot expiry alerts (ADR 0141) | SET-01 | P1 | main |
 | `GET/POST /master-lists/{kind}` · `PATCH/DELETE /master-lists/{kind}/{entry_id}` · `POST /master-lists/{kind}/{entry_id}/restore` | Custom units, package types, ports | SET-10 | P1 | main |
+| `GET /places` | Place picker: UN/LOCODE locations and the workspace's own places in one list | SHP-02, SET-10 | P1 | main |
 | `GET /country-packs` · `GET /country-packs/{code}` | Enabled packs and their effective-dated parameters (realisation period, rates) | SET-11 | C6 | main |
 | `PUT /workspace/country-packs` | Enable destination packs | SET-11 | C6 | main |
 | `GET /workspace/residency` · `GET /country-packs/{code}/residency` | Data-residency notes: each entity's country rules and suggested hosting cells next to the workspace cell; a country's notes before sign-up (read-only, ADR 0230) | ONB-02, SET-01 | C6 | main |
@@ -264,7 +267,7 @@ Rules added by this plan:
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
 | `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
 | `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
-| `POST/GET /shipments/{id}/drive-sync` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
+| `POST/GET /shipments/{id}/drive-sync` · `PATCH /shipments/{id}/drive-sync/{sync_id}` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
 
 ## 8. Customs (J)
 
@@ -296,6 +299,7 @@ Rules added by this plan:
 | `PATCH /letters-of-credit/{id}` · `POST …/transitions {to: closed, cancelled or expired}` | Edit terms, review moves, close | LC-03a | C4 | main |
 | `/letters-of-credit/{id}/amendments` list/create + accept/reject | Amendments | LC-03d, LC-05 | C4 | main |
 | `GET/PUT /letters-of-credit/{id}/scrutiny` | Clause-by-clause decision and comment | LC-03c, LC-04 | C4 | main |
+| `POST /letters-of-credit/{id}/clause-review` | AI review of the 46A/47A clauses against the order and shipment (`lc_clause_review`, Document check): each finding quotes its clause verbatim and is an open AI suggestion on the LC; the scrutiny checklist is unchanged; 409 `ai_feature_disabled` with AI off (#200) | LC-03b | C4 | main |
 | `POST /letters-of-credit/{id}/links` · `DELETE /letters-of-credit/{id}/links/{id}` | Link to sales orders and shipments (unlink archives the link) | LC-06 | C4 | main |
 | `GET /letters-of-credit/{id}/utilisation` | Drawings, balance, tolerance | LC-03e | C4 | main |
 | `GET/POST /orders/sales-orders/{id}/lc-terms-sheets` · `GET/PATCH /orders/sales-orders/{id}/lc-terms-sheets/{id}` · `POST /orders/sales-orders/{id}/lc-terms-sheets/{id}/mark-sent` | LC terms sheet before the LC is opened: the clauses we can comply with, from the order, rule packs and UCP 600 defaults, generated through compose (ADR 0137) | LC-07 | P1 | main |
@@ -333,6 +337,7 @@ Rules added by this plan:
 | `POST /document-sets/{id}/reissue` | Reissue every out-of-date document of a set and swap the items (#681) | DOC-10, DOC-12 | P1 | main |
 | `/courier-dispatches` CRUD | Courier dispatches of original documents: courier, AWB, contents, recipient; prepared → sent → delivered or returned, stamps the dates; tracking link from a static template (#300, ADR 0357) | DOC-11 | P1 | main |
 | `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
+| `GET /document-templates/layout-schema` | Block kinds, allowed values and default labels for the template designer (#333: layouts stored as data) | TPL-04 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
 | `POST /documents/import-from-drive` | Store a file picked on the connected drive as a document (downloaded server-side, scanned and size-capped like any upload; #332, ADR 0418) | DOC-01 | C3 | main |
@@ -409,7 +414,7 @@ Rules added by this plan:
 | `GET /operations/summary` | Cut-offs today, at-risk shipments, tasks due, pending documents, deadlines, receivables | HOM-01/02 | C2 | main |
 | `GET /dashboards/owner` | Owner dashboard: order book, cash, overdue, proceeds deadlines, shipments at risk, approvals, alerts, turnover, top buyers, incentives pending, pipeline, attention (ADR 0123) | HOM-04 | C7 | main |
 | `GET /dashboards/owner/profit` | Profit of the shipments invoiced in the period, best and worst (from the per-shipment margin) | HOM-04 | C7 | main |
-| `GET /money-at-risk` · `POST /money-at-risk/refresh` | Money about to be lost or left unclaimed, per record, with totals and the recovered figure (ADR 0701) | HOM-04 | C7 | main |
+| `GET /money-at-risk` · `POST /money-at-risk/refresh` · `POST /money-at-risk/{key}/draft` | Money about to be lost or left unclaimed, per record, with totals and the recovered figure (ADR 0701) | HOM-04 | C7 | main |
 | `GET /money-at-risk/government` | Owed by the government: refunds, drawback, incentives and unused scrips per programme with days waiting and next action (view over money at risk) | HOM-04 | C7 | main |
 | `GET /alerts` · `GET /alerts/count` · `POST/DELETE /alerts/{key}/snooze` · `PUT /alerts/{key}/assignee` | One list of what needs attention, per record: severity, due date, snooze, assign (ADR 0700) | HOM-04, HOM-01 | C7 | main |
 | `GET /reports` | Report catalogue | RPT-01 | C7 | main |

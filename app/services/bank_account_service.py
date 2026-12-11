@@ -16,7 +16,7 @@ from __future__ import annotations
 import builtins
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -38,6 +38,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.masking import last4, mask_tail
 from app.core.permissions import Permission
+from app.core.refund_account_constants import CHECKED_STATUSES, RefundAccountStatus
 from app.core.tenancy import TenantContext
 from app.models.company import CompanyBankAccount
 from app.models.party_bank import PartyBankAccount
@@ -76,6 +77,20 @@ MASKED_FIELDS = (
 NON_DETAIL_FIELDS = frozenset({"is_default"})
 _ACCOUNT_NUMBER = re.compile(r"^[A-Z0-9]{4,34}$")
 _IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+# --- #880 refund account: changing these voids the authority's validation of the account.
+REFUND_DETAIL_FIELDS = (
+    "account_number",
+    "iban",
+    "routing_code",
+    "ad_code",
+    "account_holder",
+    "bank_name",
+    "currency",
+)
+# Re-checks the entity's open claims after an account's refund status reset or its archive:
+# (account id, archived). Wired by the API deps so this service needn't know about claims.
+RefundRecheck = Callable[[uuid.UUID, bool], Awaitable[object]]
+# --- end #880
 
 
 class ApprovalSettler(Protocol):
@@ -186,8 +201,10 @@ class BankAccountService:
         settings: BankSettings | None = None,
         permissions: frozenset[Permission] = frozenset(),
         entities: LegalEntityRepository | None = None,
+        refund_recheck: RefundRecheck | None = None,  # --- #880 refund account
     ) -> None:
         self._ctx = ctx
+        self._refund_recheck = refund_recheck  # --- #880 refund account
         self._entities = entities
         self._company = company
         self._party_accounts = party_accounts
@@ -268,6 +285,21 @@ class BankAccountService:
         for field, value in changes.items():
             setattr(row, field, value)
         self._require_number({"account_number": row.account_number, "iban": row.iban})
+        # --- #880 refund account: the authority validated the old details; new ones go back to
+        # `registered` until a person checks again.
+        refund_reset: dict[str, Any] | None = None
+        status_before = row.refund_account_status
+        if status_before in CHECKED_STATUSES and any(
+            before[f] != _plain(getattr(row, f)) for f in REFUND_DETAIL_FIELDS if f in before
+        ):
+            row.refund_account_status = RefundAccountStatus.REGISTERED.value
+            refund_reset = {
+                "refund_account_status": {
+                    "from": status_before,
+                    "to": RefundAccountStatus.REGISTERED.value,
+                }
+            }
+        # --- end #880
         if changes.get("is_default") or ("currency" in changes and row.is_default):
             await self._company.clear_default(row.currency, keep=row.id, entity_id=row.entity_id)
         row.version += 1
@@ -275,8 +307,12 @@ class BankAccountService:
         await self._company.flush()
         await self._company.refresh(row)
         diff = changes_between(audit_view(before), audit_view(_bank_snapshot(row, fields)))
+        if refund_reset:  # --- #880 refund account
+            diff.update(refund_reset)
         if diff:
             await self._log_company(row, AuditAction.UPDATE, "updated", "updated", diff)
+        if refund_reset and self._refund_recheck is not None:  # --- #880 refund account
+            await self._refund_recheck(row.id, False)
         return self._company_read(row)
 
     async def archive_company(self, account_id: uuid.UUID, *, expected_version: int) -> None:
@@ -288,6 +324,13 @@ class BankAccountService:
         row.updated_by = self._ctx.actor_id
         await self._company.flush()
         await self._log_company(row, AuditAction.DELETE, "archived", "archived", None)
+        # --- #880 refund account: an archived account stops counting for the entity's claims.
+        if (
+            row.refund_account_status != RefundAccountStatus.NONE.value
+            and self._refund_recheck is not None
+        ):
+            await self._refund_recheck(row.id, True)
+        # --- end #880
 
     async def _require_company(
         self, account_id: uuid.UUID, *, lock: bool = False
@@ -299,7 +342,14 @@ class BankAccountService:
 
     def _company_read(self, row: CompanyBankAccount) -> CompanyBankAccountRead:
         return CompanyBankAccountRead(
-            **self._base_read(row), kind=row.kind, entity_id=row.entity_id
+            **self._base_read(row),
+            kind=row.kind,
+            entity_id=row.entity_id,
+            # --- #880 refund account
+            refund_account_status=RefundAccountStatus(row.refund_account_status),
+            refund_account_checked_on=row.refund_account_checked_on,
+            refund_account_note=row.refund_account_note,
+            # --- end #880
         )
 
     async def _log_company(
