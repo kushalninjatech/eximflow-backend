@@ -89,6 +89,9 @@ _EXTENSIONS = {
 }
 
 
+BANK_STATEMENT_TYPE = "BANK_STATEMENT"  # --- #258
+
+
 @dataclass(frozen=True, slots=True)
 class DocumentSettings:
     max_bytes: int
@@ -130,6 +133,8 @@ class DocumentService:
         *,
         shipment_facts: ShipmentFactsHook | None = None,
         costs_visible: bool = True,
+        # --- #258 bank statement files are read only by roles that may read finance records
+        finance_visible: bool = True,
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -140,6 +145,7 @@ class DocumentService:
         self._shipment_facts = shipment_facts
         # Documents that show supplier costs are hidden from roles that may not see costs.
         self._costs_visible = costs_visible
+        self._finance_visible = finance_visible
 
     async def shipment_facts_changed(self, shipment_id: uuid.UUID | None) -> None:
         """Tell the shipment its documents changed (a document finalised elsewhere)."""
@@ -272,6 +278,21 @@ class DocumentService:
             await self._enqueue_render(doc.id)
         await self._shipment_changed(doc.shipment_id)
         return DocumentUploadResult(document=read, created=True)
+
+    async def store_bank_statement(self, data: GeneratedFile) -> DocumentUploadResult:
+        """Keep the bank's statement file (CSV, MT940 or CAMT.053: types `upload` does not take)
+        as a `BANK_STATEMENT` document (#258). It is scanned like an upload; reading it needs
+        finance access (404 otherwise)."""
+        scan = await self._scanner.scan(data.data, data.filename)
+        if not scan.clean:
+            log.warning(
+                "upload_blocked_by_scan",
+                tenant_id=str(self._ctx.tenant_id),
+                sha256=sha256_hex(data.data),
+                signature=scan.signature,
+            )
+            raise FileRejectedError(copy.DOCUMENTS["rejected"])
+        return await self.store_generated(data)
 
     async def store_generated(self, data: GeneratedFile) -> DocumentUploadResult:
         """Store a document EximFlow drafted from master data (ADR 0052): `source=generated`,
@@ -597,6 +618,7 @@ class DocumentService:
             cursor=cursor,
             limit=limit,
             hide_cost=not self._costs_visible,
+            hide_types=() if self._finance_visible else (BANK_STATEMENT_TYPE,),
         )
         return Page(items=[DocumentRead.model_validate(d) for d in rows], next_cursor=next_cursor)
 
@@ -714,7 +736,9 @@ class DocumentService:
 
     async def _require(self, document_id: uuid.UUID, *, lock: bool = False) -> Document:
         doc = await self._r.documents.get_doc(document_id, lock=lock)
-        if doc is None:
+        if doc is None or (
+            doc.document_type_code == BANK_STATEMENT_TYPE and not self._finance_visible
+        ):
             raise NotFoundError(
                 copy.DOCUMENTS["not_found"], context={"document_id": str(document_id)}
             )

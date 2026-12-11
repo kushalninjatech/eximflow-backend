@@ -76,7 +76,7 @@ Rules added by this plan:
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
 | `GET/POST /calendar/holidays` · `DELETE /calendar/holidays/{id}` · `GET /calendar/business-days?country=&from=&days=` | Workspace holiday overrides (add a moon-sighted or local holiday, make a library holiday a working day) and N business days after a date | CAL-01, SET-01 | P1 | main |
-| `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
+| `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change |
 
 ## 2. Access, workspace and settings (A, B, Q)
 
@@ -139,6 +139,7 @@ Rules added by this plan:
 | `POST /orders/sales-orders/{id}/credit-approval {decision, note}` | Approve (and confirm) or refuse an order held over the credit limit; confirming over the limit answers 202 with the hold (ADR 0132) | SO-08 | P1 | main |
 | `/commission-agreements` CRUD | Commission agreements with sales representatives (party role `agent`): scope, basis, rate or fixed amount, when earned; terms hidden without cost visibility (ADR 0411) | PTY-03l | P1 | main |
 | `PUT /orders/sales-orders/{id}/agent {agent_id, commission_agreement_id?}` | Set the order's sales representative; the matching agreement is picked, or chosen when several match (ADR 0411) | SO-02a | P1 | main |
+| `GET /commissions` · `GET /commissions/summary` · `POST /commissions/settle {accrual_ids}` | Commissions payable: what sales representatives earned on invoices or receipts, what is owed per representative, settled through one drafted payment out; amounts hidden without cost visibility (ADR 0411) | COM-01 | P1 | main |
 | `GET/POST /parties/{id}/kyc-documents` · `GET/PATCH/DELETE /parties/{id}/kyc-documents/{id}` · `GET /kyc-documents?status=` | KYC files with expiry, status and reminders; the party's KYC status (ADR 0131) | PTY-03i, PTY-13 | P1 | main |
 | `GET /parties/{id}/memory` · `POST /memory/{id}/confirm, /reject` | AI-learned facts | PTY-12 | AI | main |
 
@@ -345,7 +346,9 @@ Rules added by this plan:
 | `GET/POST /payments` · `GET /payments/{id}` | Payments received | RCP-01/02 | C5 | main |
 | `GET /payments/{id}/suggestions` · `POST /payments/{id}/allocate` | Allocation, including suggested matches | RCP-03 | C5 | main |
 | `DELETE /payments/{id}/allocations/{aid}` | Undo an allocation | RCP-03 | C5 | main |
-| `POST /payments/statements` | Upload a bank statement (CSV, MT940) | RCP-02 | C5 | main |
+| `POST /payments/statements` | Upload a bank statement (CSV, MT940, CAMT.053); the file and every line are kept as a bank statement (`statement_id`) | RCP-02 | C5 | main |
+| `GET /bank-statements` · `GET /bank-statements/{id}` | Kept bank statements with reconciliation status and lines (ADR 0374) | RCP-02 | C5 | main |
+| `GET /bank-statements/{id}/lines/{line_id}/suggestions` · `POST …/match` · `POST …/ignore` · `POST …/unmatch` | Suggest and confirm a debit against a recorded payment out; ignore a line with a reason; undo (ADR 0374) | RCP-02 | C5 | main |
 | `GET /payments/ageing?group_by=buyer&currency=` | Ageing buckets in FC and base | AGE-01, RPT-06 | C5 | main |
 | `GET /reminders` · `POST /invoices/{id}/reminders` | Due and overdue list; create a reminder | REM-01 | C5 | main |
 | `GET/PUT /payments/settings` | Bank charges tolerance, reminder ladder | SET (money) | C5 | main |
