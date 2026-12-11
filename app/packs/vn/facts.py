@@ -52,7 +52,7 @@ _START_ASSUMED = (
     "counted from was not found in an official text (a MoF-cited training text gives only a "
     "12-month archiving deadline from the end of the annual accounting period). The close of the "
     "accounting period (fiscal year) is assumed, since the accounting year may start at a "
-    "quarter start. Read Law 88/2015/QH13 art. 41 and Decree 174/2016 art. 9 for the start."
+    "quarter start. Read Law 88/2015/QH13 art. 41 and Decree 174/2016 arts. 9-13 for the periods and the start date (likely arts. 10-13)."
 )
 
 TAX_TREATMENTS: Final = (
@@ -126,7 +126,7 @@ RETENTION: Final = (
         "annual financial statements",
         years=10,
         start=StartEvent.END_OF_FISCAL_YEAR,
-        legal_basis="Law on Accounting 88/2015/QH13 art. 41; Decree 174/2016/ND-CP art. 9: at "
+        legal_basis="Law on Accounting 88/2015/QH13 art. 41; Decree 174/2016/ND-CP arts. 9-13: at "
         "least 10 years",
         document_types=("CI", "FREIGHT_INV", "PAYMENT_ADVICE"),
         provenance=to_verify(ACCOUNTING, DECREE_174, what=_START_ASSUMED),
@@ -136,7 +136,7 @@ RETENTION: Final = (
         name="Other accounting documents",
         years=5,
         start=StartEvent.END_OF_FISCAL_YEAR,
-        legal_basis="Law on Accounting 88/2015/QH13 art. 41; Decree 174/2016/ND-CP art. 9: at "
+        legal_basis="Law on Accounting 88/2015/QH13 art. 41; Decree 174/2016/ND-CP arts. 9-13: at "
         "least 5 years",
         provenance=to_verify(ACCOUNTING, DECREE_174, what=_START_ASSUMED),
     ),

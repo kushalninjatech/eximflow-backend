@@ -1893,7 +1893,7 @@ items:
   - id: VN-ACCOUNTING-RECORD-RETENTION
     country: VN
     topic: Accounting record retention
-    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the close of the accounting period (fiscal year) (Law 88/2015/QH13 art. 41, Decree 174/2016 art. 9).
+    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the close of the accounting period (fiscal year) (Law 88/2015/QH13 art. 41, Decree 174/2016 arts. 9-13).
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
     source: "Ministry of Finance answer (https://portal.mof.gov.vn/hoidapcstc/home/cthoidap/162984) and Decree 174/2016/ND-CP (https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-174-2016-nd-cp-21879.htm, read 2026-12-11: the page has only a PDF link; art. 9 text not opened). Search summaries of a MoF-cited text: at least 10 years for documents used directly to record the books and prepare financial statements, books and annual statements; at least 5 years for management documents; documents go to archive within 12 months of the end of the annual accounting period. The start of the 10/5 years was not found stated in an official text."
@@ -4652,7 +4652,7 @@ items:
     assumed: A company registers its digital signature (from a licensed provider) on the customs portal, then registers as a VNACCS user and receives a Terminal ID and access key; the tax code identifies it. Both are free text here; the digital signature expires.
     used_in: The VNACCS_REGISTRATION and DIGITAL_SIGNATURE company registrations and expiry reminders.
     why: A lapsed signature or unregistered user can't file customs declarations.
-    source: "Customs portal guidance (customs.gov.vn, https://customs.gov.vn/index.jsp?cid=4960&pageId=3025), seen only through a search summary on 2026-12-11 (the page timed out): digital signature registered first, then user registration yields a Terminal ID and Terminal Access Key. Shape of the Terminal ID and the legal basis (Circular 38/2015/TT-BTC as amended) not read."
+    source: "Customs portal guidance (customs.gov.vn, https://customs.gov.vn/index.jsp?cid=4960&pageId=3025), NOT opened: the URL was seen only in a search summary on 2026-12-11 (the page timed out): digital signature registered first, then user registration yields a Terminal ID and Terminal Access Key. Shape of the Terminal ID and the legal basis (Circular 38/2015/TT-BTC as amended) not read."
     expert: customs broker
     anchors:
       - {path: app/packs/vn/pack.py, text: "VNACCS user registration and digital signature"}
