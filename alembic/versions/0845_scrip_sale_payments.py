@@ -1,7 +1,7 @@
 """scrip sales: buyer, payment due date, money received and its receipts
 
 Revision ID: 0845
-Revises: 0835
+Revises: 0843
 Create Date: 2026-12-11
 
 Written by hand (#868).
@@ -27,7 +27,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0845"
-down_revision: str | None = "0835"
+down_revision: str | None = "0843"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
