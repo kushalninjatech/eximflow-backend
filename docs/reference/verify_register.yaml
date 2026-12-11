@@ -4305,7 +4305,6 @@ items:
     expert: customs broker
     anchors:
       - {path: app/rules/origin/agreements/rcep.yaml, text: "starter rules of origin for RCEP (#153)"}
-      - {path: app/rules/origin/agreements/rcep.yaml, text: "RCEP per-party dates for ID, PH and MM (#739)"}
   - id: ORIGIN-EU-JP-EPA
     country: EU
     topic: EU-Japan EPA starter rules of origin
