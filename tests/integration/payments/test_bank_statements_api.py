@@ -378,6 +378,7 @@ async def test_only_a_payment_out_can_be_matched_to_a_debit(
 async def test_ac4_all_lines_dealt_with_reconciles_and_unmatching_reopens(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
+    await company_account(client, ws)
     freight = await freight_payment(client, ws)
     result = await post_statement(client, ws)
     detail = await statement(client, ws, result["statement_id"])
