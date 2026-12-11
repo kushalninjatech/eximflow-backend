@@ -1,7 +1,7 @@
 """bank charge tariffs; money at risk kinds refund_held and bank_overcharge
 
 Revision ID: 0874
-Revises: 0851
+Revises: 0872
 Create Date: 2026-12-11
 
 Written by hand (ticket #672, ADR 0701 section "#672 refunds held and bank charges").
@@ -30,7 +30,7 @@ from alembic import op
 from app.db.rls import tenant_rls_sql
 
 revision: str = "0874"
-down_revision: str | None = "0851"
+down_revision: str | None = "0872"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
