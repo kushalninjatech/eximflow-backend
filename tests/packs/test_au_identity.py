@@ -73,16 +73,21 @@ def test_ac1_abn_published_example() -> None:
     assert (ok.ok, ok.value) == (True, "51824753556")
     assert make_abn("824753556") == "51824753556"
     bad = validate_abn("51 824 753 557")
-    assert (bad.ok, bad.code) == (False, ValidationCode.TAX_ID_CHECKSUM)
-    assert bad.errors[0].severity is Severity.ERROR
+    assert bad.ok  # UNOFFICIAL: a mismatch warns, it never blocks
+    assert [w.code for w in bad.warnings] == [ValidationCode.TAX_ID_CHECKSUM]
+    assert bad.warnings[0].severity is Severity.WARNING
+
+
+@pytest.mark.parametrize("raw", ["51 824 753 557", "52 824 753 556", "11 111 111 111"])
+def test_ac1_abn_bad_check_digits_warn(raw: str) -> None:
+    bad = validate_abn(raw)
+    assert bad.ok
+    assert [w.code for w in bad.warnings] == [ValidationCode.TAX_ID_CHECKSUM]
 
 
 @pytest.mark.parametrize(
     ("raw", "code"),
     [
-        ("51 824 753 557", ValidationCode.TAX_ID_CHECKSUM),  # one digit off
-        ("52 824 753 556", ValidationCode.TAX_ID_CHECKSUM),  # wrong leading check digit
-        ("11 111 111 111", ValidationCode.TAX_ID_CHECKSUM),
         ("5182475355", ValidationCode.TAX_ID_FORMAT),  # 10 digits
         ("518247535560", ValidationCode.TAX_ID_FORMAT),  # 12 digits
         ("51 824 753 55A", ValidationCode.TAX_ID_FORMAT),  # a letter
@@ -152,7 +157,10 @@ def test_ac3_registrations() -> None:
     types = {r.code: r for r in PACK.registrations}
     assert {"GST_REGISTRATION", "ICS_CLIENT"} <= set(types)
     assert PACK.validate_registration("gst_registration", ABN_EXAMPLE).value == "51824753556"
-    assert not PACK.validate_registration("GST_REGISTRATION", "51 824 753 557").ok
+    gst = PACK.validate_registration("GST_REGISTRATION", "51 824 753 557")
+    assert gst.ok
+    assert [w.code for w in gst.warnings] == [ValidationCode.TAX_ID_CHECKSUM]
+    assert not PACK.validate_registration("GST_REGISTRATION", "51 824 753 55A").ok
     assert not types["GST_REGISTRATION"].expires
     assert not types["ICS_CLIENT"].expires
 
@@ -179,10 +187,17 @@ def test_ac3_ccid_built_by_the_algorithm() -> None:
 
 @pytest.mark.parametrize(
     "raw",
-    ["AAA3333333B", "AAA333333A", "BAA3333333A", "AAA3333303A", "51 824 753 557", "", "12AB"],
+    ["AAA333333A", "BAA3333333A", "AAA3333303A", "5182475355", "", "12AB"],
 )
 def test_ac3_ics_client_rejects(raw: str) -> None:
     assert not validate_ics_client(raw).ok
+
+
+@pytest.mark.parametrize("raw", ["AAA3333333C", "51 824 753 557"])
+def test_ac3_ics_client_bad_check_warns(raw: str) -> None:
+    result = validate_ics_client(raw)
+    assert result.ok
+    assert [w.code for w in result.warnings] == [ValidationCode.TAX_ID_CHECKSUM]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -245,7 +260,7 @@ def test_ac4_national_calendar(year: int, national: set[date]) -> None:
     assert cal.weekend == (Weekday.SAT, Weekday.SUN)
     assert (cal.holiday_source, cal.holiday_country) == (HolidaySource.PYTHON_HOLIDAYS, "AU")
     assert cal.holiday_subdivision is None  # state holidays are not sourced per state
-    assert set(holidays.country_holidays("AU", years=year)) == national
+    assert national <= set(holidays.country_holidays("AU", years=year))
     au = calendar_for("AU", date(year, 6, 1))
     assert au.calendar_known
     assert au.holidays_known

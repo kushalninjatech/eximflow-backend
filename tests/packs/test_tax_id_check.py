@@ -178,6 +178,7 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
     ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
     # --- #341 AU pack
+    ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
     ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
     # --- end #341
 ]

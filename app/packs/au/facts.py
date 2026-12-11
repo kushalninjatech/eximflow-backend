@@ -45,7 +45,7 @@ OAIC_APP8: Final = (
 )
 PUBLIC_HOLIDAYS: Final = "https://www.fairwork.gov.au/employment-conditions/public-holidays"
 SKELETON_RESEARCH: Final = (
-    "https://github.com/kushalninjatech/eximflow-backend/blob/dev/docs/product/research/global/"
+    "https://github.com/Eximflow/eximflow-backend/blob/dev/docs/product/research/global/"
     "east-asia-oceania.md#australia-au"
 )
 
@@ -95,15 +95,15 @@ RETENTION: Final = (
         code="TAX_RECORDS",
         name="Records of income and expenditure, with their invoices and receipts",
         years=5,
-        start=StartEvent.ISSUE,
+        start=StartEvent.TRANSACTION_END,
         legal_basis="Income Tax Assessment Act 1936 s 262A: 5 years",
         document_types=("CI", "PAYMENT_ADVICE"),
         provenance=to_verify(
             ATO_RECORD_KEEPING,
             what=(
                 "The ATO page answered 403 on 2026-12-11 and s 262A itself was not read; the 5 "
-                "years come from the research, counted here from the record's date although the "
-                "Act counts them from the completion of the transactions. Confirm the period, "
+                "years come from the research, counted from the completion of the transactions "
+                "(s 262A), modelled as the transaction end. Confirm the period, "
                 "the start, and the GST (A New Tax System (Goods and Services Tax) Act 1999 "
                 "s 382-5) record period."
             ),
@@ -161,8 +161,9 @@ CALENDAR: Final = (
                 "The Fair Work pages could not be read on 2026-12-11 (403 or timeout), so the dates (2026: 1 Jan, 26 "
                 "Jan, 3 Apr, 6 Apr, 25 Apr, 25 and 26 Dec; 2027: 1 Jan, 26 Jan, 26 Mar, 29 Mar, "
                 "25 Apr, 25 and 26 Dec) are the holidays package's national set, not read from "
-                "an official list. Confirm them and the substitute days when a holiday falls "
-                "on a weekend."
+                "an official list. Confirm them. Substitute days when a holiday falls on a "
+                "weekend (Boxing Day 2026 is a Saturday, Christmas Day 2027 a Saturday) are not "
+                "modelled and may be missing."
             ),
         ),
     ),

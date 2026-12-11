@@ -73,15 +73,14 @@ def ccid_check_letter(first10: str) -> str:
 def validate_abn(raw: str) -> Result[str]:
     """The ABN: 11 digits, spaces ignored, check digits by modulus 89.
     TODO(verify): AU ABN check-digit algorithm (read on abr.business.gov.au 2026-12-11) is kept
-    UNOFFICIAL until an expert confirms it; a mismatch is refused as an error here, since the
-    ABR publishes the algorithm."""
+    UNOFFICIAL until an expert confirms it; a mismatch is a warning, never a block."""
     return check_tax_id(
         raw,
         name="ABN",
         hint=ABN_HINT,
         pattern=ABN_RE,
         checksum=abn_checksum_ok,
-        checksum_status=ChecksumStatus.VERIFIED,
+        checksum_status=ChecksumStatus.UNOFFICIAL,
     )
 
 
@@ -101,14 +100,14 @@ def validate_acn(raw: str) -> Result[str]:
 
 def validate_ccid(raw: str) -> Result[str]:
     """The Customs Client Identifier: XXX9999999X with the ABF's check letter.
-    TODO(verify): AU CCID shape and check letter (ABF calculation routines page, read 2026-12-11)."""
+    TODO(verify): AU CCID shape and check letter (ABF calculation routines page, read 2026-12-11); a mismatch warns."""
     return check_tax_id(
         raw,
         name="Customs Client Identifier",
         hint=CCID_HINT,
         pattern=CCID_RE,
         checksum=lambda v: ccid_check_letter(v[:10]) == v[10],
-        checksum_status=ChecksumStatus.VERIFIED,
+        checksum_status=ChecksumStatus.UNOFFICIAL,
     )
 
 
