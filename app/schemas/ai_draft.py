@@ -97,6 +97,8 @@ class DraftMissingRead(BaseModel):
         "unsupported_fact",
         "supplier_required",
         "no_cost_price",
+        "no_valid_hs_code",
+        "hs_suggest_unavailable",
     ]
 
 

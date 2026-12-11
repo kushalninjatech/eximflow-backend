@@ -33,6 +33,10 @@ _CARD = re.compile(r"\b(\d(?:[ \-]?\d){12,18})\b")
 _UUID = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
+# The reader's `<<<UNTRUSTED_DATA id=... >>>` / `<<<END_UNTRUSTED_DATA id=... >>>` boundary lines are
+# ours, never user data. Their random id can look like an IBAN; rewriting it would break the
+# START/END match that holds the prompt-injection boundary, so they are held out like UUIDs.
+_DELIMITER = re.compile(r"^<<<(?:END_)?UNTRUSTED_DATA\b[^\n]*>>>[ \t]*$", re.MULTILINE)
 _UUID_SLOT = "\x00uuid{}\x00"
 _UUID_SLOT_RE = re.compile("\x00uuid(\\d+)\x00")
 
@@ -101,7 +105,8 @@ def redact_text(text: str) -> RedactionResult:
         ids.append(m.group(0))
         return _UUID_SLOT.format(len(ids) - 1)
 
-    out = _UUID.sub(hold, text.replace("\x00", ""))
+    out = _DELIMITER.sub(hold, text.replace("\x00", ""))
+    out = _UUID.sub(hold, out)
     out = _IBAN.sub(iban, out)
     out = _ACCOUNT.sub(account, out)
     out = _CARD.sub(card, out)

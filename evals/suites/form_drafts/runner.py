@@ -51,11 +51,22 @@ def _misread(path: str, value: str) -> str:
     return value + " X"
 
 
+def _name_of(sample: DraftSample) -> str:
+    return str(next(f["value"] for f in sample.oracle["fields"] if f["path"] == "name"))
+
+
 def oracle_responder(world: DraftWorld, mode: Mode = "exact") -> Callable[[LLMRequest], ScriptItem]:
     by_id = {s.id: s for s in world.samples}
     counter = {"n": 0}
 
+    hs_samples = [s for s in world.samples if s.hs_oracle is not None]
+
     def respond(request: LLMRequest) -> ScriptItem:
+        if request.task == "hs_suggest":
+            # The facts block has no `Ref:` line: find the sample by its product name (#97).
+            text = text_of(request.messages)
+            hit = next((s for s in hs_samples if f"name: {_name_of(s)}" in text), None)
+            return json.loads(json.dumps(hit.hs_oracle)) if hit is not None else "{}"
         found = _REF.search(text_of(request.messages))
         sample = by_id.get(found.group(1)) if found else None
         if sample is None:
@@ -110,18 +121,20 @@ def live_router(sessions: SessionMaker) -> ModelRouter:
 class Seeded:
     products: dict[str, str] = field(default_factory=dict)  # product key -> id
     price_lists: set[str] = field(default_factory=set)
+    tenant: str | None = None  # the eval workspace: record evidence of `hs_country` (#97)
 
     @property
     def records(self) -> dict[str, frozenset[str]]:
         return {
             "price_list": frozenset(self.price_lists),
             "product": frozenset(self.products.values()),
+            "tenant": frozenset({self.tenant} if self.tenant else ()),
         }
 
 
 async def seed_world(client: httpx.AsyncClient, ws: Workspace, world: DraftWorld) -> Seeded:
     """The catalogue and the active price lists, in the eval's own workspace only."""
-    seeded = Seeded()
+    seeded = Seeded(tenant=str(ws.tenant_id))
     for p in world.products:
         row = await product(client, ws, sku=p.sku, name=p.name, unit=p.unit)
         seeded.products[p.key] = str(row["id"])

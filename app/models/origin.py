@@ -59,6 +59,8 @@ class OriginWorksheet(
         ),
         CheckConstraint("confirmed_at IS NULL OR result_status = 'pass'", name="confirmed_passes"),
         CheckConstraint("supersedes_id IS NULL OR supersedes_id <> id", name="supersedes_not_self"),
+        CheckConstraint("exporting_country ~ '^[A-Z]{2}$'", name="exporting_country_format"),
+        CheckConstraint("importing_country ~ '^[A-Z]{2}$'", name="importing_country_format"),
         Index("ix_origin_worksheets_product", "tenant_id", "product_id", "created_at"),
     )
 
@@ -87,3 +89,7 @@ class OriginWorksheet(
         ForeignKey("origin_worksheets.id", ondelete="RESTRICT"), default=None, index=True
     )
     revision_no: Mapped[int] = mapped_column(Integer, default=1)
+    # The trading pair (ISO 3166-1 alpha-2, #739): checked against the agreement's parties and
+    # their entry-into-force dates. Null when not given (older worksheets stay null).
+    exporting_country: Mapped[str | None] = mapped_column(String(2), default=None)
+    importing_country: Mapped[str | None] = mapped_column(String(2), default=None)
