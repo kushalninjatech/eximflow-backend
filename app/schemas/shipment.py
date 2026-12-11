@@ -313,6 +313,8 @@ class ShipmentRead(BaseModel):
     # --- #38 trade flow (ADR 0301)
     trade_flow: TradeFlowRead = TradeFlow.DIRECT
     customer_id: uuid.UUID
+    # Read-only (#1009): the legal entity the shipment belongs to; set by the database, never by PATCH.
+    entity_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None
     consignee_text: str | None
@@ -1046,6 +1048,7 @@ class ShipmentRow(BaseModel):
     risk_level: RiskLevel
     risk_reasons: list[RiskReasonRead]
     customer_id: uuid.UUID
+    entity_id: uuid.UUID | None = None
     customer_name: str | None
     destination_country: str
     pol: str | None

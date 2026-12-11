@@ -11,13 +11,16 @@ from app.packs.base import (
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
+    RegistrationType,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
     check_tax_id,
 )
 from app.packs.th.facts import (
+    CALENDAR,
     RESIDENCY,
+    RETENTION,
     TAX_TREATMENTS,
 )
 from app.validators.checksums import weighted_sum
@@ -29,7 +32,8 @@ TIN_RE = re.compile(r"[0-8]\d{12}")
 
 
 def tin_check_digit(first12: str) -> int:
-    """Weights 13…2; check = (11 - sum mod 11) mod 10."""
+    """Weights 13…2; check = (11 - sum mod 11) mod 10.
+    TODO(verify): the RD and DBD pages do not publish this algorithm (UNOFFICIAL, #174)."""
     return (11 - weighted_sum(first12, range(13, 1, -1)) % 11) % 10
 
 
@@ -42,9 +46,26 @@ def validate_tin(raw: str) -> Result[str]:
         hint="13 digits",
         pattern=TIN_RE,
         checksum=lambda v: tin_check_digit(v[:12]) == int(v[12]),
-        checksum_status=ChecksumStatus.VERIFIED,
+        checksum_status=ChecksumStatus.UNOFFICIAL,
     )
 
+
+REGISTRATIONS = (
+    # TODO(verify): VAT registration (RD, threshold and 30-day window) and its certificate number
+    RegistrationType(
+        "VAT_REGISTRATION",
+        "VAT registration (Revenue Department)",
+        hint="the 13-digit tax ID on the VAT registration certificate; registration is due "
+        "within 30 days after turnover passes the threshold",
+    ),
+    # TODO(verify): e-Customs paperless registration needs a digital certificate; seen in search results only
+    RegistrationType(
+        "E_CUSTOMS_REGISTRATION",
+        "e-Customs paperless registration (Customs Department)",
+        hint="the e-Customs user registration number as issued; a digital certificate from a "
+        "certification authority is needed first",
+    ),
+)
 
 PACK = CountryPack(
     code="TH",
@@ -59,7 +80,7 @@ PACK = CountryPack(
             "Tax identification number",
             validate_tin,
             TaxIdHolder.ANY,
-            ChecksumStatus.VERIFIED,
+            ChecksumStatus.UNOFFICIAL,
             "13 digits",
         ),
     ),
@@ -92,5 +113,8 @@ PACK = CountryPack(
         "https://www.dbd.go.th/",
     ),
     tax_treatments=TAX_TREATMENTS,
+    registrations=REGISTRATIONS,
+    retention=RETENTION,
+    calendar=CALENDAR,
     residency=RESIDENCY,
 )

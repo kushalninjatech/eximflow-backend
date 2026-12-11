@@ -9,8 +9,10 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from app.core.constants import Role
+from app.db.session import tenant_session
 from tests.integration.conftest import Workspace
 from tests.integration.shipments.conftest import (
     T0,
@@ -25,6 +27,7 @@ from tests.integration.shipments.conftest import (
     task_body,
     transition,
 )
+from tests.integration.shipments.helpers import system_ctx
 
 # ---------------------------------------------------------------- create / read
 
@@ -564,3 +567,40 @@ async def test_list_is_tenant_scoped(
     assert await refs(client, ws) == {mine["ref"]}
     grouped = (await client.get(URL, params={"group_by": "phase"}, headers=ws.headers())).json()
     assert sum(g["count"] for g in grouped["groups"]) == 1
+
+
+# ---------------------------------------------------------------- entity_id (#1009)
+
+
+async def _stored_entity(ws: Workspace, shipment_id: str) -> str:
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        row = (
+            await s.execute(
+                text("SELECT entity_id FROM shipments WHERE id = :id"), {"id": shipment_id}
+            )
+        ).one()
+    return str(row.entity_id)
+
+
+async def test_detail_and_list_carry_the_stored_entity_id(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    s = await make_shipment(client, ws)
+    stored = await _stored_entity(ws, s["id"])
+    assert s["entity_id"] == stored
+    detail = await client.get(f"{URL}/{s['id']}", headers=ws.headers())
+    assert detail.json()["entity_id"] == stored
+    listed = await client.get(URL, headers=ws.headers())
+    assert [i["entity_id"] for i in listed.json()["items"] if i["id"] == s["id"]] == [stored]
+
+
+async def test_patch_cannot_change_entity_id(client: httpx.AsyncClient, ws: Workspace) -> None:
+    s = await make_shipment(client, ws)
+    stored = await _stored_entity(ws, s["id"])
+    r = await client.patch(
+        f"{URL}/{s['id']}",
+        json={"entity_id": "01936f1e-0000-7000-8000-0000000000ff"},
+        headers={**ws.headers(), "If-Match": 'W/"1"'},
+    )
+    assert r.status_code == 422, r.text
+    assert await _stored_entity(ws, s["id"]) == stored

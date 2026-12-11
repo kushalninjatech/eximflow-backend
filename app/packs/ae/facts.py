@@ -148,6 +148,33 @@ PUBLIC_HOLIDAYS: Final = (
 PUBLIC_HOLIDAYS_READ: Final = f"u.ae, public holidays, accessed {ACCESSED}"
 HOLIDAYS: Final = "https://holidays.readthedocs.io/en/latest/"
 HOLIDAYS_READ: Final = f"python-holidays supported countries (AE), accessed {ACCESSED}"
+# --- #978 Federal announcements of the 2026 dates (FAHR, under Cabinet Resolution No. 27 of 2024
+# on official holidays), read 2026-12-11. The pack adds no dates: see the calendar notes.
+FAHR_NEWS: Final = "https://www.fahr.gov.ae/en/news/"
+NEW_YEAR_2026: Final = (
+    f"{FAHR_NEWS}fahr-announces-new-year-2026-holiday-for-the-federal-government/"
+)
+EID_AL_FITR_2026: Final = (
+    "https://www.fahr.gov.ae/wp-content/uploads/2026/02/"
+    "Circular-No.-2-of-2026-Regarding-the-Eid-Al-Fitr-Holiday-for-the-Year-1447H.pdf"
+)
+EID_AL_ADHA_2026: Final = (
+    f"{FAHR_NEWS}the-federal-authority-for-human-resources-announces-the-eid-al-adha-holiday-"
+    "for-the-federal-government-from-may-25-29-2026/"
+)
+PROPHET_BIRTHDAY_2026: Final = (
+    "https://www.fahr.gov.ae/wp-content/uploads/2026/08/"
+    "Circular-No.-11-of-2026-Regarding-The-Holiday-of-the-Prophet-Mohammads-Birthday-1448-AH.pdf"
+)
+NATIONAL_DAY_2026: Final = (
+    f"{FAHR_NEWS}federal-government-holiday-for-the-uaes-55th-eid-al-etihad-to-run-from-2-to-4-"
+    "december-2026/"
+)
+HOLIDAYS_2026_READ: Final = (
+    "FAHR, 2026 holiday announcements for the federal government (New Year 1 Jan; Eid Al Fitr "
+    "19-22 Mar; Arafat Day and Eid Al Adha 25-29 May; Prophet's Birthday 28 Aug; Eid Al Etihad "
+    "2-4 Dec), accessed 2026-12-11"
+)
 
 # Art. 2 of the regulation lists the books and the documents supporting them ("correspondence,
 # invoices, licences and contracts"); CT art. 56 covers all records supporting a return: the
@@ -225,6 +252,8 @@ RETENTION: Final = (
     ),
 )
 
+# TODO(verify): AE federal holiday days beyond the u.ae list (25 May, 4 Dec 2026), the 2026 Hijri
+# New Year date and the 2027 announcements (no official 2027 list yet), #978.
 CALENDAR: Final = (
     PackCalendar(
         weekend=(Weekday.SAT, Weekday.SUN),
@@ -237,6 +266,17 @@ CALENDAR: Final = (
             "Sharjah's government works Monday to Thursday, with a Friday to Sunday weekend.",
             "Eid al-Fitr and Eid al-Adha follow the Hijri calendar, so their Gregorian dates move "
             "every year.",
+            "Public holidays are those of Cabinet Resolution No. 27 of 2024 (the u.ae list, for "
+            "the public and private sectors), dated by the federal government's (FAHR) "
+            "announcements. 2026 as announced: New Year 1 Jan, Eid Al Fitr 19-22 Mar, Prophet's "
+            "Birthday 28 Aug and Eid Al Etihad 2-4 Dec, as in python-holidays except Friday "
+            "4 Dec: the u.ae list names 2 and 3 Dec, so 4 Dec (federal offices only) stays a "
+            "business day. FAHR announced 25-29 May for Arafat Day and "
+            "Eid Al Adha without saying which days the resolution covers; python-holidays has "
+            "26-29 May. No official 2026 Hijri New Year announcement was read; python-holidays "
+            "has 15 Jun. These are kept as python-holidays has them until verified.",
+            "2027: no official list is published (each holiday is announced near its date), so "
+            "the Islamic holidays are python-holidays' estimates until announced.",
         ),
         provenance=to_verify(
             WORKING_WEEK,
@@ -245,6 +285,12 @@ CALENDAR: Final = (
             PUBLIC_HOLIDAYS_READ,
             HOLIDAYS,
             HOLIDAYS_READ,
+            NEW_YEAR_2026,
+            EID_AL_FITR_2026,
+            EID_AL_ADHA_2026,
+            PROPHET_BIRTHDAY_2026,
+            NATIONAL_DAY_2026,
+            HOLIDAYS_2026_READ,
             what=(
                 "Customs broker, United Arab Emirates: confirm the Saturday-Sunday weekend (since "
                 "1 Jan 2022, federal government) applies to customs (Dubai Customs, Abu Dhabi "
