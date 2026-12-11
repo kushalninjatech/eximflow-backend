@@ -11,6 +11,14 @@
 #   takes effective_from). ID (2023-01-02) and PH (2023-06-02) joined later and are dated, from
 #   the RCEP Secretariat's "List of RCEP Parties Implementing the Agreement" (read 2026-12-11).
 #   The ASEAN Secretariat notices sit behind a bot check and could not be read.
+
+
+# - per-party entry into force (#739): effective_from 2023-01-01 is the HS 2022
+#   transposition date; Parties in force before it aren't listed. ID (expected 2023-01-02),
+#   PH (expected 2023-06-02) and MM (disputed) are null, not in force here, because no
+#   official source could be read on 2026-12-11 (rcepsec.org gives no per-party dates; DFAT
+#   timed out; ABF and Japan MOFA refused automated reads). Refuse rather than guess.
+#   TODO(verify): RCEP per-party dates for ID, PH and MM (#739).
 # Lines not loaded (Annex 3A, target chapters): 113 in chapters 50-63, and elsewhere
 # 'CTSH or RVC40', tariff shifts with exceptions, the chemical-reaction alternative
 # (CR) and 'CC or RVC40'.
@@ -23,6 +31,9 @@ de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []
 party_entry_into_force: {ID: 2023-01-02, PH: 2023-06-02}
+
+
+party_entry_into_force: {ID: null, PH: null, MM: null}
 status: to_verify
 source_citation: "RCEP Annex 3A Product-Specific Rules (HS 2022), Australian Border Force, https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf (read 2026-12-10); RCEP Agreement legal text, Chapter 3, Art. 3.4, 3.5, 3.7, NZ MFAT, https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf (read 2026-12-10); per-Party entry into force (ID 2 January 2023, PH 2 June 2023, MM 3 March 2022): RCEP Secretariat, List of RCEP Parties Implementing the Agreement, https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf (read 2026-12-11)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3A (HS 2022) and whether a later transposition (HS 2028) or Joint Committee decision changed them; confirm ID (2023-01-02) and PH (2023-06-02) against the ASEAN Secretariat depositary notices (the parties list is the 15 signatories; MM entered into force 2022-03-03 per the RCEP Secretariat, a secondary source says New Zealand's register shows otherwise, so confirm with the importing customs). The price is FOB."
