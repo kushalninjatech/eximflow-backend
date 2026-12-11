@@ -339,9 +339,18 @@ def test_cancellations_lease_first_and_payments_after_bills() -> None:
 
 
 class _PurchaseReads:
-    def __init__(self, gstins: list[tuple[str, uuid.UUID | None]], ship_to: uuid.UUID | None):
+    def __init__(
+        self,
+        gstins: list[tuple[str, uuid.UUID | None]],
+        ship_to: uuid.UUID | None,
+        primary: str | None = None,
+    ):
         self._gstins = gstins
         self._ship_to = ship_to
+        self._primary = primary
+
+    async def primary_gstin(self, entity_id: uuid.UUID) -> str | None:
+        return self._primary
 
     async def gstins(self, entity_id: uuid.UUID) -> list[tuple[str, uuid.UUID | None]]:
         return self._gstins
@@ -355,12 +364,13 @@ async def _state(
     *,
     ship_to: uuid.UUID | None = None,
     order: bool = True,
+    primary: str | None = None,
 ) -> str | None:
     from types import SimpleNamespace
 
     from app.services.tally.purchase import _our_state
 
-    engine = SimpleNamespace(_r=SimpleNamespace(purchase=_PurchaseReads(gstins, ship_to)))
+    engine = SimpleNamespace(_r=SimpleNamespace(purchase=_PurchaseReads(gstins, ship_to, primary)))
     bill = SimpleNamespace(
         entity_id=uuid.uuid4(), purchase_order_id=uuid.uuid4() if order else None
     )
@@ -384,3 +394,33 @@ async def test_our_state_unknown_for_a_multi_state_service_bill() -> None:
     gstins = [("27AAPFU0939F1ZV", uuid.uuid4()), ("24KCNJD4522E4Z1", uuid.uuid4())]
     assert await _state(gstins, order=False) is None
     assert await _state([], order=False) is None
+
+
+_TWO_STATES = [("27AAPFU0939F1ZV", uuid.uuid4()), ("24KCNJD4522E4Z1", uuid.uuid4())]
+
+
+async def test_our_state_service_bill_uses_the_primary_gstin() -> None:
+    assert await _state(_TWO_STATES, order=False, primary="24KCNJD4522E4Z1") == "24"
+    assert await _state(_TWO_STATES, order=False, primary="27AAPFU0939F1ZV") == "27"
+
+
+async def test_our_state_service_bill_without_a_primary_stays_unknown() -> None:
+    assert await _state(_TWO_STATES, order=False) is None
+
+
+async def test_our_state_goods_bill_ignores_the_primary() -> None:
+    assert await _state(_TWO_STATES, order=True, primary="24KCNJD4522E4Z1") is None
+
+
+async def _service_route(primary: str | None, supplier_gstin: str) -> TaxRoute:
+    state = await _state(_TWO_STATES, order=False, primary=primary)
+    return route(our_state=state, supplier_gstin=supplier_gstin)
+
+
+async def test_service_bill_of_a_multi_state_entity_splits_by_the_primary_gstin() -> None:
+    primary = "27AAPFU0939F1ZV"
+    assert await _service_route(primary, "27AAACS1234F1Z5") is TaxRoute.CGST_SGST
+    assert await _service_route(primary, "24AAACS1234F1Z5") is TaxRoute.IGST
+    with pytest.raises(BuildProblemError) as unknown:
+        await _service_route(None, "27AAACS1234F1Z5")
+    assert unknown.value.code == "gst_state_unknown"

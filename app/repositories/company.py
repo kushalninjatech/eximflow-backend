@@ -11,7 +11,7 @@ import builtins
 import uuid
 from datetime import date
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import ColumnElement, func, or_, select, update
 
 from app.models.company import (
     ApprovalLimitSettings,
@@ -27,6 +27,30 @@ from app.repositories.entity import current_entity_id
 
 class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
     model = CompanyRegistration
+
+    async def clear_primary(
+        self,
+        *,
+        entity_id: uuid.UUID | ColumnElement[uuid.UUID],
+        country: str,
+        type_code: str,
+        except_id: uuid.UUID | None = None,
+    ) -> None:
+        """Unmark the entity's other live primary registrations of this type."""
+        stmt = (
+            update(CompanyRegistration)
+            .where(
+                CompanyRegistration.entity_id == entity_id,
+                CompanyRegistration.country == country,
+                CompanyRegistration.type_code == type_code,
+                CompanyRegistration.is_primary.is_(True),
+                CompanyRegistration.archived_at.is_(None),
+            )
+            .values(is_primary=False, version=CompanyRegistration.version + 1)
+        )
+        if except_id is not None:
+            stmt = stmt.where(CompanyRegistration.id != except_id)
+        await self.db.execute(stmt)
 
     async def get_live(
         self, registration_id: uuid.UUID, *, lock: bool = False

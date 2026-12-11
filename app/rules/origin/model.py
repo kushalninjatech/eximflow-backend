@@ -133,11 +133,27 @@ class Agreement(_Frozen):
     source_citation: Annotated[str, Field(max_length=1000)] | None = None
     # What still has to be checked, and how, while `status` is `to_verify`.
     verify: Annotated[str, Field(max_length=2000)] | None = None
+    # The price bases the agreement measures value on (#739); a worksheet on another is refused.
+    price_bases: Annotated[list[PriceBasis], Field(min_length=1, max_length=2)] = Field(
+        default_factory=lambda: [PriceBasis.EXW, PriceBasis.FOB]
+    )
+    # Points added to every RVC threshold on an FOB price (capped at 100); needs FOB accepted.
+    fob_rvc_uplift_pct: Percent = Decimal(0)
+    # Per-party entry into force (alpha-2 countries of `parties`); null = not in force for that
+    # party. A party not listed uses `effective_from`.
+    party_entry_into_force: dict[str, date | None] = Field(default_factory=dict)
 
     @field_validator("parties", "cumulation", mode="before")
     @classmethod
     def _norm(cls, v: object) -> object:
         return _upper_list(v)
+
+    @field_validator("party_entry_into_force", mode="before")
+    @classmethod
+    def _norm_keys(cls, v: object) -> object:
+        if isinstance(v, dict):
+            return {k.strip().upper() if isinstance(k, str) else k: d for k, d in v.items()}
+        return v
 
     @field_validator("parties", "cumulation")
     @classmethod
@@ -152,7 +168,27 @@ class Agreement(_Frozen):
             raise ValueError(f"agreement {self.code}: hs_prefix repeated {repeated}")
         if self.status is FactStatus.VERIFIED and "https://" not in (self.source_citation or ""):
             raise ValueError(f"agreement {self.code}: a verified agreement cites an https source")
+        if len(set(self.price_bases)) != len(self.price_bases):
+            raise ValueError(f"agreement {self.code}: price_bases repeated")
+        if self.fob_rvc_uplift_pct > 0 and PriceBasis.FOB not in self.price_bases:
+            raise ValueError(f"agreement {self.code}: fob_rvc_uplift_pct needs FOB in price_bases")
+        countries = expand(self.parties)
+        for country, since in self.party_entry_into_force.items():
+            # A region code (`EU`) is not in the expansion: per-member dates are out of scope.
+            if not _COUNTRY.fullmatch(country) or country not in countries:
+                raise ValueError(f"agreement {self.code}: {country} is not a party country")
+            if since is not None and since < self.effective_from:
+                raise ValueError(
+                    f"agreement {self.code}: {country} date {since} is before effective_from"
+                )
         return self
+
+    def in_force_from(self, country: str) -> date | None:
+        """`party_entry_into_force[country]` if listed (None = not in force), else
+        `effective_from`."""
+        if country in self.party_entry_into_force:
+            return self.party_entry_into_force[country]
+        return self.effective_from
 
     @property
     def originating_countries(self) -> frozenset[str]:
