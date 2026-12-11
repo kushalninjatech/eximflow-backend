@@ -507,6 +507,13 @@ class Settings(BaseSettings):
     zoho_client_secret: SecretStr | None = None
     # --- end #335
 
+    # --- #337 QuickBooks Online OAuth client (developer.intuit.com; unavailable while unset). The
+    # environment is the default for a connection whose token blob does not name one.
+    quickbooks_client_id: str | None = None
+    quickbooks_client_secret: SecretStr | None = None
+    quickbooks_environment: Literal["sandbox", "production"] = "production"
+    # --- end #337
+
     # --- #336 Xero OAuth client (developer.xero.com; provider unavailable while unset)
     xero_client_id: str | None = None
     xero_client_secret: SecretStr | None = None

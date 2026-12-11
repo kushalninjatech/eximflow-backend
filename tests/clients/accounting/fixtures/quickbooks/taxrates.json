@@ -1,0 +1,1 @@
+{"QueryResponse": {"TaxRate": [{"Id": "1", "Name": "VAT 20", "RateValue": 20}, {"Id": "2", "Name": "Levy 5", "RateValue": 5}]}}

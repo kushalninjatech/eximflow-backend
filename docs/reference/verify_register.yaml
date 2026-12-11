@@ -4405,6 +4405,24 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  # --- #337 QuickBooks Online adapter (ADR 0395)
+  - id: ENG-QUICKBOOKS
+    country: global
+    topic: QuickBooks Online API details the documentation pages could not settle
+    assumed: Read on 2026-12-11 from Intuit's sample code and search excerpts (the developer site renders with JavaScript, so its pages came back empty). Open - the 21-character limit of PaymentRefNum, how a credit memo is applied to an invoice (a zero-total Payment linking both), delete rather than void for credit memos and payments, "Object Not Found" being error code 610, and how a US company's automated sales tax can carry our tax (only non-taxable lines are sent).
+    used_in: QuickBooks Online sync of invoices, credit notes, payments and voids.
+    why: A wrong link or void leaves a credit or payment in the customer's books that EximFlow cancelled; a wrong tax code books tax wrongly.
+    source: Intuit QuickBooks Online Accounting API reference (developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice, creditmemo, payment) and a sandbox company.
+    expert: tax adviser
+    anchors:
+      - {path: app/clients/accounting/quickbooks.py, text: "PaymentRefNum is limited to 21"}
+      - {path: app/clients/accounting/quickbooks.py, text: "US automated sales tax computes"}
+      - {path: app/clients/accounting/quickbooks.py, text: "a credit memo is applied to an invoice"}
+      - {path: app/clients/accounting/quickbooks.py, text: "credit memos and payments are removed"}
+      - {path: app/clients/accounting/quickbooks.py, text: "Object Not Found"}
+      - {path: app/clients/accounting/quickbooks.py, text: "QuickBooks has no bank-charge field"}
+  # --- end #337
+
   # --- #336 Xero adapter (ADR 0395)
   - id: ENG-XERO
     country: global
@@ -4677,8 +4695,6 @@ items:
     anchors:
       - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
   # --- end #865
-
-
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN
