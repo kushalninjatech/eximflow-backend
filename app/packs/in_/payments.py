@@ -302,3 +302,30 @@ CAUTION = CautionRule(
 
 REALISATION = _dataclasses.replace(REALISATION, caution=CAUTION, declaration_bank_field="ad_code")
 # --- end #865
+
+
+# --- #885 caution alert
+# FEMA 23(R)/2026-RB of 13.01.2026 (Foreign Exchange Management (Export and Import of Goods and
+# Services) Regulations, 2026), Regulation 13 "Unrealised exports", read on rbi.org.in
+# (FEMA_2026) on 2026-12-12: "If the export proceeds of an exporter remain unrealised for a
+# period beyond one year from the due date of realisation or extended period, if any, allowed by
+# an Authorised Dealer, the exporter shall undertake further exports only against receipt of
+# full advance or an irrevocable Letter of Credit." The row's due date already includes an
+# approved AD-bank extension, so "or extended period" is honoured. The caution-list threshold
+# (`after_days_overdue`) stays None: no official number of days (#865).
+# TODO(verify): IN-UNREALISED-RESTRICTION: whether "one year" counts from the due date as our
+# records hold it (incl. AD-bank extensions), and whether the AD bank applies the restriction per
+# exporter or per shipping bill (expert: banker). The rule's `accessed_on` stays #865's
+# (2026-12-11, the same page); it was re-read for this datum on RESTRICTION_ACCESSED.
+RESTRICTION_ACCESSED = _date(2026, 12, 12)
+
+REALISATION = _dataclasses.replace(
+    REALISATION,
+    caution=_dataclasses.replace(
+        CAUTION,  # REALISATION.caution, typed (#865 set it just above)
+        restriction_after_months=12,
+        restriction_label="Further exports only against full advance payment or an irrevocable "
+        "letter of credit",
+    ),
+)
+# --- end #885

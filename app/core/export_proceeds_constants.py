@@ -43,3 +43,14 @@ class NextAction(StrEnum):
 EXPORT_PROCEEDS_SCAN: Final = 2000
 # The starting value of a drafted extension's new date (the person edits it; not a rule).
 DRAFT_EXTENSION_DAYS: Final = 90
+
+
+# --- #885 caution alert
+class CautionRiskReason(StrEnum):
+    """Which of the pack's limits a shipping bill is near or past."""
+
+    CAUTION_LIST = "caution_list"
+    RESTRICTION = "restriction"
+
+
+# --- end #885
