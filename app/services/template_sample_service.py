@@ -19,7 +19,6 @@ a deferred model call (provider or budget unavailable) stores nothing (503 `draf
 
 from __future__ import annotations
 
-import contextlib
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -95,6 +94,13 @@ def _error(error: type[AppError], key: str, **values: object) -> AppError:
     extra = {k: v for k, v in values.items() if k == "run_id"}
     text = TEMPLATE_SAMPLES[key].format(**values) if values else TEMPLATE_SAMPLES[key]
     return error(text, details={"code": key, **{k: str(v) for k, v in extra.items()}})
+
+
+def _confidence(result: RouterResult[TemplateDraft]) -> Decimal | None:
+    """The model's own confidence in its draft (hard rule 5), or None without an output."""
+    if result.output is None:
+        return None
+    return Decimal(str(result.output.confidence)).quantize(Decimal("0.0001"))
 
 
 @dataclass(slots=True)
@@ -238,6 +244,8 @@ class TemplateSampleService:
                 added_items=[asdict(a) for a in outcome.added] if drafted else [],
                 ai_run_id=result.run.id,
                 model=result.model,
+                prompt_version=result.prompt_version,
+                confidence=_confidence(result),
                 escalated=result.escalation is not None,
                 cost_usd=Decimal(result.cost_usd),
                 error_code=outcome.error_code,
@@ -309,10 +317,12 @@ class TemplateSampleService:
         if loaded.mode is TemplateSampleSourceMode.VISION:
             images: list[tuple[int, bytes]] = []
             for number, key in loaded.pages:
-                with contextlib.suppress(NotFoundError):
+                try:
                     images.append((number, await self._storage.get(self._ctx, key)))
-            if not images:
-                raise _error(ConflictError, "document_not_ready")
+                except NotFoundError as exc:
+                    # Never draft from part of a sample: a missing page image means the render
+                    # is not usable yet (nothing reaches the model, no run is stored).
+                    raise _error(ConflictError, "document_not_ready") from exc
             return vision_input(str(doc.id), images, document_type=doc_type.value)
         raw = await self._storage.get(self._ctx, doc.storage_key)
         try:
@@ -353,6 +363,8 @@ class TemplateSampleService:
                 "unmapped": [UnmappedValueRead.model_validate(u) for u in row.unmapped],
                 "added_items": [AddedItemRead.model_validate(a) for a in row.added_items],
                 "model": row.model,
+                "prompt_version": row.prompt_version,
+                "confidence": row.confidence,
                 "escalated": row.escalated,
                 "cost_usd": row.cost_usd,
                 "ai_run_id": row.ai_run_id,

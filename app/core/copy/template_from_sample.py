@@ -25,7 +25,6 @@ TEMPLATE_SAMPLES: Final[dict[str, str]] = {
     "draft_deferred": "Drafting from a sample is busy right now. Try again in a minute.",
     "run_not_found": "That template draft was not found.",
     "default_name": "From sample: {filename}",
-    "audit_drafted": "Drafted a template from your sample {filename}",
 }
 
 

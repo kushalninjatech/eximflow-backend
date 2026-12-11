@@ -9,7 +9,8 @@ Written by hand (ticket #662, ADR 0712).
 - New tenant table (forced RLS): `template_sample_runs`, one row per "template from a sample"
   request that reached the model: the sample document, the drafted template (SET NULL), the values
   the draft could not map (at most 100), the items added by default so the template prints what
-  the agreement check needs, and the model, escalation and cost.
+  the agreement check needs, and the model, prompt version, the model's confidence, escalation
+  and cost (hard rule 5).
 
 Downgrade drops the table.
 """
@@ -66,6 +67,8 @@ def upgrade() -> None:
         ),
         sa.Column("ai_run_id", sa.Uuid(), nullable=True),
         sa.Column("model", sa.String(length=80), nullable=True),
+        sa.Column("prompt_version", sa.String(length=50), nullable=True),
+        sa.Column("confidence", sa.Numeric(precision=5, scale=4), nullable=True),
         sa.Column("escalated", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("cost_usd", sa.Numeric(precision=12, scale=6), nullable=True),
         sa.Column("error_code", sa.String(length=40), nullable=True),
@@ -91,6 +94,7 @@ def upgrade() -> None:
         _ck("unmapped_max", "jsonb_array_length(unmapped) <= 100"),
         _ck("added_items_max", "jsonb_array_length(added_items) <= 200"),
         _ck("cost_non_negative", "cost_usd IS NULL OR cost_usd >= 0"),
+        _ck("confidence_range", "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)"),
         sa.ForeignKeyConstraint(
             ["document_id"],
             ["documents.id"],

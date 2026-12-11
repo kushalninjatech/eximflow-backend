@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import uuid
+from decimal import Decimal
 from typing import Any
 
 import docx
@@ -27,6 +28,7 @@ from app.core.constants import Role
 from app.db.session import tenant_session
 from app.models.ai_usage import AIUsageEvent
 from app.models.audit import DomainEvent
+from app.models.document import DocumentPage
 from app.models.template_sample import TemplateSampleRun
 from app.schemas.template_layout import TemplateLayout
 from app.services.compose.agreement import extract_fields
@@ -211,6 +213,8 @@ async def test_a_pdf_sample_becomes_an_inactive_template(
     ]
     assert got["added_items"] == []  # the draft already printed what the check needs
     assert got["model"] == "claude-opus-5-5"
+    assert got["prompt_version"] == "v1"
+    assert Decimal(got["confidence"]) == Decimal("0.82")
     assert got["escalated"] is False
     assert float(got["cost_usd"]) > 0
     assert got["ai_run_id"] is not None
@@ -428,6 +432,15 @@ async def test_format_and_size_limits(
     pending = await upload(client, ws, pdf([["TAX INVOICE"]]), "pending.pdf")
     problem(await from_sample(client, ws, str(pending["id"])), 409, "document_not_ready")
     problem(await from_sample(client, ws, str(uuid.uuid4())), 404)
+    # A page image gone from storage: never drafted from part of the sample.
+    partial = await pdf_sample(client, ws, storage, pages=2)
+    async with tenant_session(base.sys_ctx(ws), ws.sessions) as s:
+        stmt = select(DocumentPage.image_key).where(
+            DocumentPage.document_id == uuid.UUID(partial), DocumentPage.page_number == 2
+        )
+        key = (await s.execute(stmt)).scalar_one()
+    await storage.delete(base.sys_ctx(ws), [key])
+    problem(await from_sample(client, ws, partial), 409, "document_not_ready")
     assert fake_llm.calls == []
     assert await runs(ws) == []
 

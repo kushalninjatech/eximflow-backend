@@ -10,7 +10,7 @@ not map. Both need `settings:manage`.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, status
 
@@ -76,3 +76,8 @@ async def get_template_sample_run(
     template_sample_run_id: uuid.UUID, service: Service
 ) -> TemplateSampleRunRead:
     return await service.get(template_sample_run_id)
+
+
+# Before `document_templates` (280), so `/document-templates/from-sample…` matches here before any
+# `/document-templates/{document_template_id}` route (#799 discovery order).
+ROUTER_ORDER: Final[int] = 279

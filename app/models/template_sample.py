@@ -45,6 +45,9 @@ class TemplateSampleRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         CheckConstraint("jsonb_array_length(unmapped) <= 100", name="unmapped_max"),
         CheckConstraint("jsonb_array_length(added_items) <= 200", name="added_items_max"),
         CheckConstraint("cost_usd IS NULL OR cost_usd >= 0", name="cost_non_negative"),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"
+        ),
         Index("ix_template_sample_runs_tenant_created", "tenant_id", "created_at"),
     )
 
@@ -67,6 +70,9 @@ class TemplateSampleRun(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     )
     ai_run_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     model: Mapped[str | None] = mapped_column(String(80), default=None)
+    # Hard rule 5: the prompt version and the model's own confidence in the draft.
+    prompt_version: Mapped[str | None] = mapped_column(String(50), default=None)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), default=None)
     escalated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), default=None)
     error_code: Mapped[str | None] = mapped_column(String(40), default=None)

@@ -47,8 +47,8 @@ document holds everything needed to draft that data.
    Nothing is ever activated here: the person finishes and switches it on in the designer (the
    manual twin, hard rule 12). Preview with `template_id` refuses an inactive template, unchanged.
 8. **The run** (`template_sample_runs`, migration 0725, forced RLS): document, type, locale, status,
-   source mode, template (SET NULL), unmapped (≤ 100), added items, AI run id, model, escalated,
-   cost, error code. Transactions as in "Draft with AI": one to load, the model call outside any
+   source mode, template (SET NULL), unmapped (≤ 100), added items, AI run id, model, prompt
+   version, confidence (0..1), escalated, cost, error code. Transactions as in "Draft with AI": one to load, the model call outside any
    transaction, one to save the template, the run, the `ai_drafts` usage record (emitter
    `template_sample`, drafted runs only) and the event `template_sample.drafted` /
    `template_sample.failed`. A deferred call (provider or budget) stores nothing: 503
@@ -56,7 +56,16 @@ document holds everything needed to draft that data.
 9. **Personal data.** The task sets `allow_bank_details: false`. Sample values are never stored:
    the template holds labels and keys; `unmapped` holds the text the model reported, at most 200
    characters per entry and 100 entries.
-10. **Routing.** `template_from_sample` starts on the frontier tier (ceiling USD 2.00), as the AI
+10. **Evidence (hard rule 5).** What the draft rests on is kept with it: the run stores the
+    source `document_id` (the sample itself), the model, the prompt version, the model's own
+    `confidence` in the draft and the AI run id. Every label is the sample's wording copied word
+    for word (the prompt forbids values as labels; the person sees each one in the designer next
+    to the sample), and every unmapped entry carries where it was: the `page` (page images), the
+    `cell` (Excel) and the nearest `block_id`. Items added by default are marked as such
+    (`added_items`), so nothing in the template pretends to come from the sample.
+11. **Partial samples are never drafted.** A page image missing from storage is 409
+    `document_not_ready` before any model call; no run is stored.
+12. **Routing.** `template_from_sample` starts on the frontier tier (ceiling USD 2.00), as the AI
     plan says. ADR 0013 Amendment 2 needs gate evidence before a low-cost route; #683 builds the
     eval set and picks the cheapest model that passes.
 

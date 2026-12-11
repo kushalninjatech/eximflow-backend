@@ -52,6 +52,8 @@ class TemplateSampleRunRead(BaseModel):
     unmapped: list[UnmappedValueRead]
     added_items: list[AddedItemRead]
     model: str | None
+    prompt_version: str | None
+    confidence: Decimal | None
     escalated: bool
     cost_usd: Decimal | None
     ai_run_id: uuid.UUID | None
