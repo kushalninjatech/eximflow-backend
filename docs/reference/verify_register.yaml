@@ -4635,6 +4635,128 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- AU (#341)
+  - id: AU-ABN
+    country: AU
+    topic: ABN shape and check digits
+    assumed: The ABN is 11 digits; subtracting 1 from the first digit and weighting the digits 10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19 gives a sum divisible by 89. A mismatch is refused as an error, although the type is marked ChecksumStatus.UNOFFICIAL until an expert upgrades it.
+    used_in: The company's ABN (tax id), printed on trade documents; the GST registration and ICS client registration.
+    why: A wrong algorithm refuses a real ABN or accepts a typo printed on every invoice.
+    source: "ABR, Format of the ABN (https://abr.business.gov.au/Help/AbnFormat), read 2026-12-11: 'The 11 digit ABN is structured as a 9 digit identifier with two leading check digits. The leading check digits are derived using a modulus 89 (remainder after dividing by 89) calculation.' Steps: 'Subtract 1 from the first (left-most) digit of the ABN ... Multiply each of the digits in this new number by a weighting factor ... Sum the resulting 11 products ... Divide the sum total by 89 ... If the remainder is zero the number is a valid ABN.' Example 51 824 753 556: sum 534 = 6 x 89."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU ABN check-digit algorithm"}
+  - id: AU-ACN
+    country: AU
+    topic: ACN shape and check digit
+    assumed: The ACN is 9 digits; weights 8 to 1 on the first eight digits, check digit = 10 minus the sum modulo 10 (10 reads as 0). A mismatch is a warning.
+    used_in: The company's ACN (tax id).
+    why: A wrong algorithm warns on real ACNs or lets typos through.
+    source: "ASIC's ACN pages (https://asic.gov.au/for-business/registering-a-company/steps-to-register-a-company/australian-company-numbers/), read 2026-12-11, say what an ACN is and where it is displayed but do not give the algorithm. The algorithm (weights 8 to 1, complement to 10; example 004 085 616) is from third-party pages that cite ASIC (clearwater.com.au/code/acn, asicapi.com), not a primary source."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU ACN check-digit algorithm"}
+  - id: AU-CCID
+    country: AU
+    topic: Customs Client Identifier shape and check letter
+    assumed: A CCID is XXX9999999X (letters A C E F G H J K L M N P R T W X Y, digits 3 4 6 7 9) whose last letter is a check character (weighted sum modulo 17); a client without an ABN uses it in the ICS.
+    used_in: The ICS_CLIENT company registration.
+    why: A wrong shape refuses a real CCID or accepts a mistyped client id on customs entries.
+    source: "ABF, Customs Client ID Calculation Routines (https://www.abf.gov.au/sdg-subsite/Pages/Check-Digit-Algorithms/Customs-Client-ID-Calculation-Routines.aspx), read 2026-12-11: 'The format of the Customs Client Identifier (TYPE = CCID) shall be XXX9999999X, where X are alpha characters (excluding B, D, I, O, Q, S, U, V and Z) and 9 are numeric characters (excluding 0, 1, 2, 5 and 8). The final X is a check digit'; first identifiers AAA3333333A, AAA3333334N, 78125th AAC3333333F (all pass the pack's check). The page is for software developers; whether the ICS issues CCIDs of this shape today is not stated."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/identity.py, text: "AU CCID shape and check letter"}
+  - id: AU-GST-REGISTRATION
+    country: AU
+    topic: GST registration is held against the ABN
+    assumed: GST registration has no number of its own; the registration is recorded against the ABN, so the GST_REGISTRATION type checks an ABN.
+    used_in: The GST_REGISTRATION company registration and later AU tax-treatment rules.
+    why: Treating the ABN as the GST number is wrong if the ATO issues a separate identifier.
+    source: "Research east-asia-oceania.md section Australia (GST Act s 38-185 export rule read by the orchestrator). The ATO GST registration page (https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst) answered 403 on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/identity.py, text: "GST registration is held against the ABN"}
+  - id: AU-ICS-CLIENT
+    country: AU
+    topic: ICS client registration
+    assumed: A trader registers as a client in the Integrated Cargo System and is identified by an ABN, or by a CCID when it has none; the id is free of expiry.
+    used_in: The ICS_CLIENT company registration, and later the export and import declarations.
+    why: A wrong client id is refused on every customs lodgement.
+    source: "ABF form B319, Registering as a client in the Integrated Cargo System (https://www.abf.gov.au/form-listing/forms/b319.pdf), seen in a search result only on 2026-12-11, not opened; ABF export declaration page (https://www.abf.gov.au/importing-exporting-and-manufacturing/exporting/how-to-export/export-declaration) read 2026-12-11 does not name the client id. CCID page above: 'A CCID will be created by the Integrated Cargo System to identify persons or organisations which do not have or chose not to use an Australian Business Number (ABN).'"
+    expert: customs broker
+    anchors:
+      - {path: app/packs/au/identity.py, text: "ICS client registration with a CCID or an ABN"}
+  - id: AU-FISCAL-YEAR
+    country: AU
+    topic: Financial year
+    assumed: The Australian financial year runs 1 July to 30 June (fiscal_year_start_month 7).
+    used_in: Fiscal-year numbering of documents and reports.
+    why: A wrong start month mis-numbers every document series.
+    source: "Research east-asia-oceania.md section Australia row 8a (not fetched). No official page read on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/facts.py, text: "AU financial year runs 1 July to 30 June"}
+  - id: AU-INVOICE-NUMBERING
+    country: AU
+    topic: Tax invoice numbering
+    assumed: Australia has no statutory tax invoice numbering rule (a tax invoice is not needed for GST-free supplies).
+    used_in: Invoice numbering (CI); the fiscal-year and numbering tier row once a NoRule can be stated.
+    why: A missed rule would let invoices go out with non-compliant numbers.
+    source: "Research east-asia-oceania.md section Australia row 5b (not fetched). The ATO tax invoice page was not readable (403) on 2026-12-11."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/au/facts.py, text: "Australia has no statutory tax invoice numbering rule"}
+  - id: AU-CUSTOMS-IMPORT-RECORDS
+    country: AU
+    topic: Customs record keeping, imports
+    assumed: Owners of imported goods keep commercial documents 5 years, counted from the import entry.
+    used_in: Retention of customs declarations, invoices and packing lists of imports; workspace deletion.
+    why: Deleting too early breaks Customs Act s 240 (30 penalty units).
+    source: "Customs Act 1901 s 240 (https://www.legislation.gov.au/C1901A00006/2022-01-01/2022-01-01/text/1/epub/OEBPS/document_2/document_2.html, compilation of 2022-01-01), read 2026-12-11: (1AA) 'until the end of the period of 5 years after the giving of the return'; (1B) '5 years from the time when the goods were imported into, or exported from, Australia'. A 2022 compilation, not the current one."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:retention:CUSTOMS_IMPORT_DOCUMENTS"}
+  - id: AU-CUSTOMS-EXPORT-RECORDS
+    country: AU
+    topic: Customs record keeping, exports
+    assumed: Owners of exported goods keep commercial documents 5 years after the goods were exported.
+    used_in: Retention of export declarations, invoices and packing lists; workspace deletion.
+    why: Deleting too early breaks Customs Act s 240 (30 penalty units).
+    source: "Customs Act 1901 s 240(1A) (https://www.legislation.gov.au/C1901A00006/2022-01-01/2022-01-01/text/1/epub/OEBPS/document_2/document_2.html), read 2026-12-11: 'for the period of 5 years after the time when the goods were exported from Australia.' A 2022 compilation."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:retention:CUSTOMS_EXPORT_DOCUMENTS"}
+  - id: AU-TAX-RECORDS
+    country: AU
+    topic: Tax record retention (ITAA 1936 s 262A)
+    assumed: Records of income and expenditure are kept 5 years, counted from the record's date.
+    used_in: Retention of invoices and payment advices; workspace deletion.
+    why: Deleting too early breaks s 262A.
+    source: "ATO record keeping page (https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/record-keeping-for-business) answered 403 on 2026-12-11; the 5 years come from the research (row 8c, ITAA 1936 s 262A), not read. The Act counts from the completion of the transactions."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:AU:retention:TAX_RECORDS"}
+  - id: AU-APP-8
+    country: AU
+    topic: Privacy Act APP 8 cross-border disclosure
+    assumed: No data localisation; before disclosing personal information overseas, take reasonable steps so the recipient does not breach the APPs (APP 8.1), accountable under s 16C unless an APP 8.2 exception applies.
+    used_in: Residency and cell advice, data-processing terms for the workspace.
+    why: A wrong reading either blocks overseas storage that is lawful or lets a breach through.
+    source: "OAIC APP guidelines chapter 8 (https://www.oaic.gov.au/privacy/australian-privacy-principles/australian-privacy-principles-guidelines/chapter-8-app-8-cross-border-disclosure-of-personal-information) answered 403 on 2026-12-11; the rule is the research's reading (row 9a, guidelines v1.3 Oct 2025). The small-business exemption (row 9b) is unverified."
+    expert: lawyer
+    anchors:
+      - {data: "pack:AU:residency:APP_8"}
+  - id: AU-CALENDAR
+    country: AU
+    topic: National public holidays 2026-2027
+    assumed: The national holidays are New Year's Day, Australia Day, Good Friday, Easter Monday, Anzac Day, Christmas Day and Boxing Day, as the holidays package lists them; state holidays are not modelled; the weekend is Saturday and Sunday.
+    used_in: Business-day calculations for AU deadlines.
+    why: A wrong holiday moves a customs or payment deadline.
+    source: "Fair Work Ombudsman public holidays (https://www.fairwork.gov.au/employment-conditions/public-holidays) and its 2026 and 2027 pages could not be read on 2026-12-11 (403 or timeout); australia.gov.au/public-holidays returned a shell page. The dates are the python-holidays 0.109 national set for AU."
+    expert: customs broker
+    anchors:
+      - {data: "pack:AU:calendar"}
+  # --- end AU (#341)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
