@@ -4,7 +4,8 @@
 # - de minimis: Annex 2.A Art. 4.2 10 % of the FOB value or ex-works price.
 # - value rules: 'VNM X %' is the maximum non-originating share of the ex-works price
 #   (Appendix 2.A.1 definition (e)); loaded as RVC (build-down) of 100 - X on the
-#   ex-works price. On an FOB price the limit is 5 points lower (note 9).
+#   ex-works price. On an FOB price the limit is 5 points lower (note 9): price_bases
+#   [EXW, FOB] with fob_rvc_uplift_pct 5 adds 5 points to every RVC threshold on FOB (#739).
 # - cumulation: Art. 6 between the Parties (the parties list covers it).
 # Chapters 28-40 are not loaded: their section note makes chemical reaction an
 # alternative rule. Chapters 50-63 are not loaded. Not loaded elsewhere: 'CTSH or
@@ -17,6 +18,8 @@ effective_from: 2025-10-01
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []
+price_bases: [EXW, FOB]
+fob_rvc_uplift_pct: 5
 status: to_verify
 source_citation: "India-EFTA TEPA Appendix 2.A.1 Product-Specific Rules (corrections agreed), EFTA, https://www.efta.int/sites/default/files/uploads/2026-02/Appendix%202.A.1%20to%20Annex%20RoO%20-%20PSR%20-%20corrections%20-%20agreed.pdf (read 2026-12-10); Annex 2.A Rules of Origin, https://www.efta.int/sites/default/files/documents/legal-texts/free-trade-relations/india/2.A%20-%20Rules%20of%20Origin.pdf (read 2026-12-10); entry into force, https://www.efta.int/free-trade/free-trade-agreements/india (read 2026-12-10)."
 verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Appendix 2.A.1 and India's CBIC origin rules notification for this agreement (not read: cbic.gov.in and commerce.gov.in refused automated reads). Value rules are on the ex-works price."

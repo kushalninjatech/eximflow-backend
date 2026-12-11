@@ -71,6 +71,11 @@ class OriginWorksheetCreate(StrictModel):
     # Defaults to today in the workspace's time zone.
     valid_from: date | None = None
     valid_to: date | None = None
+    # The trading pair (alpha-2; must be parties of the agreement). The exporter defaults to the
+    # workspace's country when that is a party. Required when the agreement entered into force on
+    # different dates for different parties.
+    exporting_country: Country | None = None
+    importing_country: Country | None = None
 
 
 _REQUIRED = (
@@ -86,7 +91,8 @@ _REQUIRED = (
 
 class OriginWorksheetUpdate(StrictModel):
     """PATCH: only the fields sent change (`inputs` replaces the whole list); the result is
-    recomputed. Only `valid_to` can be cleared with null."""
+    recomputed. Only `valid_to`, `exporting_country` and `importing_country` can be cleared with
+    null."""
 
     agreement_code: AgreementCodeIn | None = None
     hs_code: ProductHs | None = None
@@ -96,6 +102,8 @@ class OriginWorksheetUpdate(StrictModel):
     inputs: Inputs | None = None
     valid_from: date | None = None
     valid_to: date | None = None
+    exporting_country: Country | None = None
+    importing_country: Country | None = None
 
     @model_validator(mode="after")
     def _no_null_for_required(self) -> Self:
@@ -130,6 +138,8 @@ class OriginWorksheetRead(BaseModel):
     result_status: OriginStatus
     valid_from: date
     valid_to: date | None
+    exporting_country: str | None
+    importing_country: str | None
     # Confirmed by a person: edits create the next revision.
     locked: bool
     confirmed_at: datetime | None
@@ -155,3 +165,9 @@ class OriginAgreementRead(BaseModel):
     rvc_method: RvcMethod
     # `to_verify` until a qualified person checked the agreement's data against its source.
     status: FactStatus
+    # The price bases a worksheet may use; on FOB, RVC thresholds rise by `fob_rvc_uplift_pct`.
+    price_bases: list[PriceBasis]
+    fob_rvc_uplift_pct: str
+    # Per-party entry into force (null = not in force for that party); unlisted parties use
+    # `effective_from`.
+    party_entry_into_force: dict[str, date | None]
