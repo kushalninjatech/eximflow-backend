@@ -213,7 +213,7 @@ async def test_a_superseded_item_does_not_warn_at_send(
 ) -> None:
     """#1045: an item reissued on its own leaves the set holding its old, superseded version
     (still flagged in the database). The set shows nothing out of date, a set reissue answers
-    409, and sending the merged file warns about nothing either."""
+    409, and a message carrying the merged file warns about nothing either."""
     b = await buyer(client, ws)
     w = await world(client, ws)
     sid = w.shipment["id"]
@@ -270,17 +270,13 @@ async def test_a_superseded_item_does_not_warn_at_send(
         m=uuid.UUID(merged["id"]),
         i=uuid.UUID(made["id"]),
     )
+    # The set route refuses a set whose item was replaced (`set_not_merged`); the merged file
+    # can still be attached to a message, which is where the warning was wrong.
     sent = await ok(
         await client.post(
-            f"{API}/document-sets/{made['id']}/send",
-            json={
-                "recipient_party_id": b.party,
-                "recipient_contact_ids": [b.email_contact],
-                "confirm_first_contact": True,
-            },
-            headers=ws.headers(),
+            f"{API}/messages", json=message(b, sid, [merged["id"]]), headers=ws.headers()
         ),
-        202,
+        201,
     )
     assert [a["out_of_date"] for a in sent["attachments"]] == [False]
     stored = await sql(
