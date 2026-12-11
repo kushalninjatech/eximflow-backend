@@ -52,7 +52,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final, cast
 
 import httpx
@@ -87,6 +87,7 @@ PAGE_SIZE: Final = 1000
 DEFAULT_RETRY_AFTER_S: Final = 60
 PAYMENT_REF_MAX: Final = 21  # TODO(verify): PaymentRefNum is limited to 21 characters
 _CENT: Final = Decimal("0.01")
+OURS: Final = "EximFlow"  # PrivateNote prefix of the payments we make
 CredentialsCallback = Callable[[ConnectionRef, str], Awaitable[None]]
 
 
@@ -173,7 +174,7 @@ def _dumps(value: Any) -> str:
 
 
 def _cents(value: Decimal) -> Decimal:
-    return value.quantize(_CENT)
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -224,6 +225,9 @@ class QuickBooksProvider:
         self._cache: dict[uuid.UUID, QuickBooksCredentials] = {}
         self._locks: dict[uuid.UUID, asyncio.Lock] = {}
         self._books: dict[uuid.UUID, _Books] = {}
+        # Request ids whose document we deleted again (a wrong total): Intuit would replay the
+        # deleted document for the same id, so the next try of the same request gets a new one.
+        self._burned: dict[str, int] = {}
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -353,6 +357,14 @@ class QuickBooksProvider:
 
     # --------------------------------------------------------------------------------- helpers
 
+    def _doc_request_id(
+        self, kind: str, key: str, local_id: uuid.UUID, body: dict[str, Any]
+    ) -> tuple[str, str]:
+        """(request id, burn key). Stable for one document and body, so a retried send repeats it;
+        it changes when the body does (a fixed mapping) or after we deleted the document it made."""
+        base = f"{kind}|{key or local_id}|{_dumps(body)}"
+        return _request_id(kind, f"{base}|{self._burned.get(base, 0)}"), base
+
     async def _company(self, conn: ConnectionRef, *, reread: bool = False) -> _Books:
         known = self._books.get(conn.connection_id)
         if known is not None and not reread:
@@ -467,8 +479,11 @@ class QuickBooksProvider:
             }
         wanted = str(body["DisplayName"])
         found_id: str | None = contact.existing.external_id if contact.existing else None
+        inactive = False
         if found_id is None:
-            for row in await self._select(conn, "Customer", f"DisplayName = {_quote(wanted)}"):
+            for row in await self._select(
+                conn, "Customer", f"DisplayName = {_quote(wanted)} and Active in (true, false)"
+            ):
                 if str(row.get("DisplayName", "")).strip().lower() != wanted.strip().lower():
                     continue
                 if marker not in str(row.get("Notes") or ""):
@@ -478,6 +493,7 @@ class QuickBooksProvider:
                         "EximFlow customer instead."
                     )
                 found_id = str(row["Id"])
+                inactive = row.get("Active") is False
                 break
         if found_id is None:
             data = await self._call(
@@ -498,6 +514,7 @@ class QuickBooksProvider:
             "Id": found_id,
             "SyncToken": str(current.get("SyncToken", "0")),
             "sparse": True,
+            **({"Active": True} if inactive else {}),
         }
         await self._call(conn, "POST", "/customer", body=update)
         return ExternalRef(ExternalKind.CONTACT, found_id)
@@ -523,7 +540,13 @@ class QuickBooksProvider:
             )
 
     async def _remove_unfinished(
-        self, conn: ConnectionRef, path: str, row: dict[str, Any], what: str, exc: Exception
+        self,
+        conn: ConnectionRef,
+        path: str,
+        row: dict[str, Any],
+        what: str,
+        exc: Exception,
+        burn: str,
     ) -> None:
         """A document we just made is wrong: remove it so a retry starts clean, then refuse. When it
         can't be removed say it may be in the books (never report it as certainly absent)."""
@@ -535,15 +558,19 @@ class QuickBooksProvider:
                 params={"operation": "delete"},
                 body={"Id": str(row["Id"]), "SyncToken": str(row.get("SyncToken", "0"))},
             )
+        except QuickBooksNotFoundError:
+            pass  # already gone
         except (AccountingValidationError, AccountingAuthError, AccountingUnavailableError) as c:
             raise QuickBooksUnavailableError(
                 f"{what} may be in QuickBooks and could not be removed ({exc}); check it"
             ) from c
+        self._burned[burn] = self._burned.get(burn, 0) + 1
         raise exc
 
     async def create_invoice(self, conn: ConnectionRef, invoice: AccountingInvoice) -> ExternalRef:
         row = await self._by_number(conn, "Invoice", invoice.number)
         created = row is None
+        burn = ""
         if row is None:
             body = await self._lines(conn, invoice.lines, tax_inclusive=invoice.tax_inclusive)
             body.update(
@@ -559,22 +586,17 @@ class QuickBooksProvider:
             )
             if invoice.reference:
                 body["PrivateNote"] = f"Reference: {invoice.reference}"
-            data = await self._call(
-                conn,
-                "POST",
-                "/invoice",
-                params={
-                    "requestid": _request_id("invoice", invoice.idempotency_key, invoice.local_id)
-                },
-                body=body,
+            rid, burn = self._doc_request_id(
+                "invoice", invoice.idempotency_key, invoice.local_id, body
             )
+            data = await self._call(conn, "POST", "/invoice", params={"requestid": rid}, body=body)
             row = _as_dict(data.get("Invoice"))
         try:
             self._check_total("invoice", row, invoice.total)
         except AccountingValidationError as exc:
             if created:
                 await self._remove_unfinished(
-                    conn, "/invoice", row, f"invoice {invoice.number}", exc
+                    conn, "/invoice", row, f"invoice {invoice.number}", exc, burn
                 )
             raise
         return ExternalRef(
@@ -586,6 +608,7 @@ class QuickBooksProvider:
     ) -> ExternalRef:
         row = await self._by_number(conn, "CreditMemo", note.number)
         created = row is None
+        burn = ""
         if row is None:
             body = await self._lines(conn, note.lines, tax_inclusive=note.tax_inclusive)
             body.update(
@@ -599,14 +622,11 @@ class QuickBooksProvider:
                     ),
                 }
             )
+            rid, burn = self._doc_request_id(
+                "creditmemo", note.idempotency_key, note.local_id, body
+            )
             data = await self._call(
-                conn,
-                "POST",
-                "/creditmemo",
-                params={
-                    "requestid": _request_id("creditmemo", note.idempotency_key, note.local_id)
-                },
-                body=body,
+                conn, "POST", "/creditmemo", params={"requestid": rid}, body=body
             )
             row = _as_dict(data.get("CreditMemo"))
         memo_id = str(row["Id"])
@@ -615,11 +635,12 @@ class QuickBooksProvider:
         except AccountingValidationError as exc:
             if created:
                 await self._remove_unfinished(
-                    conn, "/creditmemo", row, f"credit note {note.number}", exc
+                    conn, "/creditmemo", row, f"credit note {note.number}", exc, burn
                 )
             raise
-        # TODO(verify): a credit memo is applied to an invoice by a zero-total Payment that links
-        # both transactions; only done when the memo still has a balance.
+        # TODO(verify): a credit memo is applied to an invoice by a zero-total Payment with two
+        # lines, one linking the invoice and one the credit memo; only done when the memo still
+        # has a balance.
         balance = Decimal(str(row.get("Balance", note.total)))
         if balance > 0:
             applied = min(balance, note.total)
@@ -632,14 +653,18 @@ class QuickBooksProvider:
                     "CustomerRef": {"value": note.contact.external_id},
                     "TotalAmt": Decimal(0),
                     "TxnDate": note.note_date.isoformat(),
+                    "PrivateNote": f"{OURS} credit application {memo_id}",
                     "Line": [
                         {
                             "Amount": applied,
                             "LinkedTxn": [
-                                {"TxnId": memo_id, "TxnType": "CreditMemo"},
-                                {"TxnId": note.applies_to.external_id, "TxnType": "Invoice"},
+                                {"TxnId": note.applies_to.external_id, "TxnType": "Invoice"}
                             ],
-                        }
+                        },
+                        {
+                            "Amount": applied,
+                            "LinkedTxn": [{"TxnId": memo_id, "TxnType": "CreditMemo"}],
+                        },
                     ],
                 },
             )
@@ -671,7 +696,7 @@ class QuickBooksProvider:
             "TotalAmt": payment.amount,
             "TxnDate": payment.paid_on.isoformat(),
             "DepositToAccountRef": {"value": payment.deposit_account_ref},
-            "PrivateNote": f"EximFlow payment {payment.local_id}",
+            "PrivateNote": f"{OURS} payment {payment.local_id}",
             "Line": [
                 {
                     "Amount": payment.amount,
@@ -712,8 +737,17 @@ class QuickBooksProvider:
             current = _as_dict(
                 _as_dict(await self._call(conn, "GET", f"/{entity}/{ref.external_id}")).get(key)
             )
-            if key == "Invoice" and "voided" in str(current.get("PrivateNote") or "").lower():
-                return
+            if (
+                key == "Invoice"
+                and Decimal(str(current.get("TotalAmt", 1))) == 0
+                and Decimal(str(current.get("Balance", 1))) == 0
+            ):
+                return  # a voided invoice has total and balance 0
+            if key in ("Invoice", "CreditMemo"):
+                await self._unlink(conn, current)
+                current = _as_dict(  # deleting a payment changes the document's SyncToken
+                    _as_dict(await self._call(conn, "GET", f"/{entity}/{ref.external_id}")).get(key)
+                )
             await self._call(
                 conn,
                 "POST",
@@ -723,6 +757,33 @@ class QuickBooksProvider:
             )
         except QuickBooksNotFoundError:
             return  # nothing there, or already deleted: a retried void is done
+
+    async def _unlink(self, conn: ConnectionRef, doc: dict[str, Any]) -> None:
+        """Payments linked to a document block voiding or deleting it. Ours (EximFlow's own payments
+        and credit applications) are deleted first; anyone else's are never touched."""
+        ours: list[dict[str, Any]] = []
+        for link in _as_list(doc.get("LinkedTxn")):
+            if link.get("TxnType") != "Payment":
+                continue
+            pay = _as_dict(
+                _as_dict(await self._call(conn, "GET", f"/payment/{link.get('TxnId')}")).get(
+                    "Payment"
+                )
+            )
+            if not str(pay.get("PrivateNote") or "").startswith(OURS):
+                raise AccountingValidationError(
+                    f"QuickBooks document {doc.get('DocNumber') or doc.get('Id')} has a payment or "
+                    "credit applied that EximFlow didn't record; remove it in QuickBooks first."
+                )
+            ours.append(pay)
+        for pay in ours:
+            await self._call(
+                conn,
+                "POST",
+                "/payment",
+                params={"operation": "delete"},
+                body={"Id": str(pay["Id"]), "SyncToken": str(pay.get("SyncToken", "0"))},
+            )
 
     # ------------------------------------------------------------------------------ mapping lists
 
@@ -769,7 +830,7 @@ class QuickBooksProvider:
 
 def _json(resp: httpx.Response) -> dict[str, Any]:
     try:
-        return _as_dict(resp.json())
+        return _as_dict(json.loads(resp.content, parse_float=Decimal))
     except ValueError:
         return {}
 
@@ -806,7 +867,13 @@ def _check(resp: httpx.Response) -> dict[str, Any]:
         raise AccountingAuthError(
             f"QuickBooks denied access{': ' + message if message else ''}; reconnect it."
         )
-    # TODO(verify): "Object Not Found" is error code 610 on an HTTP 400; a plain 404 is also mapped.
+    if code == "6240":
+        raise AccountingValidationError(
+            "QuickBooks says that name is already used by a customer, vendor or employee "
+            "(inactive ones count); rename it or link the existing one."
+        )
+    # TODO(verify): "Object Not Found" is error code 610 on an HTTP 400 (a plain 404 is also mapped)
+    # and a duplicate name is 6240.
     if status == 404 or code == "610":
         raise QuickBooksNotFoundError(message or "QuickBooks has no such record.")
     if status >= 400 or "Fault" in body:

@@ -404,9 +404,9 @@ async def test_create_credit_note_and_apply() -> None:
     assert sent["PrivateNote"] == "Short shipment"
     link = body(q.calls("POST", "/payment")[0])
     assert link["TotalAmt"] == 0
-    assert link["Line"][0]["LinkedTxn"] == [
-        {"TxnId": "201", "TxnType": "CreditMemo"},
-        {"TxnId": "146", "TxnType": "Invoice"},
+    assert [x["LinkedTxn"] for x in link["Line"]] == [
+        [{"TxnId": "146", "TxnType": "Invoice"}],
+        [{"TxnId": "201", "TxnType": "CreditMemo"}],
     ]
 
 
@@ -492,3 +492,86 @@ async def test_query_paginates() -> None:
     got = await provider(q).list_items(conn())
     assert len(got) == 1001
     assert "startposition 1001" in q.calls("GET", "query:Item")[1].url.params["query"]
+
+
+async def test_void_skips_voided_and_unlinks_ours() -> None:
+    q = Intuit()
+    q.on("GET", "/invoice/146", fx("invoice_voided"))
+    await provider(q).void_document(conn(), ExternalRef(ExternalKind.INVOICE, "146"), "x")
+    assert not q.calls("POST", "/invoice")
+    # our own payment is deleted first, then the invoice is voided with the fresh SyncToken
+    q = Intuit()
+    q.on("GET", "/invoice/146", fx("invoice_paid_ours"), fx("invoice_get"))
+    q.on("GET", "/payment/301", fx("payment_ours"))
+    q.on("POST", "/payment", fx("payment_ours"))
+    q.on("POST", "/invoice", fx("invoice_get"))
+    await provider(q).void_document(conn(), ExternalRef(ExternalKind.INVOICE, "146"), "x")
+    gone = q.calls("POST", "/payment")[0]
+    assert gone.url.params["operation"] == "delete"
+    assert body(gone) == {"Id": "301", "SyncToken": "1"}
+    assert body(q.calls("POST", "/invoice")[0]) == {"Id": "146", "SyncToken": "3"}
+    # a payment we did not make blocks it, nothing is changed
+    q = Intuit()
+    q.on("GET", "/invoice/146", fx("invoice_paid_theirs"))
+    q.on("GET", "/payment/302", fx("payment_theirs"))
+    with pytest.raises(AccountingValidationError, match="didn't record"):
+        await provider(q).void_document(conn(), ExternalRef(ExternalKind.INVOICE, "146"), "x")
+    assert not q.calls("POST", "/payment")
+    assert not q.calls("POST", "/invoice")
+    # a credit memo applied by our payment: the payment goes first
+    q = Intuit()
+    q.on("GET", "/creditmemo/201", fx("creditmemo_applied"))
+    q.on("GET", "/payment/301", fx("payment_ours"))
+    q.on("POST", "/payment", fx("payment_ours"))
+    q.on("POST", "/creditmemo", fx("creditmemo_applied"))
+    await provider(q).void_document(conn(), ExternalRef(ExternalKind.CREDIT_NOTE, "201"), "x")
+    assert len(q.calls("POST", "/payment")) == 1
+    assert q.calls("POST", "/creditmemo")[0].url.params["operation"] == "delete"
+
+
+async def test_retry_after_self_delete_gets_a_new_request_id() -> None:
+    q = Intuit()
+    company(q)
+    q.on("GET", "query:Invoice", fx("query_empty"))
+    q.on("POST", "/invoice", fx("invoice_wrong_total"), fx("invoice_created"))
+    p = provider(q)
+    inv = invoice(idempotency_key="outbox-9")
+    with pytest.raises(AccountingValidationError):
+        await p.create_invoice(conn(), inv)
+    ref = await p.create_invoice(conn(), inv)
+    assert ref.external_id == "146"
+    posts = [r for r in q.calls("POST", "/invoice") if "requestid" in r.url.params]
+    assert len(posts) == 2
+    assert posts[0].url.params["requestid"] != posts[1].url.params["requestid"]
+
+
+async def test_rounding_is_half_up() -> None:
+    q = Intuit()
+    company(q)
+    q.on("GET", "query:Invoice", fx("query_empty"))
+    q.on("POST", "/invoice", fx("invoice_created"))
+    odd = line(unit_price=Decimal("10.0050"))
+    await provider(q).create_invoice(conn(), invoice(lines=(odd,)))
+    sent = body(q.calls("POST", "/invoice")[0])
+    assert sent["Line"][0]["Amount"] == 10.01
+    assert sent["Line"][0]["SalesItemLineDetail"]["UnitPrice"] == 10.005
+
+
+async def test_customer_lookup_includes_inactive_and_duplicate_name() -> None:
+    contact = AccountingContact(
+        local_id=uuid.UUID(int=1),
+        name="Acme Imports Ltd",
+        display_name="Acme Imports",
+        country="GB",
+        currency=None,
+        email=None,
+        address=None,
+    )
+    q = Intuit()
+    company(q)
+    q.on("GET", "query:Customer", fx("query_empty"))
+    q.on("POST", "/customer", fx("error_duplicate_name", 400))
+    with pytest.raises(AccountingValidationError, match="already used"):
+        await provider(q).upsert_contact(conn(), contact)
+    sql = q.calls("GET", "query:Customer")[0].url.params["query"]
+    assert "Active in (true, false)" in sql
