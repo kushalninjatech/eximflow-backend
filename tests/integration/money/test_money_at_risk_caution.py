@@ -204,11 +204,13 @@ async def test_ac6_snapshot_stores_the_kind_and_excludes_it(
     await _paid(client, ws, made["invoice"], "12000.00")
     await MoneyAtRiskSnapshot(ws.sessions).snapshot_tenant(ctx, now=NOW)
     rows = await _rows(
-        ws, "SELECT kind, resolution, recovered_amount FROM money_at_risk_items ORDER BY kind"
+        ws,
+        "SELECT item_key, kind, resolution, recovered_amount FROM money_at_risk_items",
     )
-    resolved = {r[0]: (r[1], r[2]) for r in rows}
-    assert resolved[KIND] == ("cleared", None)
-    assert resolved["proceeds_deadline"][0] == "recovered"
+    resolved = {r[0]: (r[1], r[2], r[3]) for r in rows}
+    assert resolved[key] == (KIND, "cleared", None)
+    invoice_key = f"proceeds_deadline:invoice:{made['invoice']['id']}"
+    assert resolved[invoice_key] == ("proceeds_deadline", "recovered", Decimal("12000.0000"))
     body = await get(client, ws.headers())
     assert _caution(body) == []
     assert amounts(body["recovered"]) == [("USD", "12000.0000", 1)]

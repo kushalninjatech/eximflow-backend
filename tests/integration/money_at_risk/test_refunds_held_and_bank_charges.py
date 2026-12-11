@@ -50,6 +50,8 @@ NINE = [
     "lc_presentation_closing",
     "refund_held",
     "bank_overcharge",
+    # #998: from the #885 caution alert; none of this file's records is one.
+    "proceeds_caution_risk",
 ]
 TARIFF: dict[str, Any] = {
     "currency": "USD",
