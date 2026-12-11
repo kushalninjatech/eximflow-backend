@@ -22,6 +22,7 @@ from app.core.access_constants import (
     RegistrationStatus,
 )
 from app.core.constants import AuditAction, TimerStatus
+from app.core.copy import company_primary as _company_primary  # noqa: F401  (#949 copy keys)
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
@@ -277,8 +278,9 @@ class CompanyService:
             location_id=data.location_id,
         )
         if data.is_primary:
-            await self._registrations.clear_primary(
-                entity_id=entity_id or current_entity_id(), country=country, type_code=rtype.code
+            self._require_gstin_for_primary(rtype)
+            await self._unmark_primary(
+                entity_id=entity_id or current_entity_id(), country=country, rtype=rtype
             )
         reg = await self._registrations.add(
             CompanyRegistration(
@@ -345,13 +347,12 @@ class CompanyService:
         dates_changed = valid_to != reg.valid_to
         if changes.get("is_primary") is None:
             changes.pop("is_primary", None)
-        elif changes["is_primary"] and not reg.is_primary:
-            await self._registrations.clear_primary(
-                entity_id=reg.entity_id,
-                country=reg.country,
-                type_code=reg.type_code,
-                except_id=reg.id,
-            )
+        elif changes["is_primary"]:
+            self._require_gstin_for_primary(rtype)
+            if not reg.is_primary:
+                await self._unmark_primary(
+                    entity_id=reg.entity_id, country=reg.country, rtype=rtype, except_id=reg.id
+                )
         for field, value in changes.items():
             setattr(reg, field, value)
         reg.version += 1
@@ -385,6 +386,42 @@ class CompanyService:
         await self._log(AuditAction.DELETE, reg, summary, "registration.archived", None)
 
     # ---------------------------------------------------------------- helpers
+
+    @staticmethod
+    def _require_gstin_for_primary(rtype: RegistrationType) -> None:
+        if rtype.code != "GSTIN":
+            raise UnprocessableError(
+                copy.COMPANY["primary_only_for_gstin"],
+                details={"code": "primary_only_for_gstin"},
+            )
+
+    async def _unmark_primary(
+        self,
+        *,
+        entity_id: Any,
+        country: str,
+        rtype: RegistrationType,
+        except_id: uuid.UUID | None = None,
+    ) -> None:
+        """Unmark the other primary registrations of the type and audit each one."""
+        lost = await self._registrations.clear_primary(
+            entity_id=entity_id,
+            country=country,
+            type_code=rtype.code,
+            except_id=except_id,
+            updated_by=self._ctx.actor_id,
+        )
+        for other in lost:
+            summary = copy.COMPANY["registration_unmarked_primary"].format(
+                name=rtype.name, number=other.number
+            )
+            await self._log(
+                AuditAction.UPDATE,
+                other,
+                summary,
+                "registration.updated",
+                {"is_primary": {"from": True, "to": False}},
+            )
 
     def _type(self, country: str, type_code: str) -> RegistrationType:
         pack = get_pack(country)

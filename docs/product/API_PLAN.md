@@ -76,7 +76,7 @@ Rules added by this plan:
 | `POST /{resource}/bulk` | Bulk archive, assign or set a field on selected ids | W-14 | P1 | new |
 | `GET /calendar?from=&to=` | Deadlines across modules (cut-offs, LC, realisation, expiries) | CAL-01 | P1 | main (`/shipments/calendar` covers shipments only) |
 | `GET/POST /calendar/holidays` · `DELETE /calendar/holidays/{id}` · `GET /calendar/business-days?country=&from=&days=` | Workspace holiday overrides (add a moon-sighted or local holiday, make a library holiday a working day) and N business days after a date | CAL-01, SET-01 | P1 | main |
-| `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change — missing: `POST /shipments/{id}/playbooks/{id}/apply` |
+| `GET/POST /playbooks` · `GET/PATCH/DELETE /playbooks/{id}` · `POST /shipments/{id}/playbooks/{pid}/apply` | Task templates | TSK-03, TSK-04 | P1 | change |
 
 ## 2. Access, workspace and settings (A, B, Q)
 
@@ -256,6 +256,7 @@ Rules added by this plan:
 | `GET /check-rules` · `PATCH /check-rules/{id}` · `POST /check-rules/install-starter` | Cross-document check rules | SET-12 | C2 | main |
 | `POST /shipments/{id}/split` · `POST /shipments/merge` · `POST /shipments/{id}/duplicate` | Split, merge, clone | SHP-17, SHP-22 | P1 | change |
 | `GET/POST /shipments/{id}/trips` · `PATCH …/{trip_id}` | Inland transport | SHP-03a, SHP-18 | P1 | main |
+| `GET/POST /shipments/{id}/pre-alerts` · `PATCH/DELETE …/{pre_alert_id}` | Supplier pre-alerts on an import shipment | SHP-23 | P1 | main |
 | `GET/POST /freight-quotes` · `GET/PUT /freight-quotes/{id}` · `POST …/{id}/confirm` · `POST …/{id}/select` · `POST …/{id}/request-booking` · `POST /freight-quotes/requests` · `POST /freight-quotes/compare` | Freight quotes for a shipment (`?shipment_id=`): request, enter by hand, compare landed cost, select → booking | SHP-19 | P1 | change |
 | `POST /freight-quotes/{id}/parse-reply` | Read a forwarder's reply into the quote (AI; manual twin: `PUT /freight-quotes/{id}`) | SHP-19 | AI | main |
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
