@@ -38,7 +38,8 @@ def test_a_dst_crossing_offset_keeps_the_local_hour() -> None:
 
 def test_no_anchor_no_date_and_a_naive_anchor_is_utc() -> None:
     assert resolve_due(None, -1, 10, UTC_ZONE) is None
-    assert resolve_due(datetime(2026, 12, 10, 5), 2, 7, UTC_ZONE)  # noqa: DTZ001 == at(2026, 12, 12, 7)
+    naive = datetime(2026, 12, 10, 5)  # noqa: DTZ001
+    assert resolve_due(naive, 2, 7, UTC_ZONE) == at(2026, 12, 12, 7)
 
 
 def _shipment(**kw: Any) -> Shipment:

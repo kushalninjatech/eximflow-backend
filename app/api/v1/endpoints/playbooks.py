@@ -159,7 +159,7 @@ async def apply_playbook(
 
 
 # --- end #195
-EXTRA_ROUTERS: Final[list[tuple[int, APIRouter]]] = [(1171, apply_router)]
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((1171, apply_router),)
 
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 1170

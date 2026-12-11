@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, time, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from app.core import copy
 from app.core.constants import AuditAction
@@ -48,9 +48,9 @@ from app.services.shipments.proposals import TaskAdded
 from app.services.subject_access import SubjectAccess
 from app.services.task_service import SUBJECT as TASK_SUBJECT
 from app.services.task_service import TaskService
+from app.services.tenant_time import tenant_zone
 
 SHIPMENT = "shipment"
-_UTC_ZONE = ZoneInfo("UTC")
 
 
 def resolve_due(
@@ -79,13 +79,6 @@ def anchor_dates(
         PlaybookAnchor.ETA: (booking.eta if booking else None) or shipment.eta,
         PlaybookAnchor.DELIVERED: delivered.actual_at if delivered else None,
     }
-
-
-def _zone(name: str | None) -> ZoneInfo:
-    try:
-        return ZoneInfo(name or "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
-        return _UTC_ZONE
 
 
 def dedupe_key(playbook_id: uuid.UUID, step_id: uuid.UUID) -> str:
@@ -140,7 +133,7 @@ class PlaybookApplyService:
         delivered = await self._milestones.get_by_code(shipment.id, MilestoneCode.DELIVERED.value)
         anchors = anchor_dates(shipment, await self._bookings.current_for(shipment.id), delivered)
         tenant = await self._tenants.get(self._ctx.tenant_id)
-        zone = _zone(tenant.timezone if tenant else None)
+        zone = tenant_zone(tenant)
         owner = await self._active_member(shipment.owner_user_id)
         wanted = {uuid.UUID(s.assignee) for s in steps if s.assignee not in (None, OWNER)}
         active = set(await self._members.by_ids(sorted(wanted)))
