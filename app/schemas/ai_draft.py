@@ -82,6 +82,11 @@ class DraftFieldRead(BaseModel):
     confidence: float = Field(ge=0, le=1)
     evidence: list[DraftEvidenceRead] = Field(min_length=1)
     reasoning: str | None = None
+    # --- #697
+    from_source: bool = Field(
+        default=False,
+        description="The value is an amount read from the source: check it before saving.",
+    )
 
 
 class DraftMissingRead(BaseModel):
@@ -111,6 +116,9 @@ class DraftMissingRead(BaseModel):
         # --- #695 product_dg and party_document_requirements
         "un_number_unknown",
         "document_type_unknown",
+        # --- #697 credit_note and price_list (amounts from the source)
+        "amount_not_in_quote",
+        "currency_mismatch",
     ]
 
 

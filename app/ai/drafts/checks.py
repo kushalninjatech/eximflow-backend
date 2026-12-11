@@ -27,6 +27,7 @@ import copy as _copy
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -39,6 +40,7 @@ from app.core.document_constants import FieldDataType, FieldNormalizer
 from app.core.evidence import WordBox, find_evidence
 from app.core.field_normalizers import NormalizationError, normalize
 from app.packs.tax_id_check import assess_tax_id
+from app.validators.iso import validate_currency
 
 EvidenceKind = Literal["message", "document", "text", "record"]
 MissingReason = Literal[
@@ -65,9 +67,14 @@ MissingReason = Literal[
     # --- #695 product_dg and party_document_requirements
     "un_number_unknown",
     "document_type_unknown",
+    # --- #697 credit_note and price_list (amounts from the source)
+    "amount_not_in_quote",
+    "currency_mismatch",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6
+# #697: an amount read from the source is never pre-ticked (the review panel pre-ticks >= 0.9).
+AMOUNT_CONFIDENCE_CAP = 0.7
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +114,8 @@ class Offer:
     evidence: list[Evidence]
     reasoning: str | None = None
     display: str | None = None
+    # #697: an amount read from the source (`check_amounts`): the screen highlights it.
+    from_source: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +217,8 @@ def parse_value(parser: Parser, raw: str) -> str | None:
             return text
         case Parser.UPPER:
             return text.upper()
+        case Parser.LOWER:
+            return text.lower()
         case Parser.EMAIL:
             low = text.lower()
             return low if _EMAIL.match(low) and len(low) <= 320 else None
@@ -441,6 +452,175 @@ def check_generated(
     return gaps
 
 
+# ---------------------------------------------------------------- amounts from the source (#697)
+
+# A number as written: a sign only when it touches the digits and follows no letter or digit
+# ("SOR-70" is a code, "- USD 70" punctuation), or accounting brackets around the digits alone.
+_SIGN = "-\u2212"
+_SYMBOLS = {"\u20ac": "EUR", "\u00a3": "GBP", "\u20b9": "INR"}  # `$` is shared: never read
+_CODE = re.compile(r"(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])")
+_PERCENT = re.compile(r"\s*%")
+
+
+def _decimal_sep(raw: str) -> str | None:
+    """The decimal separator a number token itself proves, or None when it proves none."""
+    has_comma, has_dot = "," in raw, "." in raw
+    if has_comma and has_dot:
+        return "," if raw.rfind(",") > raw.rfind(".") else "."
+    sep = "," if has_comma else "." if has_dot else None
+    if sep is None:
+        return None
+    if raw.count(sep) > 1:
+        return "." if sep == "," else ","  # repeated: thousands, so the other one is decimal
+    head, tail = raw.split(sep)
+    return sep if len(tail) != 3 or head == "0" else None
+
+
+def _grouped(whole: str) -> str | None:
+    """The digits of a whole part written with thousands separators (one kind), or None when the
+    grouping is not a real one. Western 1,234,567 and Indian 12,34,567 groupings are read."""
+    groups = re.split(r"[.,]", whole)
+    if len(groups) == 1:
+        return whole
+    if len(set(re.sub(r"\d", "", whole))) > 1 or not 1 <= len(groups[0]) <= 3:
+        return None
+    western = all(len(g) == 3 for g in groups[1:])
+    indian = len(groups[-1]) == 3 and all(len(g) == 2 for g in groups[1:-1])
+    indian = indian and len(groups) > 2 and len(groups[0]) <= 2
+    return "".join(groups) if western or indian else None
+
+
+def _read_number(raw: str, convention: str | None) -> Decimal | None:
+    """A number token's value. One separator before exactly three digits ("1,250", "1.250") is
+    a thousands or a decimal separator: only the quote's own other numbers can tell which."""
+    marks = re.sub(r"\d", "", raw)
+    if not marks:
+        return Decimal(raw)
+    sep = _decimal_sep(raw)
+    if sep is None and len(marks) == 1:
+        if convention is None:
+            return None
+        sep = convention
+    if sep is not None and sep not in raw:
+        sep = None  # the separator only groups thousands: no decimal part
+    whole, frac = raw, ""
+    if sep is not None:
+        whole, _, frac = raw.rpartition(sep)
+        if sep in whole:
+            return None
+    digits = _grouped(whole)
+    if digits is None:
+        return None
+    return Decimal(f"{digits}.{frac}" if frac else digits)
+
+
+def stated_amounts(quote: str) -> list[Decimal]:
+    """The numbers a quote writes, signed and with the separators it writes (#697).
+
+    `1,450.50` and `1.450,50` are 1450.50; `1,250` or `1.250` alone is ambiguous and read only
+    when another number of the same quote shows its decimal separator; percentages and numbers
+    glued to a decimal point (`.50`) are not amounts."""
+    found = list(_NUMBER.finditer(quote))
+    seps = {s for m in found if (s := _decimal_sep(m.group())) is not None}
+    convention = next(iter(seps)) if len(seps) == 1 else None
+    out: list[Decimal] = []
+    for m in found:
+        start, end = m.start(), m.end()
+        before = quote[start - 1] if start else " "
+        if before in ".," or _PERCENT.match(quote, end):
+            continue
+        value = _read_number(m.group(), convention)
+        if value is None:
+            continue
+        signed = before in _SIGN and (start < 2 or not quote[start - 2].isalnum())
+        bracketed = before == "(" and quote[end : end + 1] == ")"
+        out.append(-value if signed or bracketed else value)
+    return out
+
+
+def stated_currencies(text: str) -> set[str]:
+    """The currencies a text writes: ISO 4217 codes in capitals and the symbols € £ ₹ (`$` and
+    `¥` are shared by several currencies and never read)."""
+    out = {code for code in _CODE.findall(text) if validate_currency(code, tradable=True).ok}
+    out.update(code for symbol, code in _SYMBOLS.items() if symbol in text)
+    return out
+
+
+def _quotes(offer: Offer) -> list[str]:
+    return [e.quote for e in offer.evidence if e.quote]
+
+
+def check_written_currency(offers: dict[str, Offer], path: str = "currency") -> list[Gap]:
+    """A currency read from the source is kept only when one of its quotes writes it (a code or
+    an unambiguous symbol): "dollars" or `$` is never taken for USD. Mutates `offers`."""
+    offer = offers.get(path)
+    if offer is None or any(offer.value in stated_currencies(q) for q in _quotes(offer)):
+        return []
+    del offers[path]
+    return [Gap(path, "invalid_value")]
+
+
+_NOTE_WORDS = {"credit": re.compile(r"\bcredit", re.I), "debit": re.compile(r"\bdebit", re.I)}
+
+
+def check_note_kind(offers: dict[str, Offer], path: str = "kind") -> list[Gap]:
+    """A credit or debit note only when a quote writes that word and not the other one: the
+    direction of the money is never inferred. Mutates `offers`."""
+    offer = offers.get(path)
+    if offer is None:
+        return []
+    word = _NOTE_WORDS.get(offer.value)
+    other = [p for k, p in _NOTE_WORDS.items() if k != offer.value]
+    if word is not None and any(
+        word.search(q) and not any(o.search(q) for o in other) for q in _quotes(offer)
+    ):
+        return []
+    del offers[path]
+    return [Gap(path, "invalid_value")]
+
+
+def check_amounts(spec: KindSpec, offers: dict[str, Offer], form_currency: str | None) -> list[Gap]:
+    """The guard on amounts read from the source (#697), for the kind's amount paths, in order:
+
+    1. a value or quote that holds bank details -> `invalid_value`;
+    2. no quote writes a number equal to the value (sign and separators as written) ->
+       `amount_not_in_quote`;
+    3. a quote writes a currency other than the form's (when the form's is known) ->
+       `currency_mismatch`;
+    4. kept: confidence capped at `AMOUNT_CONFIDENCE_CAP`, marked `from_source`.
+
+    Mutates `offers`."""
+    patterns = spec.amount_patterns()
+    form = form_currency.strip().upper() if form_currency else None
+    gaps: list[Gap] = []
+    for path, offer in list(offers.items()):
+        if generic(path) not in patterns:
+            continue
+        quotes = _quotes(offer)
+        if has_bank_details(offer.value) or any(has_bank_details(q) for q in quotes):
+            del offers[path]
+            gaps.append(Gap(path, "invalid_value"))
+            continue
+        try:
+            value = Decimal(offer.value)
+        except InvalidOperation:
+            value = None
+        if value is None or not any(value in stated_amounts(q) for q in quotes):
+            del offers[path]
+            gaps.append(Gap(path, "amount_not_in_quote"))
+            continue
+        if form is not None and any(stated_currencies(q) - {form} for q in quotes):
+            del offers[path]
+            gaps.append(Gap(path, "currency_mismatch"))
+            continue
+        offers[path] = replace(
+            offer,
+            confidence=round(min(offer.confidence, AMOUNT_CONFIDENCE_CAP), 4),
+            from_source=True,
+        )
+    return gaps
+
+
 def check_tax_ids(
     offers: dict[str, Offer], current: Mapping[str, JsonValue] | None, limit: int
 ) -> list[Gap]:
@@ -545,13 +725,17 @@ def form_paths(spec: KindSpec) -> list[str]:
 
 
 __all__ = [
+    "AMOUNT_CONFIDENCE_CAP",
     "Evidence",
     "Gap",
     "Offer",
     "Reading",
     "SourceBlock",
+    "check_amounts",
     "check_generated",
+    "check_note_kind",
     "check_tax_ids",
+    "check_written_currency",
     "clean_phone",
     "form_paths",
     "generic",
@@ -564,6 +748,8 @@ __all__ = [
     "quote_found",
     "read",
     "read_vision",
+    "stated_amounts",
+    "stated_currencies",
     "stated_facts",
     "stated_links",
     "stated_numbers",

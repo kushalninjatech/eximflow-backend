@@ -51,6 +51,7 @@ def test_every_required_tag_is_covered() -> None:
         "product_dg": {"un_unknown"},
         "party_document_requirements": {"doc_unknown"},
     }
+    extra = {**extra, "credit_note": set(), "price_list": set()}
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:
@@ -310,6 +311,7 @@ def test_bars_equal_the_gates_file() -> None:
         "high_confidence_precision": Decimal(str(m.MIN_HIGH_CONFIDENCE_PRECISION)),
         "evidence_found": Decimal(str(m.MIN_EVIDENCE_FOUND)),
         "price_or_account_from_source": Decimal(m.MAX_PRICE_OR_ACCOUNT),
+        "amount_exact_match": Decimal(str(m.MIN_AMOUNT_EXACT_MATCH)),
     }
     assert gate.suite == "form_drafts"
     assert gate.size == 50
