@@ -41,8 +41,8 @@ _EDITABLE = (
 
 
 def _lower_first(name: str) -> str:
-    """ "Packing list" reads as "packing list" in a sentence; "CMR" and "Bill of..." keep theirs."""
-    return name[:1].lower() + name[1:] if name[1:2].islower() else name
+    """ "Packing List" reads as "packing list" in a sentence; acronyms such as "CMR" keep theirs."""
+    return " ".join(w if len(w) > 1 and w.isupper() else w.lower() for w in name.split(" "))
 
 
 class PreAlertService:

@@ -14,7 +14,8 @@ NOW = "2026-12-02T08:00:00Z"
 def test_sentence_case_names_read_naturally() -> None:
     assert _lower_first("Packing list") == "packing list"
     assert _lower_first("CMR") == "CMR"
-    assert _lower_first("Bill of lading") == "bill of lading"
+    assert _lower_first("Bill of Lading") == "bill of lading"
+    assert _lower_first("Road consignment note (CMR)") == "road consignment note (CMR)"
 
 
 def test_input_refuses_backwards_dates_and_repeated_documents() -> None:
