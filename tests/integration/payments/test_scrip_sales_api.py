@@ -15,7 +15,8 @@ from sqlalchemy import select
 from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
-from app.models.audit import AuditLog
+from app.models.audit import AuditLog, DomainEvent
+from app.models.payments import PaymentReceived
 from app.models.scrip import Scrip, ScripMovement
 from tests.integration.conftest import Workspace, WorkspaceFactory
 from tests.integration.masters.support import dubai_entity
@@ -29,15 +30,93 @@ from tests.integration.payments.support import (
     party,
     payment,
 )
-from tests.integration.payments.test_scrips_api import (
-    SCRIPS,
-    _events,
-    code,
-    record,
-    reverse,
-    transfer,
-    utilise,
-)
+
+SCRIPS = f"{API}/scrips"
+
+
+def body(**kw: Any) -> dict[str, Any]:
+    return {
+        "number": f"RODTEP-2026-SYN-{uuid.uuid4().hex[:5].upper()}",
+        "programme_code": "RODTEP",
+        "currency": "INR",
+        "face_value": "125000",
+        "issued_on": "2026-11-20",
+        **kw,
+    }
+
+
+async def record(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    headers: dict[str, str] | None = None,
+    code: int = 201,
+    **kw: Any,
+) -> dict[str, Any]:
+    return ok(await client.post(SCRIPS, json=body(**kw), headers=headers or ws.headers()), code)
+
+
+async def utilise(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    s: dict[str, Any],
+    amount: str,
+    *,
+    version: int | None = None,
+    headers: dict[str, str] | None = None,
+    **kw: Any,
+) -> httpx.Response:
+    return await client.post(
+        f"{SCRIPS}/{s['id']}/utilise",
+        json={"amount": amount, "reference": "BOE-7654321", **kw},
+        headers=if_match(headers or ws.headers(), version or s["version"]),
+    )
+
+
+async def transfer(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    s: dict[str, Any],
+    amount: str,
+    price: str,
+    *,
+    version: int | None = None,
+    headers: dict[str, str] | None = None,
+    **kw: Any,
+) -> httpx.Response:
+    return await client.post(
+        f"{SCRIPS}/{s['id']}/transfer",
+        json={"amount": amount, "counterparty": "Synthetic Imports LLP", "price": price, **kw},
+        headers=if_match(headers or ws.headers(), version or s["version"]),
+    )
+
+
+async def reverse(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    s: dict[str, Any],
+    movement_id: str,
+    reason: str | None = "Entered against the wrong scrip",
+    *,
+    version: int | None = None,
+) -> httpx.Response:
+    params = {"reason": reason} if reason is not None else None
+    return await client.delete(
+        f"{SCRIPS}/{s['id']}/movements/{movement_id}",
+        params=params,
+        headers=if_match(ws.headers(), version or s["version"]),
+    )
+
+
+def code(r: httpx.Response) -> str:
+    return str(r.json()["details"]["code"])
+
+
+async def _events(ws: Workspace, scrip_id: str, type_: str | None = None) -> list[DomainEvent]:
+    async with tenant_session(ctx(ws), ws.sessions) as s:
+        stmt = select(DomainEvent).where(DomainEvent.subject_id == uuid.UUID(scrip_id))
+        if type_ is not None:
+            stmt = stmt.where(DomainEvent.type == type_)
+        return list((await s.execute(stmt.order_by(DomainEvent.created_at))).scalars().all())
 
 
 @pytest.fixture(autouse=True)
@@ -120,8 +199,7 @@ async def test_ac1_sale_records_buyer_price_discount_and_due_date(
     assert plain["movements"][0]["payment_due_on"] == "2026-12-01"
     assert plain["movements"][0]["buyer_party_id"] is None
     kinds = [e.type for e in await _events(ws, other["id"])]
-    assert "scrip.sale_payment_recorded" not in kinds
-    assert "scrip.transferred" in kinds
+    assert kinds == ["scrip.created", "scrip.transferred"]
     free = await record(client, ws)
     gift = await sell(client, ws, free, "1000", "0")
     assert gift["movements"][0]["payment_status"] == "paid"
@@ -246,6 +324,9 @@ async def test_ac4_unpaid_sales_and_the_register_report(
     a = await record(client, ws, issued_on="2026-11-01")
     b = await record(client, ws, issued_on="2026-11-02")
     c = await record(client, ws, programme_code="ROSCTL", issued_on="2026-11-03")
+    # Expired with its whole balance: lapsed, and no sales.
+    lapsed = await record(client, ws, issued_on="2026-11-04", expires_on="2026-11-30")
+    assert lapsed["status"] == "expired"
     a = await sell(client, ws, a, "50000", "49000", on="2026-11-20", payment_due_on="2026-11-25")
     a = ok(await utilise(client, ws, a, "25000"))
     b = await sell(client, ws, b, "50000", "48000", payment_due_on="2026-12-20")
@@ -280,11 +361,12 @@ async def test_ac4_unpaid_sales_and_the_register_report(
     assert list(lines) == ["RODTEP", "ROSCTL"]
     rod = lines["RODTEP"]
     assert (rod["scrip_count"], rod["issued"], rod["used"], rod["sold"]) == (
-        2,
-        "250000.0000",
+        3,
+        "375000.0000",
         "25000.0000",
         "100000.0000",
     )
+    assert (rod["lapsed"], rod["balance"]) == ("125000.0000", "125000.0000")
     assert (rod["sale_price"], rod["discount"], rod["average_discount_pct"]) == (
         "97000.0000",
         "3000.0000",
@@ -299,6 +381,21 @@ async def test_ac4_unpaid_sales_and_the_register_report(
         total = sum(float(line[k]) for k in ("used", "sold", "lapsed", "balance"))
         assert float(line["issued"]) == total
     assert lines["ROSCTL"]["average_discount_pct"] == "0.00"
+    # A programme with no sales: the average is null, and the whole scrip lapsed.
+    window = ok(
+        await client.get(
+            f"{SCRIPS}/summary",
+            params={"issued_from": "2026-11-04", "issued_to": "2026-11-04"},
+            headers=ws.headers(),
+        )
+    )
+    (nosale,) = window["lines"]
+    assert nosale["average_discount_pct"] is None
+    assert (nosale["sales_count"], nosale["lapsed"], nosale["issued"]) == (
+        0,
+        "125000.0000",
+        "125000.0000",
+    )
     only = ok(
         await client.get(
             f"{SCRIPS}/summary",
@@ -366,6 +463,13 @@ async def test_ac5_permissions_tenant_and_entity_scope(
     r = await receive(client, ws, fresh, "10", payment_id=bank["id"], headers=finance)
     assert (r.status_code, code(r)) == (403, "entity_forbidden")
     async with tenant_session(ctx(ws), ws.sessions) as s:
-        moved = (await s.execute(select(ScripMovement.received_amount))).scalars().all()
-        assert sorted(moved).count(0) >= 1
-        assert (await s.execute(select(Scrip.id))).first() is not None
+        rows = (await s.execute(select(ScripMovement.id, ScripMovement.received_amount))).all()
+        by_id = {str(r[0]): r[1] for r in rows}
+        assert by_id[fresh["movements"][0]["id"]] == 0
+        assert by_id[mine["movements"][0]["id"]] == 10
+        assert len(by_id) == 2
+        stored = (
+            await s.execute(select(Scrip.version).where(Scrip.id == uuid.UUID(fresh["id"])))
+        ).scalar_one()
+        assert stored == fresh["version"]
+        assert (await s.execute(select(PaymentReceived.allocated_amount))).scalar_one() == 10
