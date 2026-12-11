@@ -115,6 +115,7 @@ from app.services.money_at_risk.refunds_and_charges import (  # --- #672
     DirectItem,
     collect_bank_overcharges,
     collect_refunds_held,
+    overcharge_recovered,  # --- #876
     resolve_bank_overcharge,
     resolve_refund_held,
 )
@@ -526,6 +527,27 @@ async def run_snapshot(
         for resolution, ids in by_resolution.items():
             await repo.resolve_many(ids, resolution, today)
         counts = {r: len(ids) for r, ids in by_resolution.items()}
+        # --- #876 (a) a refunded overcharge recovers the refund, capped at the overcharge
+        amounts: dict[uuid.UUID, Decimal] = {}
+        recovered_ids = set(by_resolution[MoneyAtRiskResolution.RECOVERED])
+        for row in gone:
+            if row.kind == MoneyAtRiskKind.BANK_OVERCHARGE.value and row.id in recovered_ids:
+                state = states.get((row.subject_type, row.subject_id))
+                amount = overcharge_recovered(state, row.last_amount)
+                if amount is not None:
+                    amounts[row.id] = amount
+        # --- #876 (b) late and withdrawn answers re-resolve rows already resolved
+        late = await late_bank_answers(
+            repo,
+            {i.key for i in items if i.kind is MoneyAtRiskKind.BANK_OVERCHARGE},
+            {r.id for r in gone},
+            collected.capped,
+            today,
+        )
+        amounts.update(late.amounts)
+        await repo.set_recovered_amounts(amounts)
+        for resolution, count in late.counts.items():
+            counts[resolution] += count
         # --- #671
         if ai is not None:
             system = TenantContext(tenant_id=tenant.id, actor_type=ActorType.SYSTEM)
@@ -535,8 +557,63 @@ async def run_snapshot(
         recovered=counts[MoneyAtRiskResolution.RECOVERED],
         lost=counts[MoneyAtRiskResolution.LOST],
         cleared=counts[MoneyAtRiskResolution.CLEARED],
-        changed=changed + len(gone),
+        changed=changed + len(gone) + sum(late.counts.values()),
     )
+
+
+# --- #876 bank charge disputes: answers recorded after the row was resolved
+@dataclass(frozen=True)
+class LateAnswers:
+    counts: dict[MoneyAtRiskResolution, int]
+    # Row id -> recovered amount, for the rows re-resolved `recovered`.
+    amounts: dict[uuid.UUID, Decimal]
+
+
+async def late_bank_answers(
+    repo: MoneyAtRiskItemRepository,
+    live_keys: Collection[str],
+    just_resolved: Collection[uuid.UUID],
+    capped: Collection[MoneyAtRiskKind],
+    today: date,
+) -> LateAnswers:
+    """`live_keys`: the `bank_overcharge` keys produced this run.
+
+    Every resolved `bank_overcharge` row whose item is not produced is re-checked against
+    the receipt's live answer; one that ends differently now (resolution or recovered amount) is
+    re-resolved today. Rows still produced are left to the upsert (it reopens them); none when the
+    kind hit its cap (a row past the cap may still be live)."""
+    kind = MoneyAtRiskKind.BANK_OVERCHARGE
+    counts = {r: 0 for r in MoneyAtRiskResolution}
+    if kind in capped:
+        return LateAnswers(counts, {})
+    rows = [r for r in await repo.resolved_rows(kind.value, live_keys) if r.id not in just_resolved]
+    if not rows:
+        return LateAnswers(counts, {})
+    states = await repo.subject_states({"payment": {r.subject_id for r in rows}})
+    groups: dict[MoneyAtRiskResolution, builtins.list[uuid.UUID]] = {
+        r: [] for r in MoneyAtRiskResolution
+    }
+    amounts: dict[uuid.UUID, Decimal] = {}
+    for row in rows:
+        state = states.get((row.subject_type, row.subject_id))
+        resolution = resolve_bank_overcharge(state)
+        amount = (
+            overcharge_recovered(state, row.last_amount)
+            if resolution is MoneyAtRiskResolution.RECOVERED
+            else None
+        )
+        if row.resolution == resolution.value and row.recovered_amount == amount:
+            continue
+        groups[resolution].append(row.id)
+        if amount is not None:
+            amounts[row.id] = amount
+    for resolution, ids in groups.items():
+        await repo.resolve_many(ids, resolution, today)
+        counts[resolution] = len(ids)
+    return LateAnswers(counts, amounts)
+
+
+# --- end #876
 
 
 # --- #671 AI layer

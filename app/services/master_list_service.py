@@ -13,7 +13,9 @@ from typing import Any
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.copy.master_lists_custom_package_types import MASTER_LISTS_CUSTOM_PACKAGE_TYPES
 from app.core.copy.master_lists_custom_units import MASTER_LISTS_CUSTOM_UNITS
+from app.core.copy.master_lists_in_use import MASTER_LISTS_IN_USE
 from app.core.diff import changes_between
 from app.core.exceptions import (
     BadRequestError,
@@ -25,6 +27,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.master_list_constants import (
     KIND_FIELDS,
+    PACKAGE_TYPE_CODE_MAX_LENGTH,
     REQUIRED_FIELDS,
     UNIT_CODE_MAX_LENGTH,
     EntryKind,
@@ -34,6 +37,7 @@ from app.core.tenancy import TenantContext
 from app.models.master_list import MasterListEntry
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.master_list import MasterListRepository, StandardCodeRepository
+from app.repositories.master_list_usage import MasterListUsageRepository
 from app.schemas.master_list import MasterEntryCreate, MasterEntryRead, MasterEntryUpdate
 from app.schemas.pagination import Page
 from app.services.record_support import ensure_can_see_archived, jsonable
@@ -82,10 +86,43 @@ def unit_code_problems(kind: EntryKind, code: str | None) -> builtins.list[Field
     ]
 
 
+def package_type_code_problems(kind: EntryKind, code: str | None) -> builtins.list[FieldError]:
+    """A custom package-type code fits the `String(8)` package-type columns (#894)."""
+    if kind is not EntryKind.PACKAGE_TYPE or code is None:
+        return []
+    if len(code) <= PACKAGE_TYPE_CODE_MAX_LENGTH:
+        return []
+    msg = MASTER_LISTS_CUSTOM_PACKAGE_TYPES["package_type_code_too_long"]
+    return [
+        {
+            "loc": ["body", "code"],
+            "msg": msg.format(max=PACKAGE_TYPE_CODE_MAX_LENGTH),
+            "type": "package_type_code_too_long",
+        }
+    ]
+
+
+def code_length_problems(kind: EntryKind, code: str | None) -> builtins.list[FieldError]:
+    return unit_code_problems(kind, code) + package_type_code_problems(kind, code)
+
+
+UNIT_GUARDED_FIELDS = ("base_code", "factor_to_base", "unit_kind")
+
+
+def _same(a: Any, b: Any) -> bool:
+    return bool(getattr(a, "value", a) == getattr(b, "value", b))
+
+
+def guarded_changes(kind: EntryKind, entry: Any, changes: Mapping[str, Any]) -> builtins.list[str]:
+    """Pure rules: the changed fields that would silently alter records using the code (#896)."""
+    fields = ("code", *(UNIT_GUARDED_FIELDS if kind is EntryKind.UNIT else ()))
+    return sorted(f for f in fields if f in changes and not _same(getattr(entry, f), changes[f]))
+
+
 def _raise_code(problems: builtins.list[FieldError]) -> None:
     if problems:
         raise UnprocessableError(
-            problems[0]["msg"], details={"code": "unit_code_too_long"}, errors=problems
+            problems[0]["msg"], details={"code": problems[0]["type"]}, errors=problems
         )
 
 
@@ -107,6 +144,7 @@ class MasterListService:
         standards: StandardCodeRepository,
         audit: AuditRepository,
         events: EventRepository,
+        usage: MasterListUsageRepository,
         permissions: frozenset[Permission] = frozenset(),
     ) -> None:
         self._ctx = ctx
@@ -114,6 +152,7 @@ class MasterListService:
         self._standards = standards
         self._audit = audit
         self._events = events
+        self._usage = usage
         self._permissions = permissions
 
     async def list(
@@ -129,7 +168,7 @@ class MasterListService:
 
     async def create(self, kind: EntryKind, data: MasterEntryCreate) -> MasterEntryRead:
         values = data.model_dump(exclude_unset=False)
-        _raise_code(unit_code_problems(kind, values.get("code")))
+        _raise_code(code_length_problems(kind, values.get("code")))
         _raise(field_problems(kind, values))
         await self._check_references(kind, values)
         await self._check_code(kind, data.code, exclude=None)
@@ -164,7 +203,7 @@ class MasterListService:
         entry = await self._require(kind, entry_id, lock=True)
         ensure_version(expected_version, entry.version)
         changes = data.model_dump(exclude_unset=True)
-        _raise_code(unit_code_problems(kind, changes.get("code")))
+        _raise_code(code_length_problems(kind, changes.get("code")))
         merged = {
             f: getattr(entry, f) for f in (*ALL_KIND_FIELDS, "code", "name", "notes")
         } | changes
@@ -172,6 +211,14 @@ class MasterListService:
         await self._check_references(kind, merged, only=changes.keys())
         if "code" in changes and changes["code"] != entry.code:
             await self._check_code(kind, changes["code"], exclude=entry.id)
+        guarded = guarded_changes(kind, entry, changes)
+        if guarded:
+            count = await self._usage.count(kind, entry.code, include_master_data=True)
+            if count:
+                raise ConflictError(
+                    MASTER_LISTS_IN_USE["in_use_edit"].format(count=count, code=entry.code),
+                    details={"code": "in_use", "count": count, "fields": guarded},
+                )
         if all(getattr(entry, f) == v for f, v in changes.items()):
             return MasterEntryRead.model_validate(entry)  # nothing changed: no version bump
         before = MasterEntryRead.model_validate(entry).model_dump(mode="json")
@@ -190,6 +237,12 @@ class MasterListService:
     async def archive(self, kind: EntryKind, entry_id: uuid.UUID, *, expected_version: int) -> None:
         entry = await self._require(kind, entry_id, lock=True)
         ensure_version(expected_version, entry.version)
+        count = await self._usage.count(kind, entry.code, include_master_data=False)
+        if count:
+            raise ConflictError(
+                MASTER_LISTS_IN_USE["in_use"].format(count=count, code=entry.code),
+                details={"code": "in_use", "count": count},
+            )
         await self._set_archived(entry, clock.now())
 
     async def restore(self, kind: EntryKind, entry_id: uuid.UUID) -> MasterEntryRead:

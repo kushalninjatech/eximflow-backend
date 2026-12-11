@@ -217,6 +217,28 @@ async def out_of_date_documents(
     return flagged
 
 
+async def generated_document_ids(
+    db: AsyncSession, document_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of these documents, those that are a generated document or a merged document-set file."""
+    if not document_ids:
+        return set()
+    found: set[uuid.UUID] = set(
+        (
+            await db.execute(
+                select(GeneratedDocument.document_id).where(
+                    GeneratedDocument.document_id.in_(document_ids)
+                )
+            )
+        ).scalars()
+    )
+    merged = select(DocumentSet.merged_document_id).where(
+        DocumentSet.merged_document_id.in_(document_ids)
+    )
+    found.update(i for i in (await db.execute(merged)).scalars() if i is not None)
+    return found
+
+
 # --- end #681 reissue
 
 
