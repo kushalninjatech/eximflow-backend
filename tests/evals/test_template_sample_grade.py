@@ -176,3 +176,46 @@ def test_escalation_rate_uses_the_rule() -> None:
     g = grade(recorded, samples, spec=spec)
     assert g.escalation_rate == Decimal(1) / len(samples)
     assert g.per_sample[0].would_escalate == "low_confidence"
+
+
+def test_a_repeated_key_with_a_wrong_label_lowers_precision() -> None:
+    """A second item on an expected key, with a label that isn't its printed one, is mapped and
+    wrong: precision drops by exactly 1/mapped, recall is unchanged."""
+    samples = generate()
+    recorded = perfect(samples)
+    target = next(s for s in samples if s.doc_type.value == "PL")
+    i = samples.index(target)
+    out = copy.deepcopy(recorded[i].output)
+    assert out is not None
+    packing = next(b for b in out["blocks"] if b["kind"] == "packing")
+    packing["items"].append({"key": "containers", "label": "Container seal no.", "on": True})
+    recorded[i] = Recorded(target.id, MODEL, "succeeded", out, COST)
+    g = grade(recorded, samples)
+    mapped = mapped_total(samples) + 1
+    assert g.mapping_precision == Decimal(mapped - 1) / mapped
+    assert g.mapping_recall == 1
+    assert g.invented_keys == 0
+
+
+def test_a_repeated_right_item_is_credited_once() -> None:
+    samples = generate()
+    recorded = perfect(samples)
+    out = copy.deepcopy(recorded[0].output)
+    assert out is not None
+    meta = next(b for b in out["blocks"] if b["kind"] == "meta")
+    meta["items"].append(dict(meta["items"][0]))
+    recorded[0] = Recorded(samples[0].id, MODEL, "succeeded", out, COST)
+    g = grade(recorded, samples)
+    mapped = mapped_total(samples) + 1
+    assert g.mapping_precision == Decimal(mapped - 1) / mapped
+    assert g.mapping_recall == 1
+
+
+def test_labels_match_word_for_word_only() -> None:
+    assert label_matches("Date", "Date")
+    assert label_matches("date:", "Date")
+    assert not label_matches("Date", "Due Date")
+    assert not label_matches("Due Date", "Date")
+    assert label_matches("Invoice No", "Invoice No.")
+    assert label_matches("Consignee", "Consignee / المرسل إليه")
+    assert not label_matches("Consignee / المرسل", "Consignee / المرسل إليه")
