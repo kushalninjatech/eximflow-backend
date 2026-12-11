@@ -62,6 +62,9 @@ MissingReason = Literal[
     "port_timezone_unknown",
     "ambiguous_date",
     "no_shipment_line",
+    # --- #695 product_dg and party_document_requirements
+    "un_number_unknown",
+    "document_type_unknown",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6
