@@ -18,6 +18,7 @@ Pure: no database, no router.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -27,6 +28,7 @@ from pydantic import BaseModel, Field
 from app.core import copy
 from app.core.permissions import Permission
 from app.schemas.auth import TenantUpdate
+from app.schemas.common import StrictModel
 from app.schemas.company import RegistrationCreate
 from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
@@ -35,6 +37,7 @@ from app.schemas.party import ContactCreate, PartyCreate
 from app.schemas.payments import InvoiceNoteCreate
 from app.schemas.price_list import PriceListCreate, PriceListLineWrite
 from app.schemas.product import DGInfoWrite, ProductCreate
+from app.schemas.sales import CostSheetLineIn, LongNote, ResponseLineIn
 from app.schemas.shipment import BookingCreate
 from app.schemas.shipment_execution import PackingListWrite, PartyDocumentRequirementCreate
 
@@ -56,6 +59,8 @@ class DraftKind(StrEnum):
     PARTY_DOCUMENT_REQUIREMENTS = "party_document_requirements"
     CREDIT_NOTE = "credit_note"  # --- #697
     PRICE_LIST = "price_list"
+    COST_SHEET = "cost_sheet"  # --- #878
+    COUNTER_OFFER = "counter_offer"
 
 
 class Parser(StrEnum):
@@ -104,6 +109,8 @@ class Resolver(StrEnum):
     # --- #695 product_dg and party_document_requirements
     DG = "dg"  # UN number, class, PG parsed and checked against the DG list; °F converted
     DOC_TYPE = "doc_type"  # document_type_code from the catalogue; legalisation and counts
+    # --- #878 cost_sheet and counter_offer: lines.N -> the quotation's own line id
+    QUOTATION_LINE = "quotation_line"
 
 
 @dataclass(frozen=True, slots=True)
@@ -919,6 +926,141 @@ LC_APPLICATION = KindSpec(
 )
 KINDS[DraftKind.LC_APPLICATION] = LC_APPLICATION
 # --- end #200
+
+
+# --- #878 cost_sheet and counter_offer (subject: the quotation, a document or none). Amounts read
+# from the source under `checks.check_amounts` (owner decision B, 2026-12-09); each drafted line is
+# mapped to the quotation's own line by code (`Resolver.QUOTATION_LINE`), never by the model.
+MAX_QUOTATION_RESPONSE_LINES = 30
+
+
+class CostSheetDraftLine(CostSheetLineIn):
+    """A cost sheet line as the editor holds it: the quotation line may be unresolved, and the
+    editor shows the line's description (never sent to the API)."""
+
+    quotation_line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CostSheetDraftForm(StrictModel):
+    """Only the cost sheet's lines are drafted: margin, Incoterm, elements, FX rates, incentives,
+    `apply_to_quotation` and `target_unit_price` (a price to the buyer) never are."""
+
+    lines: list[CostSheetDraftLine] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+class ResponseLineDraft(ResponseLineIn):
+    """A buyer's answer on one line as the editor holds it (`ResponseLineIn`'s counter check
+    still runs)."""
+
+    line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CounterOfferDraftForm(StrictModel):
+    """The buyer's response: `received_at` and `channel` are never drafted."""
+
+    note: LongNote | None = None
+    lines: list[ResponseLineDraft] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+_LINE_PRODUCT = ReadField(
+    "lines.*.product",
+    "description",
+    form="lines.*.description",
+    hint="the product or item the cost is for, as written",
+)
+
+COST_SHEET = KindSpec(
+    kind=DraftKind.COST_SHEET,
+    label="kind_cost_sheet",
+    create_schema=CostSheetDraftForm,
+    read_fields=(
+        _LINE_PRODUCT,
+        ReadField(
+            "lines.*.unit_cost",
+            "unit_cost",
+            Parser.DECIMAL,
+            hint="the cost per unit as written, a number",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.packing_cost",
+            "packing_cost",
+            Parser.DECIMAL,
+            hint="the packing cost per unit, if stated",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.cost_currency",
+            "cost_currency",
+            Parser.CURRENCY,
+            hint="the currency of the costs",
+        ),
+    ),
+    form_fields=(
+        ("lines.*.quotation_line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.unit_cost", "unit_cost"),
+        ("lines.*.packing_cost", "packing_cost"),
+        ("lines.*.cost_currency", "cost_currency"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+
+COUNTER_OFFER = KindSpec(
+    kind=DraftKind.COUNTER_OFFER,
+    label="kind_counter_offer",
+    create_schema=CounterOfferDraftForm,
+    read_fields=(
+        ReadField("note", "response_note", hint="the buyer's overall answer in their words"),
+        ReadField(
+            "lines.*.product",
+            "description",
+            form="lines.*.description",
+            hint="the product or line the answer is about, as written",
+        ),
+        ReadField(
+            "lines.*.decision",
+            "decision",
+            Parser.LOWER,
+            hint="accepted, rejected or counter, for this line",
+        ),
+        ReadField(
+            "lines.*.counter_unit_price",
+            "counter_unit_price",
+            Parser.DECIMAL,
+            hint="the price per unit the buyer proposes, as written",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.counter_quantity",
+            "counter_quantity",
+            Parser.DECIMAL,
+            hint="the quantity the buyer proposes, a number",
+        ),
+        ReadField("lines.*.note", "line_note", hint="what the buyer says about this line"),
+    ),
+    form_fields=(
+        ("note", "response_note"),
+        ("lines.*.line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.decision", "decision"),
+        ("lines.*.counter_unit_price", "counter_unit_price"),
+        ("lines.*.counter_quantity", "counter_quantity"),
+        ("lines.*.note", "line_note"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+KINDS[DraftKind.COST_SHEET] = COST_SHEET
+KINDS[DraftKind.COUNTER_OFFER] = COUNTER_OFFER
+# --- end #878
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

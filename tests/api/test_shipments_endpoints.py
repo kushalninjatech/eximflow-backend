@@ -160,3 +160,43 @@ async def test_team_view_default_needs_settings_permission(
 async def test_unauthenticated_is_401(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/shipments")).status_code == 401
     assert (await client.get("/api/v1/me/view-preferences/shipments")).status_code == 401
+
+
+# ---------------------------------------------------------------- entity_id (#1009)
+
+
+async def test_openapi_exposes_entity_id_on_read_detail_and_row(client: httpx.AsyncClient) -> None:
+    schemas = (await client.get("/openapi.json")).json()["components"]["schemas"]
+    for name in ("ShipmentRead", "ShipmentDetail", "ShipmentRow"):
+        prop = schemas[name]["properties"]["entity_id"]
+        assert {"type": "string", "format": "uuid"} in prop["anyOf"], name
+        assert {"type": "null"} in prop["anyOf"], name
+    assert "entity_id" not in schemas["ShipmentUpdate"]["properties"]
+
+
+async def test_openapi_exposes_origin_country_on_the_row(client: httpx.AsyncClient) -> None:
+    schemas = (await client.get("/openapi.json")).json()["components"]["schemas"]
+    prop = schemas["ShipmentRow"]["properties"]["origin_country"]
+    assert {"type": "string"} in prop["anyOf"]
+    assert {"type": "null"} in prop["anyOf"]
+
+
+def test_read_and_row_declare_entity_id_as_optional_uuid() -> None:
+    from app.schemas.shipment import ShipmentDetail, ShipmentRead, ShipmentRow
+
+    for model in (ShipmentRead, ShipmentDetail, ShipmentRow):
+        field = model.model_fields["entity_id"]
+        assert field.annotation == uuid.UUID | None, model
+        assert field.default is None, model
+
+
+async def test_patch_with_entity_id_is_refused_and_never_reaches_the_service(
+    client: httpx.AsyncClient, fake: FakeShipments
+) -> None:
+    r = await client.patch(
+        f"/api/v1/shipments/{SID}",
+        json={"entity_id": str(uuid.uuid4())},
+        headers={"If-Match": '"1"'},
+    )
+    assert r.status_code == 422, r.text
+    assert fake.calls == []

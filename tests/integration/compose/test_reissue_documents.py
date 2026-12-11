@@ -472,3 +472,90 @@ async def test_a_member_outside_the_entity_cannot_reissue_its_set(
     )
     assert r.status_code == 404, r.text
     assert await count(ws, "generated_documents") == before
+
+
+# ---------------------------------------------------------------- #1006 current versions only
+
+
+async def test_out_of_date_list_returns_current_versions_only(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    old = await issued(client, ws, w)
+    await change_consignee(client, ws, sid)
+    url = f"{GENERATED}?shipment_id={sid}&out_of_date=true"
+    assert [i["id"] for i in (await get(client, ws, url))["items"]] == [old["id"]]
+
+    r = await reissue(client, ws, old["id"])
+    assert r.status_code == 201, r.text
+    new = r.json()["generated_document"]
+
+    # AC1: the superseded version is gone from the filter; a current flagged one is returned.
+    assert (await get(client, ws, url))["items"] == []
+    await issue_and_flag(ws, new["id"])
+    assert [i["id"] for i in (await get(client, ws, url))["items"]] == [new["id"]]
+    # AC2: history keeps the flag when read by id.
+    assert (await get(client, ws, f"{GENERATED}/{old['id']}"))["out_of_date"] is True
+
+
+# ---------------------------------------------------------------- #1045 flag = what reissue acts on
+
+
+async def test_out_of_date_count_matches_what_a_set_reissues(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A mixed set: a flagged draft, a flagged superseded version, an issued current changed
+    document and an issued current unchanged one. Only the third is out of date, and it is the
+    only one a reissue acts on."""
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    await change_consignee(client, ws, sid)
+    superseded = await issued(client, ws, w, "CI")
+    changed = await issued(client, ws, w, "PL")
+    unchanged = await issued(client, ws, w, "COO", flag=False)
+    draft = await generate(client, ws, "SI", shipment_id=sid, doc_date=OLD_DATE)
+    # A draft can carry the stored flag; it is still not out of date.
+    await sql(
+        ws,
+        "UPDATE generated_documents SET out_of_date = true, "
+        "changed_fields = ARRAY['master.consignee_lines.0'] WHERE id = :i",
+        i=uuid.UUID(draft["id"]),
+    )
+    docs = [superseded, changed, unchanged, draft]
+    r = await client.post(
+        SETS,
+        json={
+            "name": "Mixed",
+            "shipment_id": sid,
+            "purpose": "buyer",
+            "items": [{"document_id": d["document_id"]} for d in docs],
+        },
+        headers=ws.headers(),
+    )
+    assert r.status_code == 201, r.text
+    made = r.json()
+    # The CI is reissued on its own: the set still holds the old version, now superseded.
+    assert (await reissue(client, ws, superseded["id"])).status_code == 201
+    old_ci = await sql(
+        ws, "SELECT is_current FROM documents WHERE id = :i", i=uuid.UUID(superseded["document_id"])
+    )
+    assert old_ci[0][0] is False
+
+    read = await get(client, ws, f"{SETS}/{made['id']}")
+    flags = {i["document_id"]: i["out_of_date"] for i in read["items"]}
+    assert flags == {
+        superseded["document_id"]: False,
+        changed["document_id"]: True,
+        unchanged["document_id"]: False,
+        draft["document_id"]: False,
+    }
+    out_of_date = [d for d, f in flags.items() if f]
+
+    r = await client.post(
+        f"{SETS}/{made['id']}/reissue", headers={**ws.headers(), **match(read["version"])}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    reissued = [p["previous_document_id"] for p in body["reissued"]] + body["unchanged"]
+    assert reissued == out_of_date == [changed["document_id"]]

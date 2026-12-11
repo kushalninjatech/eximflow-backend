@@ -293,11 +293,14 @@ async def test_a_payment_subject_is_not_an_order_kind() -> None:
     from app.services import ai_draft_service as svc
 
     assert {DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER} == svc._ORDER_KINDS
+    # --- #878: a receipt is a credit note's subject too (the amount from the record).
     assert svc._KIND_SUBJECTS[DraftKind.CREDIT_NOTE] == {
         svc.SubjectType.INVOICE,
         svc.SubjectType.DOCUMENT,
+        svc.SubjectType.PAYMENT,
     }
-    assert svc.SubjectType.PAYMENT not in svc._KIND_SUBJECTS[DraftKind.CREDIT_NOTE]
+    assert svc.SubjectType.PAYMENT in svc._KIND_SUBJECTS[DraftKind.CREDIT_NOTE]
+    # --- end #878
     assert svc._KIND_SUBJECTS[DraftKind.PRICE_LIST] == {svc.SubjectType.DOCUMENT}
     assert svc._KIND_WRITE == {
         DraftKind.CREDIT_NOTE: svc.SubjectType.INVOICE,
@@ -517,8 +520,21 @@ async def test_an_amount_finer_than_the_invoice_currency_is_invalid() -> None:
 def test_amount_kinds_and_paths() -> None:
     assert CREDIT_NOTE.amount_patterns() == {"amount", "tax_amount"}
     assert PRICE_LIST.amount_patterns() == {"lines.*.unit_price"}
+    # --- #878: the cost sheet and the buyer's response read amounts too.
+    assert KINDS[DraftKind.COST_SHEET].amount_patterns() == {
+        "lines.*.unit_cost",
+        "lines.*.packing_cost",
+    }
+    assert KINDS[DraftKind.COUNTER_OFFER].amount_patterns() == {"lines.*.counter_unit_price"}
+    amount_kinds = (
+        DraftKind.CREDIT_NOTE,
+        DraftKind.PRICE_LIST,
+        DraftKind.COST_SHEET,
+        DraftKind.COUNTER_OFFER,
+    )
+    # --- end #878
     for spec in KINDS.values():
-        if spec.kind in (DraftKind.CREDIT_NOTE, DraftKind.PRICE_LIST):
+        if spec.kind in amount_kinds:
             continue
         assert spec.amount_patterns() == frozenset(), spec.kind
         for banned in ("price", "amount", "bank", "iban"):

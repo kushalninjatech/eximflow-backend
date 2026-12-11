@@ -52,6 +52,7 @@ def test_every_required_tag_is_covered() -> None:
         "party_document_requirements": {"doc_unknown"},
     }
     extra = {**extra, "credit_note": set(), "price_list": set()}
+    extra = {**extra, "cost_sheet": set(), "counter_offer": set()}  # --- #878
     for kind in GATED_KINDS:
         seen = Counter(t for s in of(kind) for t in s.tags)
         for tag in common | extra[kind]:
@@ -191,6 +192,9 @@ def test_metrics_compute_exact_numbers() -> None:
             result("party_document_requirements", grade("originals", 0.95)),
             result("credit_note", grade("kind", 0.95)),
             result("price_list", grade("currency", 0.95)),
+            # --- #878 (premise edit 4: the minimum runs over GATED_KINDS)
+            result("cost_sheet", grade("lines.0.cost_currency", 0.95)),
+            result("counter_offer", grade("lines.0.decision", 0.95)),
         ]
     )
     assert report.precision("quotation") == 1.0

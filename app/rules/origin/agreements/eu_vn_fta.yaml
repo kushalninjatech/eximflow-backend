@@ -3,6 +3,12 @@
 # into force on 1 August 2020.
 # - de minimis: Protocol 1 Art. 5(3)(b) 10 % of the ex-works price (chapters 50-63
 #   use Annex I Notes 6-7, so no textile line is loaded).
+# - textile carve-out (#944): de_minimis_excluded_chapters 50-63. Protocol 1 Art. 5(3)(b):
+#   10 % of the ex-works price "except for products of Chapters 50 to 63 of the HS, for
+#   which the tolerances mentioned in Notes 6 and 7 of Annex I to this Protocol apply"
+#   (OJ L 186, 12.6.2020, p. 1323, URL in source_citation, read 2026-12-12). Those weight
+#   tolerances aren't applied, so those chapters get no tolerance. Art. 5(3)(a) (chapters
+#   2 and 4-24, weight or value) is not modelled.
 # - value rules: 'value of all the materials used does not exceed X % of the ex-works
 #   price' counts non-originating materials only (Annex I Note 3.4), so it is loaded
 #   as RVC (build-down) of 100 - X on the ex-works price.
@@ -10,12 +16,15 @@
 # - cumulation: bilateral (the parties list covers it); cumulation with ASEAN
 #   countries and Korean fabrics (Art. 3) has conditions and is left out.
 # Not loaded: 'ex' lines, process rules, exceptions, sub-descriptions, chapters 50-63.
+# HS edition (#943): rules in HS 2022, the current edition, so no codes are refused (hs_editions.yaml).
 # TODO(verify): starter rules of origin for EU-VN-FTA (#153); a customs broker checks them.
 code: EU-VN-FTA
 name: "EU-Viet Nam Free Trade Agreement"
 parties: ["EU", "VN"]
 effective_from: 2024-01-01
+hs_edition: HS2022
 de_minimis_pct: 10
+de_minimis_excluded_chapters: ["50-63"]
 rvc_method: build_down
 cumulation: []
 price_bases: [EXW]

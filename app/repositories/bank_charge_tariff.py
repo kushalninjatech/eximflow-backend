@@ -14,13 +14,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, tuple_
+from sqlalchemy import and_, exists, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.alert_constants import MAX_PER_SOURCE
 from app.core.payment_constants import IncentiveStatus
 from app.db.entities import entity_scope
+from app.models.bank_charge_dispute import BankChargeDispute  # --- #876
 from app.models.bank_charge_tariff import BankChargeTariff
 from app.models.company import CompanyBankAccount
 from app.models.payments import IncentiveClaim, PaymentReceived
@@ -181,7 +182,8 @@ class RefundsAndChargesQueries:
         ]
 
     async def charged_receipts(self, value_on_or_after: date) -> builtins.list[ChargedReceiptRow]:
-        """Receipts into a company account with bank charges, dated on or after the date."""
+        """Receipts into a company account with bank charges, dated on or after the date, without
+        a live answer from the bank (#876)."""
         stmt = (
             select(
                 PaymentReceived.id,
@@ -198,6 +200,11 @@ class RefundsAndChargesQueries:
                 and_(
                     PaymentReceived.bank_charges > 0,
                     PaymentReceived.value_date >= value_on_or_after,
+                ),
+                # --- #876 a receipt with a live answer from the bank is no longer listed
+                ~exists().where(
+                    BankChargeDispute.payment_id == PaymentReceived.id,
+                    BankChargeDispute.archived_at.is_(None),
                 ),
                 *_in_scope(self.db, PaymentReceived),
             )
