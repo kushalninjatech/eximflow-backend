@@ -391,6 +391,8 @@ async def test_ac4_model_amount_dropped_on_receipt() -> None:
         DraftKind.CREDIT_NOTE, RECEIPT_TEXT, fields, quotation=None, invoice=invoice, receipt=True
     )
     assert r.values["amount"] == "250.0000"
+    # A verbatim model amount is dropped too: only the record's outstanding amount is used.
+    fields[1] = fld("amount", "250", "We deducted 250 for the late delivery")
     # Nothing outstanding: no amount.
     r = await run(
         DraftKind.CREDIT_NOTE,
@@ -416,7 +418,8 @@ async def test_ac4_model_amount_dropped_on_receipt() -> None:
     assert "amount" not in r.missing
     # For the invoice itself (#697) the amount is still read from the text.
     r = await run(DraftKind.CREDIT_NOTE, RECEIPT_TEXT, fields[:2], quotation=None, invoice=invoice)
-    assert "amount" in r.missing or r.by["amount"].from_source is True
+    assert r.by["amount"].from_source is True
+    assert r.values["amount"] == "250"
 
 
 # ---------------------------------------------------------------- the contract
