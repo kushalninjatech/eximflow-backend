@@ -21,19 +21,14 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
-from app.validators.result import Result
+from app.validators.codes import ValidationCode
+from app.validators.result import Result, failed, passed, warning
 
-ACRA_UEN: Final = "https://www.acra.gov.sg/resources/guides-forms/applying-for-special-uen/"
-BIZFILE: Final = "https://www.bizfile.gov.sg/"
-IRAS_GST_REGISTRATION: Final = (
-    "https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/gst-registration"
+UEN_HINT: Final = (
+    "business 8 digits + letter; company 4-digit year + 5 digits + letter; "
+    "other T/S/R + 2-digit year + 2 letters + 4 digits + letter"
 )
-CUSTOMS_REGISTRATION: Final = (
-    "https://www.customs.gov.sg/doing-business/getting-started/customs-registration-overview/"
-)
-
-UEN_HINT: Final = "business 8 digits + letter; company 4-digit year + 5 digits + letter; other T/S/R + 2-digit year + 2 letters + 4 digits + letter"
-GST_HINT: Final = "the UEN, or M + 8 digits + letter for a registrant without a UEN"
+GST_HINT: Final = "the UEN for a company; another registrant keeps the number IRAS issued"
 
 # Business (ROB, 9 chars): nnnnnnnnX
 BUSINESS_RE: Final = re.compile(r"\d{8}[A-Z]")
@@ -42,7 +37,6 @@ LOCAL_COMPANY_RE: Final = re.compile(r"(?:19|20)\d{2}\d{5}[A-Z]")
 # Other entities (10 chars): TyyPQnnnnX, T/S/R + 2-digit year + 2-letter entity type
 OTHER_ENTITY_RE: Final = re.compile(r"[RST]\d{2}[A-Z]{2}\d{4}[A-Z]")
 UEN_RES: Final = (BUSINESS_RE, LOCAL_COMPANY_RE, OTHER_ENTITY_RE)
-GST_NON_UEN_RE: Final = re.compile(r"M\d{8}[A-Z]")
 # TODO(verify): the three UEN shapes are inferred from ACRA examples; no check letter is checked
 
 
@@ -79,12 +73,24 @@ def validate_uen(raw: str) -> Result[str]:
 
 
 def validate_gst_registration(raw: str) -> Result[str]:
-    """A GST registration number: the UEN, or `M` + 8 digits + letter."""
+    """A GST registration number: the UEN for companies; any other number IRAS issued (no
+    published shape) is kept as free text with a warning, never refused."""
     # TODO(verify): GST number shape for registrants without a UEN (IRAS)
     uen = validate_uen(raw)
     if uen.ok:
         return uen
-    return _shaped(raw, GST_NON_UEN_RE, name="GST registration number", hint=GST_HINT)
+    value = " ".join(raw.split())
+    if not value:
+        return uen
+    if len(value) > 64:
+        return failed(
+            ValidationCode.TAX_ID_FORMAT,
+            name="GST registration number",
+            hint="at most 64 characters",
+        )
+    return passed(
+        value, warning(ValidationCode.TAX_ID_FORMAT, name="GST registration number", hint=GST_HINT)
+    )
 
 
 UEN: Final = TaxIdType(

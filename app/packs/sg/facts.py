@@ -73,16 +73,21 @@ RETENTION: Final = (
     RetentionRule(
         code="INCOME_TAX_RECORDS",
         name="Income tax records",
-        years=5,
+        years=6,
         start=StartEvent.END_OF_FISCAL_YEAR,
-        legal_basis="Income Tax Act 1947 s.67 (citation unverified): 5 years",
+        legal_basis=(
+            "Income Tax Act 1947 s.67 (citation unverified): at least 5 years from the "
+            "relevant Year of Assessment, the year after the basis period, so 6 years from "
+            "the end of the financial year"
+        ),
         document_types=_TRADE_DOCS,
         provenance=to_verify(
             INCOME_TAX_ACT,
             what=(
-                "Research gives 5 years and s.67 (citation unverified). Confirm that the 5 "
-                "years run from the end of the basis period; counted here from the end of "
-                "the financial year."
+                "Research gives 5 years and s.67 (citation unverified); IRAS counts them from "
+                "the relevant Year of Assessment, the year after the basis period, so 6 "
+                "years from the end of the financial year are kept to avoid deleting early. "
+                "Confirm the wording and whether 5 years from the YA is the exact rule."
             ),
         ),
     ),

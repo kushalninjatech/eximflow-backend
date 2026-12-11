@@ -4649,10 +4649,10 @@ items:
   - id: SG-GST-REGISTRATION
     country: SG
     topic: GST registration number
-    assumed: A GST registration number is the UEN for companies, or M + 8 digits + letter for a registrant without a UEN.
+    assumed: A GST registration number is the UEN for companies; any other number is kept as free text with a warning (no published shape, so it is never refused).
     used_in: The GST_REGISTRATION company registration, printed on trade documents.
     why: A wrong shape refuses the number IRAS issued.
-    source: "Research row 1 (the UEN serves as the GST registration number for companies). The M-number shape is not in the research: IRAS page https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/gst-registration/gst-registration-for-businesses answered HTTP 404 on 2026-12-11."
+    source: "Research row 1 (the UEN serves as the GST registration number for companies). No other shape is in the research: IRAS page https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/gst-registration/gst-registration-for-businesses answered HTTP 404 on 2026-12-11."
     expert: tax adviser
     anchors:
       - {path: app/packs/sg/identity.py, text: "GST number shape for registrants without a UEN"}
@@ -4690,10 +4690,10 @@ items:
   - id: SG-INCOME-TAX-RECORDS
     country: SG
     topic: Income tax records retention (ITA s.67)
-    assumed: Income tax records are kept 5 years, counted from the end of the financial year.
+    assumed: Income tax records are kept 6 years from the end of the financial year (5 years from the relevant Year of Assessment, which is the year after the basis period).
     used_in: Retention of invoices, packing lists, payment advices and LCs.
     why: Deleting early breaks the record-keeping duty.
-    source: "Research row 8: 5 years, Income Tax Act s.67 (citation unverified); https://sso.agc.gov.sg/Act/ITA1947 not read."
+    source: "Research row 8: 5 years, Income Tax Act s.67 (citation unverified); https://sso.agc.gov.sg/Act/ITA1947 not read. Reviewer reading of IRAS: at least 5 years from the relevant YA, hence 6 years from the end of the financial year here."
     expert: tax adviser
     anchors:
       - {data: "pack:SG:retention:INCOME_TAX_RECORDS"}

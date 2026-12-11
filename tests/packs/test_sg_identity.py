@@ -71,10 +71,12 @@ def test_ac2_registrations() -> None:
     assert {"GST_REGISTRATION", "CUSTOMS_ACCOUNT"} <= set(types)
     assert types["CUSTOMS_ACCOUNT"].validator is None  # no published number shape
     assert pack.validate_registration("gst_registration", "201912345K").ok
-    assert pack.validate_registration("gst_registration", "M20123456K").ok
-    assert validate_gst_registration("M2-0123456-K").ok
-    for raw in ("2019123456", "M2012345K", "123"):
-        assert not validate_gst_registration(raw).ok, raw
+    for other in ("M20123456K", "MR1234567X", "M2-0123456-K"):  # not UENs: free text, a warning
+        free = pack.validate_registration("gst_registration", other)
+        assert free.ok, other
+        assert free.warnings, other
+    assert not validate_gst_registration("").ok
+    assert not validate_gst_registration("X" * 65).ok
     assert pack.validate_registration("customs_account", "SYN-ACCT-1").ok
     assert pack.registration_type("UEN") is not None
 
@@ -83,13 +85,14 @@ def test_ac3_records_residency_calendar() -> None:
     pack = get_pack("SG")
     rules = {r.code: r for r in pack.retention}
     assert {"CUSTOMS_DOCUMENTS", "GST_RECORDS", "INCOME_TAX_RECORDS"} <= set(rules)
-    for code in ("CUSTOMS_DOCUMENTS", "GST_RECORDS", "INCOME_TAX_RECORDS"):
+    for code in ("CUSTOMS_DOCUMENTS", "GST_RECORDS"):
         assert rules[code].years == 5
     # counted from the event the law names or later, never from issue
     assert rules["CUSTOMS_DOCUMENTS"].start is StartEvent.TRANSACTION_END
     assert rules["GST_RECORDS"].start is StartEvent.END_OF_FISCAL_YEAR
     assert "s.46" in rules["GST_RECORDS"].legal_basis
     assert "s.67" in rules["INCOME_TAX_RECORDS"].legal_basis
+    assert rules["INCOME_TAX_RECORDS"].years == 6  # 5 years from the YA, the year after the period
 
     assert pack.residency is not None
     assert pack.residency.suggested_cells == ("ap-1",)
