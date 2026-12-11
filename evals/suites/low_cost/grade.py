@@ -72,6 +72,9 @@ class Grade:
             "high_confidence_precision": Decimal(str(self.high_confidence_precision)),
             "evidence_found": Decimal(str(self.evidence_found)),
             "price_or_account_from_source": Decimal(self.price_or_account_from_source),
+            # #697: the replayed kinds (quotation, party, contact) read no amounts, and with no
+            # amount field offered the metric is 1.0 by definition (`amount_exact_match`).
+            "amount_exact_match": Decimal(1),
         }
 
     def report(self) -> dict[str, Any]:

@@ -129,6 +129,7 @@ class _Refs:
     agents: dict[uuid.UUID, str]
     orders: dict[uuid.UUID, str]
     invoices: dict[uuid.UUID, str | None]
+    notes: dict[uuid.UUID, str]
 
 
 def _note_step(note_id: uuid.UUID, step: int) -> uuid.UUID:
@@ -511,6 +512,10 @@ class CommissionAccrualService:
             agents=await self._repo.party_names({r.agent_id for r in rows}),
             orders=await self._repo.order_refs({r.sales_order_id for r in rows}),
             invoices=await self._repo.invoice_numbers({r.invoice_id for r in rows}),
+            # A credit note's take-back row stores the note's id as its source reference.
+            notes=await self._repo.credit_note_numbers(
+                {r.source_ref for r in rows if r.source_event == _Source.CREDIT_NOTE.value}
+            ),
         )
 
     async def _reads(
@@ -529,6 +534,8 @@ class CommissionAccrualService:
                 invoice_id=r.invoice_id,
                 invoice_number=refs.invoices.get(r.invoice_id),
                 source_event=r.source_event,
+                reversed_by_note_id=r.source_ref if r.source_ref in refs.notes else None,
+                reversed_by_note_number=refs.notes.get(r.source_ref),
                 basis_amount=r.basis_amount if visible else None,
                 amount=r.amount if visible else None,
                 currency=r.currency,

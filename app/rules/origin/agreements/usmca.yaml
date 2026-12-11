@@ -12,11 +12,13 @@
 # there), 27-40 (Section VI/VII and chapter 27 alternative rules) and 50-63 (textile
 # de minimis by weight). A subheading with a national tariff-item rule (.aa/.bb)
 # inside it is left out too (e.g. 8504.40: 8504.40.aa excludes 8471.49).
+# HS edition (#943): rules in HS 2012; codes amended since are refused (hs_editions.yaml).
 # TODO(verify): starter rules of origin for USMCA (#153); a customs broker checks them.
 code: USMCA
 name: "United States-Mexico-Canada Agreement (USMCA / CUSMA / T-MEC)"
 parties: ["US", "CA", "MX"]
 effective_from: 2020-07-01
+hs_edition: HS2012
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []

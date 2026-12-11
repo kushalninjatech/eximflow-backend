@@ -3,18 +3,25 @@
 # Provisionally applied from 1 July 2011, in force 13 December 2015.
 # - de minimis: Protocol Art. 5(2) 10 % of the ex-works price; Art. 5(3) excludes
 #   chapters 50-63, so no textile line is loaded.
+# - textile carve-out (#944): de_minimis_excluded_chapters 50-63. Protocol Art. 5(3):
+#   "Paragraph 2 shall not apply to products falling within Chapters 50 to 63 of the HS."
+#   (OJ L 127, 14.5.2011, p. 1347, URL in source_citation, read 2026-12-12). The weight
+#   tolerances of Annex I Notes 5-6 aren't applied, so those chapters get no tolerance.
 # - value rules: 'value of all the materials used does not exceed X % of the
 #   ex-works price' is loaded as RVC (build-down) of 100 - X on the ex-works price.
 # - price basis (#739): price_bases [EXW]; a worksheet on an FOB price is refused.
 # - cumulation: Art. 3 bilateral (the parties list covers it).
 # Not loaded: 'ex' lines, process rules, exceptions, sub-descriptions, Annex II(a)
 # alternatives, chapters 50-63.
+# HS edition (#943): rules in HS 2007; codes amended since are refused (hs_editions.yaml).
 # TODO(verify): starter rules of origin for EU-KR-FTA (#153); a customs broker checks them.
 code: EU-KR-FTA
 name: "EU-Korea Free Trade Agreement"
 parties: ["EU", "KR"]
 effective_from: 2011-07-01
+hs_edition: HS2007
 de_minimis_pct: 10
+de_minimis_excluded_chapters: ["50-63"]
 rvc_method: build_down
 cumulation: []
 price_bases: [EXW]

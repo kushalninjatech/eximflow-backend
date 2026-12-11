@@ -16,6 +16,7 @@ from app.core.ai_credits import (
     credit_state,
     request_reference,
 )
+from app.core.ai_features import FeatureReason, credit_pause_reason
 from app.core.ai_usage import METERS, Meter
 from app.core.constants import AuditAction
 from app.core.exceptions import ConflictError, NotFoundError
@@ -25,6 +26,7 @@ from app.models.ai_credits import AICreditAccount, AICreditRequest
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_credit_reads import AICreditReadRepository, LedgerRow
 from app.repositories.ai_credits import AICreditRepository
+from app.repositories.ai_feature import AIFeatureSettingRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.reliability import OutboxRepository
 from app.schemas.ai_credits_workspace import (
@@ -40,6 +42,7 @@ from app.schemas.ai_credits_workspace import (
 )
 from app.schemas.pagination import Page
 from app.services.ai_credit_policy_service import load_effective_policy
+from app.services.ai_feature_service import credit_pause
 
 REQUEST_SUBJECT = "ai_credit_request"
 REQUEST_CREATED_EVENT = "ai_credit_request.created"
@@ -127,6 +130,13 @@ class CreditAccountService:
 
         return (await load_effective_policy(self._ledger.db)).pauses_at_zero
 
+    async def _paused_reason(self) -> FeatureReason | None:
+        """#1030: the reason a usage limit pauses AI, from the same decision the feature gate
+        uses (`credit_pause` + `decide`), so it always equals what /ai/features reports."""
+        repo = AIFeatureSettingRepository(self._ledger.db)
+        credits = await credit_pause(repo)
+        return credit_pause_reason(credits, await repo.paused_features(clock.now()))
+
     async def status(self) -> CreditStatusRead:
         account = await self._ledger.account()
         state, open_request = await self._status_fields(account)
@@ -137,6 +147,7 @@ class CreditAccountService:
             cycle_credited=account.cycle_credited if account else None,
             open_request=open_request,
             pauses_at_zero=await self._pauses_at_zero(account),
+            paused_reason=await self._paused_reason(),
         )
 
     async def overview(self) -> CreditsOverviewRead:
@@ -196,6 +207,7 @@ class CreditAccountService:
             cycle_credited=account.cycle_credited if account else None,
             open_request=open_request,
             pauses_at_zero=await self._pauses_at_zero(account),
+            paused_reason=await self._paused_reason(),
             used_this_cycle=used,
             unfunded_this_cycle=unfunded,
             by_meter=by_meter,

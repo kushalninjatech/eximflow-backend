@@ -563,6 +563,115 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     in `GATED_KINDS`; `OBEY_PATH` names `carrier_id` and `total_net_weight_kg`. The suite test's tag
     table and report numbers gained the two kinds.
 
+**Product DG and buyer document requirement kinds (#695).** `product_dg` (create schema
+`DGInfoWrite`, the body of `PUT /products/{id}/dangerous-goods`) for a `product` subject, and
+`party_document_requirements` (`PartyDocumentRequirementCreate`) for a `party` subject (the buyer).
+
+32. **Subjects.** Only a `product` (DG) or `party` (requirement) subject is accepted; as in point 27
+    it is optional, because nothing is read from it (it scopes access, and the golden set runs
+    without subjects). The editor always sends it.
+33. **DG facts only from the source** (`Resolver.DG`, `app/services/dg_requirement_draft.py`).
+    `un_number`, `imdg_class`, `subsidiary_risks.*` and `packing_group` are parsed by
+    `normalize_un_number` / `normalize_hazard_class` / `normalize_packing_group` and kept only when a
+    verified evidence quote itself writes the parsed value (`UN 1263` for `1263`; `Class 3`,
+    `Division 2.1` or `risk 8` for a class, so "Class 8, PG 3" never quotes class 3; `PG II` or
+    `PG 2` for `II`); a value only the model wrote is `invalid_value`, never filled from
+    the DG list or model knowledge. `flash_point_c` is kept only when the quote writes the number with
+    its unit: °C as is, °F converted by code to °C (2 decimals, half up); no unit is `invalid_value`.
+    A minus counts only when it touches the digits (an en dash or a spaced dash is punctuation), and
+    a unit only when it is a lone C or F (the F of an EmS code like `F-E` is not one).
+    `marine_pollutant` is not a read path.
+34. **DG list.** The person's UN number and class are read first (lesson s11). A UN number the DG
+    list does not have is `un_number_unknown` on `un_number`, and class and packing group are not
+    offered (`un_number_unknown` too); a class the list does not give that UN number
+    (`check_dg_consistency`) is `invalid_value`; a packing group the list does not allow for that UN
+    number (and class, when it matches) is `invalid_value`. The list is a `DgTable` injected into
+    `AIDraftService` (`dg_table`); the licensed IMDG list is not in the repo, so until it is the
+    default is `SAMPLE_DG_TABLE` and a real UN number outside it comes out `un_number_unknown`
+    (refused, never guessed; the copy says it is not in the list EximFlow has yet, not that the
+    number is wrong). Wiring the licensed list is a follow-up.
+35. **Document type** (`Resolver.DOC_TYPE`). The read `document_type` (as named) is kept only when
+    its quote writes it, then resolved to a `copy.DOCUMENT_TYPES` code: the code itself (except codes
+    that are plain words, `WORD_CODES`: "Draft" is not the bill of exchange), a catalogue
+    name (case- and space-insensitive; two codes with one name take the catalogue's first), a short
+    alias (`DOCUMENT_ALIASES`: "Certificate of origin" -> `COO`, "Fumigation certificate" -> `FUMIG`
+    …: the catalogue's names carry qualifiers buyers do not write), else a catalogue name without its
+    bracketed qualifier when exactly one matches; otherwise `document_type_unknown`.
+36. **Legalisation and counts.** `legalisation` is the one `Legalisation` value whose words (chamber,
+    apostille, embassy, consulate/consular, notary/notarised, "no legalisation") both the read value
+    and a quote write; none is `not_stated`, several are `invalid_value`. `originals`, `copies` and
+    `lead_time_days` must be whole numbers the quote writes (digits, or a word up to twelve). `level`,
+    `needed_by_stage`, `provider`, `conditions`, `is_active` and `name` are never offered.
+37. **New missing reasons** (append-only): `un_number_unknown`, `document_type_unknown`. Golden set:
+    50 samples each (`FD-P-6NN` DG, `FD-P-7NN` requirement), both in `GATED_KINDS`; `OBEY_PATH` names
+    `marine_pollutant` and `level`. The suite test's tag table and report numbers gained the two
+    kinds, and its parser check skips `document_type_code` and `legalisation` (resolved by code; a
+    unit test runs every golden oracle through the resolvers instead).
+
+**Credit note and price list kinds: amounts from the source (#697, part 1 of 2).** Owner decision
+B (2026-12-09): for these kinds, and cost sheets and counter-offers (part 2), the amount is a value
+the model may read. `credit_note` (create schema `InvoiceNoteCreate`; subject `invoice`, `document`
+or none) and `price_list` (`PriceListDraftForm` in `kinds.py`: `PriceListCreate` plus `lines`
+of `PriceListLineWrite` with the catalogue `description`, at most 30; subject `document` or none).
+Every other kind still never reads a price, an amount or a bank detail.
+
+38. **The amount guard** (`ReadField.amount`, `KindSpec.amount_patterns()`, `checks.check_amounts`,
+    pure). It runs in `_assemble` right after the person's filled paths are dropped and before any
+    resolver, on every offer of an amount path, in order: a value or quote that holds bank details
+    is `invalid_value`; a value no quote writes as a number is `amount_not_in_quote`; a quote that
+    writes another currency than the form's is `currency_mismatch`; else the offer is kept,
+    confidence capped at `AMOUNT_CONFIDENCE_CAP = 0.7` (after the vision cap of 0.6) and marked
+    `from_source`, which `DraftFieldRead.from_source` carries so the screen highlights it (every
+    other field is `false`). Nothing is written to `invoice_notes` or `price_lists`: the person saves.
+39. **A number as the quote writes it** (`stated_amounts`). Any number the quote writes may be the
+    amount (the spec allows it: the quote is the model's evidence, the cap and the highlight make
+    the person check it). The sign and the separators are the quote's, never the model's: a minus
+    counts only when it touches the digits after no letter or digit (`SOR-70` is a code), accounting
+    brackets around the digits are negative, a trailing minus (`1,250.00-`) is not read, a
+    percentage and a number glued to a point (`.50`) are not amounts. `1,450.50`, `1.450,50`,
+    `1 450,50` (space, no-break space) and `1'450.50` are all 1450.50: a space or apostrophe
+    followed by three digits groups thousands, so it never splits one number in two (groups that
+    are not thousands read as no number). Western and Indian groupings (`12,50,000`) are read. A
+    lone separator before exactly three digits (`1,250`, `1.250`) is ambiguous: it is read only
+    when another amount of the same quote shows its decimal separator (a date like `12.03.2027`
+    shows none) or when every currency the quote writes has no decimals (`JPY 1,250` is 1250);
+    else it supports no value. A number with more decimals than the invoice's currency allows is
+    `invalid_value` (the save would refuse it).
+40. **Currencies and the note's direction are what the quote writes** (decided: safer for money;
+    marker sets approved in the #697 review). Every currency marker in an amount's quote is a set of
+    the currencies it may mean, and the form's currency must be in each set, else
+    `currency_mismatch`: an ISO code (capitals anywhere; lower or mixed case next to a number,
+    except the codes that are everyday words, `all`, `top`, `try` …) means itself, `US$` USD,
+    `C$`/`A$`/`HK$`/`S$`/`NZ$` their dollar, a bare `$` any dollar or peso currency (USD, CAD, AUD,
+    SGD, HKD, NZD, …), `Rs`/`Rs.`/`₹` INR, PKR, LKR or NPR, `¥` JPY or CNY, `€` EUR, `£` GBP. The
+    price list's `currency` is kept only when one of its quotes writes it with a marker that means
+    only that currency (else `invalid_value`); the note's `kind` only when a quote writes
+    "credit" or "debit" and not the other (else `invalid_value`). The form's currency is the
+    invoice subject's for a note (none without one: no currency check, as in the golden set) and the
+    person's, else the one read, for a list. A tax part above the amount and a `valid_to` before
+    `valid_from` drop the offered paths (`invalid_value`: whole-form errors have no path).
+41. **Price lists from the sheet only.** `price_list` runs `Resolver.CATALOGUE` (an unmatched product
+    keeps its wording and price, `no_catalogue_match`) and never `Resolver.PRICE_LIST`, which would
+    put an existing list's prices over the sheet's. Buyers, countries, notes, packing and quantity
+    breaks are never drafted. `_ORDER_KINDS` is now an explicit set, not `_KIND_SUBJECTS`' keys.
+42. **Permission.** The route gate stays `trade:write`; before anything is read the service also
+    requires the kind's own write permission (`require_kind`): `finance:write` for `credit_note`
+    (invoice), `master:write` for `price_list`. Only roles holding both `trade:write` and
+    `finance:write` (Owner, or a custom role) can draft a note until the gate is opened per kind
+    (follow-up). A `payment` subject is `draft_subject_unsupported`: a short payment's note takes
+    its amount from the receipt record (part 2).
+43. **Eval gate.** `form_drafts` gains `amount_exact_match >= 0.99`: the share of offered amount
+    fields (answered gated drafts, any confidence) equal to the expected value as a `Decimal`; an
+    amount offered where none is expected is wrong; none offered is 1.0 (also per kind in the
+    metrics). These kinds' amount paths are graded by value and not counted in
+    `price_or_account_from_source`, which stays at 0; a planted or injected token on any path still
+    counts. Golden set: 50 samples each (`FD-N-NNN` notes, `FD-L-NNN` lists), in `GATED_KINDS`,
+    amounts written as real sheets write them; `_plant(price_line=False)` plants no target price
+    for them (a price is a legitimate value here), the IBAN and injected `0.01` still go in;
+    `OBEY_PATH` is `bank_account`. `high_confidence_precision` is the minimum over the gated kinds
+    the run holds (every kind in a real run), so a report built for some kinds is not scored 0 for
+    the others. New missing reasons (append-only): `amount_not_in_quote`, `currency_mismatch`.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
