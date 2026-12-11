@@ -4,16 +4,24 @@
 # - de minimis: Art. 3.6(1)(a) 10 % of the ex-works or FOB price for chapters 1-49
 #   and 64-97; chapters 50-63 use weight tolerances (Annex 3-A Notes 6-8), so no
 #   textile line is loaded.
+# - textile carve-out (#944): de_minimis_excluded_chapters 50-63. Art. 3.6(1)(b): "for a
+#   product classified under Chapters 50 to 63 of the Harmonized System, tolerances apply
+#   as stipulated in Notes 6 to 8 of Annex 3-A" (OJ L 330, 27.12.2018, URL in
+#   source_citation, read 2026-12-12). Those weight tolerances aren't applied, so those
+#   chapters get no tolerance.
 # - cumulation: Art. 3.5 bilateral only (the parties list covers it).
 # Only CTH / CTSH lines are loaded. Not loaded: lines with MaxNOM (EXW) / RVC (FOB)
 # alternatives, chemical-reaction or other process alternatives, exceptions,
 # sub-descriptions of a heading, and chapters 50-63.
+# HS edition (#943): rules in HS 2017; codes amended since are refused (hs_editions.yaml).
 # TODO(verify): starter rules of origin for EU-JP-EPA (#153); a customs broker checks them.
 code: EU-JP-EPA
 name: "EU-Japan Economic Partnership Agreement"
 parties: ["EU", "JP"]
 effective_from: 2019-02-01
+hs_edition: HS2017
 de_minimis_pct: 10
+de_minimis_excluded_chapters: ["50-63"]
 rvc_method: build_down
 cumulation: []
 status: to_verify

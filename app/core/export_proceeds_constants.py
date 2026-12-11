@@ -45,6 +45,19 @@ EXPORT_PROCEEDS_SCAN: Final = 2000
 DRAFT_EXTENSION_DAYS: Final = 90
 
 
+# --- #884 bank confirmation
+class BankProceedsStatus(StrEnum):
+    """The bank's own view of a shipping bill, recorded by a person (IN: EDPMS at the AD bank)."""
+
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+BANK_CONFIRMED: Final = "export_proceeds.bank_confirmed"
+BANK_CONFIRMATION_SUBJECT: Final = "proceeds_bank_confirmation"
+# --- end #884
+
+
 # --- #885 caution alert
 class CautionRiskReason(StrEnum):
     """Which of the pack's limits a shipping bill is near or past."""

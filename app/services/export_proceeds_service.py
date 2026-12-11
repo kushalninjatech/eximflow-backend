@@ -12,7 +12,7 @@ import builtins
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
@@ -29,6 +29,7 @@ from app.packs.base import CountryPack, RealisationRequestKind, RealisationSchem
 from app.packs.registry import get_pack
 from app.repositories.export_proceeds import (
     AllocationFact,
+    BankConfirmationFact,
     DeclarationFact,
     ExportProceedsRepository,
     InvoiceFact,
@@ -72,6 +73,9 @@ class _Loaded:
     records: builtins.list[RecordFact]
     allocations: builtins.list[AllocationFact]
     requests: builtins.list[RequestFact]
+    # --- #884 bank confirmation
+    bank: dict[uuid.UUID, BankConfirmationFact] = field(default_factory=dict)
+    # --- end #884
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +114,7 @@ class ExportProceedsService:
         shipment_id: uuid.UUID | None = None,
         cursor: str | None = None,
         limit: int | None = None,
+        differs: bool | None = None,
     ) -> ExportProceedsPage:
         size = clamp_limit(limit)
         start = _offset(cursor)
@@ -138,9 +143,14 @@ class ExportProceedsService:
         declarations = found[:EXPORT_PROCEEDS_SCAN]
         loaded = await self._load(declarations, country)
         built = [self._build(d, loaded, pack, scheme, today) for d in declarations]
-        rows = [b for b in built if b.row.open]
+        # #884: a bill our records close but the bank still shows open stays listed.
+        rows = [b for b in built if b.row.open or b.row.differs_from_records]
         if customer_id is not None:
             rows = [b for b in rows if b.row.customer_id == customer_id]
+        # --- #884 bank confirmation
+        if differs is not None:
+            rows = [b for b in rows if b.row.differs_from_records is differs]
+        # --- end #884
         totals = _totals(rows)
         if bands:
             wanted = set(bands)
@@ -258,6 +268,9 @@ class ExportProceedsService:
             records=await self._repo.records(invoice_ids),
             allocations=await self._repo.allocations(invoice_ids, [d.id for d in declarations]),
             requests=await self._repo.requests(invoice_ids),
+            # --- #884 bank confirmation
+            bank=await self._repo.bank_confirmations([d.id for d in declarations]),
+            # --- end #884
         )
 
     def _build(
@@ -319,6 +332,7 @@ class ExportProceedsService:
         shared = len(siblings) > 1
         labels = _step_labels(scheme)
         customer = invoices[0] if invoices else None
+        bank = loaded.bank.get(declaration.id)  # #884 bank confirmation
         row = ExportProceedsRow(
             declaration_id=declaration.id,
             shipping_bill_number=declaration.number,
@@ -343,6 +357,11 @@ class ExportProceedsService:
             request_drafts=[
                 RequestDraft(kind=d.kind, currency=d.currency, body=d.body) for d in drafts
             ],
+            # --- #884 bank confirmation
+            bank_confirmation=_bank_read(bank) if bank is not None else None,
+            differs_from_records=bank is not None
+            and (bank.bank_status == BankProceedsStatus.OPEN.value) != (not closed),
+            # --- end #884
         )
         return _Built(
             row,
@@ -512,3 +531,23 @@ def _not_found() -> NotFoundError:
     return NotFoundError(
         EXPORT_PROCEEDS["shipping_bill_not_found"], details={"code": "shipping_bill_not_found"}
     )
+
+
+# --- #884 bank confirmation
+from app.core.export_proceeds_constants import BankProceedsStatus  # noqa: E402
+from app.schemas.export_proceeds import ProceedsBankConfirmationRead  # noqa: E402
+
+
+def _bank_read(fact: BankConfirmationFact) -> ProceedsBankConfirmationRead:
+    return ProceedsBankConfirmationRead(
+        declaration_id=fact.declaration_id,
+        bank_status=BankProceedsStatus(fact.bank_status),
+        confirmed_on=fact.confirmed_on,
+        note=fact.note,
+        version=fact.version,
+        updated_at=fact.updated_at,
+        updated_by=fact.updated_by,
+    )
+
+
+# --- end #884

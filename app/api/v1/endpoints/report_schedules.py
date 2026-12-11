@@ -188,5 +188,64 @@ async def restore_report_schedule(
     return schedule
 
 
+# --- #281 schedule runs
+from app.api.deps.report_schedule_runs import get_report_schedule_runner  # noqa: E402
+from app.schemas.report_schedules import ScheduleRunRead  # noqa: E402
+from app.services.report_schedule_runner import ReportScheduleRunner  # noqa: E402
+
+Runner = Annotated[ReportScheduleRunner, Depends(get_report_schedule_runner)]
+
+
+@router.post(
+    "/{report_schedule_id}/send-now",
+    response_model=ScheduleRunRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=READ,
+    summary="Send a report schedule now",
+    openapi_extra=SCREENS,
+    operation_id="send_report_schedule_now",
+)
+async def send_report_schedule_now(
+    report_schedule_id: uuid.UUID,
+    request: Request,
+    service: Service,
+    runner: Runner,
+    idempotency_key: Annotated[str | None, Header()] = None,
+    idempotency: IdempotencyService = Depends(get_idempotency_service),
+) -> ScheduleRunRead:
+    """Runs it in this request (`manual`) for an active or paused schedule, without moving its
+    next run; its creator or a workspace admin, at most 5 times an hour (429
+    `send_now_limited`)."""
+    return await idempotency.run(
+        idempotency_key,
+        method="POST",
+        path=request.url.path,
+        body=None,
+        status=status.HTTP_202_ACCEPTED,
+        call=lambda: service.send_now(report_schedule_id, runner),
+        model=ScheduleRunRead,
+    )
+
+
+@router.get(
+    "/{report_schedule_id}/runs",
+    response_model=Page[ScheduleRunRead],
+    dependencies=READ,
+    summary="The run log of a report schedule, newest first",
+    openapi_extra=SCREENS,
+    operation_id="list_report_schedule_runs",
+)
+async def list_report_schedule_runs(
+    report_schedule_id: uuid.UUID,
+    service: Service,
+    cursor: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> Page[ScheduleRunRead]:
+    return await service.runs(report_schedule_id, cursor=cursor, limit=limit)
+
+
+# --- end #281
+
+
 # Where app/api/v1/router.py includes this module's routers (#799).
 ROUTER_ORDER: Final[int] = 1720

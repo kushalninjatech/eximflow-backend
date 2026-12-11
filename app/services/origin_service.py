@@ -49,6 +49,7 @@ from app.rules.origin.engine import (
     evaluate,
     plain,
 )
+from app.rules.origin.hs_editions import HsEditionChangedError, check_edition
 from app.rules.origin.loader import AgreementCatalog
 from app.rules.origin.model import (
     Agreement,
@@ -241,6 +242,7 @@ class OriginWorksheetService:
                 code=a.code,
                 name=a.name,
                 parties=a.parties,
+                party_countries=sorted(expand(a.parties)),
                 cumulation=a.cumulation,
                 effective_from=a.effective_from,
                 de_minimis_pct=plain(a.de_minimis_pct),
@@ -249,6 +251,8 @@ class OriginWorksheetService:
                 price_bases=list(a.price_bases),
                 fob_rvc_uplift_pct=plain(a.fob_rvc_uplift_pct),
                 party_entry_into_force=dict(a.party_entry_into_force),
+                hs_edition=a.hs_edition,
+                de_minimis_excluded_chapters=list(a.de_minimis_excluded_chapters),
             )
             for a in self._agreements.all()
         ]
@@ -291,17 +295,27 @@ class OriginWorksheetService:
             raise _unprocessable("origin_validity_order")
         self._check_trade(agreement, draft)
         await self._check_links(draft.inputs)
+        inputs = [
+            MaterialInput(hs_code=i["hs_code"], origin=i["origin"], value=Decimal(i["value"]))
+            for i in draft.inputs
+        ]
+        try:
+            check_edition(agreement, hs_code=draft.hs_code, inputs=inputs)
+        except HsEditionChangedError as exc:
+            raise _unprocessable(
+                "origin_hs_edition_changed",
+                hs_code=exc.hs_code,
+                edition=f"HS {exc.edition.value[2:]}",
+                agreement=agreement.name,
+                agreement_code=agreement.code,
+                **({} if exc.index is None else {"index": exc.index}),
+            ) from exc
         try:
             return evaluate(
                 agreement,
                 hs_code=draft.hs_code,
                 price=draft.price_amount,
-                inputs=[
-                    MaterialInput(
-                        hs_code=i["hs_code"], origin=i["origin"], value=Decimal(i["value"])
-                    )
-                    for i in draft.inputs
-                ],
+                inputs=inputs,
                 price_basis=draft.price_basis,
             )
         except PriceBasisNotAcceptedError as exc:
