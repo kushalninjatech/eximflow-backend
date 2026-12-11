@@ -76,3 +76,41 @@ incentives not claimed and duty-credit scrips expiring.
 - New money kinds are a rule function plus one entry in `RULES`; no migration unless the snapshot
   table's kind CHECK needs the value.
 - The nightly job is the only writer besides refresh; the list itself never writes.
+
+## #672 refunds held and bank charges
+
+Two kinds without an alerts-feed kind behind them (`NO_FEED_KINDS`), appended after the seven, so
+`kinds` lists nine. Their rule functions return items directly (`refunds_and_charges.py`); `RULES`
+still names a feed kind per money kind, only to decide who may read it (both `finance:read`). No
+new alert kinds and no Approvals drafts.
+
+1. **Refunds held (`refund_held`).** A claim is a candidate when its pack programme has
+   `kind is REFUND` and `opened_by_fact` set (refunds paid automatically from the export
+   declaration; today only IN `IGST_REFUND`; CN/EU refunds are never "held"): pack data, no country
+   branch. Held = status `eligible` with no blockers, `claimed` or `sanctioned`; a currency and a
+   declaration date; owed = `coalesce(claimed, expected) − coalesce(received, 0) > 0`; declared
+   `REFUND_HELD_AFTER_DAYS` (30, EximFlow's alert threshold, not a legal period) or more ago.
+   `blocked` claims stay `incentive_unclaimed` (clear the blocker); received short stays
+   `incentive_not_credited`. Due = declaration date + 30; action `follow_up_refund`.
+2. **One item per claim.** A claim listed `refund_held` drops its `incentive_unclaimed` /
+   `incentive_not_credited` item (asking for the incentive kinds alone still computes the held
+   refunds for this). The alerts feed is unchanged. In the snapshot the old kind's row resolves
+   `cleared` (it moved kind); the `refund_held` row resolves `recovered` when the claim is received
+   in full, `lost` when rejected or expired, else `cleared`. Received is recorded by a person
+   (`PATCH /incentives/{id}`); matching a bank receipt to a refund claim is a follow-up.
+3. **Bank charges above the tariff (`bank_overcharge`).** New entity-scoped table
+   `bank_charge_tariffs` (one row: what the bank may deduct from one inward remittance on one
+   company account, one currency, from a date): `fee = flat + percent/100 × (amount +
+   bank_charges)`, then min, then max, then `× (1 + tax/100)`, half-up to 2 dp = agreed. A receipt
+   with a `bank_account_id` and `bank_charges > 0` uses the live tariff of that account and
+   currency with the latest `effective_from` on or before its value date; no tariff, no finding;
+   never converted. Listed when `bank_charges − agreed > max(1% of agreed, 0.01)` and the value date
+   is within `BANK_CHARGE_DISPUTE_DAYS` (90); due = value date + 90; action
+   `dispute_bank_charges`. Snapshot rows always resolve `cleared` (EximFlow has no record of the
+   bank's refund; a dispute-outcome follow-up adds `recovered`/`lost`).
+4. **Tariffs are immutable.** A change is a newer tariff whose `effective_from` is later than every
+   live one of the account and currency (409 `tariff_not_latest`), so history is never rewritten;
+   `DELETE` archives (`If-Match`). An archived account takes none (409 `bank_account_archived`).
+   Audit subject `bank_charge_tariff`; events `bank_charge_tariff.created` / `.archived`.
+5. **The pre-check reason.** The `refund_held` sentence takes a `reason` param, empty today; #864
+   fills it with its shipping-bill vs GSTR-1 mismatch.

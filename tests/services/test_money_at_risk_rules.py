@@ -23,6 +23,7 @@ from app.core.copy.money_at_risk import (
 from app.core.money_at_risk_constants import (
     MONEY_AT_RISK_SNAPSHOT_TASK,
     MONEY_AT_RISK_TENANT_TASK,
+    NO_FEED_KINDS,
     MoneyAtRiskKind,
     MoneyAtRiskResolution,
     SuggestedActionCode,
@@ -100,7 +101,7 @@ def test_items_from_feed_alerts() -> None:
     assert eligible.action is SuggestedActionCode.FILE_CLAIM
     # Every money kind has a rule and a feed kind that maps back to it.
     assert set(RULES) == set(MoneyAtRiskKind)
-    assert set(MONEY_KIND_OF.values()) == set(MoneyAtRiskKind)
+    assert set(MONEY_KIND_OF.values()) == set(MoneyAtRiskKind) - set(NO_FEED_KINDS)
 
 
 def test_ordering_and_explanations() -> None:
