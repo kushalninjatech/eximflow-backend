@@ -24,7 +24,7 @@ widely used but unpublished, mismatch is a warning; **none** = no public check d
 | `CN` China | CNY | Jan (statutory) | China Customs Tariff 10, 13 with CIQ | same | USCC (verified, GB 32100 mod 31) |
 | `VN` Vietnam | VND | Jan | AHTN 8 | same | MST 10 / 10+3 (unofficial mod 11); 12-digit personal id (none) |
 | `ID` Indonesia | IDR | Jan | BTKI 2022 8 | same | NPWP 16 / legacy 15 (unofficial Luhn; NIK-based none) |
-| `TH` Thailand | THB | Jan | AHTN 8, 11 with statistical code | same | TIN 13 (verified mod 11) |
+| `TH` Thailand | THB | Jan | AHTN 8, 11 with statistical code | same | TIN 13 (unofficial mod 11; warns only) |
 | `BD` Bangladesh | BDT | Jul (statutory) | Bangladesh Customs Tariff 8 | same | BIN 9+4 (none), e-TIN 12 (none) |
 | `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; tax-office prefix checked) |
 | `JP` Japan | JPY | Apr | Statistical code 9, 10 with NACCS | same | Corporate Number 13 (verified, NTA mod 9) |

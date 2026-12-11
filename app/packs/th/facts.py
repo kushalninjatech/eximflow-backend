@@ -108,9 +108,12 @@ CALENDAR: Final = (
         holiday_source=HolidaySource.PYTHON_HOLIDAYS,
         holiday_country="TH",
         notes=(
-            "Holidays come from the holidays package (public category), which follows the "
-            "annual Cabinet list including the lunar Buddhist days (Makha, Visakha, Asarnha "
-            "Bucha) and substitution days.",
+            "Holidays come from the holidays package (public category), including the lunar "
+            "Buddhist days and substitution days.",
+            "The Royal Ploughing Ceremony (13 May 2026; the 2027 date is not yet set) is only "
+            "in the package's `government` category, so the calendar counts it as a business "
+            "day although government offices, Customs included, close. Pack-supplied dates "
+            "come later (#970, #978).",
             "The package lacks 16 December 2026, an additional special holiday the Bank of "
             "Thailand announced for financial institutions; and any special holiday the Cabinet "
             "adds for 2027 (the 2027 list was not yet announced when read). Pack-supplied "
@@ -122,7 +125,8 @@ CALENDAR: Final = (
                 "The BOT page read 2026-12-11 states only the 16 December 2026 special holiday; "
                 "no Cabinet or Royal Gazette list for 2026 or 2027 could be read. Confirm every "
                 "2026 and 2027 date, the lunar days and substitution days, and whether banks "
-                "and government offices differ."
+                "and government offices differ. The package marks Khao Phansa (30 July 2026, 19 July "
+                "2027) as public; confirm it is a bank holiday."
             ),
         ),
     ),

@@ -4699,7 +4699,7 @@ items:
   - id: TH-CALENDAR
     country: TH
     topic: Business calendar and public holidays
-    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TH, public), which lacks the 16 December 2026 special holiday and any 2027 special holiday.
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (TH, public), which lacks the 16 December 2026 special holiday, any 2027 special holiday and the Royal Ploughing Ceremony (13 May 2026; only in the package's `government` category, so it counts as a business day though government offices and Customs close). The package marks Khao Phansa (30 July 2026, 19 July 2027) as public; it may not be a bank holiday.
     used_in: Business-day deadlines for Thailand.
     why: A missing holiday puts a business-day deadline one day early (safe side) or wrongly counts a closed day.
     source: "Bank of Thailand (https://www.bot.or.th/en/financial-institutions-holiday.html), read 2026-12-11: 'Wednesday 16th December 2026 has been declared an additional special holiday' for financial institutions. No Cabinet or Royal Gazette list for 2026 or 2027 could be read (the MFA holiday PDF was binary); other 2026 dates came from search results and the package only."
