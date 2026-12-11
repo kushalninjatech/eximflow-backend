@@ -170,3 +170,15 @@ def test_cap_keeps_totals_over_all_lines() -> None:
     )
     assert (only.count, only.items, only.oldest) == (0, [], None)
     assert [g.group for g in only.groups] == ["RODTEP"]
+
+
+def test_a_capped_collection_is_truncated() -> None:
+    cid, fact = _claim("RODTEP", date(2026, 11, 9))
+    lines = [_line("incentive_claim", cid)]
+    plain = build_government_owed(lines, {cid: fact}, {}, as_of=AS_OF, fig=FIG, zone=ZONE)
+    capped = build_government_owed(
+        lines, {cid: fact}, {}, as_of=AS_OF, fig=FIG, zone=ZONE, capped=True
+    )
+    assert plain.truncated is False
+    assert capped.truncated is True
+    assert capped.count == 1

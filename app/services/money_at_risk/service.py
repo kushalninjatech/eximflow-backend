@@ -498,6 +498,7 @@ class MoneyAtRiskService:
             missing_rates=missing_of(parts, rates_list(rates)),
             lines=lines_of(parts, fig),
             fig=fig,
+            capped=bool(parts.capped),
         )
 
     async def refresh(self, kinds: Sequence[MoneyAtRiskKind] = ()) -> MoneyAtRisk:
@@ -609,6 +610,8 @@ class MoneyAtRiskLines:
     missing_rates: builtins.list[str]
     lines: builtins.list[MoneyAtRiskLine]
     fig: Figures
+    # A rule read as many records as it reads: more may exist.
+    capped: bool = False
 
 
 def missing_of(parts: MoneyAtRiskParts, rates: builtins.list[FxRateUsed]) -> builtins.list[str]:

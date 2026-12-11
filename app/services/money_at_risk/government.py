@@ -137,6 +137,7 @@ def build_government_owed(
     zone: tzinfo,
     groups: Collection[str] = (),
     cap: int = MONEY_AT_RISK_MAX_ITEMS,
+    capped: bool = False,
 ) -> Built:
     """Pure: filter, one line per record, group, age and order; totals over every line."""
     wanted = [ln for ln in lines if ln.subject.type in (CLAIM, SCRIP)]
@@ -188,7 +189,7 @@ def build_government_owed(
         oldest=shown[0] if shown else None,
         groups=summaries,
         items=shown[:cap],
-        truncated=len(shown) > cap,
+        truncated=len(shown) > cap or capped,
     )
 
 
@@ -201,7 +202,12 @@ class GovernmentOwedService:
         self._tenants = tenants
 
     async def _build(
-        self, lines: Sequence[MoneyAtRiskLine], fig: Figures, as_of: date, groups: Collection[str]
+        self,
+        lines: Sequence[MoneyAtRiskLine],
+        fig: Figures,
+        as_of: date,
+        groups: Collection[str],
+        capped: bool = False,
     ) -> Built:
         tenant = await self._tenants.get(self._ctx.tenant_id)
         wanted = [ln for ln in lines if ln.subject.type in (CLAIM, SCRIP)]
@@ -212,12 +218,19 @@ class GovernmentOwedService:
             {ln.subject.id for ln in wanted if ln.subject.type == SCRIP}
         )
         return build_government_owed(
-            wanted, claims, scrips, as_of=as_of, fig=fig, zone=tenant_zone(tenant), groups=groups
+            wanted,
+            claims,
+            scrips,
+            as_of=as_of,
+            fig=fig,
+            zone=tenant_zone(tenant),
+            groups=groups,
+            capped=capped,
         )
 
     async def owed(self, risk: MoneyAtRiskService, groups: Collection[str] = ()) -> GovernmentOwed:
         data = await risk.lines()
-        built = await self._build(data.lines, data.fig, data.as_of, groups)
+        built = await self._build(data.lines, data.fig, data.as_of, groups, data.capped)
         return _response(data, built)
 
     async def block(
