@@ -46,6 +46,22 @@ class ScripMovementKind(StrEnum):
     TRANSFER = "transfer"
 
 
+# --- #868 scrip sale
+
+
+class ScripSalePaymentStatus(StrEnum):
+    UNPAID = "unpaid"
+    PART_PAID = "part_paid"
+    PAID = "paid"
+    # Transfers recorded before #868: #315 kept the price as "received", with no date.
+    NOT_TRACKED = "not_tracked"
+
+
+OPEN_SALE_PAYMENT_STATUSES = frozenset(
+    {ScripSalePaymentStatus.UNPAID, ScripSalePaymentStatus.PART_PAID}
+)
+# --- end #868
+
 # Nothing is left to move.
 CLOSED_SCRIP_STATUSES = frozenset({ScripStatus.USED, ScripStatus.TRANSFERRED})
 # A reminder before expiry still makes sense.
@@ -154,6 +170,25 @@ class ScripMovement(UUIDPrimaryKeyMixin, TenantMixin, Base):
         CheckConstraint(
             "(reversed_at IS NULL) = (reversal_reason IS NULL)", name="reversal_has_reason"
         ),
+        # --- #868 scrip sale
+        enum_check("payment_status", ScripSalePaymentStatus, nullable=True),
+        CheckConstraint(
+            "kind <> 'transfer' OR payment_status = 'not_tracked'"
+            " OR (payment_status IS NOT NULL AND payment_due_on IS NOT NULL)",
+            name="sale_payment_complete",
+        ),
+        CheckConstraint(
+            "kind <> 'utilise' OR (payment_status IS NULL AND buyer_party_id IS NULL"
+            " AND payment_due_on IS NULL AND received_amount = 0)",
+            name="utilise_has_no_sale",
+        ),
+        CheckConstraint(
+            "received_amount >= 0 AND (price IS NULL OR received_amount <= price)",
+            name="received_within_price",
+        ),
+        Index("ix_scrip_movements_buyer", "tenant_id", "buyer_party_id"),
+        Index("ix_scrip_movements_sale_due", "tenant_id", "payment_status", "payment_due_on"),
+        # --- end #868
         Index("ix_scrip_movements_scrip", "tenant_id", "scrip_id", "created_at"),
     )
 
@@ -173,3 +208,44 @@ class ScripMovement(UUIDPrimaryKeyMixin, TenantMixin, Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     reversed_at: Mapped[datetime | None] = mapped_column(default=None)
     reversal_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # --- #868 scrip sale: a transfer is a sale; these say who bought it and what was paid.
+    buyer_party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    payment_due_on: Mapped[date | None] = mapped_column(Date, default=None)
+    # Sum of the live receipts (recomputed, never incremented in place).
+    received_amount: Mapped[Decimal] = mapped_column(default=Decimal(0), server_default=text("0"))
+    payment_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    # --- end #868
+
+
+class ScripSaleReceipt(UUIDPrimaryKeyMixin, TenantMixin, Base):
+    """Money received for a scrip sale (a `transfer` movement), optionally matched to a bank
+    receipt in Payments. A sale can be paid in parts. A receipt entered by mistake is reversed
+    with a reason, never deleted."""
+
+    __tablename__ = "scrip_sale_receipts"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint(
+            "(reversed_at IS NULL) = (reversal_reason IS NULL)", name="reversal_has_reason"
+        ),
+        Index("ix_scrip_sale_receipts_movement", "tenant_id", "movement_id", "created_at"),
+    )
+
+    scrip_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scrips.id", ondelete="RESTRICT"))
+    movement_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("scrip_movements.id", ondelete="RESTRICT")
+    )
+    amount: Mapped[Decimal] = mapped_column()
+    received_on: Mapped[date] = mapped_column(Date)
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payments_received.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # The bank reference (UTR), free text.
+    reference: Mapped[str | None] = mapped_column(String(120), default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reversed_at: Mapped[datetime | None] = mapped_column(default=None)
+    reversal_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    # --- end #868
