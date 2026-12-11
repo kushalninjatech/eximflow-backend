@@ -233,6 +233,28 @@ class ExportProceedsService:
             requests=[_request_ref(r) for r in _requests_of(invoice_ids, loaded)],
         )
 
+    # --- #885 caution alert
+    async def all_open_rows(self) -> builtins.list[ExportProceedsRow]:
+        """Every open row (the first half of `list`: candidates up to `EXPORT_PROCEEDS_SCAN`,
+        built, open ones kept), unsorted and not paged; empty when the pack tracks none."""
+        tenant, pack, scheme = await self._context()
+        if scheme is None or tenant is None:
+            return []
+        today = tenant_today(tenant)
+        country = tenant.country.strip().upper()
+        declarations = await self._repo.candidates(
+            country=country,
+            bank_field=scheme.declaration_bank_field,
+            bank_code=None,
+            shipment_id=None,
+            limit=EXPORT_PROCEEDS_SCAN,
+        )
+        loaded = await self._load(declarations, country)
+        built = [self._build(d, loaded, pack, scheme, today) for d in declarations]
+        return [b.row for b in built if b.row.open]
+
+    # --- end #885
+
     # ------------------------------------------------------------------------ building
 
     async def _load(self, declarations: Sequence[DeclarationFact], country: str) -> _Loaded:

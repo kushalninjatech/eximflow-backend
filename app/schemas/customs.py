@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
@@ -199,6 +200,56 @@ class CustomsJobRead(BaseModel):
 # ---------------------------------------------------------------- declarations (CUS-01/04/05)
 
 
+# --- #971 duty inputs
+LevyRate = Annotated[
+    Decimal, BeforeValidator(_no_float), Field(ge=0, le=1000, max_digits=9, decimal_places=4)
+]
+LevyCodeKey = Annotated[
+    str,
+    BeforeValidator(lambda v: v.strip().upper() if isinstance(v, str) else v),
+    StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,31}$"),
+]
+LevyRates = Annotated[dict[LevyCodeKey, LevyRate], Field(max_length=30)]
+
+
+def _unique_levy_codes(value: object) -> object:
+    """`bcd` and `BCD` are the same levy: sending both is an error, not a silent overwrite."""
+    if isinstance(value, dict):
+        codes = [k.strip().upper() if isinstance(k, str) else k for k in value]
+        if len(set(codes)) != len(codes):
+            raise ValueError("Each levy code appears once.")
+    return value
+
+
+class DutyAdditionIn(StrictModel):
+    """Freight or insurance, in the declaration currency or the customs currency."""
+
+    amount: PositiveMoney
+    currency: CurrencyCode
+
+
+class DutyAdditionRead(BaseModel):
+    amount: Decimal4
+    currency: str
+
+
+class LevyInputRead(BaseModel):
+    code: str
+    name: str
+    rate: Decimal4 | None  # the pack's rate; None: enter it per line
+    recoverable: bool | None
+
+
+class DutyInputsRead(BaseModel):
+    basis: Literal["CIF", "CFR", "FOB"]
+    # declared value basis -> what to add to reach `basis`
+    additions: dict[str, list[Literal["freight", "insurance"]]]
+    levies: list[LevyInputRead]  # the pack's order
+
+
+# --- end #971
+
+
 class DeclarationLineIn(StrictModel):
     line_no: Annotated[int, Field(ge=1, le=9999)] | None = None
     description: Annotated[
@@ -212,6 +263,14 @@ class DeclarationLineIn(StrictModel):
     value: PositiveMoney | None = None
     product_id: uuid.UUID | None = None
     data: PackData = Field(default_factory=dict)
+    # --- #971 duty inputs (import declarations of a pack with a customs valuation)
+    levy_rates: LevyRates = Field(default_factory=dict)
+    origin_country: CountryCode | None = None
+
+    @field_validator("levy_rates", mode="before")
+    @classmethod
+    def _one_rate_per_levy(cls, value: object) -> object:
+        return _unique_levy_codes(value)
 
     @model_validator(mode="after")
     def _quantity_has_unit(self) -> DeclarationLineIn:
@@ -242,6 +301,9 @@ class _DeclarationFields(StrictModel):
     base_value: PositiveMoney | None = None
     data: PackData = Field(default_factory=dict)
     notes: Note | None = None
+    # --- #971 duty inputs: added to the declared value up to the pack's basis
+    freight: DutyAdditionIn | None = None
+    insurance: DutyAdditionIn | None = None
 
 
 class DeclarationCreate(_DeclarationFields):
@@ -282,6 +344,8 @@ class DeclarationLineRead(BaseModel):
     value: Decimal4 | None
     product_id: uuid.UUID | None
     data: dict[str, str | bool | int | None]
+    levy_rates: dict[str, Decimal4] = Field(default_factory=dict)  # --- #971
+    origin_country: str | None = None  # --- #971
 
 
 class DeclarationEventRead(BaseModel):
@@ -326,6 +390,8 @@ class DeclarationRead(BaseModel):
     base_currency: str
     base_value: Decimal4 | None
     data: dict[str, str | bool | int | None]
+    freight: DutyAdditionRead | None = None  # --- #971
+    insurance: DutyAdditionRead | None = None  # --- #971
     lines: list[DeclarationLineRead] = Field(default_factory=list)
     events: list[DeclarationEventRead] = Field(default_factory=list)
     cleared_on: date | None
@@ -383,6 +449,9 @@ class DeclarationTypeRead(BaseModel):
     line_fields: list[FieldSpecRead]
     events: list[EventKindRead]
     notes: list[str]
+    # --- #971: what the bill of entry needs for the duty computation; None for export types
+    # and packs without a customs valuation in force today.
+    duty_inputs: DutyInputsRead | None = None
 
 
 Direction = Literal["export", "import"]

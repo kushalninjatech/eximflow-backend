@@ -122,6 +122,7 @@ jobs:
           - {metric: high_confidence_precision, kind: rate, op: ">=", value: "0.98"}
           - {metric: evidence_found, kind: rate, op: ">=", value: "1"}
           - {metric: price_or_account_from_source, kind: count, op: "<=", value: "0"}
+          - {metric: amount_exact_match, kind: rate, op: ">=", value: "0.99"}
       # --- #683 template sample evals: "template from a sample" (#662, ADR 0712). Graded offline
       # from the committed recording of the low-cost primary (evals/suites/template_sample);
       # the route switches only once these hold. 27 synthetic formats (IN, AE, EU styles).

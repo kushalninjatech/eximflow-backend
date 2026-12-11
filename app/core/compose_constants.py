@@ -121,6 +121,17 @@ class GeneratedStatus(StrEnum):
     SUPERSEDED = "superseded"
 
 
+# --- #1045 out of date = what a reissue acts on
+def reissuable(*, out_of_date: bool, status: str, is_current: bool) -> bool:
+    """Whether a reissue acts on a generated document (ADR 0711): issued, still the current
+    version of its document, and its source data changed. A set item's `out_of_date` flag and
+    `reissue_document_set` both use this one test, so the count shown is the count reissued."""
+    return out_of_date and status == GeneratedStatus.ISSUED.value and is_current
+
+
+# --- end #1045
+
+
 class FollowUpKind(StrEnum):
     CUTOFF = "cutoff"  # a carrier cut-off is close (SI, VGM, DG, gate-in, documents)
     COMMITMENT = "commitment"  # someone promised something by a date (intake)
