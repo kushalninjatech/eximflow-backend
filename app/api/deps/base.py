@@ -882,6 +882,7 @@ def get_document_service(
             ShipmentCoordinator(ctx, ShipmentRepositories.from_session(db))
         ),
         costs_visible=cost_documents_visible(current.policy),
+        finance_visible=Permission.FINANCE_READ in current.permissions,  # --- #258
     )
 
 

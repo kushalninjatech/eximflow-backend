@@ -38,7 +38,7 @@ import codecs
 import csv
 import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -333,9 +333,7 @@ def parse_mt940(text: str) -> ParsedStatement:
             is_debit = m["mark"] in ("D", "RC")
             if is_debit:
                 debits += 1
-                if currency is None:
-                    continue
-            elif currency is None:
+            if currency is None:
                 if not reported_currency:
                     issues.append(
                         StatementIssue(f.line_no, "no_currency", "No opening balance currency.")
@@ -359,6 +357,8 @@ def parse_mt940(text: str) -> ParsedStatement:
         elif f.tag == "86":
             flush(f.value)
     flush(None)
+    if not issues:  # a line we could not read explains a mismatch already
+        issues.extend(_balance_issues(opening, closing, lines, debit_lines))
     return ParsedStatement(
         StatementFormat.MT940,
         account,
@@ -369,6 +369,27 @@ def parse_mt940(text: str) -> ParsedStatement:
         opening_balance=opening,
         closing_balance=closing,
     )
+
+
+def _balance_issues(
+    opening: Decimal | None,
+    closing: Decimal | None,
+    credits: Sequence[StatementLine],
+    debits: Sequence[StatementLine],
+) -> list[StatementIssue]:
+    """An issue when opening + credits - debits is not the closing balance (both balances given,
+    one currency): lines were lost or misread, or the file is not whole."""
+    if opening is None or closing is None:
+        return []
+    everything = [*credits, *debits]
+    if len({ln.currency for ln in everything}) > 1:
+        return []
+    expected = opening + sum((c.amount for c in credits), Decimal(0))
+    expected -= sum((d.amount for d in debits), Decimal(0))
+    if expected == closing:
+        return []
+    detail = f"Opening balance and lines give {expected}, the file's closing balance is {closing}."
+    return [StatementIssue(0, "balance_mismatch", detail)]
 
 
 def _balance_amount(m: re.Match[str]) -> Decimal | None:
@@ -543,7 +564,8 @@ def parse_camt053(data: bytes) -> ParsedStatement:
     for stmt in statements:
         if opening is None:
             opening = _camt_balance(stmt, ("OPBD", "PRCD"))
-        closing = _camt_balance(stmt, ("CLBD",)) or closing
+        found = _camt_balance(stmt, ("CLBD",))
+        closing = found if found is not None else closing
         account = _txt(stmt, "Acct", "Id", "IBAN") or _txt(stmt, "Acct", "Id", "Othr", "Id")
         if account and account not in accounts:
             accounts.append(account)
@@ -560,7 +582,9 @@ def parse_camt053(data: bytes) -> ParsedStatement:
             direction = (_txt(entry, "CdtDbtInd") or "").upper()
             if direction == "DBIT":
                 debits += 1
-                debit_lines.extend(_camt_entry_lines(entry, no, stmt_ccy)[0])
+                made, problems = _camt_entry_lines(entry, no, stmt_ccy)
+                debit_lines.extend(made)
+                issues.extend(problems)
                 continue
             if direction != "CRDT":
                 issues.append(StatementIssue(no, "bad_line", "Missing credit/debit indicator."))
@@ -568,6 +592,8 @@ def parse_camt053(data: bytes) -> ParsedStatement:
             made, problems = _camt_entry_lines(entry, no, stmt_ccy)
             lines.extend(made)
             issues.extend(problems)
+    if not issues:  # a line we could not read explains a mismatch already
+        issues.extend(_balance_issues(opening, closing, lines, debit_lines))
     return ParsedStatement(
         StatementFormat.CAMT053,
         ", ".join(accounts) or None,
@@ -585,10 +611,11 @@ def _camt_balance(stmt: Element, codes: tuple[str, ...]) -> Decimal | None:
     for bal in _kids(stmt, "Bal"):
         if _txt(bal, "Tp", "CdOrPrtry", "Cd") not in codes:
             continue
-        amount = _camt_amount(_at(bal, "Amt"), None)
-        if isinstance(amount, str):
+        raw = _txt(bal, "Amt")  # a balance may be zero, unlike an entry
+        if raw is None or not _PLAIN_AMOUNT.match(raw):
             continue
-        return -amount[0] if (_txt(bal, "CdtDbtInd") or "").upper() == "DBIT" else amount[0]
+        amount = Decimal(raw)
+        return -amount if (_txt(bal, "CdtDbtInd") or "").upper() == "DBIT" else amount
     return None
 
 
@@ -781,7 +808,11 @@ def parse_csv(text: str, *, default_currency: str | None = None) -> ParsedStatem
         currency = (cell(row, "currency") or default_currency or "").strip().upper()
         if amount <= 0:
             debits += 1
-            if amount < 0 and re.fullmatch(r"[A-Z]{3}", currency):
+            if amount < 0 and not re.fullmatch(r"[A-Z]{3}", currency):
+                issues.append(
+                    StatementIssue(line_no, "bad_currency", f"Unknown currency {currency!r}.")
+                )
+            elif amount < 0:
                 debit_lines.append(
                     StatementLine(
                         line_no=line_no,

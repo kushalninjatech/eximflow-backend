@@ -108,7 +108,8 @@ def mask_account(identifier: str | None) -> str | None:
 
 def _status(bank_account_id: uuid.UUID | None, line_count: int, counts: Counts) -> StatementStatus:
     matched, ignored, unmatched = counts
-    if line_count > 0 and unmatched == 0 and matched + ignored == line_count:
+    # A statement with nothing new to reconcile (every line was kept from an earlier one) is done.
+    if unmatched == 0 and matched + ignored == line_count:
         return StatementStatus.RECONCILED
     return (
         StatementStatus.OPEN if bank_account_id is not None else StatementStatus.UNRESOLVED_ACCOUNT
@@ -177,12 +178,16 @@ class BankStatementService:
         keyed = [(d, _line_key(scope, d[0], d[1])) for d in drafts]
         # An overlapping statement does not keep lines an earlier one already holds.
         seen = await self._repo.known_line_keys([k for _, k in keyed])
-        kept = [(d, k) for d, k in keyed if k not in seen]
+        kept = []
+        for draft, key in keyed:
+            if key not in seen:
+                seen.add(key)  # the same line twice in one file is one line
+                kept.append((draft, key))
 
         now = clock.now()
         ref = await self._numbering.next(SERIES)
         mime, extension = _FILES[parsed.format]
-        stored = await self._documents.store_generated(
+        stored = await self._documents.store_bank_statement(
             GeneratedFile(
                 document_type_code=DOCUMENT_TYPE,
                 data=data,
@@ -249,7 +254,12 @@ class BankStatementService:
                     updated_by=self._ctx.actor_id,
                 )
             )
-        await self._repo.add_lines(rows)
+        inserted = await self._repo.add_lines(rows)
+        # A line another upload kept first (a race) is theirs: keep only what went in.
+        rows = [r for r in rows if r.id in inserted]
+        statement.line_count = len(rows)
+        statement.credit_count = sum(1 for r in rows if r.direction == LineDirection.CREDIT.value)
+        statement.debit_count = len(rows) - statement.credit_count
         n_linked = sum(1 for r in rows if r.matched_id is not None)
         counts: Counts = (n_linked, 0, len(rows) - n_linked)
         statement.status = _status(statement.bank_account_id, len(rows), counts).value

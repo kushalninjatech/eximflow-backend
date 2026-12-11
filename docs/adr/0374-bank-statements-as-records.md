@@ -44,12 +44,19 @@ reconciliation needs the whole statement as a record, with each line matched or 
    and matching read what we pay suppliers, so they need payables visibility (`403 costs_hidden`).
 6. **Ignore** marks a line that is not a payment (an internal transfer, a fee) with a reason;
    **unmatch** undoes a match or an ignore with a reason.
-7. **Status.** `reconciled` when every line is matched or ignored (a statement with no line is
-   never reconciled); otherwise `open`, or `unresolved_account` while the account is not known.
+7. **Status.** `reconciled` when every line is matched or ignored; a statement whose lines were
+   all kept from earlier statements has none to reconcile and is `reconciled` at once; otherwise `open`, or `unresolved_account` while the account is not known.
    Each change bumps the statement's version (`If-Match` is required on match, optional on ignore
    and unmatch). Events `bank_statement.imported` and `bank_statement.reconciled` carry the
    reference and counts, never amounts; unmatching a reconciled statement reopens it.
-8. **Record only.** No money moves, nothing is approved or sent (hard rule 2).
+8. **The file** is scanned like an upload (`DocumentService.store_bank_statement`) and the
+   `BANK_STATEMENT` document is read only by members with `finance:read` (404 for the rest, in
+   lists too). A line is kept once per workspace: the dedupe key is unique and inserts skip a
+   conflict; the same line twice in one file is one line (as for credits).
+9. **Statement checks.** The parsers report `balance_mismatch` when opening balance + credits -
+   debits is not the closing balance, `no_currency` / `bad_currency` for debit lines they cannot
+   keep.
+10. **Record only.** No money moves, nothing is approved or sent (hard rule 2).
 
 ## Consequences
 

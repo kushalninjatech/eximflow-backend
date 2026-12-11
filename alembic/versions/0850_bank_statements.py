@@ -224,7 +224,9 @@ def upgrade() -> None:
     op.create_index(
         "ix_bank_statement_lines_matched", LINES, ["tenant_id", "matched_type", "matched_id"]
     )
-    op.create_index("ix_bank_statement_lines_dedupe", LINES, ["tenant_id", "dedupe_key"])
+    op.create_index(
+        "uq_bank_statement_lines_dedupe", LINES, ["tenant_id", "dedupe_key"], unique=True
+    )
     for statement in tenant_rls_sql(LINES):
         op.execute(statement)
 

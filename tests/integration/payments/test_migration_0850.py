@@ -56,7 +56,7 @@ SEED_STATEMENT = (
 SEED_LINE = (
     "INSERT INTO bank_statement_lines (id, tenant_id, statement_id, line_no, direction, amount,"
     " currency, value_date, dedupe_key{extra_columns}) VALUES"
-    " (:l, :t, :s, 1, 'debit', 12040, 'USD', '2026-12-02', 'k1'{extra_values})"
+    " (:l, :t, :s, 1, 'debit', 12040, 'USD', '2026-12-02', :k{extra_values})"
 )
 
 
@@ -94,7 +94,7 @@ def _line(extra: dict[str, str] | None = None, line_id: str = LINE) -> tuple[str
         extra_columns="".join(f", {k}" for k in extra),
         extra_values="".join(f", {v}" for v in extra.values()),
     )
-    return sql, {"l": line_id}
+    return sql, {"l": line_id, "k": f"key-{line_id}"}
 
 
 def test_round_trip_rls_checks_and_the_document_type(empty_db: Config) -> None:
@@ -144,6 +144,11 @@ def test_round_trip_rls_checks_and_the_document_type(empty_db: Config) -> None:
     sql, params = _line(matched, line_id="000000000000000000000000000008b3")
     with pytest.raises(IntegrityError):
         run(admin, sql, t=TENANT, s=STATEMENT, **params)
+
+    # The same line is kept once per workspace (unique dedupe key).
+    sql, params = _line(line_id="000000000000000000000000000008b4")
+    with pytest.raises(IntegrityError):
+        run(admin, sql, t=TENANT, s=STATEMENT, **{**params, "k": f"key-{LINE}"})
 
     command.downgrade(empty_db, PARENT)
     assert _type(url) == []

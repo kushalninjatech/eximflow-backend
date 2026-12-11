@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import date
 
 from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.bank_statement_constants import LineMatchedType, LineMatchStatus
 from app.core.money_constants import OutgoingPaymentStatus
@@ -87,9 +88,24 @@ class BankStatementRepository(BaseRepository[BankStatement]):
 
     # ---------------------------------------------------------------- lines
 
-    async def add_lines(self, lines: Sequence[BankStatementLine]) -> None:
-        self.db.add_all(list(lines))
-        await self.db.flush()
+    async def add_lines(self, lines: Sequence[BankStatementLine]) -> set[uuid.UUID]:
+        """Insert the lines, skipping any whose dedupe key is already kept (a race with another
+        upload of an overlapping statement); returns the ids that were inserted."""
+        if not lines:
+            return set()
+        # created_at and updated_at take the database's now().
+        names = [c.key for c in BankStatementLine.__table__.columns]
+        values = [
+            {n: getattr(line, n) for n in names if n not in ("created_at", "updated_at")}
+            for line in lines
+        ]
+        stmt = (
+            pg_insert(BankStatementLine)
+            .values(values)
+            .on_conflict_do_nothing(index_elements=["tenant_id", "dedupe_key"])
+            .returning(BankStatementLine.id)
+        )
+        return set((await self.db.execute(stmt)).scalars())
 
     async def lines(
         self, statement_id: uuid.UUID, *, after: int, limit: int

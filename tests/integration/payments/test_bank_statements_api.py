@@ -658,3 +658,38 @@ async def test_ac7_finance_writes_and_an_admin_without_finance_write_only_reads(
     )
     assert allowed["line"]["match_status"] == "ignored"
     assert ok(await client.get(STATEMENTS, headers=admin))["items"][0]["ignored_count"] == 1
+
+
+async def test_a_statement_with_nothing_new_is_reconciled(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    await post_statement(client, ws)
+    # Other bytes, the same lines: every line was kept from the first statement.
+    again = await post_statement(client, ws, MT940.replace(":20:STMT-258", ":20:STMT-NEW"))
+    detail = await statement(client, ws, again["statement_id"])
+    assert (detail["line_count"], detail["status"]) == (0, "reconciled")
+    assert (
+        await scalar(
+            ws, "SELECT count(*) FROM domain_events WHERE type = 'bank_statement.reconciled'"
+        )
+        == 1
+    )
+
+
+async def test_the_statement_file_is_readable_by_finance_only(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    result = await post_statement(client, ws)
+    detail = await statement(client, ws, result["statement_id"])
+    url = f"{API}/documents/{detail['document_id']}"
+    finance = await ws.add_member(Role.FINANCE)
+    assert (await client.get(url, headers=finance)).status_code == 200
+    for role in (Role.OPERATIONS, Role.SALES, Role.VIEWER):
+        member = await ws.add_member(role)
+        assert (await client.get(url, headers=member)).status_code in (403, 404), role
+        assert (await client.get(f"{url}/download", headers=member)).status_code in (403, 404)
+        listed = await client.get(f"{API}/documents", headers=member)
+        if listed.status_code == 200:
+            assert detail["document_id"] not in {d["id"] for d in listed.json()["items"]}
+    owner_list = ok(await client.get(f"{API}/documents", headers=ws.headers()))
+    assert detail["document_id"] in {d["id"] for d in owner_list["items"]}

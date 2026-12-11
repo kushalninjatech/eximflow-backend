@@ -102,7 +102,8 @@ class BankStatementLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
             postgresql_where=text("match_status = 'matched' AND matched_type = 'outgoing_payment'"),
         ),
         Index("ix_bank_statement_lines_matched", "tenant_id", "matched_type", "matched_id"),
-        Index("ix_bank_statement_lines_dedupe", "tenant_id", "dedupe_key"),
+        # The same line (account, direction, date, amount, reference) is kept once per workspace.
+        Index("uq_bank_statement_lines_dedupe", "tenant_id", "dedupe_key", unique=True),
     )
 
     statement_id: Mapped[uuid.UUID] = mapped_column(

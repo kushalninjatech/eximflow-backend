@@ -208,3 +208,85 @@ def test_camt_keeps_its_debits_balances_and_booking_dates() -> None:
     assert (debit.booking_date, debit.value_date) == (date(2026, 12, 2), date(2026, 12, 3))
     assert parsed.opening_balance == D("1000.00")
     assert parsed.closing_balance == D("-655.00")
+
+
+# ---------------------------------------------------------------- reversals, balances, issues
+
+
+def _mt940(
+    *lines: str, opening: str = "C261130USD1000,00", closing: str = "C261203USD1000,00"
+) -> str:
+    body = "\n".join(lines)
+    return f":20:X\n:25:123456789012\n:60F:{opening}\n{body}\n:62F:{closing}\n-"
+
+
+def test_mt940_reversals_follow_their_marks() -> None:
+    parsed = parse_mt940(
+        _mt940(
+            ":61:261201RC50,00NTRFNONREF//RV-C\n:86:Reversal of a credit",
+            ":61:261202RD70,00NTRFNONREF//RV-D\n:86:Reversal of a debit",
+            closing="C261203USD1020,00",
+        )
+    )
+    assert [ln.bank_reference for ln in parsed.debits] == ["RV-C"]
+    assert [ln.bank_reference for ln in parsed.lines] == ["RV-D"]
+    assert parsed.issues == ()
+
+
+def test_mt940_balances_that_add_up_raise_no_issue_and_a_zero_closing_counts() -> None:
+    parsed = parse_mt940(
+        _mt940(":61:261201D1000,00NTRFNONREF//D1\n:86:Out", closing="C261203USD0,00")
+    )
+    assert parsed.closing_balance == D("0.00")
+    assert parsed.issues == ()
+
+
+def test_mt940_balance_mismatch_is_an_issue() -> None:
+    parsed = parse_mt940(_mt940(":61:261201D10,00NTRFNONREF//D1\n:86:Out"))
+    assert [i.code for i in parsed.issues] == ["balance_mismatch"]
+
+
+def test_mt940_debit_before_the_currency_is_known_is_reported() -> None:
+    parsed = parse_mt940(":20:X\n:25:1\n:61:261201D10,00NTRFNONREF//D1\n:86:Out\n-")
+    assert parsed.debits == ()
+    assert parsed.skipped_debits == 1
+    assert [i.code for i in parsed.issues] == ["no_currency"]
+
+
+def test_csv_debit_with_a_bad_currency_is_reported_and_keeps_its_reference() -> None:
+    parsed = parse_csv(
+        "Date,Reference,Amount,Currency\n2026-12-02,R2,-40.00,XX\n2026-12-03,R3,-5.00,USD\n"
+    )
+    assert [i.code for i in parsed.issues] == ["bad_currency"]
+    assert [(d.bank_reference, d.amount) for d in parsed.debits] == [("R3", D("5.00"))]
+
+
+def _camt(closing: str, entry_indicator: str = "DBIT", amount: str = "345.00") -> bytes:
+    return (
+        CAMT.replace(
+            '<Amt Ccy="EUR">655.00</Amt>\n<CdtDbtInd>DBIT</CdtDbtInd></Bal>',
+            f'<Amt Ccy="EUR">{closing}</Amt>\n<CdtDbtInd>CRDT</CdtDbtInd></Bal>',
+        )
+        .replace('<Amt Ccy="EUR">345.00</Amt>', f'<Amt Ccy="EUR">{amount}</Amt>')
+        .encode()
+    )
+
+
+def test_camt_debit_balances_add_up_and_a_zero_closing_is_not_missing() -> None:
+    parsed = parse_camt053(_camt("655.00"))
+    assert parsed.closing_balance == D("655.00")
+    assert parsed.issues == ()
+    zero = parse_camt053(_camt("0.00", amount="1000.00"))
+    assert zero.closing_balance == D("0.00")
+    assert zero.issues == ()
+
+
+def test_camt_balance_mismatch_is_an_issue() -> None:
+    parsed = parse_camt053(_camt("999.00"))
+    assert [i.code for i in parsed.issues] == ["balance_mismatch"]
+
+
+def test_camt_debit_with_a_bad_amount_keeps_its_issue() -> None:
+    parsed = parse_camt053(CAMT.replace("345.00", "abc").encode())
+    assert parsed.debits == ()
+    assert "bad_amount" in [i.code for i in parsed.issues]
