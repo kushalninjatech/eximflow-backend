@@ -31,6 +31,7 @@ from app.ai.schemas.recovery_wording import RecoveryWording
 from app.ai.schemas.report_query import ReportQuery
 from app.ai.schemas.report_summary import ReportSummaryOutput  # --- #107
 from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
+from app.ai.schemas.template_draft import TemplateDraft  # --- #662 template from a sample
 from app.ai.schemas.transcript import Transcript
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
@@ -56,6 +57,9 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "hs_suggestions.v1": HsSuggestions,
     "report_query.v1": ReportQuery,
     "report_summary.v1": ReportSummaryOutput,  # --- #107
+    # --- #662 template from a sample
+    "template_draft.v1": TemplateDraft,
+    # --- end #662
 }
 
 

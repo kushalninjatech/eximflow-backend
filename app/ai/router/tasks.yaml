@@ -591,3 +591,19 @@ tasks:
     cost_ceiling_usd: "0.20"
     allow_bank_details: false
     escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.7", max_weak: 3, required: []}
+  # --- #662 template from a sample (ADR 0712): starts on the frontier tier as the AI plan says;
+  # the cheapest model that passes its eval gate (low-cost primary + frontier escalation, ADR
+  # 0013 Amendment 2) is chosen by #683 once the eval set exists.
+  template_from_sample:
+    tier: frontier
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: template_draft.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  # --- end #662
