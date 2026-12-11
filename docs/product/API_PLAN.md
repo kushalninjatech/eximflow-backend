@@ -94,6 +94,7 @@ Rules added by this plan:
 | `GET /invitations/{id}/preview` | Public accept-invitation page: workspace name, initial and country, role, inviter's first name, masked address, status and expiry (no auth; 30 per minute per IP) | ACC-03 | C0 | main |
 | `GET /registration-types` · `GET /registrations` · `POST` · `GET/PATCH/DELETE /registrations/{id}` | IEC, GSTIN, AD codes, LUT, RCMC, AEO with expiry; validated by country pack (types per pack) | SET-03, ONB-01, CUS (LUT) | C0 | main |
 | `GET /bank-accounts` · `POST` · `GET/PATCH/DELETE /bank-accounts/{id}` | Company bank accounts (current, EEFC, AD code); default for PI and invoices | SET-04, ONB-02 | C0 | main |
+| `PATCH /bank-accounts/{id}` `bank_party_id` | The bank party behind a company account, for bank chases (#883) | SET-04 | C6 | main |
 | `GET/POST /bank-accounts/{id}/charge-tariffs` · `DELETE …/{tariff_id}` | Agreed bank charges per company bank account, compared with charges on receipts (money at risk) | SET-04 | C7 | main |
 | `PUT /bank-accounts/{bank_account_id}/refund-status` · `GET /refund-account-rules` | Refund account status per company bank account (IN: ICEGATE/PFMS); a not-validated account blocks the open IGST refund claims (#880) | SET-04 | C6 | main |
 | `GET/POST /payments/{id}/charge-disputes` · `DELETE …/{dispute_id}` | The bank's answer to a bank-charge dispute (refunded/declined); resolves bank overcharges recovered or lost (money at risk) | RCP-01 | C7 | main |
