@@ -5,11 +5,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 
 from app.core.constants import TimerStatus
+from app.core.rules_constants import LCPresentationReceivedStatus
 from app.models.entity import LegalEntity
 from app.models.lc_presentation_received import LCPresentationReceived
 from app.models.letter_of_credit import LetterOfCredit
@@ -17,6 +19,7 @@ from app.models.money import OutgoingPayment
 from app.models.outbox import Timer
 from app.models.tenant import Tenant
 from app.repositories.base import BaseRepository
+from app.repositories.letter_of_credit import DrawnTotals, LCTradeRepository
 
 
 class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
@@ -47,7 +50,9 @@ class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
             select(LCPresentationReceived)
             .where(LCPresentationReceived.outgoing_payment_id == outgoing_payment_id)
             .with_for_update()
-            .execution_options(populate_existing=True)
+            # #635: found by the payment's exact link, across legal entities (the hook runs
+            # under the payer's entity scope; only the payment hook calls this).
+            .execution_options(populate_existing=True, entity_scope=False)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
@@ -63,10 +68,14 @@ class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
             stmt = stmt.where(LCPresentationReceived.id != exclude)
         return (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None
 
-    async def lc(self, lc_id: uuid.UUID, *, lock: bool = False) -> LetterOfCredit | None:
+    async def lc(
+        self, lc_id: uuid.UUID, *, lock: bool = False, all_entities: bool = False
+    ) -> LetterOfCredit | None:
         stmt = select(LetterOfCredit).where(LetterOfCredit.id == lc_id)
         if lock:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        if all_entities:  # #635: the payment hook only
+            stmt = stmt.execution_options(entity_scope=False)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def lc_numbers(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
@@ -103,8 +112,12 @@ class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
                 country = str(entity_country)
         return zone, country
 
-    async def payment(self, outgoing_payment_id: uuid.UUID) -> OutgoingPayment | None:
+    async def payment(
+        self, outgoing_payment_id: uuid.UUID, *, all_entities: bool = False
+    ) -> OutgoingPayment | None:
         stmt = select(OutgoingPayment).where(OutgoingPayment.id == outgoing_payment_id)
+        if all_entities:  # #635: the payment hook only
+            stmt = stmt.execution_options(entity_scope=False)
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def rearm_timer(self, timer: Timer, *, due_at: datetime, payload: dict[str, Any]) -> None:
@@ -116,3 +129,34 @@ class LCPresentationReceivedRepository(BaseRepository[LCPresentationReceived]):
         timer.attempts = 0
         timer.last_error = None
         await self.db.flush()
+
+    # --- #635 import LC presentations: available balance
+    async def lcs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, LetterOfCredit]:
+        """The LCs of a page, in one query."""
+        if not ids:
+            return {}
+        stmt = select(LetterOfCredit).where(LetterOfCredit.id.in_(list(set(ids))))
+        return {lc.id: lc for lc in (await self.db.execute(stmt)).scalars()}
+
+    async def balance_inputs(
+        self, lc_ids: Sequence[uuid.UUID]
+    ) -> tuple[dict[uuid.UUID, DrawnTotals], dict[tuple[uuid.UUID, uuid.UUID], Decimal]]:
+        """Per LC, drawn/settled totals (`LCTradeRepository.totals`), and per (lc_id,
+        presentation_id) in `under_review`, its amount: the caller sums the others'. Two queries
+        for a page."""
+        if not lc_ids:
+            return {}, {}
+        ids = list(set(lc_ids))
+        totals = await LCTradeRepository(self.db).totals(ids)
+        stmt = select(
+            LCPresentationReceived.letter_of_credit_id,
+            LCPresentationReceived.id,
+            LCPresentationReceived.amount,
+        ).where(
+            LCPresentationReceived.letter_of_credit_id.in_(ids),
+            LCPresentationReceived.status == LCPresentationReceivedStatus.UNDER_REVIEW.value,
+        )
+        pending = {(row[0], row[1]): Decimal(row[2]) for row in (await self.db.execute(stmt)).all()}
+        return totals, pending
+
+    # --- end #635
