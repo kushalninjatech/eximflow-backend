@@ -20,7 +20,14 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
 from app.api.deps import get_current_user
-from app.core.exceptions import PROBLEM_MEDIA_TYPE
+from app.core.constants import ErrorClass
+from app.core.exceptions import _TITLES, PROBLEM_BASE, PROBLEM_MEDIA_TYPE
+from app.core.problem_codes import (
+    GLOBAL_PROBLEM_CODES_EXTENSION,
+    PROBLEM_CODES_EXTENSION,
+    definition,
+    global_entries,
+)
 from app.core.public_api import (
     API_KEY_SCHEME,
     PUBLIC_EXTENSION,
@@ -34,6 +41,7 @@ PROBLEM_REF = {"$ref": "#/components/schemas/Problem"}
 WRITE_METHODS = frozenset({"post", "put", "patch", "delete"})
 
 ERROR_DESCRIPTIONS: dict[str, str] = {
+    "400": "The request is not valid.",
     "401": "Sign in required: no or an invalid bearer token (or webhook signature).",
     "403": "Your role doesn't allow this.",
     "404": "Not found in your workspace.",
@@ -43,6 +51,8 @@ ERROR_DESCRIPTIONS: dict[str, str] = {
     "415": "This kind of file isn't supported.",
     "422": "Some fields need attention.",
     "428": "Send `If-Match` with the version you loaded.",
+    "429": "Too many requests.",
+    "503": "A connected service isn't responding; try again in a few minutes.",
     "default": "Unexpected error (5xx) or a connected service isn't responding (503).",
 }
 
@@ -119,6 +129,43 @@ def _problem_response(code: str) -> dict[str, Any]:
     }
 
 
+# The problem `type` of each status a declared problem code can carry (#972).
+PROBLEM_CODE_CLASSES: dict[int, ErrorClass] = {
+    400: ErrorClass.BAD_REQUEST,
+    403: ErrorClass.PERMISSION,
+    404: ErrorClass.NOT_FOUND,
+    409: ErrorClass.CONFLICT,
+    422: ErrorClass.VALIDATION,
+    429: ErrorClass.RATE_LIMITED,
+    503: ErrorClass.UNAVAILABLE,
+}
+
+
+def _problem_code_examples(path: str, op: dict[str, Any], responses: dict[str, Any]) -> None:
+    """One named example per declared problem code (`x-problem-codes`), under the response of
+    its status; a status the operation didn't list yet gets the standard problem response."""
+    for entry in op.get(PROBLEM_CODES_EXTENSION) or ():
+        status = int(entry["status"])
+        key = str(status)
+        response = responses.setdefault(key, _problem_response(key))
+        media = response.setdefault("content", {}).setdefault(
+            PROBLEM_MEDIA_TYPE, {"schema": PROBLEM_REF}
+        )
+        error_class = PROBLEM_CODE_CLASSES[status]
+        known = definition(entry["code"], status)
+        example = dict(known.example) if known is not None else {}
+        media.setdefault("examples", {})[entry["code"]] = {
+            "summary": entry["description"],
+            "value": {
+                "type": PROBLEM_BASE + error_class.value,
+                "title": _TITLES[error_class],
+                "status": status,
+                "instance": path,
+                "details": {"code": entry["code"], **example},
+            },
+        }
+
+
 def _type_bodies(op: dict[str, Any]) -> None:
     for code, response in op.get("responses", {}).items():
         if code.startswith("3"):
@@ -163,11 +210,13 @@ def build_openapi(app: FastAPI, base: Callable[[], dict[str, Any]]) -> dict[str,
             for code in error_statuses(route, multipart="multipart/form-data" in body):
                 responses.setdefault(code, _problem_response(code))
             responses["default"] = _problem_response("default")
+            _problem_code_examples(path, op, responses)
             _type_bodies(op)
             if not op.get("summary"):
                 op["summary"] = str(route.name or op["operationId"]).replace("_", " ").capitalize()
     for unused in ("HTTPValidationError", "ValidationError"):
         components.pop(unused, None)
+    spec[GLOBAL_PROBLEM_CODES_EXTENSION] = global_entries()
     flag_public(spec)
     return spec
 

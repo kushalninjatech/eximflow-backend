@@ -11,6 +11,17 @@ from app.api.deps import get_idempotency_service, get_shipment_split_service, re
 from app.api.screens import screens
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
+from app.core.problem_codes import problems
+from app.core.problem_codes.shipment_split import (
+    LINE_PACKED,
+    LINE_RESERVED,
+    MERGE_HAS_CHILDREN,
+    MERGE_INCOMPATIBLE,
+    MERGE_SOURCE_NOT_PLANNING,
+    SHIPMENT_NOT_SPLITTABLE,
+    SPLIT_QUANTITY_INVALID,
+    SPLIT_TAKES_EVERYTHING,
+)
 from app.schemas.shipment_split import (
     ShipmentMergeRequest,
     ShipmentMergeResult,
@@ -32,7 +43,17 @@ Idempotency = Annotated[IdempotencyService, Depends(get_idempotency_service)]
     response_model=ShipmentMergeResult,
     summary="Merge planning shipments of one buyer into another shipment",
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
-    openapi_extra=screens("SHP-17", "SHP-22"),
+    openapi_extra={
+        **screens("SHP-17", "SHP-22"),
+        **problems(
+            SHIPMENT_NOT_SPLITTABLE,
+            MERGE_SOURCE_NOT_PLANNING,
+            MERGE_INCOMPATIBLE,
+            MERGE_HAS_CHILDREN,
+            LINE_PACKED,
+            LINE_RESERVED,
+        ),
+    },
 )
 async def merge_shipments(
     body: ShipmentMergeRequest,
@@ -68,7 +89,16 @@ async def merge_shipments(
     status_code=status.HTTP_201_CREATED,
     summary="Split cargo lines of a shipment off into a new shipment",
     dependencies=[Depends(require(Permission.TRADE_WRITE))],
-    openapi_extra=screens("SHP-17", "SHP-22"),
+    openapi_extra={
+        **screens("SHP-17", "SHP-22"),
+        **problems(
+            SHIPMENT_NOT_SPLITTABLE,
+            LINE_PACKED,
+            LINE_RESERVED,
+            SPLIT_QUANTITY_INVALID,
+            SPLIT_TAKES_EVERYTHING,
+        ),
+    },
 )
 async def split_shipment(
     shipment_id: uuid.UUID,
