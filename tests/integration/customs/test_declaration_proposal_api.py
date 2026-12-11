@@ -25,6 +25,10 @@ from app.models.extraction import ExtractionRun
 from tests.integration.conftest import Workspace
 from tests.integration.customs.conftest import API, code, match, ok, sb_date
 from tests.integration.shipments.conftest import add_line, make_party, make_shipment
+from tests.integration.tax_returns.test_tax_returns_api import register
+from tests.integration.tax_returns.test_tax_returns_api import upload as upload_return
+from tests.packs.gstr1_samples import dump, gstr1
+from tests.packs.gstr1_samples import invoice as gst_invoice
 from tests.synthetic_documents import pdf
 
 pytestmark = pytest.mark.asyncio
@@ -387,6 +391,82 @@ async def test_igst_flag_only_when_igst_paid(client: httpx.AsyncClient, ws: Work
     assert (number["result"], number["blocks_igst_refund"]) == ("blocking", False)
     # Under LUT the pack wants the LUT's ARN, which the document didn't give.
     assert any(i["path"] == "data.lut_arn" and i["severity"] == "error" for i in data["issues"])
+
+
+# ---------------------------------------------------------------- #955 GSTR-1 side
+
+
+async def gstr1_line(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> None:
+    """Upload a GSTR-1 whose Table 6A line is this shipping bill's (number 4821937)."""
+    await register(ws, GSTIN)
+    values: dict[str, Any] = {
+        "sbnum": "4821937",
+        "sbdt": sb_date().strftime("%d-%m-%Y"),
+        "sbpcode": "INNSA1",
+        "txval": "1034780.00",
+        "iamt": "18450.00",
+    }
+    values.update(kw)
+    r = await upload_return(client, ws.headers(), dump(gstr1(gst_invoice(**values), gstin=GSTIN)))
+    assert r.status_code == 201, r.text
+
+
+async def test_sb005_compares_with_gst_invoice_number(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, inum="EXP/26-27/041")
+    doc = await sb_document(client, ws.headers(), sid)  # SB prints the commercial invoice number
+    data = await ok(await propose(client, doc, ws.headers()))
+    number = mismatches(data)["invoice.number"]
+    assert (number["declaration_value"], number["invoice_value"], number["invoice_source"]) == (
+        INVOICE_NO,
+        "EXP/26-27/041",
+        "GSTR1",
+    )
+    assert number["blocks_igst_refund"] is True
+    assert data["notes"] == []
+    # The SB carrying the GST invoice number agrees, whatever the commercial invoice says.
+    doc = await sb_document(
+        client, ws.headers(), sid, header(**{"invoice.number": "EXP/26-27/041"})
+    )
+    data = await ok(await propose(client, doc, ws.headers()))
+    assert "invoice.number" not in mismatches(data)
+    assert not [m for m in data["mismatches"] if m["rule"] == "gstr1_amount"]
+
+
+async def test_no_gstr1_line_falls_back_with_a_note(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    doc = await sb_document(
+        client, ws.headers(), sid, header(**{"invoice.number": "SYN-2026-0471"})
+    )
+    data = await ok(await propose(client, doc, ws.headers()))
+    number = mismatches(data)["invoice.number"]
+    assert (number["invoice_value"], number["invoice_source"]) == (INVOICE_NO, "CI")
+    assert len(data["notes"]) == 1
+    assert "no GSTR-1 line" in data["notes"][0].replace("No GSTR-1", "no GSTR-1")
+
+
+async def test_igst_amount_and_taxable_value_differences_are_checks(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid = await invoiced_shipment(client, ws)
+    await gstr1_line(client, ws, inum=INVOICE_NO, iamt="17000.00", txval="1000000.00")
+    doc = await sb_document(client, ws.headers(), sid)
+    data = await ok(await propose(client, doc, ws.headers()))
+    found = mismatches(data)
+    assert "invoice.number" not in found
+    igst = found["customs.export_tax_amount"]
+    assert (igst["result"], igst["declaration_value"], igst["invoice_value"]) == (
+        "check",
+        "18450.00",
+        "17000.00",
+    )
+    assert (igst["invoice_source"], igst["blocks_igst_refund"]) == ("GSTR1", False)
+    taxable = found["customs.taxable_value"]
+    assert (taxable["result"], taxable["invoice_value"]) == ("check", "1000000.00")
 
 
 # ---------------------------------------------------------------- AC5 errors

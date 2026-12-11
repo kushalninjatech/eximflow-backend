@@ -25,6 +25,8 @@ from app.core.document_constants import FieldDataType, FieldNormalizer
 from app.core.field_normalizers import NormalizationError, normalize
 from app.packs.customs import DeclarationSchema
 from app.packs.in_.customs import DRAWBACK_SCHEMES, IGST_REFUND_MATCH_FIELDS
+from app.packs.in_.gstr1 import IN_GSTR1
+from app.rules.checks import normalize as n
 from app.validators.units import UNITS, normalize_unit
 
 INDIA: Final = "IN"
@@ -219,6 +221,66 @@ def refund_match_fields(country: str, data: Mapping[str, object]) -> frozenset[s
     if country.strip().upper() == INDIA and data.get("igst_status") == "igst_paid":
         return IGST_REFUND_MATCH_FIELDS
     return frozenset()
+
+
+# ---------------------------------------------------------------- GSTR-1 side (#955)
+
+
+@dataclass(frozen=True, slots=True)
+class GstLine:
+    """One GSTR-1 Table 6A line of the shipping bill, as uploaded (#864)."""
+
+    invoice_number: str
+    taxable_value: Decimal | None
+    tax_amount: Decimal | None
+    tax_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class GstAmountDifference:
+    kind: str  # "igst_amount" or "taxable_value"
+    shipping_bill: Decimal
+    gstr1: Decimal
+
+
+def gst_lines_of(lines: Sequence[GstLine], gstin: str | None) -> list[GstLine]:
+    """The lines of the exporter's own GSTIN when the shipping bill names one that has lines, else
+    every line found (the claim's GSTIN source order is #919's)."""
+    wanted = gstin.strip().upper() if gstin else None
+    own = [ln for ln in lines if wanted and ln.tax_id.strip().upper() == wanted]
+    return own or list(lines)
+
+
+def gst_invoice_number(sb_invoice_number: str | None, lines: Sequence[GstLine]) -> str | None:
+    """The GST invoice number the shipping bill's is compared with (SB005): the line that equals
+    it when one does, else the first line's (a difference to show)."""
+    if not lines:
+        return None
+    if sb_invoice_number:
+        key = n.alnum_upper(sb_invoice_number)
+        for ln in lines:
+            if n.alnum_upper(ln.invoice_number) == key:
+                return ln.invoice_number
+    return lines[0].invoice_number
+
+
+def gst_amount_differences(
+    igst_amount: Decimal | None, taxable_value: Decimal | None, lines: Sequence[GstLine]
+) -> list[GstAmountDifference]:
+    """Where the shipping bill's IGST amount or taxable value differs from the GSTR-1 lines' sum
+    by more than the return's tolerance. The refund is paid on the lower amount."""
+    out: list[GstAmountDifference] = []
+    for kind, sb, theirs in (
+        ("igst_amount", igst_amount, [ln.tax_amount for ln in lines]),
+        ("taxable_value", taxable_value, [ln.taxable_value for ln in lines]),
+    ):
+        known = [v for v in theirs if v is not None]
+        if sb is None or not known:
+            continue
+        total = sum(known, Decimal(0))
+        if abs(sb - total) > IN_GSTR1.tax_tolerance:
+            out.append(GstAmountDifference(kind, sb, total))
+    return out
 
 
 # ---------------------------------------------------------------- mapping

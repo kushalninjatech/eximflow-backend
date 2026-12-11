@@ -12,8 +12,12 @@ import pytest
 from app.packs.customs import GENERIC_EXPORT
 from app.packs.in_.customs import IGST_REFUND_MATCH_FIELDS, SHIPPING_BILL
 from app.rules.declaration_proposal import (
+    GstLine,
     MappedDeclaration,
     StoredField,
+    gst_amount_differences,
+    gst_invoice_number,
+    gst_lines_of,
     igst_status,
     propose,
     refund_match_fields,
@@ -241,3 +245,37 @@ def test_unit_codes_and_refund_fields() -> None:
     assert "invoice.number" in IGST_REFUND_MATCH_FIELDS
     assert refund_match_fields("IN", {"igst_status": "igst_paid"}) == IGST_REFUND_MATCH_FIELDS
     assert refund_match_fields("IN", {"igst_status": "lut"}) == frozenset()
+
+
+def _gst(number: str, taxable: str | None, tax: str | None, gstin: str = "A") -> GstLine:
+    return GstLine(
+        number,
+        Decimal(taxable) if taxable is not None else None,
+        Decimal(tax) if tax is not None else None,
+        gstin,
+    )
+
+
+def test_gst_invoice_number_prefers_the_equal_line() -> None:
+    lines = [_gst("EXP/1", "1", "1"), _gst("EXP/2", "1", "1")]
+    assert gst_invoice_number("exp-2", lines) == "EXP/2"
+    assert gst_invoice_number("CI-9", lines) == "EXP/1"  # a difference to show
+    assert gst_invoice_number("CI-9", []) is None
+
+
+def test_gst_lines_prefer_the_own_gstin() -> None:
+    lines = [_gst("A", "1", "1", "G1"), _gst("B", "1", "1", "G2")]
+    assert [ln.invoice_number for ln in gst_lines_of(lines, "g2")] == ["B"]
+    assert len(gst_lines_of(lines, "G3")) == 2
+    assert len(gst_lines_of(lines, None)) == 2
+
+
+def test_gst_amount_differences_use_the_tolerance() -> None:
+    lines = [_gst("A", "1000.00", "180.00"), _gst("B", "500.00", "90.00")]
+    assert gst_amount_differences(Decimal("270.50"), Decimal("1500"), lines) == []
+    found = gst_amount_differences(Decimal("300"), Decimal("1400"), lines)
+    assert [(d.kind, d.shipping_bill, d.gstr1) for d in found] == [
+        ("igst_amount", Decimal("300"), Decimal("270.00")),
+        ("taxable_value", Decimal("1400"), Decimal("1500.00")),
+    ]
+    assert gst_amount_differences(None, Decimal("1"), [_gst("A", None, None)]) == []

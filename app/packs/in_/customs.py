@@ -337,6 +337,12 @@ SHIPPING_BILL: Final = DeclarationSchema(
 # invoice) and SB002/SB006 (EGM); it doesn't say the invoice date or the IGST amount are matched,
 # so they are left out. TODO(verify): the fields ICES matches for the IGST refund (SB005 and
 # whether the invoice date or IGST amount are matched too).
+# The CBIC circulars that set the shipping bill / GSTR-1 matching for the IGST refund are
+# Circular 05/2018-Customs (23.02.2018) and Circular 15/2018-Customs (06.06.2018). #955: not yet
+# read, so IN-IGST-REFUND-MATCH stays to-verify (verify_register.yaml). The shipping bill's invoice
+# number is compared with the GST invoice number filed in GSTR-1 Table 6A (the uploaded line), and
+# a difference in the IGST amount or taxable value is a non-blocking check (the refund is paid on
+# the lower amount).
 IGST_REFUND_MATCH_FIELDS: Final[frozenset[str]] = frozenset({"invoice.number"})
 IGST_REFUND_MATCH_VERIFIED: Final = False  # only a qualified person flips this (ADR 0250 §9)
 # --- end #648

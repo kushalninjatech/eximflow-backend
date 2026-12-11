@@ -231,3 +231,28 @@ class TaxReturnLineRepository(BaseRepository[TaxReturnLine]):
             .order_by(TaxReturnLine.line_no, TaxReturnLine.id)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def for_declaration(
+        self,
+        *,
+        entity_id: uuid.UUID,
+        kind_code: str,
+        number: str,
+        declared_on: date | None,
+    ) -> builtins.list[tuple[TaxReturnLine, str]]:
+        """The entity's current uploads' lines for one shipping bill, as `(line, tax id)`: the
+        declaration number (trimmed, upper-cased) and, when known, its date (#955)."""
+        stmt = (
+            select(TaxReturnLine, TaxReturnUpload.tax_id)
+            .join(TaxReturnUpload, TaxReturnUpload.id == TaxReturnLine.upload_id)
+            .where(
+                TaxReturnUpload.entity_id == entity_id,
+                TaxReturnUpload.kind_code == kind_code,
+                TaxReturnUpload.superseded_at.is_(None),
+                func.upper(func.trim(TaxReturnLine.declaration_number)) == number.strip().upper(),
+            )
+            .order_by(TaxReturnUpload.created_at.desc(), TaxReturnLine.line_no, TaxReturnLine.id)
+        )
+        if declared_on is not None:
+            stmt = stmt.where(TaxReturnLine.declaration_date == declared_on)
+        return [(line, tax_id) for line, tax_id in (await self.db.execute(stmt)).all()]
