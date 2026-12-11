@@ -42,6 +42,7 @@ from app.packs.in_.gov_files import (
     BAD_SELLER_PIN,
     EINVOICE_JSON,
     GOV_FILE_KINDS,
+    NEGATIVE,
     NO_INR_RATE,
     NO_RATE,
     NO_SELLER_GSTIN,
@@ -428,6 +429,10 @@ def test_ac3_check_problems() -> None:
                 ),
             ),
             BAD_SELLER_PIN.format(pin="4110"),
+        ),
+        (
+            invoice("B4", lines=(line(1), line(2, amount=Decimal("-30.00")))),
+            NEGATIVE.format(position=2),
         ),
         (
             invoice("B3", buyer=foreign_buyer(name="AB")),

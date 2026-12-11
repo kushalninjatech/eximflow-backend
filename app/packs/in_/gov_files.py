@@ -415,6 +415,10 @@ BAD_DOC_NO: Final = "The invoice number {ref} doesn't meet the IRP's document nu
 # Beyond the ticket's list: schema rules a file can't be valid without ([S4], [S5]).
 BAD_HSN: Final = "The HS code {code} on line {position} isn't the 4, 6 or 8 digits the IRP takes."
 BAD_SELLER_PIN: Final = "The seller's PIN code {pin} isn't the 6 digits the IRP takes."
+# [S5] ItemList Qty, UnitPrice, TotAmt, AssAmt: "minimum": 0.
+NEGATIVE: Final = (
+    "Line {position} has a negative amount, quantity or price. The IRP takes none below 0."
+)
 TOO_SHORT: Final = 'The {what} "{value}" is shorter than the 3 characters the IRP takes.'
 
 
@@ -499,6 +503,8 @@ def _short_text(inp: GovFileInput) -> tuple[str, str] | None:
 
 
 def _line_problem(line: GovFileLine) -> str | None:
+    if any(v is not None and v < 0 for v in (line.amount, line.quantity, line.unit_value)):
+        return NEGATIVE.format(position=line.position)
     if line.tax_rate_pct is None:
         return NO_RATE.format(position=line.position)
     if not _rate_allowed(line.tax_rate_pct):
