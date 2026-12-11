@@ -26,6 +26,9 @@ widely used but unpublished, mismatch is a warning; **none** = no public check d
 | `ID` Indonesia | IDR | Jan | BTKI 2022 8 | same | NPWP 16 / legacy 15 (unofficial Luhn; NIK-based none) |
 | `TH` Thailand | THB | Jan | AHTN 8, 11 with statistical code | same | TIN 13 (verified mod 11) |
 | `BD` Bangladesh | BDT | Jul (statutory) | Bangladesh Customs Tariff 8 | same | BIN 9+4 (none), e-TIN 12 (none) |
+| `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; unusual office/type/serial warns), corporate registration number 13 (unofficial) |
+
+
 | `KR` South Korea | KRW | Jan | HSK 10 | same | BRN 10 (unofficial; tax-office prefix checked) |
 | `JP` Japan | JPY | Apr | Statistical code 9, 10 with NACCS | same | Corporate Number 13 (verified, NTA mod 9); qualified invoice issuer number T + 13 (unofficial check digit: warns, as non-corporations' numbers are not Corporate Numbers) |
 | `ZA` South Africa | ZAR | Mar | Schedule 1, 8 (+ check digit) | same | VAT 10 starting 4 (unofficial Luhn), income tax reference (verified Luhn) |
@@ -47,6 +50,9 @@ Nine optional fields (`app/packs/facts.py`), each fact with its sources and a st
 | `EU` | export (art. 146), intra-EU (art. 138), reverse charge | ViDA; FR e-reporting | customs 3 y; DE 10/8/6; FR 10/6; NL 7 | CIF | ICS2 ENS by mode | Sat–Sun, member state's holidays | GDPR; DE AO §146 | — | 12 / 6 |
 | `US` | Destination Control Statement | — | entry 5 y, drawback 3 y, EEI 5 y, EAR 5 y | FOB | ISF, EEI, FDA prior notice | Sat–Sun, US | data transfers | — | 9 / 2 |
 | `CA` | export zero-rated | — | import 6 y, tax 6 y | — | ACI eManifest, CERS | — | CBSA, CRA records in Canada | — | 7 / 0 |
+| `KR` | export, local L/C | — | tax 5/7 y, customs 5/3 y, bonded 2 y | CIF | — | — | PIPA | — | 8 / 0 |
+
+
 | `KR` | export, local L/C | — | tax 5/7 y, customs 5/3 y | CIF | — | — | PIPA | — | 8 / 0 |
 | `JP` | export exempt | — | tax evidence 7 y, customs 7/5/5 y, corporation tax books 7 y (10 y loss years) | CIF | AFR | — | APPI | — | 8 / 1 |
 | `VN` | export 0% | e-commercial invoice | accounting 10/5 y, customs 5 y | — | — | — | transfer dossier | — | 5 / 2 |
@@ -166,7 +172,7 @@ checked for format only.
 - Indonesia: OECD Indonesia TIN sheet; DJP (pajak.go.id) on 16-digit NPWP.
 - Thailand: DBD juristic person numbers; DHL Thailand on 8+3 digit codes.
 - Bangladesh: PwC tax summaries (income year); NBR customs page.
-- Korea: UNI-PASS; BRN check digit from Korean e-invoicing practice (unofficial).
+- Korea: UNI-PASS; BRN and corporate registration number check digits from Korean e-invoicing practice (unofficial).
 - Japan: NTA corporate number check-digit spec (houjin-bangou.nta.go.jp); Japan Customs
   statistical code page.
 - South Africa: SARS external BRS (income tax reference modulus 10); SARS Schedule 1.

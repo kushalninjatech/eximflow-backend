@@ -30,7 +30,7 @@ from app.packs.eg.pack import validate_tax_registration_number
 from app.packs.id.pack import npwp16, validate_npwp
 from app.packs.jp.pack import corporate_number_check_digit, validate_corporate_number
 from app.packs.ke.pack import validate_pin
-from app.packs.kr.pack import validate_brn
+from app.packs.kr.identity import validate_brn
 from app.packs.ma.pack import validate_ice
 from app.packs.mx.pack import rfc_check_char, validate_rfc
 from app.packs.ng.pack import validate_tax_id as validate_ng_tax_id
@@ -292,9 +292,11 @@ def test_npwp_forms() -> None:
 
 
 def test_korea_brn_office_code() -> None:
-    assert validate_brn("100-01-00010").code is ValidationCode.TAX_ID_PREFIX
-    assert validate_brn("101-00-00010").code is ValidationCode.TAX_ID_FORMAT
-    assert validate_brn("101-01-00000").code is ValidationCode.TAX_ID_FORMAT
+    for raw in ("100-01-00010", "101-00-00010", "101-01-00000"):
+        r = validate_brn(raw)
+        assert r.ok, raw
+        prefix = [w for w in r.warnings if w.code is ValidationCode.TAX_ID_PREFIX]
+        assert len(prefix) == 1, raw
 
 
 def test_thailand_first_digit() -> None:
