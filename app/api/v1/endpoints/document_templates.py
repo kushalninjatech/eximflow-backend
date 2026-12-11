@@ -70,7 +70,7 @@ async def list_builtin_templates(
     "/layout-schema",
     response_model=TemplateLayoutSchemaRead,
     operation_id="get_template_layout_schema",
-    openapi_extra=screens("TPL-04"),
+    openapi_extra=screens("TPL-01", "TPL-02"),
 )
 async def get_template_layout_schema(
     service: DocumentTemplateService = Depends(get_document_template_service),
