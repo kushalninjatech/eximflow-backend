@@ -327,6 +327,12 @@ async def test_ac3_credit_note_reverses(client: httpx.AsyncClient, ws: Workspace
         "credit_note",
         "accrued",
     )
+    # #1032: the take-back names its credit note; the earning it reduces names none.
+    assert negative["reversed_by_note_id"] == credit["id"]
+    assert negative["reversed_by_note_number"] == credit["ref"]
+    earning = next(r for r in rows if r["id"] == full["id"])
+    assert earning["reversed_by_note_id"] is None
+    assert earning["reversed_by_note_number"] is None
     (total,) = await summary(client, ws)
     assert total["accrued"] == "712.5000"
     await replay(ws, "on_credit_note", credit["id"])
