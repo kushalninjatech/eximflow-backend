@@ -241,11 +241,6 @@ def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() 
     BD on 2026-12-11, VN on 2026-12-11 (#189), JP on 2026-12-11 (#117), KR on 2026-12-11 (#135),
     TH on 2026-12-11 (#174); GB, BR, TR, SA were never on it)."""
     for code in ("CN", "ID", "KE", "NG", "MA"):  # fmt: skip
-
-
-    BD on 2026-12-11, VN on 2026-12-11 (#189), JP on 2026-12-11 (#117), KR on 2026-12-11 (#135); GB,
-    BR, TR, SA were never on it)."""
-    for code in ("CN", "TH", "ID", "KE", "NG", "MA"):  # fmt: skip
         for fact in get_pack(code).facts():
             if fact.status is FactStatus.TO_VERIFY:
                 assert isinstance(fact, RetentionRule), (code, fact)
