@@ -376,3 +376,61 @@ def _requested_date(
         if fallback is not None:
             current.append(fallback)
     return max([*current, today]) + timedelta(days=DRAFT_EXTENSION_DAYS)
+
+
+# --- #885 caution alert
+# One rule for the alerts feed's `proceeds_caution_risk` (and, later, money at risk): how close an
+# open shipping bill with money outstanding is to the pack's limits. Two limits, both pack data on
+# `CautionRule`: the caution list (`after_days_overdue` days past the due date) and the
+# regulator's restriction on further exports (`restriction_after_months` after the due date).
+# Each limit is checked on its own; the more severe result wins, a tie goes to the caution list
+# (orchestrator s18, 2026-12-11).
+from app.core.export_proceeds_constants import CautionRiskReason  # noqa: E402
+from app.core.money_constants import AlertSeverity  # noqa: E402
+
+_SEVERITY_RANK = {AlertSeverity.WARNING: 1, AlertSeverity.CRITICAL: 2}
+
+
+@dataclass(frozen=True, slots=True)
+class CautionRisk:
+    severity: AlertSeverity  # WARNING or CRITICAL
+    reason: CautionRiskReason
+    limit_on: date
+
+
+def caution_risk(
+    *,
+    due_date: date | None,
+    days_left: int | None,
+    band: ProceedsBand,
+    caution: CautionRule | None,
+    today: date,
+    open_: bool,
+    owed: bool,
+) -> CautionRisk | None:
+    """The risk of an open row (`owed`: money outstanding in some currency), or None."""
+    if not open_ or not owed or caution is None or due_date is None or days_left is None:
+        return None
+    found: list[CautionRisk] = []
+    threshold = caution.after_days_overdue
+    if threshold is not None:
+        limit = due_date + timedelta(days=threshold)
+        if band is ProceedsBand.CAUTION:
+            found.append(CautionRisk(AlertSeverity.CRITICAL, CautionRiskReason.CAUTION_LIST, limit))
+        elif band is ProceedsBand.OVERDUE and threshold - (-days_left) <= PROCEEDS_NEAR_DAYS:
+            found.append(CautionRisk(AlertSeverity.WARNING, CautionRiskReason.CAUTION_LIST, limit))
+    months = caution.restriction_after_months
+    if months is not None:
+        limit = add_months(due_date, months)
+        left = (limit - today).days
+        if left < 0:
+            found.append(CautionRisk(AlertSeverity.CRITICAL, CautionRiskReason.RESTRICTION, limit))
+        elif left <= PROCEEDS_NEAR_DAYS:
+            found.append(CautionRisk(AlertSeverity.WARNING, CautionRiskReason.RESTRICTION, limit))
+    if not found:
+        return None
+    # `found` lists the caution list first: `max` keeps the first of equal severity.
+    return max(found, key=lambda r: _SEVERITY_RANK[r.severity])
+
+
+# --- end #885

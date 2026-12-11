@@ -5,6 +5,7 @@ exactly `alert_assigned`; the downgrade removes them (deleting those notificatio
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import re
 import uuid
 from typing import Any
@@ -137,7 +138,17 @@ def test_round_trip(empty_db: Config) -> None:
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
         " WHERE conname = 'ck_alert_states_kind_valid'",
     )
-    assert set(re.findall(r"'([^']+)'", str(kind_check))) == {k.value for k in AlertKind}
+    # --- #885: the CHECK at 0700 holds 0700's own KINDS (later migrations add kinds).
+    spec_0700 = importlib.util.spec_from_file_location(
+        "migration_0700", ROOT / "alembic" / "versions" / "0700_alert_states.py"
+    )
+    assert spec_0700 is not None
+    assert spec_0700.loader is not None
+    m0700 = importlib.util.module_from_spec(spec_0700)
+    spec_0700.loader.exec_module(m0700)
+    assert set(re.findall(r"'([^']+)'", str(kind_check))) == set(m0700.KINDS)
+    assert set(m0700.KINDS) <= {k.value for k in AlertKind}
+    # --- end #885
     [(unique,)] = _query(
         url, "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_alert_states_tenant_key'"
     )

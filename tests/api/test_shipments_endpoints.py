@@ -174,6 +174,13 @@ async def test_openapi_exposes_entity_id_on_read_detail_and_row(client: httpx.As
     assert "entity_id" not in schemas["ShipmentUpdate"]["properties"]
 
 
+async def test_openapi_exposes_origin_country_on_the_row(client: httpx.AsyncClient) -> None:
+    schemas = (await client.get("/openapi.json")).json()["components"]["schemas"]
+    prop = schemas["ShipmentRow"]["properties"]["origin_country"]
+    assert {"type": "string"} in prop["anyOf"]
+    assert {"type": "null"} in prop["anyOf"]
+
+
 def test_read_and_row_declare_entity_id_as_optional_uuid() -> None:
     from app.schemas.shipment import ShipmentDetail, ShipmentRead, ShipmentRow
 

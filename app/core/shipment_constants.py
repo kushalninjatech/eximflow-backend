@@ -384,6 +384,10 @@ class ViewPage(StrEnum):
     GUARANTEES = "guarantees"
     JOB_WORK = "job-work"
     # --- end #979
+    # --- #1029 igst-check and commissions list pages (FE #355, FE #144)
+    IGST_CHECK = "igst-check"
+    COMMISSIONS = "commissions"
+    # --- end #1029
 
 
 class ViewLayout(StrEnum):
