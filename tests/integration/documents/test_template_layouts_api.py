@@ -178,9 +178,7 @@ async def test_ac5_hand_written_templates_are_unchanged_and_updates_version(
         headers=ws.headers() | if_match(made["version"]),
     )
     assert r.status_code == 412
-    # Both on update is refused; a hand-written source drops the layout.
-    cur = r.headers.get("ETag")
-    assert cur is None or cur
+    # Both on update is refused.
     got = (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json()
     both = await client.patch(
         f"{TEMPLATES}/{made['id']}",
@@ -189,10 +187,47 @@ async def test_ac5_hand_written_templates_are_unchanged_and_updates_version(
     )
     assert both.status_code == 422
     assert "layout_and_source" in both.text
+    # A hand-written source drops the layout.
+    cur = (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json()
     raw = await client.patch(
-        f"{TEMPLATES}/{hand['id']}",
+        f"{TEMPLATES}/{made['id']}",
         json={"source": "<p>y</p>"},
+        headers=ws.headers() | if_match(cur["version"]),
+    )
+    assert raw.status_code == 200, raw.text
+    for body in (
+        raw.json(),
+        (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json(),
+    ):
+        assert body["source"] == "<p>y</p>"
+        assert body["layout"] is None
+        assert body["layout_version"] is None
+        assert body["source_generated"] is False
+    # A hand-written template stays hand-written.
+    hand_edit = await client.patch(
+        f"{TEMPLATES}/{hand['id']}",
+        json={"source": "<p>z</p>"},
         headers=ws.headers() | if_match(hand["version"]),
     )
-    assert raw.status_code == 200
-    assert raw.json()["layout"] is None
+    assert hand_edit.status_code == 200
+    assert hand_edit.json()["layout"] is None
+
+
+async def test_null_layout_keeps_the_source_and_clears_the_layout(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    made = (await create(client, ws, {"layout": full_layout()})).json()
+    r = await client.patch(
+        f"{TEMPLATES}/{made['id']}",
+        json={"layout": None},
+        headers=ws.headers() | if_match(made["version"]),
+    )
+    assert r.status_code == 200, r.text
+    for body in (
+        r.json(),
+        (await client.get(f"{TEMPLATES}/{made['id']}", headers=ws.headers())).json(),
+    ):
+        assert body["source"] == made["source"]
+        assert body["layout"] is None
+        assert body["layout_version"] is None
+        assert body["source_generated"] is False

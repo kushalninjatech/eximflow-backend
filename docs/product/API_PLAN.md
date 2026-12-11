@@ -331,7 +331,8 @@ Rules added by this plan:
 | `POST /generated-documents/{id}/reissue` | Reissue an out-of-date document from today's master data, same lineage (#681) | DOC-03 | P1 | main |
 | `POST /document-sets/{id}/reissue` | Reissue every out-of-date document of a set and swap the items (#681) | DOC-10, DOC-12 | P1 | main |
 | `/courier-dispatches` CRUD | Courier dispatches of original documents: courier, AWB, contents, recipient; prepared → sent → delivered or returned, stamps the dates; tracking link from a static template (#300, ADR 0357) | DOC-11 | P1 | main |
-| `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` · `GET /document-templates/layout-schema` (#333: layouts stored as data) | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
+| `GET/POST /document-templates` · `GET/PATCH/DELETE /document-templates/{id}` · `POST /document-templates/{id}/restore` · `GET /document-templates/builtin` · `POST /document-templates/preview` | Letterhead, defaults, declarations per document type and language | TPL-01/02 | C1 | main |
+| `GET /document-templates/layout-schema` | Block kinds, allowed values and default labels for the template designer (#333: layouts stored as data) | TPL-04 | C1 | main |
 | `/templates/{doc_type}/variants` CRUD | Per-buyer variants | TPL-03 | P1 | change — missing: `GET /templates/{id}/variants/{id}` |
 | `POST /documents/{id}/extract` · `GET …/extraction` · `/extraction/thresholds…` | AI reading (manual twin: `PATCH /documents/{id}/fields/{key}`) | DOC-13 | AI | main |
 | `POST /documents/import-from-drive` | Store a file picked on the connected drive as a document (downloaded server-side, scanned and size-capped like any upload; #332, ADR 0418) | DOC-01 | C3 | main |

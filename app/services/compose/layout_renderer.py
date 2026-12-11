@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from html import escape
 from typing import Final
 
-from app.core import copy
 from app.core.copy.template_layouts import TEMPLATE_LAYOUTS
 from app.core.exceptions import UnprocessableError
 from app.schemas.template_layout import (
@@ -34,8 +33,6 @@ from app.schemas.template_layout import (
     TemplateLayoutSchemaRead,
 )
 from app.services.compose import labels as catalog
-
-_ = copy  # the shared copy package stays importable from here for callers that format errors
 
 
 @dataclass(frozen=True, slots=True)
