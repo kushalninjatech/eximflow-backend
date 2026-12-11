@@ -99,6 +99,8 @@ class DraftMissingRead(BaseModel):
         "no_cost_price",
         "no_valid_hs_code",
         "hs_suggest_unavailable",
+        "registration_type_unknown",
+        "registration_invalid",
     ]
 
 

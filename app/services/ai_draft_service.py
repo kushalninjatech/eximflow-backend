@@ -28,7 +28,7 @@ import contextlib
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
@@ -127,6 +127,9 @@ _KIND_SUBJECTS: dict[DraftKind, frozenset[SubjectType]] = {
     ),
     # #97: a product sheet is a document (or pasted text); no record is a product's subject.
     DraftKind.PRODUCT: frozenset({SubjectType.DOCUMENT}),
+    # #693: a certificate is a document (or pasted text); the company profile has no subject.
+    DraftKind.REGISTRATION: frozenset({SubjectType.DOCUMENT}),
+    DraftKind.COMPANY_PROFILE: frozenset(),
 }
 _ORDER_KINDS = frozenset({DraftKind.SALES_ORDER, DraftKind.PURCHASE_ORDER})
 # --- #97 product: the facts sent to `hs_suggest`, the confidence cap and the suggestions kept.
@@ -200,6 +203,8 @@ class _Loaded:
     # --- #97: the workspace's country, and the `hs_suggest` outcome (product kind).
     country: str | None = None
     hs: _HsRun | None = None
+    # --- #693: the source document (registration kind: `document_id`, record evidence).
+    document: tuple[uuid.UUID, str] | None = None
 
 
 @dataclass(slots=True)
@@ -445,7 +450,7 @@ class AIDraftService:
                     out.customer = (req.customer_id, name or "")
             if Resolver.CATALOGUE in spec.resolvers:
                 out.catalogue = await IntakeRepositories(s).lookup.catalogue()
-            if Resolver.HS_CODES in spec.resolvers:
+            if Resolver.HS_CODES in spec.resolvers or Resolver.REGISTRATION in spec.resolvers:
                 out.country = await repo.workspace_country(self._ctx.tenant_id)
             source = data.source
             if source is not None and source.message_id is not None:
@@ -542,6 +547,7 @@ class AIDraftService:
             raise NotFoundError(copy.RECORDS["subject_not_found"])
         if doc.render_status != "ready":
             raise _code(ConflictError, "document_not_ready", "document_not_ready")
+        out.document = (doc.id, doc.filename)
         pages = await repo.pages(doc.id)
         for number, raw, _ in pages:
             block = _page_block(doc.id, doc.filename, number, words_from_json(raw or []))
@@ -744,6 +750,13 @@ class AIDraftService:
             gaps.extend(self._cost_prices(loaded, offers, current))
         if Resolver.HS_CODES in spec.resolvers:
             gaps.extend(await self._hs_codes(loaded, offers, current, s))
+        if Resolver.REGISTRATION in spec.resolvers:
+            gaps.extend(self._registration(loaded, offers, current))
+        if Resolver.NO_BANK_DETAILS in spec.resolvers:
+            for path, o in list(offers.items()):
+                if checks.has_bank_details(o.value):
+                    del offers[path]
+                    gaps.append(Gap(path, "invalid_value"))
         for o in offers.values():
             if generic(o.path) == "lines.*.quantity":
                 n = o.path.split(".")[1]
@@ -751,6 +764,56 @@ class AIDraftService:
                 if isinstance(unit_value, str) and unit_value:
                     o.display = f"{o.value} {unit_value}"
         return [o for o in offers.values() if not checks.is_filled(current, o.path)], gaps
+
+    @staticmethod
+    def _registration(
+        loaded: _Loaded, offers: dict[str, Offer], current: dict[str, JsonValue] | None
+    ) -> list[Gap]:
+        """#693: the registration's type and number checked by the country's pack, and the source
+        document. The country is the person's, else the one read from the certificate, else the
+        workspace's; it runs after the filled paths were dropped from the offers, so the
+        person's country and type are read first (lesson s11). Mutates `offers`."""
+        gaps: list[Gap] = []
+        country = checks.prefer_current(current, offers, "country")
+        pack = get_pack(country if isinstance(country, str) and country.strip() else loaded.country)
+        type_code = checks.prefer_current(current, offers, "type_code")
+        known = (
+            pack.registration_type(type_code)
+            if isinstance(type_code, str) and type_code.strip()
+            else None
+        )
+        if known is None and offers.pop("type_code", None) is not None:
+            gaps.append(Gap("type_code", "registration_type_unknown"))
+        number = offers.get("number")
+        if number is not None:
+            # A number is only checked against a type the pack names; without one it is not offered.
+            result = pack.validate_registration(known.code, number.value) if known else None
+            if known is None:
+                del offers["number"]
+                gaps.append(Gap("number", "registration_type_unknown"))
+            elif result is None or not result.ok or not result.value:
+                del offers["number"]
+                gaps.append(Gap("number", "registration_invalid"))
+            else:
+                offers["number"] = replace(number, value=result.value, display=result.value)
+        # `valid_to` before `valid_from` is a whole-form error the path check cannot place.
+        start = checks.prefer_current(current, offers, "valid_from")
+        end = checks.prefer_current(current, offers, "valid_to")
+        if isinstance(start, str) and isinstance(end, str) and end < start:  # ISO dates
+            for path in ("valid_from", "valid_to"):
+                if offers.pop(path, None) is not None:
+                    gaps.append(Gap(path, "invalid_value"))
+        if loaded.document is not None and not checks.is_filled(current, "document_id"):
+            doc_id, filename = loaded.document
+            offers["document_id"] = AIDraftService._record_offer(
+                "document_id",
+                str(doc_id),
+                "document",
+                doc_id,
+                copy.AI_DRAFTS["source_document_record"].format(filename=filename),
+                filename,
+            )
+        return gaps
 
     @staticmethod
     def _parties(loaded: _Loaded, offers: dict[str, Offer]) -> None:
