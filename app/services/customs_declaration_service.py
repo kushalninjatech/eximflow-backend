@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from app.core import clock, copy
 from app.core.constants import AuditAction, TradeDirection
@@ -32,6 +32,8 @@ from app.models.customs import (
 )
 from app.packs.base import CountryPack, DeclarationType
 from app.packs.customs import (
+    DUTY_DATA_KEYS,
+    DUTY_LINE_KEYS,
     DeclarationInput,
     DeclarationIssue,
     FieldSpec,
@@ -40,8 +42,10 @@ from app.packs.customs import (
     declaration_type,
     facts_of,
     schema_for,
+    split_duty_inputs,
     validate_declaration,
 )
+from app.packs.facts import ValueBasis
 from app.packs.registry import declarations_of, get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.customs import (
@@ -62,12 +66,17 @@ from app.schemas.customs import (
     DeclarationTransitionIn,
     DeclarationTypeRead,
     DeclarationUpdate,
+    DutyAdditionIn,
+    DutyAdditionRead,
+    DutyInputsRead,
     EventKindRead,
     FieldChoiceRead,
     FieldSpecRead,
     IssueRead,
+    LevyInputRead,
 )
 from app.schemas.pagination import Page
+from app.services.import_side.duties import additions_needed
 from app.validators.arithmetic import round_money
 
 SUBJECT = "customs_declaration"
@@ -163,6 +172,7 @@ class CustomsDeclarationService:
                         for e in schema.events
                     ],
                     notes=list(schema.notes),
+                    duty_inputs=_duty_inputs_read(pack, dtype),  # --- #971
                 )
             )
         return out
@@ -211,8 +221,9 @@ class CustomsDeclarationService:
         values = self._computed(data.model_dump(include=set(_GENERIC_FIELDS)), base_currency)
         values["value_basis"] = values.get("value_basis") or schema_for(dtype).value_basis
         lines = _numbered(data.lines)
+        raw_data = {**data.data, **_addition_data(data)}  # --- #971
         clean, line_data, warnings = self._validate(
-            pack, dtype, direction, values, base_currency, data.data, lines
+            pack, dtype, direction, values, base_currency, raw_data, lines
         )
         await self._check_number(country, dtype.code, values, exclude=None)
         status = _status_for(values)
@@ -273,6 +284,13 @@ class CustomsDeclarationService:
                     merged_data.pop(key, None)
                 else:
                     merged_data[key] = value
+        for key in DUTY_DATA_KEYS:  # --- #971 freight / insurance: sent → set, null → removed
+            if key in sent:
+                addition = getattr(data, key)
+                if addition is None:
+                    merged_data.pop(key, None)
+                else:
+                    merged_data[key] = _stored_addition(addition)
         existing_lines = (await self._lines.for_declarations([declaration.id]))[declaration.id]
         if data.lines is not None:
             await self._check_products(data.lines)
@@ -315,7 +333,15 @@ class CustomsDeclarationService:
         read = await self._read_one(declaration, warnings)
         after = read.model_dump(mode="json")
         changes = changes_between(
-            before, after, fields=[*values, "data", "status", *(["lines"] if data.lines else [])]
+            before,
+            after,
+            fields=[
+                *values,
+                "data",
+                *DUTY_DATA_KEYS,  # --- #971
+                "status",
+                *(["lines"] if data.lines else []),
+            ],
         )
         await self._log(
             declaration,
@@ -670,13 +696,13 @@ class CustomsDeclarationService:
                 facts = facts_of(dtype, d, effects)
                 issues, _, _ = validate_declaration(pack, dtype, d)
                 warnings = [_issue(i) for i in issues if i.severity is IssueSeverity.WARNING]
-            read = DeclarationRead.model_validate(row)
+            read = _declaration_read(row)  # --- #971 duty inputs split out of `data`
             out.append(
                 read.model_copy(
                     update={
                         "shipment_ref": refs.get(row.shipment_id),
                         "type_name": dtype.name if dtype is not None else row.type_code,
-                        "lines": [DeclarationLineRead.model_validate(ln) for ln in row_lines],
+                        "lines": [_line_read(ln) for ln in row_lines],  # --- #971
                         "events": [
                             DeclarationEventRead.model_validate(e).model_copy(
                                 update={
@@ -799,7 +825,7 @@ def _input(
                 quantity=ln.quantity,
                 quantity_unit=ln.quantity_unit,
                 value=ln.value,
-                data=dict(ln.data),
+                data=_line_data(ln),  # --- #971
             )
             for n, ln in enumerate(lines, start=1)
         ),
@@ -823,3 +849,120 @@ def _field(spec: FieldSpec) -> FieldSpecRead:
         choices=[FieldChoiceRead(value=v, label=label) for v, label in spec.choices],
         hint=spec.hint,
     )
+
+
+# --- #971 duty inputs: typed API fields <-> the storage keys the duty computation reads
+
+
+class _Overlay:
+    """`row` with some attributes replaced, for `model_validate(from_attributes=True)`."""
+
+    def __init__(self, row: object, **values: object) -> None:
+        self._row = row
+        self._values = values
+
+    def __getattr__(self, name: str) -> object:
+        if name in self._values:
+            return self._values[name]
+        return getattr(self._row, name)
+
+
+def _stored_addition(addition: DutyAdditionIn) -> dict[str, str]:
+    return {"amount": format(addition.amount, "f"), "currency": addition.currency}
+
+
+def _addition_data(data: DeclarationCreate) -> dict[str, object]:
+    return {
+        key: _stored_addition(addition)
+        for key in DUTY_DATA_KEYS
+        if (addition := getattr(data, key)) is not None
+    }
+
+
+def _line_data(line: DeclarationLineIn) -> dict[str, object]:
+    """The line's `data` with its typed duty inputs in the storage keys (a stored line, rebuilt by
+    `_line_in`, keeps the ones already in its `data`)."""
+    out: dict[str, object] = dict(line.data)
+    rates = getattr(line, "levy_rates", None) or {}
+    if rates:
+        out["levy_rates"] = {code: format(rate, "f") for code, rate in rates.items()}
+    origin = getattr(line, "origin_country", None)
+    if origin is not None:
+        out["origin_country"] = origin
+    return out
+
+
+def _exact(value: object) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, str | int | Decimal):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except ArithmeticError:
+        return None
+    return number if number.is_finite() else None
+
+
+def _addition_read(raw: object) -> DutyAdditionRead | None:
+    if not isinstance(raw, dict):
+        return None
+    amount = _exact(raw.get("amount"))
+    currency = raw.get("currency")
+    if amount is None or not isinstance(currency, str):
+        return None
+    return DutyAdditionRead(amount=amount, currency=currency.strip().upper())
+
+
+def _declaration_read(row: CustomsDeclaration) -> DeclarationRead:
+    rest, reserved = split_duty_inputs(row.data, DUTY_DATA_KEYS)
+    return DeclarationRead.model_validate(
+        _Overlay(
+            row,
+            data=rest,
+            freight=_addition_read(reserved.get("freight")),
+            insurance=_addition_read(reserved.get("insurance")),
+        )
+    )
+
+
+def _line_read(row: CustomsDeclarationLine) -> DeclarationLineRead:
+    rest, reserved = split_duty_inputs(row.data, DUTY_LINE_KEYS)
+    raw_rates = reserved.get("levy_rates")
+    rates: dict[str, Decimal] = {}
+    if isinstance(raw_rates, dict):
+        for code, raw in raw_rates.items():
+            rate = _exact(raw)
+            if rate is not None:
+                rates[str(code).strip().upper()] = rate
+    origin = reserved.get("origin_country")
+    return DeclarationLineRead.model_validate(
+        _Overlay(
+            row,
+            data=rest,
+            levy_rates=rates,
+            origin_country=origin.strip().upper() if isinstance(origin, str) and origin else None,
+        )
+    )
+
+
+def _duty_inputs_read(pack: CountryPack, dtype: DeclarationType) -> DutyInputsRead | None:
+    """What a bill of entry needs for the duty computation, from the rule in force today."""
+    if dtype.direction is not TradeDirection.IMPORT:
+        return None
+    rule = pack.customs_value_on(clock.now().date())
+    if rule is None:
+        return None
+    additions: dict[str, list[Literal["freight", "insurance"]]] = {}
+    for declared in ValueBasis:
+        needed = additions_needed(rule.basis, declared.value)
+        additions[declared.value] = [what for what in ("freight", "insurance") if what in needed]
+    return DutyInputsRead(
+        basis=rule.basis.value,
+        additions=additions,
+        levies=[
+            LevyInputRead(code=lv.code, name=lv.name, rate=lv.rate, recoverable=lv.recoverable)
+            for lv in rule.levies
+        ],
+    )
+
+
+# --- end #971
