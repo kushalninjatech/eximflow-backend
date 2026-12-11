@@ -14,6 +14,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.ai.drafts.kinds import KINDS, DraftKind
 from app.clients.llm.fake import FakeLLMProvider
 from app.core.ai_usage import Meter
 from app.core.constants import Role
@@ -77,7 +78,8 @@ async def nothing_written(ws: Workspace, fake: FakeLLMProvider) -> None:
 def forbidden(r: httpx.Response, kind: str, permission: str) -> None:
     got = problem(r, 403, "draft_kind_forbidden")
     assert got["detail"] == "Your role can't fill this form."  # title: the class's own
-    assert got["context"] == {"kind": kind, "permission": permission}
+    assert "context" not in got  # logged with the kind and permission, never rendered
+    assert KINDS[DraftKind(kind)].permission.value == permission  # the table's
 
 
 # ---------------------------------------------------------------- AC1
@@ -176,8 +178,6 @@ async def _kinds(client: httpx.AsyncClient, headers: dict[str, str]) -> list[str
 
 
 async def test_ac3_kinds_listed_per_caller(client: httpx.AsyncClient, ws: Workspace) -> None:
-    from app.ai.drafts.kinds import KINDS
-
     finance = set(await _kinds(client, await ws.add_member(Role.FINANCE)))
     assert {"credit_note", "lc_application"} <= finance
     assert not {"party", "quotation", "price_list", "registration", "company_profile"} & finance
