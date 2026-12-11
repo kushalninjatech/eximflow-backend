@@ -26,6 +26,7 @@ from app.ai.schemas.intake import (
     ReplyDraft,
     RequirementExtraction,
 )
+from app.ai.schemas.lc_clause_review import LcClauseReview  # --- #200
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
 from app.ai.schemas.report_query import ReportQuery
@@ -56,6 +57,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "hs_suggestions.v1": HsSuggestions,
     "report_query.v1": ReportQuery,
     "report_summary.v1": ReportSummaryOutput,  # --- #107
+    "lc_clause_review.v1": LcClauseReview,  # --- #200
 }
 
 
