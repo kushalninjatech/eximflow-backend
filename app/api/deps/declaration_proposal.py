@@ -25,6 +25,7 @@ from app.repositories.document import (
 )
 from app.repositories.extraction import ExtractionRunRepository
 from app.repositories.payments import IncentiveRepository
+from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
 from app.services.consistency_service import ConsistencyService
 from app.services.customs_our_records import OurRecords
 from app.services.declaration_proposal_service import DeclarationProposalService
@@ -48,4 +49,6 @@ def get_declaration_proposal_service(
         declarations,
         CustomsDeclarationLineRepository(db),
         OurRecords(ctx, repos, consistency, declarations, IncentiveRepository(db)),
+        TaxReturnLineRepository(db),
+        TaxReturnRepository(db),
     )
