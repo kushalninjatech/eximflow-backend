@@ -522,6 +522,18 @@ items:
     anchors:
       - {path: app/packs/in_/compose_forms.py, text: "the AD bank letters (bill submission, IRM realisation, EDPMS closure)"}
   # --- end #680
+  # --- #648 shipping bill proposal: what holds up the IGST refund
+  - id: IN-IGST-REFUND-MATCH
+    country: IN
+    topic: Shipping bill fields matched with the GST invoice for the IGST refund (SB005)
+    assumed: "Only the invoice number is matched: an SB whose invoice number differs from the GST invoice (as declared in GSTR-1) gets SB005 and its IGST refund is held up. The invoice date and the IGST amount are not treated as refund-blocking differences."
+    used_in: Shipping bill proposal mismatches (`blocks_igst_refund`, app/packs/in_/customs.py IGST_REFUND_MATCH_FIELDS).
+    why: A refund-blocking difference shown as harmless (or the reverse) costs the exporter the IGST refund, which can't be fixed by amending the SB once the EGM is filed.
+    source: "Chennai Customs (CBIC), IGST Refund Response/Error Codes and Rectification procedure, Aug 2025 (https://chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf), read 2026-12-11: 'SB005 - Invalid Invoice Number: This common error arises when the invoice number declared in the Invoice Table in the SB does not match the one declared in GSTR-1 for the same supply ... If the SB itself contains the wrong invoice number, no amendment is possible once the EGM is filed.' SB000 is given when 'GSTIN, SB number, and Invoice Number match'; SB001 is the SB number, SB003 the GSTIN against the GST returns. No mention of the invoice date or IGST amount being matched; the CBIC circulars on SB005 (5/2018, 15/2018-Customs) were not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/in_/customs.py, text: "the fields ICES matches for the IGST refund"}
+  # --- end #648
   # ------------------------------------------------------------------------- China
   - id: CN-REBATE-RECORD-RETENTION
     country: CN
@@ -4393,6 +4405,43 @@ items:
       - {path: app/clients/accounting/zoho_books.py, text: "the UAE edition requires"}
   # --- end #335
 
+  # --- #337 QuickBooks Online adapter (ADR 0395)
+  - id: ENG-QUICKBOOKS
+    country: global
+    topic: QuickBooks Online API details the documentation pages could not settle
+    assumed: Read on 2026-12-11 from Intuit's sample code and search excerpts (the developer site renders with JavaScript, so its pages came back empty). Open - the 21-character limit of PaymentRefNum, how a credit memo is applied to an invoice (a zero-total Payment linking both), delete rather than void for credit memos and payments, "Object Not Found" being error code 610, and how a US company's automated sales tax can carry our tax (only non-taxable lines are sent).
+    used_in: QuickBooks Online sync of invoices, credit notes, payments and voids.
+    why: A wrong link or void leaves a credit or payment in the customer's books that EximFlow cancelled; a wrong tax code books tax wrongly.
+    source: Intuit QuickBooks Online Accounting API reference (developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice, creditmemo, payment) and a sandbox company.
+    expert: tax adviser
+    anchors:
+      - {path: app/clients/accounting/quickbooks.py, text: "PaymentRefNum is limited to 21"}
+      - {path: app/clients/accounting/quickbooks.py, text: "US automated sales tax computes"}
+      - {path: app/clients/accounting/quickbooks.py, text: "a credit memo is applied to an invoice"}
+      - {path: app/clients/accounting/quickbooks.py, text: "credit memos and payments are removed"}
+      - {path: app/clients/accounting/quickbooks.py, text: "Object Not Found"}
+      - {path: app/clients/accounting/quickbooks.py, text: "QuickBooks has no bank-charge field"}
+  # --- end #337
+
+  # --- #336 Xero adapter (ADR 0395)
+  - id: ENG-XERO
+    country: global
+    topic: Xero API details the published reference leaves open
+    assumed: Read on 2026-12-11 against Xero's Accounting OpenAPI document; the developer pages are browser-rendered, so the figures only they state came from search snippets. Open - the rate limits (60 a minute, 5000 a day, 5 at once), the 30 minute access token and 30 minute refresh-token grace period, that GET /Payments accepts where=Reference, the wording of Xero's error for an organisation without multi-currency (we also check GET /Currencies first), how bank charges are booked (payments with charges are refused), CurrencyRate precision beyond 6 decimals (rates that would drift over 0.01% are refused), and the duplicate contact-name error wording.
+    used_in: Xero sync of contacts, invoices, credit notes and payments.
+    why: A wrong rate direction, account or charge posting books money wrongly in the customer's books.
+    source: Xero Accounting API reference (developer.xero.com, XeroAPI/Xero-OpenAPI) and a demo organisation.
+    expert: engineer
+    anchors:
+      - {path: app/clients/accounting/xero.py, text: "access tokens last 30 minutes"}
+      - {path: app/clients/accounting/xero.py, text: "that `where=Reference"}
+      - {path: app/clients/accounting/xero.py, text: "the wording Xero uses for an organisation"}
+      - {path: app/clients/accounting/xero.py, text: "Xero's payment has no bank-charge field"}
+      - {path: app/clients/accounting/xero.py, text: "the limits (60 a minute, 5000 a day per tenant"}
+      - {path: app/clients/accounting/xero.py, text: "Xero's CurrencyRate precision"}
+      - {path: app/clients/accounting/xero.py, text: "the wording of Xero's duplicate-name error"}
+  # --- end #336
+
   # --- #654 Tally purchase vouchers (ADR 0732)
   - id: IN-TALLY-GST-SPLIT
     country: IN
@@ -4646,8 +4695,6 @@ items:
     anchors:
       - {path: app/packs/in_/payments.py, text: "RBI caution-list threshold for unrealised export proceeds"}
   # --- end #865
-
-
   # --- #348 SCOMET
   - id: IN-SCOMET-REGIME
     country: IN

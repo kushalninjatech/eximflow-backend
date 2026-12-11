@@ -1,0 +1,10 @@
+{
+  "Payments": [
+    {
+      "PaymentID": "d3000000-0000-4000-8000-000000000001",
+      "Reference": "x",
+      "Status": "AUTHORISED",
+      "StatusAttributeString": "OK"
+    }
+  ]
+}

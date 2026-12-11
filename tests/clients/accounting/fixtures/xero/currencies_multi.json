@@ -1,0 +1,12 @@
+{
+  "Currencies": [
+    {
+      "Code": "GBP",
+      "Description": "United Kingdom Pound"
+    },
+    {
+      "Code": "USD",
+      "Description": "United States Dollar"
+    }
+  ]
+}

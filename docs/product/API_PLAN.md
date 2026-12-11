@@ -278,6 +278,7 @@ Rules added by this plan:
 | `GET /customs-declaration-types?country=&direction=` | Declaration types with the country pack's fields, shapes and event kinds (the form) | CUS-04, CUS-05, CUS-06 | C4 | main |
 | `POST /customs-declarations` · `GET/PATCH /customs-declarations/{id}` · `POST …/transitions {to: cancelled, reason}` | Declaration record; the country pack validates its fields (SB: port, type, FOB FC/INR, rate, LUT/IGST, line scheme flags); cancel before clearance | CUS-04, CUS-06, CUS-07 | C4 / P1 / P2 | main |
 | `POST /customs-declarations/{id}/events {kind: leo, egm, ooc or amendment; date; ref}` | LEO, EGM, out-of-charge | CUS-05 | C4 | main |
+| `POST /customs-declarations/proposals {document_id}` | Propose the export declaration from the filed shipping bill's document (read or typed fields): a `create` body or an `update` with only the differing fields, each value's source field, what wasn't read, the pack's issues and the mismatches with the invoice (IGST refund flag); writes nothing, no AI (#648, ADR 0720) | CUS-04 | C4 | main |
 
 ## 9. Letters of credit and bank (K)
 
@@ -374,6 +375,7 @@ Rules added by this plan:
 | `GET/POST /incentives` · `GET/PATCH /incentives/{id}` | RoDTEP, drawback, IGST refund claims; a filed shipping bill opens them and fills `claimed_amount` (`claimed_amount_source` person/declaration, #703) | INC-01/02 | C6 | main |
 | `POST /tax-returns/uploads` · `GET /tax-returns/uploads` · `GET /tax-returns/uploads/{upload_id}/lines` · `GET /tax-returns/checks` | IGST refund pre-check: GSTR-1 Table 6A uploaded per GSTIN and period (versioned), matched field by field to the open IGST refund claims' shipping bills (#864; never filed) | INC-04 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
+| `GET /scrips/sales` · `GET /scrips/summary` · `POST /scrips/{id}/movements/{movement_id}/receipts` · `DELETE /scrips/{id}/movements/{movement_id}/receipts/{receipt_id}` | Scrip sales: payment due, money received matched to receipts, unpaid sales, register report with average discount (#868) | INC-03 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
 | `GET/POST /export-licences` | Export licence register (ADR 0284): holder entity, regime, authority, number, kind (individual, global, general such as an OGEL or GAET), validity, value and quantity caps with balances, status (valid, expired, exhausted, not yet valid); filters `regime`, `valid_on`, `q` | ECL-01 | P1 | main |

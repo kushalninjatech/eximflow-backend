@@ -34,7 +34,11 @@ from app.packs.base import RegistrationType
 from app.packs.registry import get_pack
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.company import CompanyRegistrationRepository
-from app.repositories.entity import LegalEntityRepository, LocationRepository
+from app.repositories.entity import (
+    LegalEntityRepository,
+    LocationRepository,
+    current_entity_id,
+)
 from app.repositories.identity import TenantRepository
 from app.repositories.reliability import TimerRepository
 from app.schemas.company import (
@@ -272,6 +276,10 @@ class CompanyService:
             entity_id=entity_id,
             location_id=data.location_id,
         )
+        if data.is_primary:
+            await self._registrations.clear_primary(
+                entity_id=entity_id or current_entity_id(), country=country, type_code=rtype.code
+            )
         reg = await self._registrations.add(
             CompanyRegistration(
                 tenant_id=self._ctx.tenant_id,
@@ -290,6 +298,7 @@ class CompanyService:
                     if data.print_on_documents is not None
                     else rtype.on_trade_documents
                 ),
+                is_primary=data.is_primary,
                 notes=data.notes,
                 created_by=self._ctx.actor_id,
                 updated_by=self._ctx.actor_id,
@@ -334,6 +343,15 @@ class CompanyService:
                 details={"code": "registration_expiry_required"},
             )
         dates_changed = valid_to != reg.valid_to
+        if changes.get("is_primary") is None:
+            changes.pop("is_primary", None)
+        elif changes["is_primary"] and not reg.is_primary:
+            await self._registrations.clear_primary(
+                entity_id=reg.entity_id,
+                country=reg.country,
+                type_code=reg.type_code,
+                except_id=reg.id,
+            )
         for field, value in changes.items():
             setattr(reg, field, value)
         reg.version += 1
