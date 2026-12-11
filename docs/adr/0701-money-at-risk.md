@@ -77,6 +77,47 @@ incentives not claimed and duty-credit scrips expiring.
   table's kind CHECK needs the value.
 - The nightly job is the only writer besides refresh; the list itself never writes.
 
+## AI layer (#671)
+
+On top of the deterministic list (the manual twin), with the `collections` AI feature on:
+
+1. **Ranking at snapshot time, never on a read.** After the snapshot writes its rows (nightly and
+   `POST /money-at-risk/refresh`), the first `AI_RANK_MAX = 30` open items in the deterministic
+   order go to task `money_at_risk_rank` once, as facts only (key, kind, amount, currency, base
+   amount, due date, days left, the record's reference) in a data block. Rank and one sentence are
+   stored per row (`ai_rank`, `ai_explanation`, `ai_run_id`, `ai_ranked_at`; migration 0876; no
+   FK to the partitioned `ai_runs`), with one `money_at_risk.ranked {items_ranked, run_id}` event.
+   The writes leave `updated_at` alone (AI bookkeeping is not a change of the item).
+2. **The model may only reorder and explain.** The whole answer is refused, logged with its run,
+   when a key is unknown or repeated, the ranks are not 1..n, or a sentence carries a number that
+   is not one of the input's amounts, dates, days or reference digits. The previous ranking is
+   cleared before each one is stored, so a refused, failed or skipped ranking (AI off, fewer than
+   two items) leaves none rather than a stale order. A model problem never fails the snapshot.
+   Control characters are dropped from stored sentences and drafted text (a sentence that is
+   nothing else refuses the ranking).
+3. **Reads.** Each line carries `ai_rank` and `ai_explanation`; the response carries `ai`
+   (`{ranked_at, run_id, items_ranked}`, null when none of the caller's lines is ranked;
+   `items_ranked` counts the caller's own lines, entity scope applied). `?order=ai` sorts ranked lines by
+   rank, then the rest in the default order; the default order is unchanged.
+4. **Suggested recipient** (deterministic): `suggested_party_id` = the claim's broker for both
+   incentive kinds, the forward's bank for cover, the invoice's buyer for a proceeds deadline not
+   yet passed (through the realisation's invoice when the item is a realisation); else null.
+5. **Drafts through Approvals.** `POST /money-at-risk/{key}/draft` (`finance:write`) finds the key
+   among the caller's own live items (tenant and entity scope as the list: 404 `item_not_found`
+   otherwise), takes the party from master data (422 `party_unavailable` when archived or not in
+   the workspace) and its first contact with an address for the channel (422 `no_contact`), and
+   proposes one `send_message` under automation `collections` (which may now propose it). The text
+   is task `money_at_risk_draft`'s (refused, and replaced by the template, when it carries a number
+   not in its facts, looks like bank details, or does not name the reference and amount) or
+   `MONEY_AT_RISK_DRAFTS[action]` with AI off. Every draft carries risk flag `chat_draft` (a person
+   asked for it), so it always waits for a person whatever the autonomy policy; an AI text also
+   carries `ai_free_text`. Audit on the record, event `money_at_risk.draft_proposed {item_key,
+   approval_id, ai_drafted}`; nothing reaches the outbox until the approval is decided.
+6. **Routing.** Both tasks run on the low-cost tier (`gemini-3.5-flash-lite` primary, #615) at
+   temperature 0 with no escalation (`ESCALATION_SCHEMAS` does not cover these schemas; the
+   guards above are the fallback). The recorded eval `evals/suites/money_at_risk` binds the
+   primary, prompts and cases.
+
 ## #672 refunds held and bank charges
 
 Two kinds without an alerts-feed kind behind them (`NO_FEED_KINDS`), appended after the seven, so
