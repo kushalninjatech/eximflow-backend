@@ -176,3 +176,15 @@ def test_without_contact_asks_a_person() -> None:
     [c] = chase_candidates(**advice(8), **no_contact)
     assert isinstance(c, AskPerson)
     assert c.title == expected
+
+
+def test_unknown_payment_asks_a_person() -> None:
+    """An item whose payment is not in the snapshot never messages another payment's bank."""
+    snapshot = snap(**advice(8), **ad_bank())
+    [item] = [
+        i for i in DESK.open_items(snapshot, now=NOW) if i.key.startswith("bank_advice_missing")
+    ]
+    stray = item.model_copy(update={"key": f"bank_advice_missing:{OTHER}:0"})
+    [c] = DESK.candidates(snapshot, [stray], now=NOW)
+    assert isinstance(c, AskPerson)
+    assert c.title == stray.title

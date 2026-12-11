@@ -525,13 +525,12 @@ async def _bank_advice(
     records, allocations, payments, accounts, parties (one statement each), then one contact read
     per bank party."""
     from app.core.bank_advice_constants import MAX_BANK_ADVICE
-    from app.models.company import CompanyBankAccount
+    from app.core.constants import PartyRole
     from app.models.party import Party
     from app.models.payments import RealisationRecord
-    from app.repositories.company import CompanyBankAccountRepository
+    from app.repositories.bank_advice import BankAdviceRepository
     from app.repositories.export_proceeds import ExportProceedsRepository
     from app.repositories.money import FxFilters, RealisedFxRepository
-    from app.repositories.party import PartyRepository
     from app.services.export_proceeds_rules import irm_rule_applies
 
     pack = get_pack(country)
@@ -587,23 +586,18 @@ async def _bank_advice(
         FxFilters(invoice_id=invoice.id), limit=PAGE
     )
     into = {r.payment.id: r.payment.bank_account_id for r in fx_rows if r.payment.id in wanted}
-    accounts: dict[uuid.UUID, CompanyBankAccount] = {}
-    if any(into.values()):
-        found, _ = await scope.repo(CompanyBankAccountRepository).search(
-            currency=None, include_archived=True, cursor=None, limit=PAGE
-        )
-        accounts = {a.id: a for a in found}
-    banks: dict[uuid.UUID, Party] = {}
-    if any(a.bank_party_id for a in accounts.values()):
-        live, _ = await scope.repo(PartyRepository).search(
-            role="bank",
-            country=None,
-            q=None,
-            include_inactive=True,
-            cursor=None,
-            limit=PAGE,
-        )
-        banks = {p.id: p for p in live}
+    batch = scope.repo(BankAdviceRepository)
+    accounts = await batch.accounts({a for a in into.values() if a is not None})
+    # A live, active party that still holds the role `bank`; else a person asks the bank.
+    banks: dict[uuid.UUID, Party] = {
+        p.id: p
+        for p in (
+            await batch.live_parties(
+                {a.bank_party_id for a in accounts.values() if a.bank_party_id}
+            )
+        ).values()
+        if p.is_active and PartyRole.BANK.value in (p.roles or [])
+    }
     read: dict[uuid.UUID, str] = {}
     for n, (realised_on, pid, group) in enumerate(entries):
         psrc_ = f"payment:{pid}"

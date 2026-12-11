@@ -329,3 +329,19 @@ async def test_other_tenant_isolated(
     )
     assert r.status_code == 422, r.text
     assert r.json()["details"]["code"] == "bank_party_not_found"
+
+
+async def test_inactive_bank_party_asks_a_person(
+    client: httpx.AsyncClient, ws: Workspace, collections: CollectionsDesk
+) -> None:
+    made = await _setup(client, ws)
+    await rows(
+        ws, "UPDATE parties SET is_active = false WHERE id = :id RETURNING id", id=made["bank"]
+    )
+    snapshot = await _snapshot(ws, made["invoice"]["id"])
+    assert _chase(snapshot) == [made["payment"]["id"]]
+    assert not [k for k in snapshot.facts if k.startswith("party.ad_bank_")]
+    items = collections.open_items(snapshot, now=clock.now())
+    candidates = collections.candidates(snapshot, items, now=clock.now())
+    [c] = [c for c in candidates if c.item_key.startswith("bank_advice_missing")]
+    assert c.kind == "ask_person"

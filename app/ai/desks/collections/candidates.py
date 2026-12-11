@@ -363,8 +363,11 @@ def _bank_advice(snapshot: Snapshot, item: OpenItem, part: str) -> CandidateType
             for i in range(count(snapshot.value("bank_advice.count")))
             if snapshot.value(f"bank_advice.{i}.payment_id") == payment_id
         ),
-        0,
+        None,
     )
+    if n is None:
+        # The payment is not in the snapshot: never message a bank picked for another payment.
+        return _ask(item, title=item.title, label=C["ask_bank_advice"])
     ref = invoice_ref(snapshot)
     document = _s(snapshot.value("bank_advice.document")) or ""
     pccy = _s(snapshot.value(f"bank_advice.{n}.currency")) or currency(snapshot)
