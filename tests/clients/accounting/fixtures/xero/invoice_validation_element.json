@@ -1,0 +1,13 @@
+{
+  "Invoices": [
+    {
+      "InvoiceNumber": "EXP-INV-0098",
+      "StatusAttributeString": "ERROR",
+      "ValidationErrors": [
+        {
+          "Message": "Account code '999' is not a valid code for this organisation"
+        }
+      ]
+    }
+  ]
+}

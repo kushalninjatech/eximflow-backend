@@ -19,6 +19,10 @@ from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.payments.shipping_bills import ShippingBillRef
 
 
+def _gstin(value: object) -> str | None:
+    return (value.strip().upper() or None) if isinstance(value, str) else None
+
+
 def _ref(d: DeclarationRead) -> ShippingBillRef | None:
     if d.trade_direction is not TradeDirection.EXPORT or d.status not in LIVE_DECLARATION_STATUSES:
         return None
@@ -39,6 +43,7 @@ def _ref(d: DeclarationRead) -> ShippingBillRef | None:
         cleared_on=d.cleared_on,
         exited_on=d.exited_on,
         facts=dict(d.facts),
+        gstin=_gstin(d.data.get("gstin")),
     )
 
 

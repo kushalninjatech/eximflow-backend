@@ -147,9 +147,12 @@ async def test_fake_scripts_failures_and_checks_references() -> None:
     assert updated == contact
 
 
-def test_live_mode_has_no_adapter_yet() -> None:
-    with pytest.raises(ConfigError, match="No accounting adapter"):
-        build_accounting_provider(_settings(AppEnv.TEST, "live"), AccountingProviderKey.XERO)
+def test_live_mode_without_credentials_is_unavailable() -> None:
+    settings = _settings(AppEnv.TEST, "live").model_copy(
+        update={"xero_client_id": None, "xero_client_secret": None}
+    )
+    with pytest.raises(ConfigError, match="Xero is unavailable"):
+        build_accounting_provider(settings, AccountingProviderKey.XERO)
 
 
 def test_connection_ref_never_shows_credentials() -> None:

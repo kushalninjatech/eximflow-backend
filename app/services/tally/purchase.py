@@ -129,13 +129,19 @@ def _gstin_of(tax_ids: list[dict[str, Any]]) -> str | None:
 
 async def _our_state(engine: TallySyncEngine, bill: VendorBill) -> str | None:
     """The state code of our GSTIN this bill belongs to: the one at the purchase order's delivery
-    location, else the only state all the entity's GSTINs share."""
+    location; for a bill without an order (a service bill) the entity's primary GSTIN (the
+    supplier bill carries no recipient GSTIN to read); else the only state all the entity's GSTINs
+    share."""
     gstins = await engine._r.purchase.gstins(bill.entity_id)
     ship_to = await engine._r.purchase.ship_to_location(bill.purchase_order_id)
     if ship_to is not None:
         for number, location in gstins:
             if location == ship_to:
                 return number[:2]
+    if bill.purchase_order_id is None:
+        primary = await engine._r.purchase.primary_gstin(bill.entity_id)
+        if primary:
+            return primary[:2]
     states = {number[:2] for number, _ in gstins}
     return next(iter(states)) if len(states) == 1 else None
 
