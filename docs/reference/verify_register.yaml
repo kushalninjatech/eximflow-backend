@@ -1095,10 +1095,20 @@ items:
     assumed: MST formats are unchanged by Circular 90/2026/TT-BTC.
     used_in: Party and company tax ids.
     why: New formats would be refused.
-    source: Circular 90/2026/TT-BTC (Ministry of Finance, Vietnam).
+    source: "Circular 86/2024/TT-BTC art. 5 (tax code structure N1N2 N3..N9 N10 - N11N12N13: 10 digits, or 10 + a hyphen + 3 for a dependent unit; individuals and household businesses use the tax code the authority issues, the 12-digit personal ID from 1 Jul 2025) and Circular 90/2026/TT-BTC (from 1 Jul 2026), Ministry of Finance / GDT (gdt.gov.vn). Read 2026-12-11 only through search summaries of secondary sites (thuvienphapluat.vn); the official texts (congbao.chinhphu.vn) were not opened, so the structure and any 2026 change are unconfirmed."
     expert: tax adviser
     anchors:
       - {path: app/packs/vn/pack.py, text: "any change to MST formats"}
+  - id: VN-MST-CHECK-DIGIT
+    country: VN
+    topic: Tax code (MST) check digit
+    assumed: "The 10th digit is 10 - (sum of digits 1-9 times 31 29 23 19 17 13 7 5 3, mod 11); a mismatch only warns (ChecksumStatus.UNOFFICIAL), never blocks. The 13-digit form is checked on its first 10 digits."
+    used_in: Party and company tax ids (MST).
+    why: A published algorithm that differs would warn on every real code, or let typos through silently.
+    source: "No official text states the algorithm: Circular 86/2024/TT-BTC art. 5 gives the structure and names N10 a check digit but the algorithm was not found on gdt.gov.vn or congbao.chinhphu.vn (2026-12-11). Community-published weights; ask GDT or a tax adviser."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/vn/pack.py, text: "MST check digit algorithm is not in an official text"}
   - id: ZA-TARIFF-CHECK-DIGIT
     country: ZA
     topic: Tariff check digit
@@ -1883,10 +1893,10 @@ items:
   - id: VN-ACCOUNTING-RECORD-RETENTION
     country: VN
     topic: Accounting record retention
-    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the end of the calendar year (Decree 174/2016 art. 9).
+    assumed: Accounting documents for the books and financial statements are kept 10 years and other accounting documents 5, counted from the close of the accounting period (fiscal year) (Law 88/2015/QH13 art. 41, Decree 174/2016 art. 9).
     used_in: Retention rows a deleted workspace keeps documents for (retention-residency, ADR 0233).
     why: Counting from the wrong date deletes statutory records early or keeps them too long.
-    source: Decree 174/2016/ND-CP art. 9 (Ministry of Finance).
+    source: "Ministry of Finance answer (https://portal.mof.gov.vn/hoidapcstc/home/cthoidap/162984) and Decree 174/2016/ND-CP (https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-174-2016-nd-cp-21879.htm, read 2026-12-11: the page has only a PDF link; art. 9 text not opened). Search summaries of a MoF-cited text: at least 10 years for documents used directly to record the books and prepare financial statements, books and annual statements; at least 5 years for management documents; documents go to archive within 12 months of the end of the annual accounting period. The start of the 10/5 years was not found stated in an official text."
     expert: tax adviser
     anchors:
       - {data: "pack:VN:retention:ACCOUNTING_DOCUMENTS"}
@@ -4635,6 +4645,38 @@ items:
     anchors:
       - {path: app/packs/hk/facts.py, text: "Hong Kong has no statutory invoice numbering rule"}
   # --- end HK (#48)
+  # --- VN identity and records (#189)
+  - id: VN-VNACCS-REGISTRATION
+    country: VN
+    topic: VNACCS/VCIS user and digital signature registration
+    assumed: A company registers its digital signature (from a licensed provider) on the customs portal, then registers as a VNACCS user and receives a Terminal ID and access key; the tax code identifies it. Both are free text here; the digital signature expires.
+    used_in: The VNACCS_REGISTRATION and DIGITAL_SIGNATURE company registrations and expiry reminders.
+    why: A lapsed signature or unregistered user can't file customs declarations.
+    source: "Customs portal guidance (customs.gov.vn, https://customs.gov.vn/index.jsp?cid=4960&pageId=3025), seen only through a search summary on 2026-12-11 (the page timed out): digital signature registered first, then user registration yields a Terminal ID and Terminal Access Key. Shape of the Terminal ID and the legal basis (Circular 38/2015/TT-BTC as amended) not read."
+    expert: customs broker
+    anchors:
+      - {path: app/packs/vn/pack.py, text: "VNACCS user registration and digital signature"}
+  - id: VN-INVOICE-NUMBERING
+    country: VN
+    topic: E-invoice number and symbol
+    assumed: The invoice number has up to 8 digits, runs from 1 and restarts each year; the symbol isn't modelled.
+    used_in: Invoice numbering (CI) checks.
+    why: A wrong rule refuses valid numbers or lets an invalid one onto a legal invoice.
+    source: "Decree 254/2026/ND-CP (https://xdcs.cdnchinhphu.vn/446259493575335936/2026/7/13/254-ndcp-signed-hoa-don-dien-tu-1783935351029278986043.pdf): a scan with no text layer, not readable 2026-12-11. Web reports (secondary, not sources) cite 8 digits restarting at 1 each year and a 6-character symbol in Circular 91/2026/TT-BTC App. I."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:VN:numbering:CI:2026-07-01.."}
+  - id: VN-CALENDAR
+    country: VN
+    topic: Business calendar and public holidays 2026-2027
+    assumed: Weekend Saturday and Sunday; holidays from the holidays package (VN), which matches the official 2027 Tet (4-10 Feb) and National Day (2-5 Sep) breaks and the 24 Nov 2026 Culture Day; swapped working Saturdays aren't modelled.
+    used_in: Business-day deadlines for Vietnam.
+    why: A missed holiday or a Saturday that is a working day moves a deadline by a day.
+    source: "Government Office notice 10065/VPCP-KGVX of 2 Oct 2026 (https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/10065_vpcp-kgvx_02102026_1-signed.signed.pdf), PDF text layer garbled; dates read 2026-12-11 from the chinhphu.vn page quoting it (https://xaydungchinhsach.chinhphu.vn/lich-nghi-tet-nghi-le-2027-119261115134738791.htm): Tet 4-10 Feb 2027 (5 Tet days + 2 compensatory), National Day 2-5 Sep 2027, Hung Kings 16-18 Apr, 30 Apr-3 May, Culture Day 24 Nov. The 2026 Tet and National Day decisions and swap days were not read officially."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:VN:calendar"}
+  # --- end VN (#189)
   # --- #864 IGST refund pre-check (GSTR-1 Table 6A)
   - id: IN-GSTR1-JSON-KEYS
     country: IN
