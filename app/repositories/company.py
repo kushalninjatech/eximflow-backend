@@ -35,10 +35,12 @@ class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
         country: str,
         type_code: str,
         except_id: uuid.UUID | None = None,
-    ) -> None:
-        """Unmark the entity's other live primary registrations of this type."""
+        updated_by: uuid.UUID | None = None,
+    ) -> builtins.list[CompanyRegistration]:
+        """Unmark the entity's other live primary registrations of this type; returns them
+        (each version bumped) so the caller can audit the change."""
         stmt = (
-            update(CompanyRegistration)
+            select(CompanyRegistration)
             .where(
                 CompanyRegistration.entity_id == entity_id,
                 CompanyRegistration.country == country,
@@ -46,11 +48,21 @@ class CompanyRegistrationRepository(BaseRepository[CompanyRegistration]):
                 CompanyRegistration.is_primary.is_(True),
                 CompanyRegistration.archived_at.is_(None),
             )
-            .values(is_primary=False, version=CompanyRegistration.version + 1)
+            .order_by(CompanyRegistration.id)
+            .with_for_update()
         )
         if except_id is not None:
             stmt = stmt.where(CompanyRegistration.id != except_id)
-        await self.db.execute(stmt)
+        rows = builtins.list((await self.db.execute(stmt)).scalars().all())
+        for row in rows:
+            row.is_primary = False
+            row.version += 1
+            row.updated_by = updated_by
+        if rows:
+            await self.db.flush()
+            for row in rows:
+                await self.db.refresh(row)
+        return rows
 
     async def get_live(
         self, registration_id: uuid.UUID, *, lock: bool = False
