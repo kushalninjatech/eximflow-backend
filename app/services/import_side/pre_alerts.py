@@ -85,7 +85,7 @@ class PreAlertService:
             )
         )
         await self._rows.flush()
-        await self._apply_dates(shipment_id, row)
+        await self._apply_dates(shipment, row)
         tasks = await self._follow_up(shipment, row)
         await self._record(shipment, row, AuditAction.CREATE, "recorded")
         await self._rows.refresh(row)
@@ -116,12 +116,16 @@ class PreAlertService:
         if data.documents is not None:
             new_docs = [d.model_dump(mode="json") for d in data.documents]
             if new_docs != row.documents:
-                changes["documents"] = {"from": None, "to": [d["document_type"] for d in new_docs]}
+                changes["documents"] = {
+                    "from": [d["document_type"] for d in row.documents],
+                    "to": [d["document_type"] for d in new_docs],
+                }
                 row.documents = new_docs
         if changes:
             row.updated_by = self._ctx.actor_id
             await self._rows.flush()
-            await self._apply_dates(shipment_id, row)
+            if changes.keys() & {"etd", "eta", "received_at"}:
+                await self._apply_dates(shipment, row)
             await self._follow_up(shipment, row)
             await self._record(shipment, row, AuditAction.UPDATE, "updated", changes=changes)
         await self._rows.refresh(row)
@@ -166,14 +170,18 @@ class PreAlertService:
                 PRE_ALERTS["unknown_supplier"], details={"code": "pre_alert_unknown_supplier"}
             )
 
-    async def _apply_dates(self, shipment_id: uuid.UUID, row: ShipmentPreAlert) -> None:
+    async def _apply_dates(self, shipment: Shipment, row: ShipmentPreAlert) -> None:
         """The current pre-alert's ETD/ETA become the shipment's, through the coordinator."""
         if row.etd is None and row.eta is None:
             return
-        current = await self._rows.list_for_shipment(shipment_id)
+        current = await self._rows.list_for_shipment(shipment.id)
         if not current or current[0].id != row.id:
             return
-        await self._coordinator.apply(shipment_id, ScheduleUpdated(etd=row.etd, eta=row.eta))
+        etd = row.etd if row.etd is not None else shipment.etd
+        eta = row.eta if row.eta is not None else shipment.eta
+        if etd is not None and eta is not None and eta < etd:
+            raise UnprocessableError(PRE_ALERTS["dates"], details={"code": "pre_alert_dates"})
+        await self._coordinator.apply(shipment.id, ScheduleUpdated(etd=row.etd, eta=row.eta))
 
     async def _follow_up(self, shipment: Shipment, row: ShipmentPreAlert) -> list[uuid.UUID]:
         """One task per document the pre-alert announced but we don't have; none twice."""

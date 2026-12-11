@@ -79,6 +79,25 @@ async def scalar(ws: Workspace, sql: str, **params: object) -> int:
         return int((await s.execute(text(sql), params)).scalar_one())
 
 
+async def audited(ws: Workspace, pre_alert_id: str, action: str) -> int:
+    return await scalar(
+        ws,
+        "SELECT count(*) FROM audit_log WHERE subject_type = 'shipment_pre_alert'"
+        " AND subject_id = :i AND action = :a",
+        i=uuid.UUID(pre_alert_id),
+        a=action,
+    )
+
+
+async def evented(ws: Workspace, pre_alert_id: str, what: str) -> int:
+    return await scalar(
+        ws,
+        "SELECT count(*) FROM domain_events WHERE type = :t AND subject_id = :i",
+        t=f"shipment.pre_alert.{what}",
+        i=uuid.UUID(pre_alert_id),
+    )
+
+
 async def test_ac1_post_stores_and_moves_the_shipment_dates(
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
@@ -224,6 +243,8 @@ async def test_ac6_delete_archives_and_list_is_newest_first(
         i=uuid.UUID(new["id"]),
     )
     assert archived == 1
+    assert await audited(ws, new["id"], "archive") == 1
+    assert await evented(ws, new["id"], "archived") == 1
     again = await client.delete(f"{URL}/{sid}/pre-alerts/{new['id']}", headers=ws.headers())
     assert again.status_code == 404
 
@@ -252,6 +273,8 @@ async def test_patch_changes_fields_and_adds_tasks_for_new_gaps(
     assert r.json()["vessel_or_flight"] == "EVER GIVEN 12W"
     assert (await shipment(client, ws, sid))["eta"].startswith(iso(T0 + timedelta(days=30))[:19])
     assert len(await tasks(client, ws, sid)) == 2
+    assert await audited(ws, created["id"], "update") == 1
+    assert await evented(ws, created["id"], "updated") == 1
     bad = await client.patch(url, json={"eta": iso(T0)}, headers=ws.headers())
     assert bad.status_code == 422
     unknown = await client.patch(
@@ -311,3 +334,46 @@ async def test_ac7_viewer_is_read_only(client: httpx.AsyncClient, ws: Workspace)
     ).status_code == 403
     assert (await client.patch(url, json={"notes": "x"}, headers=viewer)).status_code == 403
     assert (await client.delete(url, headers=viewer)).status_code == 403
+
+
+async def test_a_notes_only_patch_leaves_newer_tracking_dates_alone(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid, _ = await import_shipment(client, ws)
+    created = (await post(client, ws, sid)).json()
+    newer = T0 + timedelta(days=40)
+    async with tenant_session(system_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text("UPDATE shipments SET eta = :e WHERE id = :i"), {"e": newer, "i": uuid.UUID(sid)}
+        )
+    before = await shipment(client, ws, sid)
+
+    r = await client.patch(
+        f"{URL}/{sid}/pre-alerts/{created['id']}", json={"notes": "chased"}, headers=ws.headers()
+    )
+
+    assert r.status_code == 200, r.text
+    after = await shipment(client, ws, sid)
+    assert after["eta"] == before["eta"]
+    assert after["eta"].startswith(iso(newer)[:19])
+    assert after["version"] == before["version"]
+
+
+async def test_dates_that_clash_with_the_shipment_are_422_pre_alert_dates(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid, _ = await import_shipment(client, ws)
+    await post(client, ws, sid)  # shipment ETA is now T0 + 25 days
+
+    r = await post(
+        client,
+        ws,
+        sid,
+        received_at=iso(T0 + timedelta(days=1)),
+        etd=iso(T0 + timedelta(days=30)),
+        eta=None,
+        documents=[],
+    )
+
+    assert r.status_code == 422
+    assert r.json()["details"]["code"] == "pre_alert_dates"
