@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import case, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -26,6 +26,7 @@ from app.core.ids import new_id
 from app.core.money_at_risk_constants import MoneyAtRiskResolution
 from app.core.payment_constants import IncentiveStatus
 from app.db.entities import entity_scope
+from app.models.bank_charge_dispute import BankChargeDispute  # --- #876
 from app.models.bank_submission import BankSubmission
 from app.models.fx_contract import FxContract
 from app.models.letter_of_credit import LetterOfCredit
@@ -82,6 +83,9 @@ class SubjectState:
     lodged: bool = False
     # Realisation records: the invoice the money was received against.
     invoice_id: uuid.UUID | None = None
+    # --- #876 receipts: the bank's live answer to the charge dispute
+    dispute_outcome: str | None = None
+    refunded_amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -272,6 +276,35 @@ class MoneyAtRiskItemRepository:
             )
         )
 
+    # --- #876 bank charge disputes: late answers and capped recovered amounts
+
+    async def resolved_rows(
+        self, kind: str, live_keys: Collection[str]
+    ) -> builtins.list[MoneyAtRiskItem]:
+        """Resolved rows of `kind` whose item is not produced this run."""
+        stmt = (
+            select(MoneyAtRiskItem)
+            .where(MoneyAtRiskItem.kind == kind, MoneyAtRiskItem.resolution.is_not(None))
+            .order_by(MoneyAtRiskItem.item_key)
+        )
+        if live_keys:
+            stmt = stmt.where(MoneyAtRiskItem.item_key.not_in(list(live_keys)))
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def set_recovered_amounts(self, amounts: Mapping[uuid.UUID, Decimal]) -> None:
+        """Set `recovered_amount` per row id, in one statement."""
+        if not amounts:
+            return
+        ids = sorted(amounts)
+        await self.db.execute(
+            update(MoneyAtRiskItem)
+            .where(MoneyAtRiskItem.id.in_(ids))
+            .values(
+                recovered_amount=case({i: amounts[i] for i in ids}, value=MoneyAtRiskItem.id),
+                updated_at=func.now(),
+            )
+        )
+
     async def recovered_invoices(self, invoice_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
         """Of these invoices, those whose proceeds item was already resolved `recovered`."""
         if not invoice_ids:
@@ -370,6 +403,19 @@ async def _lcs(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, Subjec
     }
 
 
+# --- #876 receipts: the bank's live answer to the charge dispute (absent: none)
+async def _payments(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, SubjectState]:
+    stmt = select(
+        BankChargeDispute.payment_id, BankChargeDispute.outcome, BankChargeDispute.refunded_amount
+    ).where(BankChargeDispute.payment_id.in_(ids), BankChargeDispute.archived_at.is_(None))
+    return {
+        r[0]: SubjectState(
+            dispute_outcome=r[1], refunded_amount=Decimal(r[2]) if r[2] is not None else None
+        )
+        for r in (await db.execute(stmt)).all()
+    }
+
+
 _READERS = {
     "incentive_claim": _claims,
     "scrip": _scrips,
@@ -377,4 +423,5 @@ _READERS = {
     "realisation": _realisations,
     "fx_contract": _forwards,
     "letter_of_credit": _lcs,
+    "payment": _payments,  # --- #876
 }

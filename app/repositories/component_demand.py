@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, case, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import aliased
 
 from app.core.bom_constants import DemandReviewReason
 from app.core.buying_constants import LotStatus
@@ -59,6 +60,8 @@ class DemandFact:
     sales_order_archived: bool
     line_no: int | None
     product_sku: str
+    component_sku: str
+    component_name: str
     covered: Decimal
 
 
@@ -185,6 +188,7 @@ class ComponentDemandRepository(BaseRepository[ComponentDemand]):
 
     def _facts(self) -> Select[Any]:
         covered = _covered()
+        component = aliased(Product)
         return (
             select(
                 ComponentDemand,
@@ -193,10 +197,13 @@ class ComponentDemandRepository(BaseRepository[ComponentDemand]):
                 SalesOrder.archived_at,
                 SalesOrderLine.line_no,
                 Product.sku,
+                component.sku,
+                component.name,
                 func.coalesce(covered.c.covered, _ZERO),
             )
             .join(SalesOrder, SalesOrder.id == ComponentDemand.sales_order_id)
             .join(Product, Product.id == ComponentDemand.product_id)
+            .join(component, component.id == ComponentDemand.component_product_id)
             .outerjoin(SalesOrderLine, SalesOrderLine.id == ComponentDemand.sales_order_line_id)
             .outerjoin(covered, covered.c.demand_id == ComponentDemand.id)
         )
@@ -211,7 +218,9 @@ class ComponentDemandRepository(BaseRepository[ComponentDemand]):
                 sales_order_archived=r[3] is not None,
                 line_no=r[4],
                 product_sku=r[5],
-                covered=Decimal(r[6]),
+                component_sku=r[6],
+                component_name=r[7],
+                covered=Decimal(r[8]),
             )
             for r in (await self.db.execute(stmt)).all()
         ]

@@ -109,7 +109,9 @@ HsCode = Annotated[
     BeforeValidator(lambda v: v.replace(".", "").strip() if isinstance(v, str) else v),
     StringConstraints(pattern=r"^[0-9]{4,12}$"),
 ]
-PackageCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9]{2}$")]
+PackageCode = Annotated[
+    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1,7}$")
+]
 ContainerNumber = Annotated[str, AfterValidator(_container_number)]
 SizeType = Annotated[str, AfterValidator(_size_type)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -313,6 +315,8 @@ class ShipmentRead(BaseModel):
     # --- #38 trade flow (ADR 0301)
     trade_flow: TradeFlowRead = TradeFlow.DIRECT
     customer_id: uuid.UUID
+    # Read-only (#1009): the legal entity the shipment belongs to; set by the database, never by PATCH.
+    entity_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None
     consignee_text: str | None
@@ -1046,6 +1050,7 @@ class ShipmentRow(BaseModel):
     risk_level: RiskLevel
     risk_reasons: list[RiskReasonRead]
     customer_id: uuid.UUID
+    entity_id: uuid.UUID | None = None
     customer_name: str | None
     destination_country: str
     pol: str | None

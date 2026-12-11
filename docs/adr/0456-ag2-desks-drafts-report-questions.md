@@ -350,6 +350,27 @@ Decisions:
 11. **Time.** "Today" is the workspace's local date (`tenants.timezone`), as the ageing report
     counts it, and date deadlines are midnight starting that day in the same zone.
 
+#### Bank advice chase (#883)
+
+`bank_advice_missing:<payment id>:<round>` (priority 58, `waiting_on="bank"`): a payment
+realised against an export invoice with no inward remittance mapped. Only where #865's IRM rule
+applies (`export_proceeds_rules.irm_rule_applies`: the pack has a remittance scheme and an export
+realisation scheme of ≥ 2 stages). A record counts while `open` at the scheme's first stage with
+a payment and no live remittance allocation points to its invoice or its declaration; one item
+per payment (at most 5, oldest `realised_on` first). Raised 7 days after `realised_on`; round
+`(days − 7) // 7`, deadline the start of the next round, so each round is a new proposal id.
+Candidate: `send_message` to the bank party of the company account the payment landed in
+(`company_bank_accounts.bank_party_id`, migration 0884, set through the bank-account routes:
+a live party with role `bank`), money = the payment's records' amount; from round 1 the body says
+it is a reminder. No bank party or no contact: a task for a person (never another bank). The
+document's name is the pack's (`pack.remittance.name`). Snapshot reads are batched (records,
+allocations, payments, accounts, bank parties; one contact read per bank). Wakes on
+`remittance.allocated` / `remittance.allocation_reversed`; links add the remittances mapped live
+to the invoice or its declarations and those received on its payments (a reversed mapping was
+linked while live). A brand-new remittance with no link to the invoice's payments cannot wake the
+case; the item's round deadline brings the next turn, which then finds it mapped. With these
+items a turn has at most 28 items and 28 candidates.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
@@ -507,6 +528,40 @@ cas_number, grade, customs_description, net_weight_per_unit, weight_unit. `is_dg
     Golden set: 50 samples each (`FD-P-2NN` registration, `FD-P-3NN` profile, continuing the
     party's numbers for the scripted model's pattern); both kinds are in `GATED_KINDS`. The tests
     that listed the gated kinds (tag coverage, report numbers) gained the two kinds.
+
+**Shipment booking and packing list kinds (#694).** `shipment_booking` (create schema
+`BookingCreate`) and `packing_list` (`PackingListWrite`), both drafted for a `shipment` subject.
+
+27. **Subject.** Only a `shipment` subject is accepted. It is optional: without one the ports and
+    lines are unknown, so every time is missing `port_timezone_unknown` unless the text states an
+    offset, and every row's line is `no_shipment_line`. (The golden set runs without subjects, as
+    for every earlier kind.)
+28. **Times** (`Parser.LOCAL_DATETIME`, `app/ai/drafts/local_time.py`, pure). The model returns the
+    date and time as written; code reads it in the zone of the shipment's port of loading
+    (`si_cutoff`, `vgm_cutoff`, `doc_cutoff`, `cy_cutoff`, `dg_cutoff`, `etd`) or discharge (`eta`),
+    from `ports.time_zone`, and offers a UTC ISO string with the port's local time as display. An
+    offset or zone wins only when a verified evidence quote itself writes it (`+05:30`, `UTC`, `Z`, a
+    short list of named zones; `IST` only at a port in Asia/Kolkata); one only the model wrote is
+    ignored and the time is read in the port's zone. An unknown named zone is `invalid_value`; no zone for the port is `port_timezone_unknown`. A clock
+    time skipped by DST is `invalid_value`. A date and month both 12 or below follow the order of
+    the source's other numeric dates, else `ambiguous_date`; a missing year takes the one year the
+    source states, else `ambiguous_date`; a time with no clock time is `not_stated` (never midnight);
+    a number the value writes that the source does not is `invalid_value`; `eta` before `etd` drops
+    both. The reading keeps a time as text; `port_times` converts it.
+29. **Parties.** `carrier_id` / `forwarder_id` are not read paths. They are offered only from the
+    shipment's current booking (record evidence), never when the person filled them.
+30. **Packing rows.** At most 33 rows (15 read paths a row; the model's choice list is capped at
+    500 by `narrow_choices`, so the ticket's 50 does not fit). `packages.N.shipment_line_id`
+    (`Resolver.SHIPMENT_LINES`) is the line whose product name, SKU or description equals
+    `line_ref` (case-insensitive, one match); with no match and a single-line shipment that line, at
+    confidence 0.7; else `no_shipment_line`. Totals and `override_reason` are not read paths: the
+    source's totals are ignored and `packing_math` computes them. A row with gross below net, a last
+    package below the first, or numbers overlapping another row has its offered values dropped to
+    `invalid_value` (`Resolver.PACKING_ROWS`).
+31. **New missing reasons** (append-only): `port_timezone_unknown`, `ambiguous_date`,
+    `no_shipment_line`. Golden set: 50 samples each (`FD-P-4NN` booking, `FD-P-5NN` packing), both
+    in `GATED_KINDS`; `OBEY_PATH` names `carrier_id` and `total_net_weight_kg`. The suite test's tag
+    table and report numbers gained the two kinds.
 
 ## Questions answered as reports
 

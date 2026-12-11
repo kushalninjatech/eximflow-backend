@@ -127,9 +127,14 @@ class HolidayOverrideService:
             if applies(r.subdivision, base):
                 mine[r.day].append(r)
         items: list[HolidayItem] = []
+
+        def listed_name(day: date) -> str | None:
+            # A day the pack makes a working day is not a holiday, whatever the package says
+            return None if day in base.pack_working_days else base.holiday_name(day)
+
         day = first
         while day <= last:
-            name = base.holiday_name(day)
+            name = listed_name(day)
             here = mine.get(day, [])
             removal = next((r for r in here if r.kind == HolidayOverrideKind.REMOVE), None)
             if name is not None:
@@ -162,7 +167,7 @@ class HolidayOverrideService:
                 subdivision=r.subdivision,
                 reason=r.reason,
                 effective=applies(r.subdivision, base)
-                and (base.holiday_name(r.day) is None) == (r.kind == HolidayOverrideKind.ADD),
+                and (listed_name(r.day) is None) == (r.kind == HolidayOverrideKind.ADD),
             )
             for r in live
         ]
