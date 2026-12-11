@@ -11,6 +11,7 @@ import pytest
 
 from app.core.compose_constants import GeneratedStatus, reissuable
 from app.repositories.document_set import staleness_flags
+from app.repositories.messaging import out_of_date_documents
 
 
 @pytest.mark.parametrize(
@@ -70,7 +71,13 @@ async def test_staleness_flags_use_the_reissue_predicate() -> None:
         changed: True,
         unchanged: False,
     }
-    assert flags[changed][1] == ["master.consignee_lines.0"]
+    # Changed fields only alongside the flag.
+    assert {d: f[1] for d, f in flags.items()} == {
+        draft: [],
+        superseded: [],
+        changed: ["master.consignee_lines.0"],
+        unchanged: [],
+    }
     assert session.calls == 1
 
 
@@ -78,3 +85,29 @@ async def test_staleness_flags_without_documents_runs_no_query() -> None:
     session = _Session([])
     assert await staleness_flags(cast(Any, session), []) == {}
     assert session.calls == 0
+
+
+class _Sequenced:
+    """Answers each statement with the next batch of rows."""
+
+    def __init__(self, *batches: list[tuple[Any, ...]]) -> None:
+        self.batches = list(batches)
+
+    async def execute(self, _stmt: Any) -> _Result:
+        return _Result(self.batches.pop(0))
+
+
+async def test_send_time_warning_uses_the_reissue_predicate() -> None:
+    changed, superseded, draft, merged = (uuid.uuid4() for _ in range(4))
+    session = _Sequenced(
+        # The attachments themselves.
+        [
+            (changed, True, "issued", True),
+            (superseded, True, "issued", False),
+            (draft, True, "proposed", True),
+        ],
+        # The merged set file's items: only a superseded one is flagged.
+        [(merged, superseded, True, "issued", False)],
+    )
+    found = await out_of_date_documents(cast(Any, session), [changed, superseded, draft, merged])
+    assert found == {changed}

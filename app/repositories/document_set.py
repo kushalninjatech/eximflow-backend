@@ -135,7 +135,7 @@ async def staleness_flags(
 ) -> dict[uuid.UUID, tuple[bool, builtins.list[str]]]:
     """`(out_of_date, changed_fields)` of the generated documents among these documents.
     `out_of_date` is true only for what a reissue acts on (`reissuable`, #1045): drafts and
-    superseded versions are never out of date."""
+    superseded versions are never out of date and carry no changed fields."""
     if not document_ids:
         return {}
     stmt = (
@@ -149,13 +149,12 @@ async def staleness_flags(
         .join(Document, Document.id == GeneratedDocument.document_id)
         .where(GeneratedDocument.document_id.in_(document_ids))
     )
-    return {
-        doc_id: (
-            reissuable(out_of_date=bool(flag), status=status, is_current=bool(current)),
-            list(fields),
-        )
-        for doc_id, flag, fields, status, current in (await db.execute(stmt)).all()
-    }
+    out: dict[uuid.UUID, tuple[bool, builtins.list[str]]] = {}
+    for doc_id, flag, fields, status, current in (await db.execute(stmt)).all():
+        stale = reissuable(out_of_date=bool(flag), status=status, is_current=bool(current))
+        # Changed fields only alongside the flag: never shown for a draft or a superseded version.
+        out[doc_id] = (stale, list(fields) if stale else [])
+    return out
 
 
 # --- end #681 reissue
