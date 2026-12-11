@@ -4557,7 +4557,7 @@ items:
   - id: ORIGIN-RCEP
     country: global
     topic: RCEP starter rules of origin
-    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3A (HS 2022): 550 'CTH or RVC40', 41 CTH, 5 CC and 5 WO lines in chapters 25-40, 72-73, 84-85; chapters 50-63 left out (Art. 3.7(1)(b) textile de minimis is by weight, the engine applies 10 % by value); de minimis 10 % of FOB; RVC build-down on FOB only (an ex-works price only makes the check stricter, so both bases are accepted). effective_from 2023-01-01 (HS 2022 transposition); per-Party entry into force: ID 2023-01-02 and PH 2023-06-02 are dated (#940), MM (in force 2022-03-03 per the RCEP Secretariat, before effective_from) takes effective_from; worksheets record the exporting and importing countries. Rules are in HS 2022; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "RCEP Annex 3A (HS 2022), Australian Border Force (https://www.abf.gov.au/free-trade-agreements/files/rcep-chapter-3-annex-3a-HS2022.pdf), and the RCEP legal text Chapter 3, NZ MFAT (https://www.mfat.govt.nz/assets/Trade-agreements/RCEP/RCEP-Agreement-Legal-Text.pdf), read 2026-12-10; per-Party dates: RCEP Secretariat, List of RCEP Parties Implementing the Agreement (https://rcepsec.org/wp-content/uploads/2026/07/R06-List-of-RCEP-Parties-Implementing-the-Agreement.pdf), read 2026-12-11 (ASEAN Secretariat notices unreadable, bot check); rows extracted by script, not yet checked line by line by a person."
@@ -4567,7 +4567,7 @@ items:
   - id: ORIGIN-EU-JP-EPA
     country: EU
     topic: EU-Japan EPA starter rules of origin
-    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 % of the ex-works or FOB price; bilateral cumulation only. Rules are in HS 2017; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Japan EPA, OJ L 330, 27.12.2018, Chapter 3 and Annex 3-B (https://publications.europa.eu/resource/cellar/d40c8f20-09a4-11e9-81b4-01aa75ed71a1.0006.02/DOC_1) and Japan Customs' copy (https://www.customs.go.jp/roo/english/text/eu3.pdf), read 2026-12-10; HS 2017 codes not checked against HS 2022."
@@ -4577,7 +4577,7 @@ items:
   - id: ORIGIN-GB-JP-CEPA
     country: GB
     topic: UK-Japan CEPA starter rules of origin
-    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-B (HS 2017): 55 CTH and 6 CTSH lines in chapters 25-40, 72-73; tolerance 10 %; in force 1 January 2021 (day inferred, Japan Customs gives January 2021); EU materials not counted as originating (Art. 3.5(2) extended cumulation left out). Rules are in HS 2017; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "UK-Japan CEPA, CS Japan No.1 (2020) CP 311 Volumes 1 and 3 on gov.uk (https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929193/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v3.pdf), read 2026-12-10; the exact entry-into-force day was not found in an English official source (MOFA refused automated reads)."
@@ -4597,7 +4597,7 @@ items:
   - id: ORIGIN-EU-KR-FTA
     country: EU
     topic: EU-Korea FTA starter rules of origin
-    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex II to the origin Protocol (2011 text, HS 2007-era codes): 95 lines in chapters 26, 30, 38, 39, 84, 85 loaded as CTH / CTH_OR_RVC / RVC with RVC = 100 - MaxNOM on the ex-works price; tolerance 10 % of the ex-works price. price_bases [EXW]: a worksheet on an FOB price is refused (#739). Rules are in HS 2007; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "EU-Korea FTA Protocol, OJ L 127, 14.5.2011 (https://publications.europa.eu/resource/cellar/44a9739f-f054-4e7a-bcd9-b3fe3a9bdd05.0007.02/DOC_1), read 2026-12-10; no HS 2012/2017/2022 transposition found in the Official Journal, so codes changed since HS 2007 may be wrong."
@@ -4617,7 +4617,7 @@ items:
   - id: ORIGIN-USMCA
     country: US
     topic: USMCA starter rules of origin
-    assumed: "Annex 4-B (HS 2012): 72 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded. National tariff-item rules (.aa/.bb) aren't modelled: a subheading with one inside it (e.g. 8504.40, where 8504.40.aa excludes 8471.49) is left out. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 4-B (HS 2012): 72 single tariff-shift lines (CC, CTH, CTSH) in chapters 72, 73, 84, 85; de minimis 10 % of the adjusted transaction value; no value-content line loaded. National tariff-item rules (.aa/.bb) aren't modelled: a subheading with one inside it (e.g. 8504.40, where 8504.40.aa excludes 8471.49) is left out. Rules are in HS 2012; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "USMCA Chapter 4 and Annexes 4-A/4-B, USTR (https://ustr.gov/sites/default/files/files/agreements/FTA/USMCA/Text/04%20Rules%20of%20Origin.pdf), and CBP implementing instructions for the entry-into-force date, read 2026-12-10; HS 2012 codes not checked against HS 2022."
@@ -4627,7 +4627,7 @@ items:
   - id: ORIGIN-CPTPP
     country: global
     topic: CPTPP starter rules of origin
-    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. HS versions per agreement aren't mapped to the HS 2022 codes products carry."
+    assumed: "Annex 3-D (HS 2012): 80 single tariff-shift lines (CC, CTH, CTSH) in chapters 25, 72, 73, 84, 85; de minimis 10 % of the value of the good; no value-content line loaded. effective_from 2018-12-30 with per-Party entry into force from the MFAT depositary table (VN 2019-01-14, PE 2021-09-19, MY 2022-11-29, CL 2023-02-21, BN 2023-07-12); GB 2026-09-01, the latest date in the UK Accession Protocol table (CA), so the UK is in force with every Party; JP 2018-12-30, in force 60 days after the sixth ratification (31/10/2018; Japan deposited 06/07/2018), so MFAT's 30/12/2019 row is a typo (#739); UK pairwise dates still to verify. Worksheets record the exporting and importing countries. Rules are in HS 2012; a worksheet whose product or tariff-shift input code was amended since then is refused (#943)."
     used_in: FTA origin worksheets (ADR 0287) and the preferential certificates built on them.
     why: A wrong line passes a product that doesn't originate (a false preference claim, duty plus penalties) or fails one that does.
     source: "CPTPP / TPP Annex 3-D and Chapter 3 on NZ MFAT, the depositary (https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf), read 2026-12-10; per-Party entry-into-force dates differ between MFAT and other official pages (Japan, UK)."
@@ -5734,6 +5734,18 @@ items:
     anchors:
       - {path: app/packs/in_/export_controls.py, text: "SCOMET as the India export-control regime"}
   # --- end #348
+  # --- #943 origin HS editions
+  - id: ORIGIN-HS-EDITIONS
+    country: global
+    topic: Amended HS subheadings per edition (origin worksheets on older-edition agreements)
+    assumed: "app/rules/origin/hs_editions.yaml lists, per newer HS edition, the subheadings in the left-hand column of Table I of the WCO correlation tables (new or changed in scope): HS2012 459, HS2017 474, HS2022 537 codes, extracted by script from the PDFs' left-hand column. A HS 2022 code counts as changed since edition E when any later edition lists it (a code not on a newer list existed unchanged in the older edition). Table I - Annex of HS 2017 (Chapter 44, valid in 2017 only) is not included: it is safe to leave out, because every annex code but 4412.32 is on the main HS2017 list and 4412.32 is not a HS 2022 code. A worksheet on an agreement written in an older edition is refused when its product code, or a non-originating input's code on a tariff-shift rule, is changed (#943); mapping to the old code is a follow-up."
+    used_in: FTA origin worksheets (ADR 0287) on agreements with hs_edition before HS2022 (EU-KR-FTA, EU-JP-EPA, GB-JP-CEPA, CPTPP, USMCA).
+    why: A code missing from a list lets an amended subheading be matched against an older edition's rule (a false pass, duty plus penalties); an extra code only refuses a worksheet a customs broker then checks by hand.
+    source: "WCO, Correlation Tables HS 2017-2022, Table I (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2022/table-i_en.pdf?la=en); WCO, Correlation Tables HS 2012-2017, Table I rev. 1 (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2017/2016/table_i_trp1712_en_rev1.pdf?la=en) and its corrigenda 1 and 2; WCO, Correlation Tables HS 2007-2012, Table I rev. 3 (https://www.wcoomd.org/-/media/wco/public/global/pdf/topics/nomenclature/instruments-and-tools/hs-nomenclature-2012/correlations-2007-2012/i_trp1207rev3eng.pdf?la=en) and its corrigenda 1 and 2 (already applied in rev. 3); all read 2026-12-12. The WCO says the tables are a guide with no legal status. Not cross-checked against the UNSD tables."
+    expert: customs broker
+    anchors:
+      - {path: app/rules/origin/hs_editions.yaml, text: "amended HS subheadings per edition (#943)"}
+  # --- end #943
   # --- #880 refund account
   - id: IN-IGST-REFUND-ACCOUNT
     country: IN
