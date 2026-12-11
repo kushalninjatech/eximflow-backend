@@ -63,6 +63,7 @@ from app.schemas.payments import (
     SuggestionList,
     SuggestionRead,
 )
+from app.services.bank_statement_service import BankStatementService  # --- #258
 from app.services.money_support import advance_read, advance_status, payment_status
 from app.services.payments.matching import (
     FxRate,
@@ -271,7 +272,13 @@ class PaymentService:
         return payment
 
     async def import_statement(
-        self, data: bytes, *, default_currency: str | None
+        self,
+        data: bytes,
+        *,
+        default_currency: str | None,
+        # --- #258 bank statements: keep the file and every line as a statement record
+        filename: str | None = None,
+        statements: BankStatementService | None = None,
     ) -> StatementImportResult:
         try:
             parsed = parse_statement(data, default_currency=default_currency)
@@ -338,6 +345,19 @@ class PaymentService:
             await self._auto_apply(payment)
         for payment in created:
             await self._r.payments.refresh(payment)
+        # --- #258 bank statements: credits link to the receipts above; debits are kept unmatched
+        recorded = (
+            await statements.record_import(
+                parsed,
+                data,
+                filename=filename,
+                credits=keyed,
+                created={p.dedupe_key: p.id for p in created if p.dedupe_key is not None},
+            )
+            if statements is not None
+            else None
+        )
+        # --- end #258
         return StatementImportResult(
             format=parsed.format.value,
             account=parsed.account,
@@ -345,6 +365,8 @@ class PaymentService:
             skipped_duplicates=duplicates,
             skipped_debits=parsed.skipped_debits,
             issues=issues,
+            statement_id=recorded.id if recorded is not None else None,
+            already_imported=recorded.existing if recorded is not None else False,
         )
 
     # ================================================================ read
