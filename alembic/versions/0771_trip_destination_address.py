@@ -1,7 +1,7 @@
 """inland_trips: the trip's destination address (postal code, region, distance)
 
 Revision ID: 0771
-Revises: 0876
+Revises: 0725
 Create Date: 2026-12-12
 
 Ticket #639 (ADR 0350 trips, ADR 0396 government files). Written by hand.
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0771"
-down_revision: str | None = "0876"
+down_revision: str | None = "0725"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
