@@ -30,6 +30,7 @@ from tests.integration.payments.test_export_proceeds_api import (
     _shipment,
 )
 from tests.integration.test_query_counts import counting
+from tests.openapi_spec import openapi_spec
 
 URL = f"{API}/export-proceeds"
 BODY = {"bank_status": "open", "confirmed_on": "2026-11-28", "note": "Bank outstanding list"}
@@ -489,3 +490,27 @@ async def test_query_count_is_flat_with_confirmations(
     assert r.status_code == 200, r.text
     assert len(r.json()["items"]) == 12
     assert len(many) == len(few), "\n".join(many)
+
+
+# ---------------------------------------------------------------- AC7: the contract
+
+
+def test_openapi_contract() -> None:
+    spec = openapi_spec()
+    item = spec["paths"]["/api/v1/export-proceeds/{declaration_id}/bank-confirmation"]
+    for method, op_id in (
+        ("put", "put_proceeds_bank_confirmation"),
+        ("get", "get_proceeds_bank_confirmation"),
+    ):
+        op = item[method]
+        assert (op["operationId"], op["tags"], op["x-screens"]) == (
+            op_id,
+            ["export-proceeds"],
+            ["RLS-01"],
+        )
+    put = item["put"]["responses"]
+    assert {"200", "201", "404", "412", "422", "428"} <= set(put)
+    row = spec["components"]["schemas"]["ExportProceedsRow"]["properties"]
+    assert {"bank_confirmation", "differs_from_records"} <= set(row)
+    params = {p["name"] for p in spec["paths"]["/api/v1/export-proceeds"]["get"]["parameters"]}
+    assert "differs" in params
