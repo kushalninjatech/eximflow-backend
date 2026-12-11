@@ -191,3 +191,34 @@ target invoices; realisation records are optional references.
   refuses a date not after the current deadline). Nothing is created until a person posts it.
 - **Bank.** `RealisationScheme.declaration_bank_field` names the declaration field that identifies
   the bank (IN: `ad_code`); the core never reads it by name.
+
+### Bank confirmation (#884)
+
+The countdown infers a bill's state from our own records; the bank's view (IN: EDPMS at the AD
+bank) is what counts for the caution list, and there is no API or common statement format for it.
+A person records it per shipping bill in `proceeds_bank_confirmations` (migration 0885, forced RLS,
+entity of the declaration): `bank_status` `open` / `closed`, the date they checked (not after the
+workspace's today) and a note. One current confirmation per bill, versioned: `PUT
+/export-proceeds/{declaration_id}/bank-confirmation` creates it (201) or replaces it with
+`If-Match` (200); the same body writes nothing; history is the audit log (from/to), and each write
+emits `export_proceeds.bank_confirmed`. Never deleted. The write follows the detail route's 404
+rule. Rows gain `bank_confirmation` and `differs_from_records` (a confirmation exists and its
+`open` disagrees with `row.open`), loaded in one batched statement. A bill our records close but
+the bank still shows open stays listed (`open: false`, `next_action: none`, counted in `totals`);
+`?differs=true|false` filters on the flag. Pack-neutral names; the IN words come from the
+frontend's pack labels. Uploading the bank's statement waits for a customer sample.
+
+### Caution alert (#885)
+
+The alerts feed raises `proceeds_caution_risk` per open shipping bill with money outstanding, from
+the countdown's own rows (`ExportProceedsService.all_open_rows`) and one pure rule,
+`caution_risk` in `app/services/export_proceeds_rules.py`. Two pack limits on `CautionRule`: the
+caution list (`after_days_overdue`; `caution` band is critical, within 30 days of it a warning)
+and the regulator's restriction on further exports (`restriction_after_months` +
+`restriction_label`; within 30 days of `add_months(due_date, months)` a warning, past it
+critical). Each limit is checked on its own; the more severe wins, a tie goes to the caution list.
+India carries the restriction (12 months, FEMA 23(R)/2026-RB Reg 13, register
+`IN-UNREALISED-RESTRICTION`) and still no caution-list number. The alert's subject is the
+customs declaration, `due_on` the limit date, the link the countdown drawer; `finance:read` sees
+it, `finance:write` snoozes or assigns it; read-only. Migration 0886 adds the kind to the
+`alert_states` CHECK. Money at risk does not map this kind yet (follow-up).

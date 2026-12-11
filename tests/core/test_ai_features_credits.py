@@ -294,3 +294,24 @@ async def test_service_reads_credits_once_and_shows_the_reason(
     repo.account.balance = D(5)
     fresh = AIFeatureService(tenant_a, repo, Recorder(), Recorder(), deployment=deployment())  # type: ignore[arg-type]
     assert await fresh.enabled(AIFeature.PURSER)
+
+
+def test_credit_pause_reason_follows_decide() -> None:
+    """#1030: the credit status's `paused_reason` is `decide`'s reason for a pausable feature."""
+    from app.core.ai_features import credit_pause_reason
+
+    assert credit_pause_reason(CreditPause(), frozenset()) is None
+    assert (
+        credit_pause_reason(CreditPause(exhausted=True), frozenset())
+        is FeatureReason.CREDITS_EXHAUSTED
+    )
+    assert (
+        credit_pause_reason(CreditPause(cap_reached=True), frozenset({"purser"}))
+        is FeatureReason.CREDITS_CAP_REACHED
+    )
+    assert (
+        credit_pause_reason(CreditPause(), frozenset({"purser"}))
+        is FeatureReason.ALLOWANCE_EXHAUSTED
+    )
+    # Not an AI feature key: ignored, never a crash.
+    assert credit_pause_reason(CreditPause(), frozenset({"nope"})) is None

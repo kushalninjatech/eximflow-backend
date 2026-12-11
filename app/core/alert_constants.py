@@ -29,6 +29,9 @@ class AlertKind(StrEnum):
     # Sources land in #661 (scrips and incentives).
     SCRIP_EXPIRING = "scrip_expiring"
     INCENTIVE_UNCLAIMED = "incentive_unclaimed"
+    # --- #885 caution alert: unrealised proceeds near the regulator's limit (migration 0886).
+    PROCEEDS_CAUTION_RISK = "proceeds_caution_risk"
+    # --- end #885
 
 
 # "{kind}:{subject_type}:{subject_id}"

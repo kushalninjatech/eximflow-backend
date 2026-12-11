@@ -21,9 +21,11 @@ from __future__ import annotations
 import builtins
 import hashlib
 import json
+import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, Protocol
 
 from app.core import clock, copy
@@ -50,6 +52,7 @@ from app.models.report_schedule import ReportSchedule, ScheduleStatus
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.dashboard import DashboardDefinitionRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.reliability import TimerRepository
 from app.repositories.report_schedule import MemberContact, ReportScheduleRepository
 from app.repositories.view import SavedViewRepository
 from app.schemas.approval import ProposalCreate, ProposalOutcome, Reasoning
@@ -63,6 +66,7 @@ from app.schemas.report_schedules import (
     ReportTarget,
     ScheduleCadenceIn,
     ScheduleRecipientIn,
+    ScheduleRunRead,
 )
 from app.services.approval_service import InternalDecision
 from app.services.payments_support import pack_for
@@ -76,6 +80,7 @@ from app.services.report_schedule_cadence import (
     parse_cadence,
     valid_timezone,
 )
+from app.services.report_schedule_runner import ReportScheduleRunner, arm_schedule, run_read
 from app.services.report_service import pack_terms
 from app.services.subject_access import ensure_not_archived
 
@@ -85,6 +90,9 @@ ACTION = ActionType.APPROVE_REPORT_SCHEDULE
 DASHBOARD_FORMATS = frozenset({ExportFormat.XLSX, ExportFormat.PDF})
 # What a person approves for outside recipients (ADR 0393); the rest can change freely.
 APPROVED_FIELDS = ("target", "format", "external_emails", "subject", "message")
+# "Send now" (#281): at most 5 an hour per schedule.
+SEND_NOW_PER_HOUR = 5
+SEND_NOW_WINDOW = timedelta(hours=1)
 
 
 class ScheduleApprovals(Protocol):
@@ -113,6 +121,7 @@ class ScheduleRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    timers: TimerRepository | None = None
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -362,6 +371,8 @@ class ReportScheduleService:
             await self._ask(schedule, label, cadence)
         _schedule_next(schedule)
         await self._r.schedules.flush()
+        if self._r.timers is not None:
+            await arm_schedule(self._r.timers, schedule, cancel_others=True)
         await self._r.schedules.refresh(schedule)
         fields = _fields(schedule)
         await record(
@@ -415,6 +426,8 @@ class ReportScheduleService:
             schedule.version += 1
             schedule.updated_by = self._user
             await self._r.schedules.flush()
+            if self._r.timers is not None:
+                await arm_schedule(self._r.timers, schedule, cancel_others=True)
             await self._r.schedules.refresh(schedule)
             await record(
                 self._ctx,
@@ -482,6 +495,8 @@ class ReportScheduleService:
         schedule.version += 1
         schedule.updated_by = self._user
         await self._r.schedules.flush()
+        if self._r.timers is not None:
+            await arm_schedule(self._r.timers, schedule, cancel_others=True)
         await self._r.schedules.refresh(schedule)
         await record(
             self._ctx,
@@ -503,6 +518,8 @@ class ReportScheduleService:
         schedule.version += 1
         schedule.updated_by = self._user
         await self._r.schedules.flush()
+        if self._r.timers is not None:
+            await arm_schedule(self._r.timers, schedule, cancel_others=True)
         await self._r.schedules.refresh(schedule)
         changes = changes_between(before, _fields(schedule), fields=set(before))
         changes["archived_at"] = {"from": archived_before, "to": jsonable(schedule.archived_at)}
@@ -777,6 +794,49 @@ class ReportScheduleService:
             )
         return schedule
 
+    # --- #281 schedule runs
+    async def send_now(
+        self, schedule_id: uuid.UUID, runner: ReportScheduleRunner
+    ) -> ScheduleRunRead:
+        """A person's "Send now": run it in this request (`manual`), never moving
+        `next_run_at`. Order: 404, 403, 409 `schedule_not_sendable`, 429 `send_now_limited` (5
+        an hour, counted from the run log under the schedule's lock)."""
+        from app.core.copy.report_schedule_runs import REPORT_SCHEDULE_RUNS
+        from app.core.exceptions import TooManyRequestsError
+
+        schedule = await self._writable(schedule_id)
+        if schedule.archived_at is not None or schedule.status in (
+            ScheduleStatus.PENDING_APPROVAL.value,
+            ScheduleStatus.REJECTED.value,
+        ):
+            raise ConflictError(
+                REPORT_SCHEDULE_RUNS["not_sendable"],
+                details={"code": "schedule_not_sendable", "status": schedule.status},
+            )
+        now = clock.now()
+        recent = await self._r.schedules.manual_runs_since(schedule.id, now - SEND_NOW_WINDOW)
+        if len(recent) >= SEND_NOW_PER_HOUR:
+            oldest = recent[-SEND_NOW_PER_HOUR]
+            wait = math.ceil((oldest + SEND_NOW_WINDOW - now).total_seconds())
+            raise TooManyRequestsError(
+                REPORT_SCHEDULE_RUNS["send_now_limited"].format(minutes=max(1, -(-wait // 60))),
+                retry_after_s=wait,
+                details={"code": "send_now_limited"},
+            )
+        return await runner.run_manual(schedule)
+
+    async def runs(
+        self, schedule_id: uuid.UUID, *, cursor: str | None, limit: int | None
+    ) -> Page[ScheduleRunRead]:
+        """The run log, newest first."""
+        schedule = await self._find(schedule_id)
+        rows, next_cursor = await self._r.schedules.list_runs(
+            schedule.id, cursor=cursor, limit=limit
+        )
+        return Page(items=[run_read(r) for r in rows], next_cursor=next_cursor)
+
+    # --- end #281
+
 
 # ---------------------------------------------------------------- the approval's applier
 
@@ -796,11 +856,14 @@ class ReportScheduleApprovalApplier:
         schedules: ReportScheduleRepository,
         audit: AuditRepository,
         events: EventRepository,
+        *,
+        timers: TimerRepository | None = None,
     ) -> None:
         self._ctx = ctx
         self._schedules = schedules
         self._audit = audit
         self._events = events
+        self._timers = timers
 
     async def apply(self, decision: InternalDecision, actor: CurrentUser) -> None:
         schedule = (
@@ -839,6 +902,8 @@ class ReportScheduleApprovalApplier:
         schedule.version += 1
         schedule.updated_by = actor.user_id
         await self._schedules.flush()
+        if self._timers is not None:
+            await arm_schedule(self._timers, schedule, cancel_others=True)
         approved = to is ScheduleStatus.ACTIVE
         await record(
             self._ctx,

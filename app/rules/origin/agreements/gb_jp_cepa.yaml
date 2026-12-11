@@ -7,11 +7,13 @@
 #   cumulation with EU materials (Art. 3.5(2), (4), Annex 3-C) needs supplier
 #   information and is left out: EU inputs count as non-originating here.
 # Only CTH / CTSH lines are loaded; the rest are left out as for EU-JP-EPA.
+# HS edition (#943): rules in HS 2017; codes amended since are refused (hs_editions.yaml).
 # TODO(verify): starter rules of origin for GB-JP-CEPA (#153); a customs broker checks them.
 code: GB-JP-CEPA
 name: "UK-Japan Comprehensive Economic Partnership Agreement"
 parties: ["GB", "JP"]
 effective_from: 2021-01-01
+hs_edition: HS2017
 de_minimis_pct: 10
 rvc_method: build_down
 cumulation: []

@@ -76,7 +76,7 @@ def test_packing_codes_and_required_fields() -> None:
         "22G1",
     )
     for bad in (
-        {"name": "Drum", "package_type": "DRUM", "quantity_per_package": "160"},
+        {"name": "Drum", "package_type": "STEELDRUMS", "quantity_per_package": "160"},
         {"name": "Drum", "package_type": "DR", "quantity_per_package": "0"},
         {"name": "Drum", "package_type": "DR", "quantity_per_package": 1.5},
         {"name": "", "package_type": "DR", "quantity_per_package": "1"},

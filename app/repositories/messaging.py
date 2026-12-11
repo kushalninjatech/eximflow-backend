@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.compose_constants import reissuable
 from app.core.integration_constants import MessageDirection, ThreadChannel
 from app.core.subjects import SubjectType
 from app.models.compose import GeneratedDocument
@@ -193,28 +194,66 @@ async def out_of_date_documents(
     db: AsyncSession, document_ids: Sequence[uuid.UUID]
 ) -> set[uuid.UUID]:
     """Of these documents, those whose generated document is out of date now; a merged
-    document-set file counts, with its out-of-date items, when any of its items is."""
+    document-set file counts, with its out-of-date items, when any of its items is. Out of date is
+    what a reissue acts on (`reissuable`, #1045): drafts and superseded versions never count."""
     if not document_ids:
         return set()
-    flagged: set[uuid.UUID] = set(
+    own = (
+        select(
+            GeneratedDocument.document_id,
+            GeneratedDocument.out_of_date,
+            GeneratedDocument.status,
+            Document.is_current,
+        )
+        .join(Document, Document.id == GeneratedDocument.document_id)
+        .where(GeneratedDocument.document_id.in_(document_ids), GeneratedDocument.out_of_date)
+    )
+    flagged: set[uuid.UUID] = {
+        doc_id
+        for doc_id, flag, status, current in (await db.execute(own)).all()
+        if reissuable(out_of_date=bool(flag), status=status, is_current=bool(current))
+    }
+    stmt = (
+        select(
+            DocumentSet.merged_document_id,
+            GeneratedDocument.document_id,
+            GeneratedDocument.out_of_date,
+            GeneratedDocument.status,
+            Document.is_current,
+        )
+        .join(DocumentSetItem, DocumentSetItem.set_id == DocumentSet.id)
+        .join(GeneratedDocument, GeneratedDocument.document_id == DocumentSetItem.document_id)
+        .join(Document, Document.id == GeneratedDocument.document_id)
+        .where(DocumentSet.merged_document_id.in_(document_ids), GeneratedDocument.out_of_date)
+    )
+    for merged_id, item_id, flag, status, current in (await db.execute(stmt)).all():
+        if merged_id is not None and reissuable(
+            out_of_date=bool(flag), status=status, is_current=bool(current)
+        ):
+            flagged.update((merged_id, item_id))
+    return flagged
+
+
+async def generated_document_ids(
+    db: AsyncSession, document_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of these documents, those that are a generated document or a merged document-set file."""
+    if not document_ids:
+        return set()
+    found: set[uuid.UUID] = set(
         (
             await db.execute(
                 select(GeneratedDocument.document_id).where(
-                    GeneratedDocument.document_id.in_(document_ids), GeneratedDocument.out_of_date
+                    GeneratedDocument.document_id.in_(document_ids)
                 )
             )
         ).scalars()
     )
-    stmt = (
-        select(DocumentSet.merged_document_id, GeneratedDocument.document_id)
-        .join(DocumentSetItem, DocumentSetItem.set_id == DocumentSet.id)
-        .join(GeneratedDocument, GeneratedDocument.document_id == DocumentSetItem.document_id)
-        .where(DocumentSet.merged_document_id.in_(document_ids), GeneratedDocument.out_of_date)
+    merged = select(DocumentSet.merged_document_id).where(
+        DocumentSet.merged_document_id.in_(document_ids)
     )
-    for merged_id, item_id in (await db.execute(stmt)).all():
-        if merged_id is not None:
-            flagged.update((merged_id, item_id))
-    return flagged
+    found.update(i for i in (await db.execute(merged)).scalars() if i is not None)
+    return found
 
 
 # --- end #681 reissue

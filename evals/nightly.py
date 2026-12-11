@@ -91,11 +91,19 @@ SUITES: tuple[SuiteSpec, ...] = (
         for desk in ("documentation", "logistics", "collections", "sales")
     ),
     SuiteSpec("form_drafts", EvalLevel.L1, True, ("evals/suites/form_drafts",), "eval"),
+    # --- #683 template sample evals: graded offline from the committed recording by the replay
+    # gate in CI (tests/evals/test_template_sample_replay.py), which skips until the route switches.
+    SuiteSpec(
+        "template_sample", EvalLevel.L1, True,
+        planned="graded from the committed recording once template_from_sample switches to the "
+        "low-cost tier (evals/suites/template_sample; the owner records it)",
+    ),
+    # --- end #683
     SuiteSpec("report_questions", EvalLevel.L1, True, ("evals/suites/report_questions",), "eval"),
     SuiteSpec("translation", EvalLevel.L1, True, planned="multilingual drafts arrive in AG3"),
     SuiteSpec("voice", EvalLevel.L1, True, planned="voice notes arrive in AG3"),
     SuiteSpec("lc_clauses", EvalLevel.L1, True, ("evals/suites/check/lc_clauses",), "eval"),
-    SuiteSpec("classification", EvalLevel.L1, True, planned="HS and export-control suggestions arrive in AG5"),
+    SuiteSpec("classification", EvalLevel.L1, True, ("evals/suites/classification",), "eval"),
     SuiteSpec("screening", EvalLevel.L1, True, planned="screening explanations arrive in AG5"),
     SuiteSpec("bank_matching", EvalLevel.L1, True, planned="bank line matching arrives in AG5"),
     SuiteSpec("regwatch", EvalLevel.L1, True, planned="regulatory watch arrives in AG6"),
@@ -103,6 +111,10 @@ SUITES: tuple[SuiteSpec, ...] = (
         "skills", EvalLevel.L1, True,
         planned="skill suites run per skill version in the app (ADR 0062); the nightly set "
         "arrives with the owner WhatsApp skill in AG3",
+    ),
+    SuiteSpec(
+        "onboarding", EvalLevel.L1, True,
+        planned="replay gate in tests/evals over hand-made recordings (#691); not recorded yet",
     ),
 )  # fmt: skip
 

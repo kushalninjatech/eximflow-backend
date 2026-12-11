@@ -12,6 +12,7 @@ from app.core.tenancy import TenantContext
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.dashboard import DashboardDefinitionRepository
 from app.repositories.identity import TenantRepository
+from app.repositories.reliability import TimerRepository
 from app.repositories.report_schedule import ReportScheduleRepository
 from app.repositories.view import SavedViewRepository
 from app.schemas.auth import CurrentUser
@@ -26,7 +27,11 @@ from app.services.report_schedule_service import (
 def _report_schedule_applier(db: AsyncSession, ctx: TenantContext) -> ReportScheduleApprovalApplier:
     """Applied by the approving person, in the approval's transaction."""
     return ReportScheduleApprovalApplier(
-        ctx, ReportScheduleRepository(db), AuditRepository(db), EventRepository(db)
+        ctx,
+        ReportScheduleRepository(db),
+        AuditRepository(db),
+        EventRepository(db),
+        timers=TimerRepository(db),
     )
 
 
@@ -46,6 +51,7 @@ def get_report_schedule_service(
             tenants=TenantRepository(db),
             audit=AuditRepository(db),
             events=EventRepository(db),
+            timers=TimerRepository(db),
         ),
         approvals,
         permissions=current.permissions,

@@ -43,6 +43,9 @@ PRIORITY = {
     "proceeds_deadline": 60,
     "proceeds_deadline_urgent": 15,
 }
+# --- #883 bank advice chase
+PRIORITY["bank_advice_missing"] = 58
+# --- end #883
 
 OPEN = frozenset({InvoiceStatus.OPEN.value, InvoiceStatus.PARTIALLY_PAID.value})
 # Nothing more to collect and nothing to realise.
@@ -383,4 +386,48 @@ def items_for(snapshot: Snapshot, now: datetime) -> list[OpenItem]:
             deadline=day_start(by, tz) if by else None,
             waiting_on="person",
         )
+
+    # --- #883 bank advice chase
+    from app.core.bank_advice_constants import BANK_ADVICE_FOLLOW_UP_DAYS, BANK_ADVICE_WAIT_DAYS
+
+    # A payment realised against the invoice with no inward remittance mapped after the wait:
+    # ask the bank, one round every follow-up period (ADR 0456 "Bank advice chase (#883)").
+    if snapshot.value("bank_advice.rule") is True and not is_done(snapshot):
+        document = _s(snapshot.value("bank_advice.document")) or ""
+        for n in range(count(snapshot.value("bank_advice.count"))):
+            pid = _s(snapshot.value(f"bank_advice.{n}.payment_id"))
+            on = as_day(snapshot.value(f"bank_advice.{n}.realised_on"))
+            value = _d(snapshot.value(f"bank_advice.{n}.amount"))
+            pccy = _s(snapshot.value(f"bank_advice.{n}.currency")) or ccy
+            if pid is None or on is None or value is None:
+                continue
+            days = (local - on).days
+            if days < BANK_ADVICE_WAIT_DAYS:
+                continue
+            round_ = (days - BANK_ADVICE_WAIT_DAYS) // BANK_ADVICE_FOLLOW_UP_DAYS
+            next_round = on + timedelta(
+                days=BANK_ADVICE_WAIT_DAYS + (round_ + 1) * BANK_ADVICE_FOLLOW_UP_DAYS
+            )
+            item(
+                "bank_advice_missing",
+                f"{pid}:{round_}",
+                names["bank_advice_missing"].format(
+                    document=document,
+                    amount=money(value, pccy),
+                    date=on.isoformat(),
+                    invoice=ref,
+                ),
+                [
+                    "bank_advice.rule",
+                    "bank_advice.document",
+                    f"bank_advice.{n}.payment_id",
+                    f"bank_advice.{n}.realised_on",
+                    f"bank_advice.{n}.amount",
+                    f"bank_advice.{n}.currency",
+                    f"bank_advice.{n}.account",
+                ],
+                deadline=day_start(next_round, tz),
+                waiting_on="bank",
+            )
+    # --- end #883
     return items

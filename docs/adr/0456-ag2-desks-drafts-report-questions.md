@@ -350,6 +350,27 @@ Decisions:
 11. **Time.** "Today" is the workspace's local date (`tenants.timezone`), as the ageing report
     counts it, and date deadlines are midnight starting that day in the same zone.
 
+#### Bank advice chase (#883)
+
+`bank_advice_missing:<payment id>:<round>` (priority 58, `waiting_on="bank"`): a payment
+realised against an export invoice with no inward remittance mapped. Only where #865's IRM rule
+applies (`export_proceeds_rules.irm_rule_applies`: the pack has a remittance scheme and an export
+realisation scheme of ≥ 2 stages). A record counts while `open` at the scheme's first stage with
+a payment and no live remittance allocation points to its invoice or its declaration; one item
+per payment (at most 5, oldest `realised_on` first). Raised 7 days after `realised_on`; round
+`(days − 7) // 7`, deadline the start of the next round, so each round is a new proposal id.
+Candidate: `send_message` to the bank party of the company account the payment landed in
+(`company_bank_accounts.bank_party_id`, migration 0884, set through the bank-account routes:
+a live party with role `bank`), money = the payment's records' amount; from round 1 the body says
+it is a reminder. No bank party or no contact: a task for a person (never another bank). The
+document's name is the pack's (`pack.remittance.name`). Snapshot reads are batched (records,
+allocations, payments, accounts, bank parties; one contact read per bank). Wakes on
+`remittance.allocated` / `remittance.allocation_reversed`; links add the remittances mapped live
+to the invoice or its declarations and those received on its payments (a reversed mapping was
+linked while live). A brand-new remittance with no link to the invoice's payments cannot wake the
+case; the item's round deadline brings the next turn, which then finds it mapped. With these
+items a turn has at most 28 items and 28 candidates.
+
 ## Draft with AI
 
 #94 (routes `POST /ai/drafts`, `GET /ai/drafts/kinds`, `POST /ai/drafts/{draft_id}/outcome`;
