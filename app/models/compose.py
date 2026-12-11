@@ -44,6 +44,9 @@ class DocumentTemplate(
         CheckConstraint("variant ~ '^[a-z0-9][a-z0-9_-]{0,39}$'", name="variant_format"),
         CheckConstraint("locale ~ '^[a-z]{2}(-[A-Z]{2})?$'", name="locale_format"),
         CheckConstraint("length(source) BETWEEN 1 AND 200000", name="source_size"),
+        CheckConstraint(
+            "(layout IS NULL) = (layout_version IS NULL)", name="layout_version_with_layout"
+        ),  # --- #333
         Index(
             "uq_document_templates_key_live",
             "tenant_id",
@@ -79,6 +82,14 @@ class DocumentTemplate(
     )
     is_default: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # --- #333 layouts: the designer's blocks; when set, `source` is generated from them
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    layout_version: Mapped[int | None] = mapped_column(default=None)
+    # --- end #333 layouts
+
+    @property
+    def source_generated(self) -> bool:
+        return self.layout is not None
 
 
 class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
