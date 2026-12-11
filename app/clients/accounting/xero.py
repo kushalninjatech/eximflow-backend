@@ -90,6 +90,10 @@ DEFAULT_EXPIRES_IN_S: Final = 1800  # TODO(verify): access tokens last 30 minute
 IDEMPOTENCY_KEY_MAX: Final = 128
 _CENT: Final = Decimal("0.01")
 _RATE_PLACES: Final = Decimal("0.000001")
+# TODO(verify): Xero's CurrencyRate precision. The spec says "max length = [18].[6]" (6 decimals);
+# whether Xero rejects or rounds more decimals is unknown, so we never send more.
+RATE_TOLERANCE: Final = Decimal("0.0001")  # 0.01% of the base amount
+UNIT_DP: Final = {"unitdp": "4"}  # keep four decimals on UnitAmount (spec: opt-in)
 
 CredentialsCallback = Callable[[ConnectionRef, str], Awaitable[None]]
 
@@ -177,7 +181,17 @@ def xero_rate(exchange_rate: Decimal) -> Decimal:
     """The port's rate is base units per 1 foreign unit; Xero wants foreign units per 1 base."""
     if exchange_rate <= 0:
         raise AccountingValidationError("The exchange rate must be above zero.")
-    return (Decimal(1) / exchange_rate).quantize(_RATE_PLACES)
+    rate = (Decimal(1) / exchange_rate).quantize(_RATE_PLACES)
+    # Xero takes at most 6 decimals (CurrencyRate "max length = [18].[6]"), so a rate for a
+    # large-unit base currency (VND, IDR) can lose real precision: refuse rather than book a
+    # base amount that is off by more than the tolerance.
+    if rate <= 0 or abs(Decimal(1) / rate - exchange_rate) / exchange_rate > RATE_TOLERANCE:
+        raise AccountingValidationError(
+            f"The exchange rate {exchange_rate} cannot be sent to Xero exactly: Xero keeps "
+            "6 decimals for the rate, which would change the base-currency amount by more than "
+            "0.01%. Enter this document in Xero by hand."
+        )
+    return rate
 
 
 def _key(explicit: str, prefix: str, local_id: uuid.UUID) -> str:
@@ -468,22 +482,53 @@ class XeroProvider:
             cid = str(found[0]["ContactID"])
             await self._call(conn, "POST", f"/Contacts/{cid}", body={"Contacts": [body]})
             return ExternalRef(ExternalKind.CONTACT, cid)
-        data = await self._call(
-            conn,
-            "PUT",
-            "/Contacts",
-            params={"summarizeErrors": "false"},
-            body={"Contacts": [body]},
-            idempotency_key=_key(contact.idempotency_key, "CON", contact.local_id),
-        )
-        created = _first(data, "Contacts")
+        try:
+            data = await self._call(
+                conn,
+                "PUT",
+                "/Contacts",
+                params={"summarizeErrors": "false"},
+                body={"Contacts": [body]},
+                idempotency_key=_key(contact.idempotency_key, "CON", contact.local_id),
+            )
+            created = _first(data, "Contacts")
+        except AccountingValidationError as exc:
+            # TODO(verify): the wording of Xero's duplicate-name error ("... is already assigned
+            # to another contact").
+            if "already assigned" not in str(exc).lower():
+                raise
+            return await self._reuse_by_name(conn, contact, str(body["Name"]), exc)
         return ExternalRef(ExternalKind.CONTACT, str(created["ContactID"]))
+
+    async def _reuse_by_name(
+        self, conn: ConnectionRef, contact: AccountingContact, name: str, refusal: AccountingError
+    ) -> ExternalRef:
+        """Xero refuses a second contact with the same name: take the one that has it, unless it
+        already belongs to a different EximFlow customer."""
+        rows = _as_list(
+            (
+                await self._call(
+                    conn, "GET", "/Contacts", params={"where": f'Name=="{_where_text(name)}"'}
+                )
+            ).get("Contacts")
+        )
+        for row in rows:
+            if str(row.get("Name", "")).strip().lower() != name.strip().lower():
+                continue
+            number = str(row.get("ContactNumber") or "")
+            if number and number != str(contact.local_id):
+                break
+            return ExternalRef(ExternalKind.CONTACT, str(row["ContactID"]))
+        raise AccountingValidationError(
+            f"A Xero contact named {name} already exists for another customer; link it to the "
+            "EximFlow customer instead."
+        ) from refusal
 
     # ---------------------------------------------------------------------------------- invoice
 
     async def _find_invoice(self, conn: ConnectionRef, number: str) -> dict[str, Any] | None:
         data = await self._call(
-            conn, "GET", "/Invoices", params={"InvoiceNumbers": _where_text(number)}
+            conn, "GET", "/Invoices", params={"InvoiceNumbers": _where_text(number), **UNIT_DP}
         )
         for row in _as_list(data.get("Invoices")):
             if row.get("Type") == "ACCREC" and str(row.get("InvoiceNumber")) == number:
@@ -517,7 +562,7 @@ class XeroProvider:
                 conn,
                 "PUT",
                 "/Invoices",
-                params={"summarizeErrors": "false"},
+                params={"summarizeErrors": "false", **UNIT_DP},
                 body={"Invoices": [body]},
                 idempotency_key=_key(invoice.idempotency_key, "INV", invoice.local_id),
             )
@@ -556,7 +601,7 @@ class XeroProvider:
             conn,
             "GET",
             "/CreditNotes",
-            params={"where": f'CreditNoteNumber=="{_where_text(note.number)}"'},
+            params={"where": f'CreditNoteNumber=="{_where_text(note.number)}"', **UNIT_DP},
         )
         row: dict[str, Any] | None = next(
             (
@@ -590,7 +635,7 @@ class XeroProvider:
                 conn,
                 "PUT",
                 "/CreditNotes",
-                params={"summarizeErrors": "false"},
+                params={"summarizeErrors": "false", **UNIT_DP},
                 body={"CreditNotes": [body]},
                 idempotency_key=_key(note.idempotency_key, "CN", note.local_id),
             )
@@ -685,8 +730,15 @@ class XeroProvider:
                 current = await self._call(conn, "GET", f"/{collection}/{ref.external_id}")
             except XeroNotFoundError:
                 return
-            if _first(current, collection).get("Status") == "VOIDED":
+            row = _first(current, collection)
+            if row.get("Status") == "VOIDED":
                 return
+            # Xero refuses to void a document that has payments or allocations: take off the ones
+            # this adapter made first, and refuse (before touching anything) if others exist.
+            if collection == "Invoices":
+                await self._release_invoice(conn, ref, row)
+            else:
+                await self._release_credit_note(conn, ref, row)
             await self._set_status(conn, collection, ref.external_id, "VOIDED")
         elif ref.kind == ExternalKind.PAYMENT:
             try:
@@ -700,6 +752,49 @@ class XeroProvider:
                 return  # already deleted: a retried void is done
         else:
             raise AccountingValidationError("A Xero contact cannot be voided.")
+
+    async def _release_invoice(
+        self, conn: ConnectionRef, ref: ExternalRef, row: dict[str, Any]
+    ) -> None:
+        ours: list[str] = []
+        for pay in _as_list(row.get("Payments")):
+            if pay.get("Status") == "DELETED":
+                continue
+            if str(pay.get("Reference") or "").startswith("EXF-") and pay.get("PaymentID"):
+                ours.append(str(pay["PaymentID"]))
+            else:
+                raise AccountingValidationError(
+                    f"Invoice {ref.number or ref.external_id} has a payment in Xero that EximFlow "
+                    "did not record: remove it in Xero, then void the invoice."
+                )
+        if (
+            _as_list(row.get("CreditNotes"))
+            or _as_list(row.get("Prepayments"))
+            or _as_list(row.get("Overpayments"))
+        ):
+            raise AccountingValidationError(
+                f"Invoice {ref.number or ref.external_id} has credits applied in Xero: void the "
+                "credit note (or remove the credit) first, then void the invoice."
+            )
+        for payment_id in ours:
+            await self.void_document(conn, ExternalRef(ExternalKind.PAYMENT, payment_id), "")
+
+    async def _release_credit_note(
+        self, conn: ConnectionRef, ref: ExternalRef, row: dict[str, Any]
+    ) -> None:
+        allocations = [a for a in _as_list(row.get("Allocations")) if not a.get("IsDeleted")]
+        # This adapter applies a credit note to exactly one invoice, once.
+        if _as_list(row.get("Payments")) or len(allocations) > 1:
+            raise AccountingValidationError(
+                f"Credit note {ref.number or ref.external_id} is applied or refunded in Xero "
+                "beyond what EximFlow did: remove that in Xero, then void the credit note."
+            )
+        for alloc in allocations:
+            await self._call(
+                conn,
+                "DELETE",
+                f"/CreditNotes/{ref.external_id}/Allocations/{alloc['AllocationID']}",
+            )
 
     # ------------------------------------------------------------------------------- mapping lists
 
@@ -746,7 +841,7 @@ class XeroProvider:
 
 def _json(resp: httpx.Response) -> dict[str, Any]:
     try:
-        return _as_dict(resp.json())
+        return _as_dict(json.loads(resp.content, parse_float=Decimal))
     except ValueError:
         return {}
 

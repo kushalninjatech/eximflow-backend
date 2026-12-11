@@ -37,11 +37,11 @@ from app.core.accounting_constants import AccountingProviderKey
 
 FIX = Path(__file__).parent / "fixtures" / "xero"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
-TENANT = "t0000000-0000-4000-8000-000000000042"
+TENANT = "e4000000-0000-4000-8000-000000000042"
 API = "https://api.xero.com/api.xro/2.0"
-INV_ID = "i0000000-0000-4000-8000-000000000001"
-CN_ID = "n0000000-0000-4000-8000-000000000001"
-PAY_ID = "p0000000-0000-4000-8000-000000000001"
+INV_ID = "a1000000-0000-4000-8000-000000000001"
+CN_ID = "b2000000-0000-4000-8000-000000000001"
+PAY_ID = "d3000000-0000-4000-8000-000000000001"
 Responder = Callable[[httpx.Request], httpx.Response]
 
 
@@ -388,6 +388,60 @@ async def test_tenant_falls_back_to_connection_org_id() -> None:
     assert x.calls("GET", "/Accounts")[0].headers["xero-tenant-id"] == "conn-org"
 
 
+def test_rate_refused_when_xero_cannot_hold_it() -> None:
+    # 24,567 VND per unit: 1/24567 = 0.0000407 -> 0.000041 at 6 decimals, a 0.7% drift
+    with pytest.raises(AccountingValidationError, match=r"0\.01%"):
+        xero_rate(Decimal("24567"))
+    assert xero_rate(Decimal("0.5")) == Decimal("2.000000")
+
+
+async def test_invoice_with_unrepresentable_rate_is_refused_before_any_write() -> None:
+    x = Xero()
+    invoice_routes(x, existing=False)
+    with pytest.raises(AccountingValidationError, match="Enter this document in Xero by hand"):
+        await provider(x).create_invoice(conn(), invoice(exchange_rate=Decimal("24567")))
+    assert x.calls("PUT", "/Invoices") == []
+
+
+async def test_four_decimal_unit_price_keeps_precision_and_total() -> None:
+    x = Xero()
+    x.on("GET", "/Currencies", fx("currencies_multi"))
+    x.on("GET", "/Invoices", fx("invoices_empty"))
+    x.on(
+        "PUT",
+        "/Invoices",
+        httpx.Response(
+            200,
+            content=(
+                b'{"Invoices":[{"InvoiceID":"a1000000-0000-4000-8000-000000000001",'
+                b'"InvoiceNumber":"EXP-INV-0098","Type":"ACCREC","Status":"AUTHORISED",'
+                b'"Total":37.0368,"StatusAttributeString":"OK"}]}'
+            ),
+        ),
+    )
+    inv = invoice(
+        lines=(line(quantity=Decimal(3), unit_price=Decimal("12.3456")),),
+        total=Decimal("37.04"),
+    )
+    ref = await provider(x).create_invoice(conn(), inv)
+    assert ref.external_id == INV_ID  # not voided as a total mismatch
+    put = x.calls("PUT", "/Invoices")[0]
+    assert put.url.params["unitdp"] == "4"
+    assert b'"UnitAmount":12.3456' in put.content
+    assert x.calls("POST", f"/Invoices/{INV_ID}") == []
+    assert x.calls("GET", "/Invoices")[0].url.params["unitdp"] == "4"
+
+
+async def test_credit_note_calls_ask_for_four_decimals() -> None:
+    x = Xero()
+    x.on("GET", "/CreditNotes", fx("creditnotes_empty"))
+    x.on("PUT", "/CreditNotes", fx("creditnote_created"))
+    x.on("PUT", f"/CreditNotes/{CN_ID}/Allocations", fx("allocation_created"))
+    await provider(x).create_credit_note(conn(), credit_note())
+    assert x.calls("PUT", "/CreditNotes")[0].url.params["unitdp"] == "4"
+    assert x.calls("GET", "/CreditNotes")[0].url.params["unitdp"] == "4"
+
+
 def test_rate_direction() -> None:
     assert xero_rate(Decimal("0.79")) == Decimal("1.265823")
     assert xero_rate(Decimal("83.12")) == Decimal("0.012031")
@@ -670,3 +724,87 @@ def test_factory_builds_xero_and_needs_settings(monkeypatch: pytest.MonkeyPatch)
     built = build_accounting_provider(configured, AccountingProviderKey.XERO)
     assert isinstance(built, XeroProvider)
     assert built.name is AccountingProviderKey.XERO
+
+
+async def test_void_invoice_removes_our_payments_first() -> None:
+    x = Xero()
+    x.on("GET", f"/Invoices/{INV_ID}", fx("invoice_with_our_payment"))
+    x.on("POST", f"/Payments/{PAY_ID}", fx("payment_deleted"))
+    x.on("POST", f"/Invoices/{INV_ID}", fx("invoice_voided"))
+    await provider(x).void_document(conn(), INVOICE_REF, "cancelled")
+    order = [(r.method, r.url.path.removeprefix("/api.xro/2.0")) for r in x.requests]
+    assert order == [
+        ("GET", f"/Invoices/{INV_ID}"),
+        ("POST", f"/Payments/{PAY_ID}"),
+        ("POST", f"/Invoices/{INV_ID}"),
+    ]
+
+
+async def test_void_invoice_refuses_foreign_payments_and_credits_without_touching_xero() -> None:
+    x = Xero()
+    x.on("GET", f"/Invoices/{INV_ID}", fx("invoice_with_foreign_payment"))
+    with pytest.raises(AccountingValidationError, match="did not record"):
+        await provider(x).void_document(conn(), INVOICE_REF, "x")
+    x.on("GET", f"/Invoices/{INV_ID}", fx("invoice_with_credit"))
+    with pytest.raises(AccountingValidationError, match="credits applied"):
+        await provider(x).void_document(conn(), INVOICE_REF, "x")
+    assert [r.method for r in x.requests] == ["GET", "GET"]  # nothing deleted, nothing voided
+
+
+async def test_void_credit_note_removes_its_allocation_first() -> None:
+    ref = ExternalRef(ExternalKind.CREDIT_NOTE, CN_ID)
+    alloc = f"/CreditNotes/{CN_ID}/Allocations/f5000000-0000-4000-8000-000000000001"
+    x = Xero()
+    x.on("GET", f"/CreditNotes/{CN_ID}", fx("creditnote_allocated"))
+    x.on("DELETE", alloc, fx("allocation_deleted"))
+    x.on("POST", f"/CreditNotes/{CN_ID}", fx("creditnote_get"))
+    await provider(x).void_document(conn(), ref, "x")
+    order = [(r.method, r.url.path.removeprefix("/api.xro/2.0")) for r in x.requests]
+    assert order == [
+        ("GET", f"/CreditNotes/{CN_ID}"),
+        ("DELETE", alloc),
+        ("POST", f"/CreditNotes/{CN_ID}"),
+    ]
+    # more allocations than we ever make: refuse, change nothing
+    x2 = Xero()
+    x2.on("GET", f"/CreditNotes/{CN_ID}", fx("creditnote_two_allocations"))
+    with pytest.raises(AccountingValidationError, match="beyond what EximFlow did"):
+        await provider(x2).void_document(conn(), ref, "x")
+    assert [r.method for r in x2.requests] == ["GET"]
+
+
+def buyer() -> AccountingContact:
+    return AccountingContact(
+        local_id=uuid.uuid4(),
+        name="Synthetic Buyer Inc",
+        display_name=None,
+        country="US",
+        currency=None,
+        email=None,
+        address=None,
+    )
+
+
+async def test_duplicate_contact_name_reuses_an_unlinked_contact() -> None:
+    x = Xero()
+    x.on("GET", "/Contacts", fx("contacts_empty"), fx("contacts_same_name_unlinked"))
+    x.on("PUT", "/Contacts", fx("error_duplicate_contact", 400))
+    ref = await provider(x).upsert_contact(conn(), buyer())
+    assert ref.external_id == "c0000000-0000-4000-8000-000000000002"
+    assert x.calls("GET", "/Contacts")[1].url.params["where"] == 'Name=="Synthetic Buyer Inc"'
+
+
+async def test_duplicate_contact_name_of_another_customer_is_refused() -> None:
+    x = Xero()
+    x.on("GET", "/Contacts", fx("contacts_empty"), fx("contacts_same_name_other_customer"))
+    x.on("PUT", "/Contacts", fx("error_duplicate_contact", 400))
+    with pytest.raises(AccountingValidationError, match="another customer"):
+        await provider(x).upsert_contact(conn(), buyer())
+
+
+async def test_other_contact_errors_are_not_swallowed() -> None:
+    x = Xero()
+    x.on("GET", "/Contacts", fx("contacts_empty"))
+    x.on("PUT", "/Contacts", fx("error_validation_plain", 400))
+    with pytest.raises(AccountingValidationError, match="Due date"):
+        await provider(x).upsert_contact(conn(), buyer())

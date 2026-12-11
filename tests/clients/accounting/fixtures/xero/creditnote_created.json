@@ -1,7 +1,7 @@
 {
   "CreditNotes": [
     {
-      "CreditNoteID": "n0000000-0000-4000-8000-000000000001",
+      "CreditNoteID": "b2000000-0000-4000-8000-000000000001",
       "CreditNoteNumber": "EXP-CN-0007",
       "Type": "ACCRECCREDIT",
       "Status": "AUTHORISED",
