@@ -1469,13 +1469,24 @@ items:
   - id: EU-WORKING-WEEK
     country: EU
     topic: Working week per member state
-    assumed: Saturday and Sunday are the weekend in every member state; holidays are each member state's (python-holidays).
+    assumed: Saturday and Sunday are the weekend in every member state; holidays are each member state's (python-holidays), plus a member state's own calendar row where its official list differs (NL, register EU-NL-CALENDAR). For DE, FR, IT and ES the 2026 and 2027 national weekday holidays match python-holidays (#997).
     used_in: Working-day deadlines (calendars, ADR 0232).
-    why: A wrong weekend moves every deadline counted in working days.
-    source: Each member state's official working week and public holidays.
+    why: A wrong weekend or holiday moves every deadline counted in working days.
+    source: "Each member state's official working week and public holidays. #997, read 2026-12-12: DE StVO §30(4) (https://www.gesetze-im-internet.de/stvo_2013/__30.html: Neujahr, Karfreitag, Ostermontag, 1. Mai, Christi Himmelfahrt, Pfingstmontag, 3. Oktober, 1. und 2. Weihnachtstag without a Land restriction) and Einigungsvertrag art. 2(2) (https://www.gesetze-im-internet.de/einigvtr/art_2.html); the BMI holiday pages refused automated reads. FR service-public.gouv.fr jours fériés 2026 and 2027, cas général (https://www.service-public.gouv.fr/particuliers/vosdroits/F2405; Alsace-Moselle adds Good Friday and 26 Dec). IT Legge 260/1949 art. 2 (https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1949-05-27;260~art2!vig=) as amended by Legge 54/1977 art. 1 (Epiphany since restored by DPR 792/1985, 2 June by Legge 336/2000; 4 November not a holiday), Legge 151/2025 art. 1 (4 October; in force 1 January 2026, art. 3(3)). ES national días inhábiles, Resolución de 18 de noviembre de 2025 (https://www.boe.es/buscar/doc.php?id=BOE-A-2025-23702) and Resolución de 5 de noviembre de 2026 (https://www.boe.es/buscar/doc.php?id=BOE-A-2026-23826), Secretaría de Estado de Función Pública, under Ley 39/2015 art. 30.7. To confirm: that each national list is the right calendar for customs deadlines; regional days (DE Länder, Alsace-Moselle, ES comunidades) stay workspace overrides."
     expert: customs broker
     anchors:
       - {data: "pack:EU:calendar"}
+  - id: EU-NL-CALENDAR
+    country: EU
+    topic: Public holidays in the Netherlands
+    assumed: "The Dutch government's official holiday list is the national calendar: python-holidays (NL) plus Liberation Day (5 May) in 2026 and 2027, which the package holds only in its optional category outside lustrum years (2025, 2030)."
+    used_in: Working-day deadlines (calendars, ADR 0232).
+    why: A wrong holiday moves every deadline counted in working days.
+    source: "rijksoverheid.nl, officiële feestdagen 2026 and 2027 (https://www.rijksoverheid.nl/onderwerpen/arbeidsovereenkomst-en-cao/vraag-en-antwoord/officiele-feestdagen: 'Bevrijdingsdag: dinsdag 5 mei 2026', 'Bevrijdingsdag: woensdag 5 mei 2027'; no law makes these days off) and ondernemersplein.overheid.nl (https://ondernemersplein.overheid.nl/officiele-feestdagen/), read 2026-12-12 (#997). To confirm: that Liberation Day and Good Friday count as non-business days for customs and tax deadlines (Algemene termijnenwet art. 3; wetten.overheid.nl refused automated reads)."
+    expert: customs broker
+    anchors:
+      - {data: "pack:EU:calendar:NL"}
+      - {path: app/packs/eu/calendar.py, text: "TODO(verify): NL Liberation Day and Good Friday"}
   # --- #190 EU export declaration schema
   - id: EU-EXPORT-MRN-CHECK-DIGIT
     country: EU
