@@ -65,6 +65,7 @@ Rules added by this plan:
 | `GET/PUT /me/notification-preferences` | Channels per event type, daily digest | SH-07 | C2 | main |
 | `GET /me/push-config` | Whether web push is on and the public VAPID key a browser subscribes with | SH-07 | C2 | main |
 | `POST/DELETE /me/push-subscriptions` | Register or remove this browser for push notifications (own devices only; same endpoint again keeps its id) | SH-07 | C2 | main |
+| `GET /me/channels` · `POST/DELETE /me/channels/whatsapp` · `POST /me/channels/whatsapp/verify` · `PUT /me/channels/whatsapp/preferences` | Owner channel on WhatsApp: link my own number with a one-time code (5 per hour, 10-minute code, 5 attempts), unlink, and choose which alerts arrive there and quiet hours (#124, ADR 0210 §7) | AI-15 | AG3 | main |
 | `PATCH /me` | Profile: name, phone, time zone, language | SH-07 | C0 | main |
 | `PUT /me/signature` | Upload signature image used on documents | SH-07 | C0 | main |
 | `POST /support/requests` | Contact support: a message to the EximFlow team with the error reference (10 per member per hour) | ST-02, SH-05 | C0 | main |
@@ -83,6 +84,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `POST /webhooks/clerk` | Sign-up provisions the workspace, users and memberships | ACC-01–04 | C0 | main |
+| `POST /webhooks/owner-whatsapp` | Messages from members' own WhatsApp numbers: provider-signed, de-duplicated by message id, media copied to storage (#124) | — | AG3 | main |
 | `GET /me` · `GET /workspace` · `PATCH /workspace` | Current user and company | SET-02, ONB-01 | C0 | main (company profile: legal and trade name, registered address, signatories, fiscal year, brand images) |
 | `GET /workspace/brand` · `PUT /workspace/logo` · `PUT /workspace/letterhead` | Show and upload brand images | SET-02, TPL-02 | C0 | main |
 | `GET /me/workspaces` | Workspace switcher | ACC-05 | P1 | main |
@@ -97,6 +99,7 @@ Rules added by this plan:
 | `PATCH /bank-accounts/{id}` `bank_party_id` | The bank party behind a company account, for bank chases (#883) | SET-04 | C6 | main |
 | `GET/POST /bank-accounts/{id}/charge-tariffs` · `DELETE …/{tariff_id}` | Agreed bank charges per company bank account, compared with charges on receipts (money at risk) | SET-04 | C7 | main |
 | `PUT /bank-accounts/{bank_account_id}/refund-status` · `GET /refund-account-rules` | Refund account status per company bank account (IN: ICEGATE/PFMS); a not-validated account blocks the open IGST refund claims (#880) | SET-04 | C6 | main |
+| `PUT /bank-accounts/{bank_account_id}/statement-rule` · `DELETE /bank-accounts/{bank_account_id}/statement-rule` · `POST /bank-accounts/{bank_account_id}/statement-rule/preview` | Statement column rule per company bank account: a bank's CSV export imports by its rule, preview before saving (#266) | RCP-02, SET-04 | C6 | main |
 | `GET/POST /payments/{id}/charge-disputes` · `DELETE …/{dispute_id}` | The bank's answer to a bank-charge dispute (refunded/declined); resolves bank overcharges recovered or lost (money at risk) | RCP-01 | C7 | main |
 | `GET/POST /locations` · `GET/PATCH/DELETE /locations/{id}` | Branches, plants, warehouses with address, time zone and their own registrations (`GET /registrations?location_id=`); orders reference ship-from, bill-from and ship-to locations (ADR 0130) | SET-05 | P1 | main |
 | `GET/POST /entities` · `GET/PATCH/DELETE /entities/{id}` · `GET /entities/{id}/numbering-series` · `PUT /entities/{id}/numbering-series/{key}` · `GET /entities/group-summary` · `GET /entities/intercompany-links` | Legal entities in one workspace across countries: profile, country pack, base currency, own numbering; the default one mirrors the company profile; group summary without inter-company double counting (ADR 0130) | SET-18 | P1 | main |
@@ -469,6 +472,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
+| `POST /approvals/{id}/step-up` · `POST /approvals/{id}/step-up/decide` | Approvals from the phone: a one-time 15-minute step-up link (409 `not_phone_eligible` for bank details, payments, filings, deletion) and deciding through it after re-verifying the second factor; approval cards with one-time buttons go through the owner WhatsApp webhook (#125, ADR 0210 §7) | AI-02, AI-15 | AG3 | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser (the message body takes an optional `answer_language`: Purser answers in the language asked in, ASCII digits, figures untouched; 422 `answer_language_unsupported`) | AI-01 | AI | main |
@@ -481,6 +485,7 @@ Rules added by this plan:
 | `POST /inbox/messages/{id}/suggest-payment` | Payment suggested from a bank advice email (manual twin: `POST /payments`) | RCP-02 | AI | main |
 | `GET /ai/features` · `PUT /ai/features/{key}` | AI switches: each feature's effective state and mode (`off`, `shadow`, `on`), why, and the manual way; owners and admins turn features off or set them to measure in the background (ADR 0212) | AI-06, SET-01 | AI | main |
 | `GET /ai/accuracy` · `GET /ai/accuracy/{job}/samples` · `POST /ai/accuracy/samples/{sample_id}/review` | Accuracy dashboard: per AI job, shadow comparisons with what people did, match rates with n and a Wilson interval, critical errors; examples of what AI would have done; a reviewer's note on a sample, filter by reviewed (ADR 0212) | AI-12 | AI | main |
+| `GET /voice-notes` · `POST /voice-notes` · `GET/PATCH /voice-notes/{id}` · `POST /voice-notes/{id}/transcribe` · `POST /voice-notes/{id}/proposals/{proposal_id}/accept` · `POST /voice-notes/{id}/proposals/{proposal_id}/reject` · `POST /voice-notes/{id}/archive` · `POST /voice-notes/{id}/restore` | Voice notes (#127, ADR 0463): upload a recording (scanned, ≤ 25 MB, ≤ 20 min), its transcript (AI, or typed by a person with AI off) and the tasks, notes, memories, replies and questions AI suggests with the quoted span each came from; a person accepts (task, comment, `confirm_memory` or draft-message approval flagged `voice_origin`, Purser question) or rejects; a party's note proposes nothing and goes to the inbox | AIA-02 | AI | main |
 | `GET /ai/runs` · `GET /ai/runs/{id}` · `GET /ai/activity` | AI activity (#40): every model run with its job, outcome, model, prompt version, tokens, cost (hidden from members who may not see costs) and provider calls; the runs about one record. Read-only, never what the run read or produced | AI-13 | AI | main |
 | `GET /memory` · `GET /memory/{id}` | Learned facts awaiting confirmation | AI-07 | AI | main |
 | `GET /ai/usage` · `GET /ai/usage/export` · `PUT /ai/usage/allowances/{id}` | AI usage and allowances (ADR 0214): this month's usage per meter against the plan's allowance, overage and what is paused; the usage rows as CSV; what happens at 100% (pause or continue). Meters only, no prices | AI-14 | AI | main |

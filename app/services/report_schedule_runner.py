@@ -10,14 +10,15 @@ checked under the schedule's row lock, with a partial unique index on the slot b
 A run renders the report (with its saved view's filters, grouping, sort and columns) with the
 **creator's current access** through the report engine, stores the file under
 `report-schedules/{run_id}`, and queues one `notification.email` per active member recipient with
-the file attached (part 1: members only; outside recipients are recorded as `external_not_sent`,
-dashboards fail with `target_not_supported`). Missed slots are skipped, not caught up. Runs are
+the file attached (part 1: members only; outside recipients are recorded as `external_not_sent`).
+A dashboard target (#892) renders one table per widget in one XLSX or PDF. Missed slots are skipped, not caught up. Runs are
 system writes: they never bump the schedule's `version`.
 """
 
 from __future__ import annotations
 
 import builtins
+import re
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
@@ -31,6 +32,7 @@ from app.clients.storage.base import ObjectStorage
 from app.core import clock, copy
 from app.core.access_policy import AccessPolicy
 from app.core.constants import AuditAction, MembershipStatus
+from app.core.copy.report_schedule_dashboards import REPORT_SCHEDULE_DASHBOARDS
 from app.core.copy.report_schedule_runs import REPORT_SCHEDULE_RUNS
 from app.core.diff import changes_between
 from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationFailedError
@@ -51,6 +53,7 @@ from app.models.report_schedule import (
     ScheduleStatus,
 )
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.dashboard import DashboardDefinitionRepository
 from app.repositories.identity import TenantRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.platform_access import CustomRoleRepository
@@ -65,7 +68,12 @@ from app.services.export_service import ExportSettings
 from app.services.record_support import jsonable
 from app.services.report_schedule_cadence import Cadence, next_run, parse_cadence
 from app.services.report_service import PreparedReport, ReportService
-from app.services.reports.files import ReportFileBuilder, ReportLayout
+from app.services.reports.files import (
+    DashboardFileBuilder,
+    DashboardSection,
+    ReportFileBuilder,
+    ReportLayout,
+)
 
 if TYPE_CHECKING:
     from app.services.timer_handlers import TimerHandlerRegistry, TimerJob
@@ -87,6 +95,7 @@ class ScheduleRunError(StrEnum):
     TARGET_NOT_SUPPORTED = "target_not_supported"
     EXTERNAL_NOT_SENT = "external_not_sent"
     RENDER_FAILED = "render_failed"
+    DASHBOARD_UNAVAILABLE = "dashboard_unavailable"  # --- #892
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -109,6 +118,24 @@ def file_name(report_key: str, extension: str, cadence: Cadence, now: datetime) 
     """`receivables-ageing-2026-12-03.xlsx`: the date is today in the cadence's time zone."""
     local_date = now.astimezone(cadence.zone).date().isoformat()
     return f"{report_key.replace('_', '-')}-{local_date}{extension}"
+
+
+# --- #892 dashboard file names
+DASHBOARD_WIDGET_LIMIT = 20
+
+
+def dashboard_slug(name: str) -> str:
+    """`Monday review` -> `monday-review`: lower-case, runs of other characters become `-`."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40].strip("-") or "dashboard"
+
+
+def dashboard_file_name(name: str, extension: str, cadence: Cadence, now: datetime) -> str:
+    """`dashboard-monday-review-2026-12-03.xlsx`: the date is today in the cadence's zone."""
+    local_date = now.astimezone(cadence.zone).date().isoformat()
+    return f"dashboard-{dashboard_slug(name)}-{local_date}{extension}"
+
+
+# --- end #892
 
 
 class ScheduleTimers(Protocol):
@@ -225,6 +252,7 @@ class ReportScheduleRunner:
         self._reports = uow.repo(ReportRepository)
         self._tenants = uow.repo(TenantRepository)
         self._views = uow.repo(SavedViewRepository)
+        self._dashboards = uow.repo(DashboardDefinitionRepository)  # --- #892
         self._outbox = uow.repo(OutboxRepository)
         self._audit = uow.repo(AuditRepository)
         self._events = uow.repo(EventRepository)
@@ -341,6 +369,8 @@ class ReportScheduleRunner:
     async def _produce(self, schedule: ReportSchedule, run_id: uuid.UUID) -> _Outcome:
         """Render and store the file, or say why not."""
         target: Mapping[str, Any] = schedule.target
+        if target.get("kind") == "dashboard":  # --- #892
+            return await self._produce_dashboard(schedule, run_id)
         if target.get("kind") != "report":
             raise _RefusedError(ScheduleRunError.TARGET_NOT_SUPPORTED)
         policy = await self._creator_policy(schedule)
@@ -408,6 +438,119 @@ class ReportScheduleRunner:
             rows=builder.rows_written,
             file=_File(builder.rows_written, name, key, rendered.mime_type),
         )
+
+    # --- #892 dashboard targets
+    async def _produce_dashboard(self, schedule: ReportSchedule, run_id: uuid.UUID) -> _Outcome:
+        """One table per widget, each from its report with the widget's view, filters and
+        grouping, for the creator's current access; widgets they can't open are listed, not
+        sent."""
+        policy = await self._creator_policy(schedule)
+        dashboard = await self._dashboards.get_visible(
+            uuid.UUID(str(schedule.target["dashboard_id"])), schedule.created_by
+        )
+        if dashboard is None or dashboard.archived_at is not None or not dashboard.widgets:
+            raise _RefusedError(ScheduleRunError.DASHBOARD_UNAVAILABLE)
+        service = ReportService(
+            self._ctx, policy.permissions, self._reports, self._tenants, policy=policy
+        )
+        text = REPORT_SCHEDULE_DASHBOARDS
+        left_out: builtins.list[tuple[str, str]] = []
+        ready: builtins.list[tuple[str, PreparedReport, builtins.list[Any]]] = []
+        for number, widget in enumerate(dashboard.widgets):
+            label = str(widget.get("title") or _catalogue_title(str(widget.get("report_key"))))
+            if number >= DASHBOARD_WIDGET_LIMIT:
+                left_out.append((label, text["over_widget_limit"]))
+                continue
+            filters: dict[str, object] = {}
+            group_by: str | None = None
+            sort: str | None = None
+            columns: builtins.list[str] | None = None
+            if widget.get("saved_view_id"):
+                view = await self._views.get_visible(
+                    uuid.UUID(str(widget["saved_view_id"])), schedule.created_by
+                )
+                if view is None:
+                    left_out.append((label, text["view_gone"]))
+                    continue
+                filters, group_by, sort, columns = (
+                    dict(view.filters or {}),
+                    view.group_by,
+                    view.sort,
+                    view.columns,
+                )
+            filters.update(widget.get("filters") or {})
+            group_by = widget.get("group_by") or group_by
+            try:
+                prep = await service.prepare(
+                    str(widget.get("report_key")), filters=filters, group_by=group_by, sort=sort
+                )
+            except PermissionDeniedError:
+                left_out.append((label, text["hidden_for_owner"]))
+                continue
+            except (NotFoundError, ValidationFailedError):
+                left_out.append((label, text["report_unavailable"]))
+                continue
+            shown = {c.key: c for c in prep.report.columns}
+            chosen = [shown[k] for k in (columns or list(shown)) if k in shown] or list(
+                shown.values()
+            )
+            ready.append((str(widget.get("title") or prep.report.title), prep, chosen))
+        if not ready:
+            raise _RefusedError(ScheduleRunError.DASHBOARD_UNAVAILABLE)
+        fmt = ExportFormat(schedule.format)
+        limit = self._settings.max_rows
+        if fmt is ExportFormat.PDF:
+            limit = min(limit, REPORT_PDF_MAX_ROWS)
+        rows = sum([await service.count(prep) for _, prep, _ in ready])
+        if rows > limit:
+            raise _RefusedError(ScheduleRunError.TOO_MANY_ROWS)
+        if rows == 0 and schedule.skip_if_empty:
+            return _Outcome(ScheduleRunStatus.SKIPPED_EMPTY, rows=0)
+        cadence = cadence_of(schedule)
+        generated = clock.now().astimezone(cadence.zone).strftime("%Y-%m-%d %H:%M")
+        with tempfile.SpooledTemporaryFile(max_size=8 * 2**20) as spool:
+            builder = DashboardFileBuilder(
+                fmt,
+                spool,
+                title=dashboard.name,
+                about=[
+                    (text["about_dashboard"], dashboard.name),
+                    (text["about_generated"], generated),
+                    (text["about_for"], schedule.name),
+                ],
+                not_included=left_out,
+            )
+            for title, prep, chosen in ready:
+                totals = await service.all_totals(prep)
+                section = builder.section(
+                    DashboardSection(
+                        title=title,
+                        layout=_layout(prep, chosen, totals),
+                        group_totals={g.key: g.aggregate for g in totals.groups},
+                        group_labels={
+                            g.key: prep.group_label(g.label) or copy.REPORTS["none"]
+                            for g in totals.groups
+                        },
+                        total=totals.total,
+                    )
+                )
+                async for batch in service.stream(
+                    prep, batch=REPORT_EXPORT_BATCH, max_rows=limit - builder.rows_written
+                ):
+                    section.add(batch)
+            rendered = await builder.finish(self._pdf() if fmt is ExportFormat.PDF else None)
+            if builder.rows_written == 0 and schedule.skip_if_empty:
+                return _Outcome(ScheduleRunStatus.SKIPPED_EMPTY, rows=0)
+        key = f"{STORAGE_PREFIX}{run_id}{rendered.extension}"
+        await self._storage.put(self._ctx, key, rendered.data, rendered.mime_type)
+        name = dashboard_file_name(dashboard.name, rendered.extension, cadence, clock.now())
+        return _Outcome(
+            ScheduleRunStatus.SENT,
+            rows=builder.rows_written,
+            file=_File(builder.rows_written, name, key, rendered.mime_type),
+        )
+
+    # --- end #892
 
     async def _finish(
         self,
@@ -524,9 +667,15 @@ class ReportScheduleRunner:
             ScheduleRunStatus.SKIPPED_EMPTY: "run_skipped",
             ScheduleRunStatus.FAILED: "run_failed",
         }[status]
-        summary = REPORT_SCHEDULE_RUNS[f"audit_{event}"].format(
-            name=schedule.name, count=run.recipient_count, error=run.error
-        )
+        audit_key = f"audit_{event}"
+        if run.error == ScheduleRunError.DASHBOARD_UNAVAILABLE.value:  # --- #892
+            summary = REPORT_SCHEDULE_DASHBOARDS["audit_run_failed_dashboard"].format(
+                name=schedule.name, error=run.error
+            )
+        else:
+            summary = REPORT_SCHEDULE_RUNS[audit_key].format(
+                name=schedule.name, count=run.recipient_count, error=run.error
+            )
         changes = changes_between(before, _run_fields(schedule), fields=set(before))
         changes["run"] = {"to": str(run.id)}
         await self._audit.record(
@@ -608,15 +757,21 @@ def _run_fields(schedule: ReportSchedule) -> dict[str, Any]:
     }
 
 
-def _report_title(schedule: ReportSchedule) -> str:
+def _catalogue_title(key: str) -> str:
+    """The report's catalogue title, or the key when it isn't one."""
     from app.core.report_constants import ReportKey
     from app.core.reports import CATALOGUE
 
-    key = str(schedule.target.get("report_key"))
     try:
         return CATALOGUE[ReportKey(key)].title
     except (KeyError, ValueError):
         return key
+
+
+def _report_title(schedule: ReportSchedule) -> str:
+    if schedule.target.get("kind") == "dashboard":  # --- #892
+        return schedule.name
+    return _catalogue_title(str(schedule.target.get("report_key")))
 
 
 # ---------------------------------------------------------------- the timer

@@ -41,6 +41,7 @@ from app.repositories.archive import Dependents
 from app.repositories.fx_contract import FxContractRepository
 from app.repositories.money import FxFilters
 from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
+from app.repositories.scrip import ScripRepository
 from app.schemas.money import AdvanceHold, AdvanceRead
 from app.schemas.pagination import Page
 from app.schemas.payments import (
@@ -57,14 +58,22 @@ from app.schemas.payments import (
     PaymentRead,
     PaymentSettingsRead,
     PaymentSettingsUpdate,
+    ScripSaleUseRead,
     StatementImportResult,
     StatementIssueRead,
     SuggestionLineRead,
     SuggestionList,
     SuggestionRead,
 )
+from app.schemas.statement_rule import StatementCsvRule  # --- #266 statement column rules
 from app.services.bank_statement_service import BankStatementService  # --- #258
 from app.services.money_support import advance_read, advance_status, payment_status
+from app.services.payments.csv_rules import (
+    RuleColumnsError,
+    csv_account_hint,
+    rule_columns_error,
+    saved_rule,
+)
 from app.services.payments.matching import (
     FxRate,
     IncomingPayment,
@@ -77,7 +86,10 @@ from app.services.payments.matching import (
     suggest,
 )
 from app.services.payments.money import convert, fits_minor_unit, fmt, quantum, round_money
-from app.services.payments.statements import StatementError, parse_statement
+from app.services.payments.statements import (
+    StatementError,
+    parse_statement,
+)
 from app.services.payments_support import (
     INVOICE,
     PAYMENT,
@@ -281,9 +293,20 @@ class PaymentService:
         default_currency: str | None,
         # --- #258 bank statements: the file's name, kept with the statement
         filename: str | None = None,
+        # --- #266 statement column rules: the company account whose saved rule reads a CSV
+        bank_account_id: uuid.UUID | None = None,
     ) -> StatementImportResult:
+        rule, default_currency = await self._statement_rule(bank_account_id, default_currency)
+        if bank_account_id is None and rule is None and self._statements is not None:
+            # A CSV that names one of our accounts above its header is read by that rule.
+            account = await (await self._statements()).resolve_account(csv_account_hint(data))
+            if account is not None:
+                rule = saved_rule(account)
+                default_currency = default_currency or (account.currency if rule else None)
         try:
-            parsed = parse_statement(data, default_currency=default_currency)
+            parsed = parse_statement(data, default_currency=default_currency, rule=rule)
+        except RuleColumnsError as err:
+            raise rule_columns_error(err) from err
         except StatementError as err:
             if err.code in ("statement_unsupported", "statement_invalid"):
                 raise UnprocessableError(
@@ -355,6 +378,7 @@ class PaymentService:
                 filename=filename,
                 credits=keyed,
                 created={p.dedupe_key: p.id for p in created if p.dedupe_key is not None},
+                bank_account_id=bank_account_id,  # --- #266 statement column rules
             )
             if self._statements is not None
             else None
@@ -370,6 +394,20 @@ class PaymentService:
             statement_id=recorded.id if recorded is not None else None,
             already_imported=recorded.existing if recorded is not None else False,
         )
+
+    # --- #266 statement column rules
+    async def _statement_rule(
+        self, bank_account_id: uuid.UUID | None, default_currency: str | None
+    ) -> tuple[StatementCsvRule | None, str | None]:
+        """The saved rule (and the currency to assume) of the account named on the upload."""
+        if bank_account_id is None:
+            return None, default_currency
+        account = await self._l.bank_accounts.get_live(bank_account_id)
+        if account is None:
+            raise NotFoundError(copy.BANK["account_not_found"])
+        return saved_rule(account), default_currency or account.currency
+
+    # --- end #266
 
     # ================================================================ read
 
@@ -392,6 +430,7 @@ class PaymentService:
         realised = await RealisedFxCalculator(self._r.realised_fx, self._r.fx_rates).detail(
             base, FxFilters(payment_id=payment.id)
         )
+        scrip_uses, scrip_total = await self._scrip_sale_uses(payment.id)
         return PaymentDetail(
             **payment_read(payment).model_dump(),
             allocations=[
@@ -405,6 +444,8 @@ class PaymentService:
             advances=await self._advance_reads(advances, refs),
             realised_fx=realised,
             forward_utilisations=await self._forward_utilisations(payment.id),
+            scrip_sale_uses=scrip_uses,
+            scrip_sales_amount=scrip_total,
         )
 
     # --- #240 forward utilisation
@@ -421,6 +462,31 @@ class PaymentService:
             )
             for u, c in rows
         ]
+
+    # --- #910 scrip-sale uses
+    async def _scrip_sale_uses(
+        self, payment_id: uuid.UUID
+    ) -> tuple[builtins.list[ScripSaleUseRead], Decimal]:
+        rows = await ScripRepository(self._r.payments.db).receipts_for_payment(payment_id)
+        uses = [
+            ScripSaleUseRead(
+                receipt_id=r.id,
+                scrip_id=s.id,
+                scrip_number=s.number,
+                programme_code=s.programme_code,
+                scrip_archived=s.archived_at is not None,
+                movement_id=m.id,
+                counterparty=m.counterparty or "",
+                buyer_party_id=m.buyer_party_id,
+                amount=r.amount,
+                received_on=r.received_on,
+                reference=r.reference,
+                reversed_at=r.reversed_at,
+                reversal_reason=r.reversal_reason,
+            )
+            for r, m, s in rows
+        ]
+        return uses, sum((u.amount for u in uses if u.reversed_at is None), Decimal(0))
 
     async def _advance_reads(
         self,

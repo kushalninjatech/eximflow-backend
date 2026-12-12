@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+@page { size: A4 landscape; margin: 10mm 8mm 12mm 8mm;
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7pt; } }
+body { font-family: "DejaVu Sans", "Helvetica", "Arial", sans-serif; font-size: 7pt; color: #111; }
+h1 { font-size: 13pt; margin: 0 0 1mm 0; }
+.meta { color: #444; margin: 0 0 3mm 0; }
+.meta span { margin-right: 4mm; }
+table { width: 100%; border-collapse: collapse; }
+thead { display: table-header-group; }
+th, td { text-align: left; vertical-align: top; padding: 0.8mm 1mm; border-bottom: 0.3pt solid #ccc; }
+th { background: #eee; font-size: 6.5pt; border-bottom: 0.6pt solid #666; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tr.group td { font-weight: bold; background: #f6f6f6; border-top: 0.6pt solid #999; }
+tr.subtotal td { font-weight: bold; border-bottom: 0.6pt solid #999; }
+tr.total td { font-weight: bold; border-top: 1pt solid #333; background: #eee; }
+h2 { font-size: 10pt; margin: 5mm 0 1mm 0; }
+.notes { margin-top: 3mm; color: #444; }
+</style>
+</head>
+<body>
+<h1>{{ title }}</h1>
+<div class="meta">{% for line in meta %}<span>{{ line }}</span>{% endfor %}</div>
+{% for section in sections %}<h2>{{ section.title }}</h2>
+<table>
+<thead><tr>{% for h in section.headers %}<th{% if h.numeric %} class="num"{% endif %}>{{ h.label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for item in section.body %}{% if item.kind == "group" %}<tr class="group"><td colspan="{{ section.headers|length }}">{{ item.label }}</td></tr>
+{% else %}<tr class="{{ item.kind }}">{% for c in item.cells %}<td{% if section.headers[loop.index0].numeric %} class="num"{% endif %}>{{ c }}</td>{% endfor %}</tr>
+{% endif %}{% endfor %}
+</tbody>
+</table>
+{% if section.notes %}<div class="notes">{% for n in section.notes %}<div>{{ n }}</div>{% endfor %}</div>{% endif %}
+{% endfor %}
+{% if not_included %}<div class="notes"><strong>{{ not_included_label }}</strong>{% for n in not_included %}<div>{{ n }}</div>{% endfor %}</div>{% endif %}
+</body>
+</html>

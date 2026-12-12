@@ -572,6 +572,29 @@ class Settings(BaseSettings):
     ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
     # --- end #168
 
+    # --- #124 owner channel on WhatsApp (ADR 0210 §7): `none` (off) | `fake` (development/test
+    # only). The vendor adapter waits for the owner's decision (ADR 0210 §14 item 2).
+    owner_whatsapp_provider: str = "none"
+    # The provider's webhook signing secret (Meta: the app secret).
+    owner_whatsapp_webhook_secret: SecretStr | None = None
+    # HMAC key for stored link codes; required outside development and test.
+    owner_whatsapp_code_key: SecretStr | None = None
+    # Language of the owner templates. TODO(verify): per-member language once templates exist.
+    owner_whatsapp_template_language: str = "en"
+    # --- end #124
+    # --- #187 billing lifecycle (ADR 0435): the plan a new workspace starts on (`early_access`:
+    # the free plan, no trial; a paid plan code starts that plan's trial), and the days a
+    # past-due subscription keeps running before it is cancelled.
+    billing_default_plan: str = "early_access"
+    billing_past_due_grace_days: int = Field(default=14, ge=0)
+    # --- end #187
+    # --- #125 phone approvals (ADR 0210 §7): HMAC key for stored one-time approval button tokens
+    # (required outside development and test), and how recent a re-verified second factor must
+    # be to decide through a step-up link (Clerk reverification, 5 minutes in ADR 0210 §7).
+    approval_token_key: SecretStr | None = None
+    phone_step_up_max_age_minutes: int = Field(default=5, ge=1, le=60)
+    # --- end #125
+
 
 class DcsaCarrierSettings(BaseModel):
     """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
