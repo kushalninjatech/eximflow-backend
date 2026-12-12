@@ -120,12 +120,12 @@ async def reverse(
 async def audit_and_events(ws: Workspace, claim_id: str) -> tuple[list[Any], list[Any]]:
     audits = await rows(
         ws,
-        "SELECT action, changes FROM audit_log WHERE subject_id = :id ORDER BY created_at",
+        "SELECT action, changes FROM audit_log WHERE subject_id = :id ORDER BY created_at, id",
         id=uuid.UUID(claim_id),
     )
     events = await rows(
         ws,
-        "SELECT type, payload FROM domain_events WHERE subject_id = :id ORDER BY created_at",
+        "SELECT type, payload FROM domain_events WHERE subject_id = :id ORDER BY created_at, id",
         id=uuid.UUID(claim_id),
     )
     return audits, events
@@ -368,8 +368,9 @@ async def test_ac3_claim_register_and_stages(client: httpx.AsyncClient, ws: Work
     assert len(events) == 8
     assert [t for t, _ in events] == [
         "tax_refund.created",
-        "tax_refund.updated",
-        *["tax_refund.stage_recorded"] * 6,
+        "tax_refund.stage_recorded",  # filed
+        "tax_refund.updated",  # the notes, after filing
+        *["tax_refund.stage_recorded"] * 5,
     ]
     assert audits[0][1]["calculated_amount"]["to"] == "600000"
     assert any("claimed_amount" in changes for _, changes in audits)
