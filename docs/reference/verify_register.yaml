@@ -2309,6 +2309,18 @@ items:
       - {path: app/clients/owner_whatsapp/base.py, text: "Meta signs the raw body"}
       - {path: app/core/owner_whatsapp_constants.py, text: "the final template names"}
       - {path: app/core/config.py, text: "per-member language once templates exist"}
+  # --- #659 member WhatsApp
+  - id: ENG-MEMBER-WHATSAPP-FORWARDS
+    country: global
+    topic: Member WhatsApp forwards (Meta Cloud API) message shape
+    assumed: "A forwarded message carries context.forwarded / context.frequently_forwarded, a media caption is in <type>.caption, voice notes arrive as audio/ogg (codecs=opus) and exported chats as text/plain or application/zip."
+    used_in: "Member WhatsApp channel (#659): forwards stored without a sender, captions as message text, file names for media without one."
+    why: A missed forwarded flag would record the member as the sender of someone else's message; a wrong caption field loses the text references are found in.
+    source: "Meta WhatsApp Cloud API webhook payload docs and an approved business account, once the vendor adapter is built (ADR 0217 §12 item 2)."
+    expert: engineer
+    anchors:
+      - {path: app/clients/owner_whatsapp/base.py, text: "Meta Cloud API marks forwards"}
+      - {path: app/services/member_whatsapp/forwards.py, text: "Meta Cloud API's forwarded flags"}
   - id: ENG-INDIAMART-PUSH-ACK
     country: global
     topic: IndiaMART Lead Manager push acknowledgement
