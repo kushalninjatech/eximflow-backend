@@ -1,4 +1,4 @@
-"""#485 India job work: the tools goods class and the job-work challan (ADR 0414 Amendment 1)."""
+"""Job work: the tools goods class and the job-work challan document type (#485, ADR 0414 Amendment 1)."""
 
 from __future__ import annotations
 
