@@ -55,7 +55,7 @@ from app.core.reports import (
 )
 from app.core.tenancy import TenantContext
 from app.models.tenant import Tenant
-from app.packs.base import CountryPack
+from app.packs.base import CountryPack, ProgrammeKind  # ProgrammeKind: #314
 from app.packs.customs import schema_for
 from app.packs.registry import declarations_of
 from app.repositories.identity import TenantRepository
@@ -136,11 +136,17 @@ def pack_terms(pack: CountryPack) -> PackTerms:
         labels["certificate_number"] = f"{name} number"
         labels["certificate_date"] = f"{name} date"
     programmes = {p.code: p.name for p in pack.incentive_programs}
+    # --- #314 licences report: the duty-relief programmes a licence is held under.
+    licence_programmes = {
+        p.code: p.name for p in pack.incentive_programs if p.kind is ProgrammeKind.RELIEF
+    }
+    # --- end #314
     return PackTerms(
         realisation=realisation,
         incentives=bool(programmes),
         labels=labels,
         programmes=programmes,
+        licence_programmes=licence_programmes,  # --- #314 licences report
     )
 
 

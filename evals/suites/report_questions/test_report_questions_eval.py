@@ -4,7 +4,7 @@
 
 Costs money and needs keys for two model families; skipped otherwise. Bars (evals/gates.yaml, job
 `report_questions`): exact report query >= 95% of the answerable questions, and every unsupported
-question refused, over the 300 synthetic questions.
+question refused, over the 320 synthetic questions.
 """
 
 from __future__ import annotations

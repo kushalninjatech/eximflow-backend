@@ -89,6 +89,11 @@ from app.models.payments import (
 )
 from app.models.product import Product
 from app.models.reference import Country, Currency
+from app.models.relief import (  # --- #314 licences report
+    ReliefAuthorisation,
+    ReliefAuthorisationLink,
+    ReliefLinkKind,
+)
 from app.models.shipment import Booking, Container, Milestone, Shipment, ShipmentLine
 from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
@@ -1137,6 +1142,63 @@ def freight_report(ctx: ReportSqlContext) -> Source:
 # --- end #313
 
 
+# --- #314 licences report (ADR 0394)
+
+_LICENCE_PERCENT_SCALE: Final = 2
+
+
+def _licence_fulfilled(a: Any) -> Any:
+    """What the licence's export links have discharged, exactly as the ledger computes it
+    (`ReliefRepository.fulfilled`: the sum of `value` over the `export` links). A LATERAL
+    aggregate in the one SELECT, not a query per licence."""
+    lk = aliased(ReliefAuthorisationLink, name="eolink")
+    return (
+        select(func.coalesce(func.sum(lk.value), 0).label("value"))
+        .where(lk.authorisation_id == a.id, lk.kind == ReliefLinkKind.EXPORT.value)
+        .lateral("eof")
+    )
+
+
+def licences(ctx: ReportSqlContext) -> Source:
+    a = ReliefAuthorisation
+    eof = _licence_fulfilled(a)
+    required = a.eo_required_value
+    fulfilled = eof.c.value
+    # Left to export: never below zero (an over-fulfilled licence has nothing left).
+    balance = func.greatest(required - fulfilled, 0)
+
+    def base(key: str, amount: Any) -> list[Any]:
+        return [
+            to_base(ctx, amount, a.currency).label(key),
+            base_exact(ctx, amount, a.currency).label(f"{key}_exact"),
+        ]
+
+    return (
+        select(
+            a.id.label("row_id"),
+            a.id.label("licence_id"),
+            a.number.label("licence"),
+            a.programme_code.label("type"),
+            a.issued_on.label("issued"),
+            *base("eo_required_base", required),
+            *base("eo_fulfilled_base", fulfilled),
+            *base("eo_balance_base", balance),
+            case(
+                (required > 0, func.round(fulfilled * 100 / required, _LICENCE_PERCENT_SCALE)),
+                else_=null(),
+            ).label("fulfilled"),
+            a.obligation_due_on.label("eo_deadline"),
+            a.status.label("status"),
+        )
+        .select_from(a)
+        .join(eof, true())
+        .where(a.archived_at.is_(None))
+    )
+
+
+# --- end #314
+
+
 SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.ORDER_BOOK: order_book,
     ReportKey.SHIPMENT_REGISTER: shipment_register,
@@ -1155,4 +1217,7 @@ SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.MARGIN: margin_report,
     ReportKey.FREIGHT: freight_report,
     # --- end #313
+    # --- #314 licences report
+    ReportKey.LICENCES: licences,
+    # --- end #314
 }
