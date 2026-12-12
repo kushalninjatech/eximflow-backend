@@ -155,6 +155,8 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     # --- #672 refunds held and bank charges: the feed kind only decides who may read them
     MoneyAtRiskKind.REFUND_HELD: (REFUND_HELD_FEED_KIND, collect_refunds_held),
     MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
+    # --- #998 proceeds near the regulator's limit: #885's source, one line per currency (#1058)
+    MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.money_lines),
     # --- #998 proceeds near the regulator's limit: #885's source, reused as is
     MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.collect),
 }
@@ -221,11 +223,15 @@ def risk_item(raw: RawAlert, today: date) -> RiskItem | None:
         action = SuggestedActionCode.CLEAR_BLOCKER
     if kind is MoneyAtRiskKind.PROCEEDS_DEADLINE and passed:
         action = SuggestedActionCode.REQUEST_EXTENSION
+    key = money_key(kind, raw.subject_type, raw.subject_id)
     # --- #998 the limit has passed (or the bill is on the caution list): the alert is critical
     if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
         passed = raw.severity is AlertSeverity.CRITICAL
+        # --- #1058 one line per bill and currency: the key carries the currency, so a line keeps
+        # its key (and its stored row) whichever other currencies the bill still owes.
+        key = f"{key}:{currency}"
     return RiskItem(
-        key=money_key(kind, raw.subject_type, raw.subject_id),
+        key=key,
         kind=kind,
         raw=raw,
         currency=currency,
@@ -458,7 +464,9 @@ async def collect(
                     out.setdefault(found.key, found)
             continue
         raws = result
-        if len(raws) >= MAX_PER_SOURCE:
+        # A source reads at most `MAX_PER_SOURCE` records; one record may give several lines
+        # (--- #1058 a caution bill owed in two currencies), so records are counted.
+        if len({(r.subject_type, r.subject_id) for r in raws}) >= MAX_PER_SOURCE:
             capped.add(kind)
         for raw in raws:
             item = risk_item(raw, actx.today)
