@@ -50,7 +50,7 @@ async def collect_scrip_sales_unpaid(db: DbSession, actx: AlertContext) -> Direc
     items: list[DirectItem] = []
     for movement, scrip in pairs:
         due = movement.payment_due_on
-        if due is None or movement.price is None:
+        if due is None or movement.price is None or movement.payment_status is None:
             continue
         owed = outstanding(
             movement.price,
@@ -107,4 +107,3 @@ def resolve_scrip_sale(state: SubjectState | None) -> MoneyAtRiskResolution:
     ):
         return MoneyAtRiskResolution.RECOVERED
     return MoneyAtRiskResolution.CLEARED
-
