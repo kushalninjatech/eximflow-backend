@@ -55,6 +55,11 @@ async def test_invoice_locks_see_a_change_committed_after_the_session_read_it(
         locked = await repo.get_one(inv_id, lock=True)
         assert locked is held
         assert locked.version == version + 1
+    # lock_many, in a fresh request (the lock above is held until its transaction ends).
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        repo = InvoiceRepository(s)
+        held = await repo.get_one(inv_id)
+        assert held is not None
         await _bump(ws, Invoice, inv_id)
         many = await repo.lock_many([inv_id])
         assert many[inv_id] is held
