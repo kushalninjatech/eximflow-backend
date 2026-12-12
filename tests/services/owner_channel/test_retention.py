@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.services import owner_channel_erasure
@@ -49,10 +48,18 @@ async def test_ac5_erasure_logs_user_and_count_not_the_number(
 
     monkeypatch.setattr(owner_channel_erasure, "UserChannelRepository", FakeRepo)
     monkeypatch.setattr(owner_channel_erasure, "system_session", fake_session)
+    # Record on the module's own logger: structlog caches loggers on first use, so
+    # capture_logs() misses events when another test already used this logger (train V).
+    logs: list[dict[str, Any]] = []
+
+    class RecordingLog:
+        def info(self, event: str, **kw: Any) -> None:
+            logs.append({"event": event, **kw})
+
+    monkeypatch.setattr(owner_channel_erasure, "log", RecordingLog())
     user = uuid.uuid4()
     at = datetime(2026, 12, 12, tzinfo=UTC)
-    with capture_logs() as logs:
-        assert await OwnerChannelErasure(object()).erase_user_channels(user, at=at) == 2  # type: ignore[arg-type]
+    assert await OwnerChannelErasure(object()).erase_user_channels(user, at=at) == 2  # type: ignore[arg-type]
     assert seen == {"user_id": user, "at": at}
     events = [e for e in logs if e["event"] == "user_channels_erased"]
     assert len(events) == 1
