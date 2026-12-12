@@ -97,20 +97,20 @@ from app.schemas.pagination import Page
 from app.schemas.records import CommentCreate, SubjectRefRead, TaskCreate
 from app.schemas.shadow import ShadowRunCreate
 from app.schemas.voice_note import (
-    EvidenceRead,
     PartyRef,
     PersonRef,
-    ProposalAccept,
-    ProposalReject,
-    RecordRef,
     TranscriptRead,
     TranscriptSegmentRead,
+    VoiceEvidenceRead,
     VoiceListQuery,
     VoiceNoteRead,
     VoiceNoteShadowOutput,
     VoiceNoteUpdate,
     VoiceNoteUpload,
+    VoiceProposalAccept,
     VoiceProposalRead,
+    VoiceProposalReject,
+    VoiceRecordRef,
 )
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_usage_emitters import voice_minutes
@@ -526,7 +526,7 @@ class VoiceNoteService:
     # ---------------------------------------------------------------- suggestions
 
     async def accept(
-        self, note_id: uuid.UUID, proposal_id: uuid.UUID, data: ProposalAccept
+        self, note_id: uuid.UUID, proposal_id: uuid.UUID, data: VoiceProposalAccept
     ) -> VoiceNoteRead:
         note, proposal = await self._open_proposal(note_id, proposal_id)
         kind = VoiceProposalKind(proposal.kind)
@@ -538,7 +538,7 @@ class VoiceNoteService:
                     COPY["assignee_not_member"], details={"code": "assignee_not_member"}
                 )
         subject = self._subject_of(proposal, note)
-        result: RecordRef
+        result: VoiceRecordRef
         match kind:
             case VoiceProposalKind.TASK:
                 result = await self._accept_task(proposal, subject, text, data)
@@ -577,7 +577,7 @@ class VoiceNoteService:
         return await self._read(note)
 
     async def reject(
-        self, note_id: uuid.UUID, proposal_id: uuid.UUID, data: ProposalReject
+        self, note_id: uuid.UUID, proposal_id: uuid.UUID, data: VoiceProposalReject
     ) -> VoiceNoteRead:
         note, proposal = await self._open_proposal(note_id, proposal_id)
         proposal.status = VoiceProposalStatus.REJECTED.value
@@ -630,8 +630,8 @@ class VoiceNoteService:
         proposal: VoiceNoteProposal,
         subject: tuple[SubjectType, uuid.UUID] | None,
         text: str,
-        data: ProposalAccept,
-    ) -> RecordRef:
+        data: VoiceProposalAccept,
+    ) -> VoiceRecordRef:
         kind, record_id = self._needs_record(subject, VoiceProposalKind.TASK)
         evidence = proposal.evidence or {}
         task = await self._targets.tasks.create(
@@ -644,16 +644,16 @@ class VoiceNoteService:
                 due_at=data.due_at or proposal.due_at,
             )
         )
-        return RecordRef(type="task", id=task.id, label=task.title)
+        return VoiceRecordRef(type="task", id=task.id, label=task.title)
 
     async def _accept_note(
         self, subject: tuple[SubjectType, uuid.UUID] | None, text: str
-    ) -> RecordRef:
+    ) -> VoiceRecordRef:
         kind, record_id = self._needs_record(subject, VoiceProposalKind.NOTE)
         comment = await self._targets.comments.create(
             CommentCreate(subject_type=kind, subject_id=record_id, body=text)
         )
-        return RecordRef(type="comment", id=comment.id, label=_short(text, 120))
+        return VoiceRecordRef(type="comment", id=comment.id, label=_short(text, 120))
 
     def _reasoning(self, note: VoiceNote, if_approved: str) -> Reasoning:
         return Reasoning(
@@ -668,7 +668,7 @@ class VoiceNoteService:
         proposal: VoiceNoteProposal,
         subject: tuple[SubjectType, uuid.UUID] | None,
         text: str,
-    ) -> RecordRef:
+    ) -> VoiceRecordRef:
         scope, scope_id = MemoryScope.TENANT, None
         if subject is not None and subject[0] is SubjectType.PARTY:
             scope, scope_id = MemoryScope.PARTY, subject[1]
@@ -711,11 +711,13 @@ class VoiceNoteService:
             )
         )
         await self._targets.memory.link_approval(item.id, outcome.approval.id)
-        return RecordRef(type="approval", id=outcome.approval.id, label=outcome.approval.summary)
+        return VoiceRecordRef(
+            type="approval", id=outcome.approval.id, label=outcome.approval.summary
+        )
 
     async def _accept_reply(
         self, note: VoiceNote, subject: tuple[SubjectType, uuid.UUID] | None, text: str
-    ) -> RecordRef:
+    ) -> VoiceRecordRef:
         if subject is None or subject[0] is not SubjectType.PARTY:
             raise UnprocessableError(
                 COPY["reply_needs_party"], details={"code": "voice_reply_needs_party"}
@@ -754,9 +756,11 @@ class VoiceNoteService:
                 content_provenance=ContentProvenance.AI_TEXT,
             )
         )
-        return RecordRef(type="approval", id=outcome.approval.id, label=outcome.approval.summary)
+        return VoiceRecordRef(
+            type="approval", id=outcome.approval.id, label=outcome.approval.summary
+        )
 
-    async def _accept_question(self, text: str) -> RecordRef:
+    async def _accept_question(self, text: str) -> VoiceRecordRef:
         title = _short(COPY["question_title"].format(text=text), 200)
         conversation = await self._r.conversations.add(
             PurserConversation(
@@ -767,7 +771,7 @@ class VoiceNoteService:
                 message_count=0,
             )
         )
-        return RecordRef(type="purser_conversation", id=conversation.id, label=title)
+        return VoiceRecordRef(type="purser_conversation", id=conversation.id, label=title)
 
     # ---------------------------------------------------------------- internals
 
@@ -903,13 +907,13 @@ class VoiceNoteService:
             subject=self._subject_read(subjects, p.subject_type, p.subject_id),
             assignee=assignee,
             confidence=p.confidence,
-            evidence=EvidenceRead(
+            evidence=VoiceEvidenceRead(
                 start_ms=int(evidence.get("start_ms") or 0),
                 end_ms=int(evidence.get("end_ms") or 0),
                 quote=str(evidence.get("quote") or ""),
             ),
             status=VoiceProposalStatus(p.status),
-            result=RecordRef(type=p.result_type, id=p.result_id, label=_short(p.text, 120))
+            result=VoiceRecordRef(type=p.result_type, id=p.result_id, label=_short(p.text, 120))
             if p.result_type and p.result_id
             else None,
             decided_at=p.decided_at,

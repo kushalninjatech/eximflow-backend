@@ -26,13 +26,13 @@ from app.core.owner_channel_constants import VoiceNoteOrigin, VoiceNoteStatus
 from app.core.permissions import Permission
 from app.core.subjects import SubjectType
 from app.schemas.voice_note import (
-    ProposalAccept,
-    ProposalReject,
     VoiceListQuery,
     VoiceNotePage,
     VoiceNoteRead,
     VoiceNoteUpdate,
     VoiceNoteUpload,
+    VoiceProposalAccept,
+    VoiceProposalReject,
 )
 from app.services.voice_service import MAX_BYTES, UploadedAudio, VoiceNoteService
 
@@ -171,7 +171,7 @@ async def update_voice_note(
 async def accept_voice_proposal(
     voice_note_id: uuid.UUID,
     proposal_id: uuid.UUID,
-    body: ProposalAccept,
+    body: VoiceProposalAccept,
     response: Response,
     service: Service,
 ) -> VoiceNoteRead:
@@ -191,7 +191,7 @@ async def accept_voice_proposal(
 async def reject_voice_proposal(
     voice_note_id: uuid.UUID,
     proposal_id: uuid.UUID,
-    body: ProposalReject,
+    body: VoiceProposalReject,
     response: Response,
     service: Service,
 ) -> VoiceNoteRead:

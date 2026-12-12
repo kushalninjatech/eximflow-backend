@@ -40,7 +40,7 @@ class PartyRef(BaseModel):
     country: str
 
 
-class RecordRef(BaseModel):
+class VoiceRecordRef(BaseModel):
     """What accepting a suggestion made: a task, a comment, an approval or a Purser question."""
 
     type: str
@@ -63,7 +63,7 @@ class TranscriptRead(BaseModel):
     translated_text: str | None
 
 
-class EvidenceRead(BaseModel):
+class VoiceEvidenceRead(BaseModel):
     start_ms: int
     end_ms: int
     quote: str
@@ -77,9 +77,9 @@ class VoiceProposalRead(BaseModel):
     subject: SubjectRefRead | None
     assignee: PersonRef | None
     confidence: Decimal | None
-    evidence: EvidenceRead
+    evidence: VoiceEvidenceRead
     status: VoiceProposalStatus
-    result: RecordRef | None
+    result: VoiceRecordRef | None
     decided_at: datetime | None
     reject_reason: str | None
 
@@ -137,13 +137,13 @@ class VoiceNoteUpdate(StrictModel):
     subject: SubjectIn | None = None
 
 
-class ProposalAccept(StrictModel):
+class VoiceProposalAccept(StrictModel):
     text: ProposalText | None = None
     due_at: AwareDatetime | None = None
     assignee_id: uuid.UUID | None = None
 
 
-class ProposalReject(StrictModel):
+class VoiceProposalReject(StrictModel):
     reason: Reason | None = None
 
 
