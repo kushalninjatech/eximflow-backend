@@ -221,3 +221,22 @@ class ReportScheduleRepository:
         return list((await self.db.execute(stmt)).scalars())
 
     # --- end #281
+
+    # --- #893 report schedule alerts
+    async def recent_scheduled_statuses(
+        self, schedule_id: uuid.UUID, limit: int
+    ) -> builtins.list[str]:
+        """Statuses of the schedule's latest `trigger = 'schedule'` runs, newest first
+        (ran_at DESC, id DESC)."""
+        stmt = (
+            select(ReportScheduleRun.status)
+            .where(
+                ReportScheduleRun.schedule_id == schedule_id,
+                ReportScheduleRun.trigger == "schedule",
+            )
+            .order_by(ReportScheduleRun.ran_at.desc(), ReportScheduleRun.id.desc())
+            .limit(limit)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    # --- end #893
