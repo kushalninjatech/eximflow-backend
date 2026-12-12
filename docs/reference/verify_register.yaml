@@ -268,6 +268,16 @@ items:
     expert: customs broker
     anchors:
       - {data: "pack:IN:parameter:customs_duty_waiver_max"}
+  - id: IN-IMPORT-IGST-ITC
+    country: IN
+    topic: "IGST on imports as input tax credit"
+    assumed: "IGST paid on a bill of entry is creditable (recoverable) by default for a registered importer; BCD and SWS are not input tax and are not recoverable. The pack states the default only: whether a given import qualifies is the importer's call."
+    used_in: "IN customs value rule levy flags (recoverable_tax and landed cost of bill-of-entry duty computations) and pack parameter import_igst_input_tax_credit."
+    why: "If a registered importer cannot take the credit (blocked under s.17(5), non-business or exempt use, conditions unmet), landed cost understates the cost by the IGST."
+    source: "CGST Act 2017 as on 28-09-2022 (CBIC) (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html), read 2026-12-12: s.2(62) '\"input tax\" in relation to a registered person, means the central tax, State tax, integrated tax or Union territory tax charged on any supply of goods or services or both made to him and includes- (a) the integrated goods and services tax charged on import of goods'; s.16(1) 'Every registered person shall, subject to such conditions and restrictions as may be prescribed ... be entitled to take credit of input tax charged on any supply of goods or services or both to him which are used or intended to be used in the course or furtherance of his business'; s.16(2), s.16(4), s.17(1)-(2) (apportionment) and s.17(5) (blocked credits) set the conditions. CGST Rules r.36 (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule36_v1.00.html), read 2026-12-12: r.36(1) 'The input tax credit shall be availed by a registered person ... on the basis of any of the following documents ... (d) a bill of entry or any similar document prescribed under the Customs Act, 1962 or rules made thereunder for the assessment of integrated tax on imports'. The per-section pages of the active CGST Act (CBIC) did not load (HTTP 500 / request rejected), so later amendments to s.2(62) and s.16 are not confirmed. Compensation cess on imports is not modelled; whether it is creditable was not read."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:parameter:import_igst_input_tax_credit"}
   - id: IN-DPDP-TRANSFERS
     country: IN
     topic: Personal data leaving India (DPDP Act s.16, from its commencement)
