@@ -710,6 +710,31 @@ receipt record".
     `OBEY_PATH` `bank_account`, bars unchanged. New missing reasons: `no_quotation_line`,
     `no_short_payment`.
 
+**Per-kind permission (#879, follow-up of point 42).** A kind needs the permission of the route
+that saves its form (its manual twin): `KindSpec.permission` (no default) names it.
+
+48. **The table.** `trade:write`: `quotation`, `message` (not widened to `approvals:decide`),
+    `sales_order`, `purchase_order`, `shipment_booking`, `packing_list`, `cost_sheet` and
+    `counter_offer` (#878). `master:write`: `party`, `contact`, `product`, `product_dg`,
+    `party_document_requirements`, `price_list`. `finance:write`: `credit_note`, and
+    `lc_application` (`POST /letters-of-credit` with role applicant; approved on #879).
+    `settings:manage`: `registration`, `company_profile`. Pinned by
+    `tests/ai/test_form_drafts_permissions.py`. For the fixed roles: Finance gains `credit_note` and
+    `lc_application`; Sales, Operations and Purchasing lose `registration`, `company_profile` and
+    `lc_application`; Admin keeps everything but the two `finance:write` kinds. Custom roles get
+    exactly what their permissions allow. Accepted gap (spec): `message` drafts with `trade:write`
+    while `POST /messages` needs `approvals:decide`, so a custom role holding `trade:write` without
+    `approvals:decide` can draft a message it cannot send (every fixed role with `trade:write` also
+    holds `approvals:decide`).
+49. **Gates.** `POST /ai/drafts`, `GET /ai/drafts/kinds` and `POST /ai/drafts/{id}/outcome` use
+    `require_any(*DRAFT_PERMISSIONS)` (the set of the kinds' permissions), before `require_ai` on
+    the POST. `AIDraftService.create` checks the kind's permission as its first statement: 403
+    `draft_kind_forbidden` (`context`: kind, permission) before any read, model call, row, meter
+    record or event. `outcome` checks the stored draft's kind after finding the caller's own draft
+    (404 first), so a member whose role changed cannot close a draft of a kind they lost. `GET
+    /ai/drafts/kinds` lists only the caller's kinds, in `KINDS` order. Point 42's `require_kind`
+    checks stay (same permissions).
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:
