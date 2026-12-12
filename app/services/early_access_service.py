@@ -26,15 +26,12 @@ from app.core.ai_credits import ZERO, CreditEntryKind
 from app.core.ai_usage import format_period, period_bounds, period_of
 from app.core.billing_constants import (
     EARLY_ACCESS_PLAN,
-    BillingProviderKey,
-    SubscriptionStatus,
 )
-from app.core.constants import ActorType, AuditAction
+from app.core.config import get_settings
+from app.core.constants import ActorType
 from app.core.logging import get_logger
 from app.core.tenancy import TenantContext
 from app.db.session import DbSession, SessionMaker, system_session, tenant_session
-from app.models.billing import WorkspaceSubscription
-from app.models.tenant import Tenant
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.ai_credits import AICreditRepository
 from app.repositories.billing import BillingPlanRepository, WorkspaceSubscriptionRepository
@@ -42,11 +39,14 @@ from app.repositories.identity import TenantRepository
 from app.repositories.maintenance import MaintenanceRepository
 from app.services.ai_credit_policy_service import load_effective_policy
 from app.services.ai_credit_service import SYSTEM_LABEL, CreditLedger
+from app.services.billing.subscriptions import (  # --- #187
+    EARLY_ACCESS_STARTED_EVENT,
+    SubscriptionService,
+)
 
 log = get_logger("early_access")
 
-SUBJECT = "workspace_subscription"
-STARTED_EVENT = "subscription.started"
+STARTED_EVENT = EARLY_ACCESS_STARTED_EVENT
 CYCLE_SCAN_TASK = "eximflow.ai_credits.cycle_scan"
 CYCLE_TENANT_TASK = "eximflow.ai_credits.cycle_tenant"
 
@@ -85,6 +85,9 @@ class EarlyAccessService:
         self._ledger = CreditLedger.on(self._ctx, session)
         self._audit = AuditRepository(session)
         self._events = EventRepository(session)
+        # --- #187 billing lifecycle: `SubscriptionService` is the one writer of the subscription.
+        self._billing = SubscriptionService.on(self._ctx, session)
+        # --- end #187
 
     @classmethod
     def on(cls, ctx: TenantContext, session: DbSession) -> EarlyAccessService:
@@ -114,7 +117,14 @@ class EarlyAccessService:
         subscription = await self._subscriptions.get_mine(lock=True)
         created = subscription is None
         if subscription is None:
-            subscription = await self._start(tenant, start, end)
+            # --- #187 billing lifecycle: a paid default plan starts its trial instead (no grant).
+            if get_settings().billing_default_plan != EARLY_ACCESS_PLAN:
+                await self._billing.ensure_trial()
+                return CycleResult(ZERO, ZERO, created_subscription=True, skipped="other_plan")
+            await self._billing.ensure_early_access(
+                currency=tenant.base_currency, period_start=start, period_end=end
+            )
+            # --- end #187
         elif subscription.plan_code != EARLY_ACCESS_PLAN:
             return CycleResult(ZERO, ZERO, created_subscription=False, skipped="other_plan")
         elif (
@@ -147,9 +157,7 @@ class EarlyAccessService:
             new_cycle=True,
             at=start,
         )
-        subscription.current_period_start = start
-        subscription.current_period_end = end
-        await self._subscriptions.flush()
+        await self._billing.set_early_access_period(period_start=start, period_end=end)  # #187
         log.info("early_access_granted", period=label, rollover=rollover)
         return CycleResult(grant, expired, created_subscription=created)
 
@@ -176,38 +184,6 @@ class EarlyAccessService:
         )
         log.info("early_access_grant_topped_up", period=label)
         return CycleResult(difference, ZERO, created_subscription=False)
-
-    async def _start(self, tenant: Tenant, start: datetime, end: datetime) -> WorkspaceSubscription:
-        subscription = await self._subscriptions.add(
-            WorkspaceSubscription(
-                tenant_id=tenant.id,
-                plan_code=EARLY_ACCESS_PLAN,
-                currency=tenant.base_currency,
-                status=SubscriptionStatus.ACTIVE.value,
-                provider=BillingProviderKey.FAKE.value,
-                current_period_start=start,
-                current_period_end=end,
-            )
-        )
-        await self._audit.record(
-            self._ctx,
-            action=AuditAction.CREATE,
-            subject_type=SUBJECT,
-            subject_id=subscription.id,
-            summary=copy.EARLY_ACCESS["audit_subscription_started"].format(
-                plan=copy.EARLY_ACCESS["plan_name"]
-            ),
-            changes={"plan_code": EARLY_ACCESS_PLAN, "status": SubscriptionStatus.ACTIVE.value},
-        )
-        await self._events.append(
-            self._ctx,
-            type=STARTED_EVENT,
-            subject_type=SUBJECT,
-            subject_id=subscription.id,
-            payload={"plan_code": EARLY_ACCESS_PLAN, "currency": tenant.base_currency},
-        )
-        log.info("early_access_subscription_started")
-        return subscription
 
 
 class EarlyAccessCycle:

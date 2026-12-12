@@ -2297,6 +2297,18 @@ items:
       - {path: app/clients/channels/composio.py, text: "that a list is accepted"}
       - {path: scripts/composio_smoke.py, text: "argument shapes"}
       - {path: docs/adr/0040-*.md, text: "Composio's attachment arguments"}
+  - id: ENG-OWNER-WHATSAPP-VENDOR
+    country: global
+    topic: Owner WhatsApp provider (Meta Cloud API) contract
+    assumed: "The provider signs the raw webhook body (X-Hub-Signature-256, HMAC-SHA256 with the app secret), needs a GET hub.challenge handshake, sends templates by approved name and language with quick-reply buttons, and serves media in two steps (media id, short-lived URL); template names link_code and owner_alert, one template language for every member."
+    used_in: "Owner channel on WhatsApp (#124): link codes, alerts to members, the owner-whatsapp webhook, media copy."
+    why: The vendor adapter is built against these shapes; a wrong one fails signature checks, sends or media copies.
+    source: "Meta WhatsApp Cloud API docs and an approved business account, once the owner decides the vendor (ADR 0210 §14 item 2)."
+    expert: engineer
+    anchors:
+      - {path: app/clients/owner_whatsapp/base.py, text: "Meta signs the raw body"}
+      - {path: app/core/owner_whatsapp_constants.py, text: "the final template names"}
+      - {path: app/core/config.py, text: "per-member language once templates exist"}
   - id: ENG-INDIAMART-PUSH-ACK
     country: global
     topic: IndiaMART Lead Manager push acknowledgement

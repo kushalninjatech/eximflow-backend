@@ -26,6 +26,9 @@ class ReportKey(StrEnum):
     MARGIN = "margin"
     FREIGHT = "freight"
     # --- end #313
+    # --- #314 licences report
+    LICENCES = "licences"
+    # --- end #314
 
 
 class ColumnType(StrEnum):
