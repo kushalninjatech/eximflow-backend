@@ -28,6 +28,7 @@ from app.schemas.common import (
     ShortText,
     StrictModel,
 )
+from app.schemas.statement_rule import StatementCsvRule
 
 # ---------------------------------------------------------------- profile
 
@@ -285,6 +286,9 @@ class CompanyBankAccountRead(_BankRead):
     # --- #883 bank advice chase
     bank_party_id: uuid.UUID | None = None
     # --- end #883
+    # --- #266 statement column rules: set through PUT /bank-accounts/{id}/statement-rule
+    statement_csv_rule: StatementCsvRule | None = None
+    # --- end #266
 
 
 class PartyBankAccountRead(_BankRead):

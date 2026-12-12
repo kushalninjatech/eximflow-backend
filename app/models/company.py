@@ -184,6 +184,11 @@ class CompanyBankAccount(
     )
     # --- end #883
 
+    # --- #266 statement column rules
+    # How this account's bank writes its CSV export (`StatementCsvRule`); null = guess by headers.
+    statement_csv_rule: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # --- end #266
+
 
 class PaymentTerm(
     UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, ArchiveMixin, VersionMixin, Base

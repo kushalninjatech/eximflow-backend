@@ -309,49 +309,6 @@ async def test_rfq_email_to_realisation_across_every_module(
     )
 
     # ---------------------------------------------------------------- booking, cut-offs, box
-    # The synthetic voyage is anchored at evals.synth.master.AS_OF (2026-12-01): move it so every
-    # cut-off and its T-48/24/6 h reminders are still ahead of the real clock (s20, train S).
-    shift = max(timedelta(0), clock.now().date() + timedelta(days=7) - m.etd)
-    etd, eta = at(m.etd + shift), at(m.eta + shift)
-    booking = await post(
-        client,
-        ws,
-        f"{SHIP}/{sid}/bookings",
-        {
-            "carrier_id": ids["carrier"],
-            "forwarder_id": ids["forwarder"],
-            "booking_number": m.booking_number,
-            "vessel_name": m.vessel,
-            "voyage_no": m.voyage,
-            "etd": etd.isoformat(),
-            "eta": eta.isoformat(),
-            "si_cutoff": (etd - timedelta(days=3)).isoformat(),
-            "vgm_cutoff": (etd - timedelta(days=2)).isoformat(),
-            "cy_cutoff": (etd - timedelta(days=1)).isoformat(),
-            "status": "confirmed",
-        },
-    )
-    box = m.containers[0]
-    container = await post(
-        client,
-        ws,
-        f"{SHIP}/{sid}/containers",
-        {
-            "booking_id": booking["id"],
-            "container_number": box.number,
-            "size_type": box.size_type,
-            "seal_numbers": [box.seal],
-        },
-    )
-    assert container["container_number"] == box.number
-    timers = await rows(
-        ws,
-        "SELECT count(*) FROM timers WHERE kind = 'shipment.cutoff_reminder' AND subject_id = :id",
-        id=uuid.UUID(sid),
-    )
-    assert timers[0][0] >= 3  # T-48/24/6 h per hard cut-off
-    assert (await get(client, ws, f"{SHIP}/{sid}"))["tracks"]["ops"]["state"] == "booked"
-
     etd, eta = at(m.etd), at(m.eta)
     # The scenario's dates are fixed (evals/synth AS_OF 2026-12-01). Book as of a week before sailing,
     # so every T-48/24/6 h cut-off reminder is still in the future whatever today's date is.

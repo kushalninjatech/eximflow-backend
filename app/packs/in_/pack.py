@@ -28,6 +28,7 @@ from app.packs.in_.facts import (
     TAX_TREATMENTS,
 )
 from app.packs.in_.gov_files import GOV_FILE_KINDS  # --- #340 IRP e-invoice response
+from app.packs.in_.gst_refunds import TAX_REFUND_SCHEMES  # --- #867
 from app.packs.in_.gstr1 import TAX_RETURN_KINDS  # --- #864 IGST refund pre-check
 from app.packs.in_.job_work import (  # --- #485
     JOB_WORK_DOCUMENT_TYPES,
@@ -128,4 +129,5 @@ PACK = CountryPack(
     tax_return_kinds=TAX_RETURN_KINDS,  # --- #864 IGST refund pre-check
     job_work_return_days=JOB_WORK_RETURN_DAYS,  # --- #485
     job_work_document_types=JOB_WORK_DOCUMENT_TYPES,  # --- #485
+    tax_refund_schemes=TAX_REFUND_SCHEMES,  # --- #867
 )

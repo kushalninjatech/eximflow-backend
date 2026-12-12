@@ -100,5 +100,39 @@ here is a plain email address.
   paused schedules, at most 5 an hour per schedule counted from the run log (429
   `send_now_limited`); 409 `schedule_not_sendable` when pending approval, rejected or archived.
 - **Part-1 limits.** Outside recipients are never sent (the run records `external_not_sent`;
-  part 2 sends them under the standing approval); dashboard targets fail with
-  `target_not_supported` (part 3).
+  part 2 sends them under the standing approval). Dashboard targets: see "Dashboard targets"
+  below (#892).
+
+## Dashboard targets (#892)
+
+Supersedes the Part-1 limits bullet about dashboards: a run of a dashboard target is no longer
+`target_not_supported` (that code stays in the enum for old runs).
+
+- **One table per widget.** The file is one XLSX (a worksheet per widget, named after the widget's
+  `title`, else the report's title, then the About sheet) or one PDF (a section per widget, in
+  dashboard order, the dashboard name and run date once). Every widget becomes a table whatever
+  its kind: the report's rows with the widget's grouping, subtotals and the report total, as a
+  report export writes them. Charts are not drawn and a KPI's comparison is not computed.
+- **Query rule.** `ReportService.prepare(widget.report_key, filters, group_by, sort)` with the
+  schedule creator's current access, one service per run. With a `saved_view_id` the view
+  (`SavedViewRepository.get_visible(view, created_by)`) gives the starting filters, grouping, sort
+  and columns; the widget's own filters override key by key and its `group_by`, when set,
+  replaces the view's. Without a view: the widget's filters and grouping, no sort, every shown
+  column. The creator's visibility decides columns and widgets, never the recipient's.
+- **Left-out widgets.** A widget is left out, listed under `Not included` on the About sheet (or at
+  the end of the PDF) as `<title>: <reason>`, when `prepare` raises `PermissionDeniedError`
+  (hidden for the schedule's owner), `NotFoundError` or `ValidationFailedError` (the report is no
+  longer available), when its saved view is gone, or when it is past the first 20 widgets.
+  The run fails with `dashboard_unavailable` (the schedule stays active) when the dashboard is not
+  visible to the creator, is archived, has no widgets, or every widget is left out. A creator who
+  is no longer an active member stays `creator_no_access` and the schedule is paused.
+- **Limits.** The row limit (`max_rows`; PDF `min(max_rows, REPORT_PDF_MAX_ROWS)`) applies to the
+  sum of the widgets' rows, counted for every widget before rendering (`too_many_rows`).
+  `skip_if_empty` skips when every included widget has 0 rows.
+- **Sheet names**: illegal characters `[]:*?/\` stripped, at most 31 characters, `Report` when
+  empty, unique case-insensitively (a clash is ` (2)`, ` (3)`... inside the 31) and never the About
+  sheet's name.
+- **File name** `dashboard-{slug}-{local_date}{ext}`: the slug is the dashboard name lower-cased,
+  runs of characters other than `a-z0-9` replaced by `-`, trimmed, at most 40 characters,
+  `dashboard` when empty. The date is today in the cadence's zone.
+- The email, audit and events are those of a report run; the email footer names the schedule.
