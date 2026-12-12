@@ -150,6 +150,10 @@ class Report:
     # the engine pages flat rows and an export keeps the choice with its filters.
     group_as_parameter: bool = False
     # --- end #299
+    # --- #314 licences report: only where the workspace's pack defines duty-relief (licence)
+    # programmes (`PackTerms.licence_programmes`); not a `ReportRequirement` of its own.
+    requires_licences: bool = False
+    # --- end #314
 
     @property
     def title(self) -> str:
@@ -240,6 +244,11 @@ class PackTerms:
     labels: Mapping[str, str] = field(default_factory=dict)
     # Incentive programme code -> name.
     programmes: Mapping[str, str] = field(default_factory=dict)
+    # --- #314 licences report: the pack's duty-relief programme code -> name (`pack_terms` always
+    # fills it). None: terms not built from a pack, where relief programmes follow `incentives`
+    # (a relief is a kind of incentive programme) and the catalogue's own options stay.
+    licence_programmes: Mapping[str, str] | None = None
+    # --- end #314
 
     def has(self, requirement: ReportRequirement | None) -> bool:
         match requirement:
@@ -252,6 +261,13 @@ class PackTerms:
 
 
 def available(report: Report, terms: PackTerms) -> bool:
+    # --- #314 licences report
+    if report.requires_licences:
+        if terms.licence_programmes is None:
+            return terms.incentives
+        if not terms.licence_programmes:
+            return False
+    # --- end #314
     return terms.has(report.requires)
 
 
@@ -278,6 +294,12 @@ def resolve(report: Report, terms: PackTerms) -> Report:
         if f.target not in dropped
     )
     groups = tuple(g for g in report.groups if g.label_column not in dropped)
+    # --- #314 licences report: the `type` options are the pack's licence programmes.
+    if report.requires_licences and terms.licence_programmes is not None:
+        options = dict(terms.licence_programmes)
+        columns = tuple(replace(c, options=options) if c.key == "type" else c for c in columns)
+        filters = tuple(replace(f, options=options) if f.key == "type" else f for f in filters)
+    # --- end #314
     return replace(report, columns=columns, filters=filters, groups=groups)
 
 
@@ -1081,6 +1103,79 @@ FREIGHT = Report(
 
 # --- end #313
 
+# --- #314 licences report (ADR 0394)
+
+_LICENCE_STATUS: Final = dict(copy.LICENCE_STATUS_LABELS)
+
+
+def _licence_programmes() -> dict[str, str]:
+    """Every pack's duty-relief programmes: the catalogue's own `type` options. `resolve`
+    narrows them to the workspace's pack (hard rule 9: the core names none of them)."""
+    from app.packs.base import ProgrammeKind
+    from app.packs.registry import list_packs
+
+    return {
+        p.code: p.name
+        for pack in list_packs()
+        for p in pack.incentive_programs
+        if p.kind is ProgrammeKind.RELIEF
+    }
+
+
+_LICENCE_TYPES: Final = _licence_programmes()
+
+
+def _eo_base(key: str, label: str) -> Column:
+    """An obligation figure in the base currency (licences are kept in their own currency;
+    converted at the report rate, totals blank while a rate is missing)."""
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.AMOUNTS,
+        base_currency=True,
+        summable=True,
+        strict_total=True,
+        exact_column=f"{key}_exact",
+        label=label,
+    )
+
+
+LICENCES = Report(
+    key=ReportKey.LICENCES,
+    screen="RPT-14",
+    permissions=_MONEY_READ,
+    requires_licences=True,
+    columns=(
+        Column(
+            "licence",
+            ColumnType.REF,
+            link_column="licence_id",
+            link_type="licence",
+            label="Licence",
+        ),
+        _enum("type", _LICENCE_TYPES, label="Type"),
+        Column("issued", ColumnType.DATE, label="Issued"),
+        _eo_base("eo_required_base", "Obligation required (base)"),
+        _eo_base("eo_fulfilled_base", "Obligation fulfilled (base)"),
+        _eo_base("eo_balance_base", "Obligation left (base)"),
+        Column("fulfilled", ColumnType.PERCENT, label="Fulfilled"),
+        Column("eo_deadline", ColumnType.DATE, label="Obligation deadline"),
+        _enum("status", _LICENCE_STATUS, label="Status"),
+    ),
+    filters=(
+        Filter("type", FilterType.ENUM, options=_LICENCE_TYPES, label="Type"),
+        Filter("status", FilterType.ENUM, options=_LICENCE_STATUS, label="Status"),
+        Filter("eo_deadline", FilterType.DATE_RANGE, label="Obligation deadline"),
+    ),
+    groups=(
+        Group("type", "type", "type", label="Type"),
+        Group("status", "status", "status", label="Status"),
+    ),
+    default_sort=Sort("eo_deadline"),
+)
+
+# --- end #314
+
 
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
@@ -1102,6 +1197,9 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         MARGIN,
         FREIGHT,
         # --- end #313
+        # --- #314 licences report
+        LICENCES,
+        # --- end #314
     )
 }
 

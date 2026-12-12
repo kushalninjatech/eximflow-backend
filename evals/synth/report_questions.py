@@ -1,4 +1,4 @@
-"""Deterministic golden set of 300 questions about the business, each with its accepted report
+"""Deterministic golden set of 320 questions about the business, each with its accepted report
 queries (AG2.6, #601). Synthetic only: no real customer data (rule 10).
 
 The set is built from templates in code, with a fixed `TODAY`, so every relative date ("last
@@ -74,6 +74,9 @@ SA = ReportKey.SALES
 MG = ReportKey.MARGIN
 FR = ReportKey.FREIGHT
 # --- end #313
+# --- #314 licences report
+LI = ReportKey.LICENCES
+# --- end #314
 
 
 class World(StrEnum):
@@ -880,6 +883,54 @@ def _in_freight(d: dict[str, tuple[str, str]]) -> list[Answerable]:
 # --- end #313
 
 
+# --- #314 licences report
+def _in_licences(d: dict[str, tuple[str, str]]) -> list[Answerable]:
+    aa, epcg = "ADVANCE_AUTHORISATION", "EPCG"
+    return [
+        ("Where do our export obligations stand on each licence?", (s(LI),)),
+        ("Advance authorisations with obligation still open", (s(LI, ("type", [aa])),)),
+        ("EPCG licences and their export obligation", (s(LI, ("type", [epcg])),)),
+        ("Active licences", (s(LI, ("status", ["active"])),)),
+        ("Expired licences with obligation unmet", (s(LI, ("status", ["expired"])),)),
+        ("Licences where we applied for closure", (s(LI, ("status", ["closure_applied"])),)),
+        ("Obligation deadlines falling this month", (s(LI, ("eo_deadline", d["this_month"])),)),
+        (
+            "Export obligations due in the next 30 days",
+            (s(LI, ("eo_deadline", d["next_30"])),),
+        ),
+        ("Licence obligations by scheme", (s(LI, group="type"),)),
+        ("Licence obligations grouped by status", (s(LI, group="status"),)),
+        ("Licences with the most obligation left first", (s(LI, sort="-eo_balance_base"),)),
+        ("Least fulfilled licences first", (s(LI, sort="fulfilled"),)),
+        ("Earliest obligation deadline first", (s(LI, sort="eo_deadline"),)),
+        ("Licences issued most recently first", (s(LI, sort="-issued"),)),
+        (
+            "Active advance authorisations due by year end",
+            (s(LI, ("type", [aa]), ("status", ["active"]), ("eo_deadline", d["year_end"])),),
+        ),
+        (
+            "EPCG obligation deadlines this financial year",
+            (s(LI, ("type", [epcg]), ("eo_deadline", d["this_fy"])),),
+        ),
+        (
+            "Licences whose obligation fell due before today",
+            (s(LI, ("eo_deadline", d["before_today"])),),
+        ),
+        (
+            "Fulfilled obligations not yet closed",
+            (s(LI, ("status", ["obligation_fulfilled"])),),
+        ),
+        (
+            "Open obligation per licence type due next month",
+            (s(LI, ("eo_deadline", d["next_month"]), group="type"),),
+        ),
+        ("Biggest export obligations first", (s(LI, sort="-eo_required_base"),)),
+    ]
+
+
+# --- end #314
+
+
 def _in_documents(d: dict[str, tuple[str, str]]) -> list[Answerable]:
     return [
         ("Which documents are pending?", (s(PD),)),
@@ -1077,7 +1128,7 @@ def _refused() -> list[Refused]:
 
 
 def generate() -> tuple[ReportQuestion, ...]:
-    """The 300 questions: 225 answerable in `World.IN`, 30 in `World.PLAIN`, 45 unsupported."""
+    """The 320 questions: 245 answerable in `World.IN`, 30 in `World.PLAIN`, 45 unsupported."""
     questions: list[ReportQuestion] = []
 
     def add_answerable(world: World, items: list[Answerable]) -> None:
@@ -1110,6 +1161,7 @@ def generate() -> tuple[ReportQuestion, ...]:
         _in_sales,
         _in_margin,  # #313
         _in_freight,  # #313
+        _in_licences,  # #314
     ):
         add_answerable(World.IN, build(d_in))
     add_answerable(World.PLAIN, _plain(ranges_for(World.PLAIN)))
