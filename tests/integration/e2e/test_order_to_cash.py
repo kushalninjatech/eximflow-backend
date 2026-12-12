@@ -352,7 +352,6 @@ async def test_rfq_email_to_realisation_across_every_module(
         assert timers[0][0] >= 3  # T-48/24/6 h per hard cut-off
         assert (await get(client, ws, f"{SHIP}/{sid}"))["tracks"]["ops"]["state"] == "booked"
 
-
     # The synthetic voyage is anchored at evals.synth.master.AS_OF (2026-12-01): move it so every
     # cut-off and its T-48/24/6 h reminders are still ahead of the real clock (s20, train S).
     shift = max(timedelta(0), clock.now().date() + timedelta(days=7) - m.etd)
