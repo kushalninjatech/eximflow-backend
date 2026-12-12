@@ -99,3 +99,10 @@ import_module("app.workers.voice")
 # --- #130 owner Purser: WhatsApp answers and the daily brief (registers its tasks on import)
 import_module("app.workers.daily_brief")
 # --- end #130
+# --- #169 regulatory watch (registers its tasks on import)
+import_module("app.workers.regwatch")
+# --- end #169
+# --- #659 member WhatsApp: member messages into the inbox (registers its task on import)
+import_module("app.workers.member_whatsapp")
+
+# --- end #659

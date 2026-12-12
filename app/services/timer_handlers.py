@@ -501,6 +501,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_daily_brief_timers(registry)
     # --- end #130
+    # --- #169 regulatory watch: a watched page is due, or a batch step is ready to poll.
+    from app.services.regwatch.timers import register_regwatch_timers
+
+    register_regwatch_timers(registry)
+    # --- end #169
     return registry
 
 
