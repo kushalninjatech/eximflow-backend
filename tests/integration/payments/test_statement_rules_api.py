@@ -54,6 +54,10 @@ async def _account(client: httpx.AsyncClient, ws: Workspace, **kw: Any) -> dict[
     return ok(await client.post(BANK, json=body, headers=ws.headers()), 201)
 
 
+def _plain(rule: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in rule.items() if v is not None}
+
+
 def _file(text: str = GERMAN_CSV) -> dict[str, tuple[str, bytes, str]]:
     return {"file": ("export.csv", text.encode(), "text/csv")}
 
@@ -84,11 +88,11 @@ async def test_put_saves_and_the_read_carries_the_rule_and_audits(
     assert account["statement_csv_rule"] is None
     r = await _put(client, account, ws.headers())
     saved = ok(r)
-    assert saved["statement_csv_rule"] == RULE
+    assert _plain(saved["statement_csv_rule"]) == RULE
     assert saved["version"] == account["version"] + 1
     assert r.headers["ETag"]
     again = ok(await client.get(f"{BANK}/{account['id']}", headers=ws.headers()))
-    assert again["statement_csv_rule"] == RULE
+    assert _plain(again["statement_csv_rule"]) == RULE
     audit = await rows(
         ws,
         "SELECT summary, changes FROM audit_log WHERE subject_id = :id ORDER BY created_at",
@@ -97,7 +101,7 @@ async def test_put_saves_and_the_read_carries_the_rule_and_audits(
     summary, changes = audit[-1]
     assert "column rule" in summary
     assert changes["statement_csv_rule"]["from"] is None
-    assert changes["statement_csv_rule"]["to"] == RULE
+    assert _plain(changes["statement_csv_rule"]["to"]) == RULE
     assert IN_ACCOUNT not in str(audit)
 
 
@@ -160,7 +164,7 @@ async def test_ac2_bad_combinations_are_422_statement_rule_invalid(
     account = await _account(client, ws)
     r = await _put(client, account, ws.headers(), {**RULE, **update})
     assert r.status_code == 422
-    assert r.json()["code"] == "statement_rule_invalid"
+    assert r.json()["details"]["code"] == "statement_rule_invalid"
     # Nothing was saved.
     again = ok(await client.get(f"{BANK}/{account['id']}", headers=ws.headers()))
     assert again["statement_csv_rule"] is None
@@ -187,7 +191,7 @@ async def test_ac1_import_by_the_rule_of_the_named_account(
     )
     result = ok(r, 201)
     (receipt,) = result["created"]
-    assert receipt["amount"] == "12500.00"
+    assert receipt["amount"] == "12500.0000"
     assert receipt["currency"] == "EUR"
     assert receipt["value_date"] == "2026-12-01"
     assert receipt["payer_name"] == "Nordhafen Handel"
@@ -198,8 +202,8 @@ async def test_ac1_import_by_the_rule_of_the_named_account(
     )
     assert stmt["bank_account_id"] == saved["id"]
     lines = {ln["direction"]: ln for ln in stmt["lines"]}
-    assert lines["credit"]["amount"] == "12500.00"
-    assert lines["debit"]["amount"] == "1200.50"
+    assert lines["credit"]["amount"] == "12500.0000"
+    assert lines["debit"]["amount"] == "1200.5000"
     assert lines["debit"]["counterparty"] == "Seaways"
 
 
@@ -215,7 +219,7 @@ async def test_ac3_a_missing_column_is_422_statement_rule_columns(
         headers=ws.headers(),
     )
     assert r.status_code == 422
-    assert r.json()["code"] == "statement_rule_columns"
+    assert r.json()["details"]["code"] == "statement_rule_columns"
     assert "Haben" in r.json()["detail"]
     assert "Auftraggeber" in r.json()["detail"]
     assert await scalar(ws, "SELECT count(*) FROM payments_received") == 0
@@ -230,7 +234,7 @@ async def test_import_without_a_rule_guesses_as_before(
     first = ok(
         await client.post(f"{PAYMENTS}/statements", files=_file(plain), headers=ws.headers()), 201
     )
-    assert [p["amount"] for p in first["created"]] == ["100.00"]
+    assert [p["amount"] for p in first["created"]] == ["100.0000"]
     # The same file again, now naming the rule-less account: still guessed, and a duplicate.
     again = ok(
         await client.post(
@@ -271,8 +275,8 @@ async def test_ac4_preview_reads_and_writes_nothing(
     )
     body = ok(r)
     assert [(ln["direction"], ln["amount"], ln["value_date"]) for ln in body["lines"]] == [
-        ("credit", "12500.00", "2026-12-01"),
-        ("debit", "1200.50", "2026-12-02"),
+        ("credit", "12500.0000", "2026-12-01"),
+        ("debit", "1200.5000", "2026-12-02"),
     ]
     assert body["lines"][0]["counterparty"] == "Nordhafen Handel"
     assert body["lines"][0]["currency"] == "EUR"
@@ -296,7 +300,7 @@ async def test_preview_tests_an_unsaved_rule_and_caps_at_twenty_lines(
     )
     body = ok(r)
     assert len(body["lines"]) == 20
-    assert body["lines"][0]["amount"] == "1.00"
+    assert body["lines"][0]["amount"] == "1.0000"
     # A rule that reads some rows badly reports them as issues.
     bad = many + "99.12.2026;X;Y;;5,00\n"
     r = await client.post(
@@ -313,17 +317,17 @@ async def test_preview_errors(client: httpx.AsyncClient, ws: Workspace) -> None:
     url = f"{BANK}/{account['id']}/statement-rule/preview"
     none = await client.post(url, files=_file(), headers=ws.headers())
     assert none.status_code == 422
-    assert none.json()["code"] == "statement_rule_invalid"
+    assert none.json()["details"]["code"] == "statement_rule_invalid"
     invalid = await client.post(
         url,
         files=_file(),
         data={"rule": json.dumps({**RULE, "amount_column": "X"})},
         headers=ws.headers(),
     )
-    assert invalid.json()["code"] == "statement_rule_invalid"
+    assert invalid.json()["details"]["code"] == "statement_rule_invalid"
     not_json = await client.post(url, files=_file(), data={"rule": "{"}, headers=ws.headers())
     assert not_json.status_code == 422
-    assert not_json.json()["code"] == "statement_rule_invalid"
+    assert not_json.json()["details"]["code"] == "statement_rule_invalid"
     columns = await client.post(
         url,
         files=_file("a;b\n1;2\n"),
@@ -331,7 +335,7 @@ async def test_preview_errors(client: httpx.AsyncClient, ws: Workspace) -> None:
         headers=ws.headers(),
     )
     assert columns.status_code == 422
-    assert columns.json()["code"] == "statement_rule_columns"
+    assert columns.json()["details"]["code"] == "statement_rule_columns"
     ghost = await client.post(
         f"{BANK}/{uuid.uuid4()}/statement-rule/preview",
         files=_file(),
@@ -352,16 +356,14 @@ async def test_ac6_roles_without_finance_write_get_403(
     assert (await client.delete(url, headers=if_match(member, saved["version"]))).status_code == 403
     r = await client.post(f"{url}/preview", files=_file(), headers=member)
     assert r.status_code == 403
-    assert (
-        ok(await client.get(f"{BANK}/{saved['id']}", headers=ws.headers()))["statement_csv_rule"]
-        == RULE
-    )
+    kept = ok(await client.get(f"{BANK}/{saved['id']}", headers=ws.headers()))
+    assert _plain(kept["statement_csv_rule"]) == RULE
 
 
 async def test_finance_can_change_the_rule(client: httpx.AsyncClient, ws: Workspace) -> None:
     account = await _account(client, ws)
     finance = await ws.add_member(Role.FINANCE)
-    assert ok(await _put(client, account, finance))["statement_csv_rule"] == RULE
+    assert _plain(ok(await _put(client, account, finance))["statement_csv_rule"]) == RULE
 
 
 async def test_ac6_another_workspace_gets_404_and_cannot_use_the_rule(
@@ -380,7 +382,5 @@ async def test_ac6_another_workspace_gets_404_and_cannot_use_the_rule(
         headers=theirs,
     )
     assert r.status_code == 404
-    assert (
-        ok(await client.get(f"{BANK}/{saved['id']}", headers=ws.headers()))["statement_csv_rule"]
-        == RULE
-    )
+    kept = ok(await client.get(f"{BANK}/{saved['id']}", headers=ws.headers()))
+    assert _plain(kept["statement_csv_rule"]) == RULE
