@@ -99,7 +99,10 @@ from app.services.alerts.sources.money import (
 )
 from app.services.alerts.sources.money_at_risk import incentives_unclaimed, scrips_expiring
 from app.services.alerts.sources.proceeds import ProceedsAlertSource
-from app.services.alerts.sources.proceeds_caution import ProceedsCautionSource  # --- #998
+from app.services.alerts.sources.proceeds_caution import (  # --- #998, #1058
+    PRIMARY_CURRENCY_PARAM,
+    ProceedsCautionSource,
+)
 from app.services.approval_service import ApprovalService
 from app.services.money_at_risk.ai import (
     AI_RANK_MAX,
@@ -155,8 +158,8 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     # --- #672 refunds held and bank charges: the feed kind only decides who may read them
     MoneyAtRiskKind.REFUND_HELD: (REFUND_HELD_FEED_KIND, collect_refunds_held),
     MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
-    # --- #998 proceeds near the regulator's limit: #885's source, reused as is
-    MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.collect),
+    # --- #998 proceeds near the regulator's limit: #885's source, one line per currency (#1058)
+    MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.money_lines),
 }
 
 # The feed kind a raw alert carries → the money kind.
@@ -221,11 +224,16 @@ def risk_item(raw: RawAlert, today: date) -> RiskItem | None:
         action = SuggestedActionCode.CLEAR_BLOCKER
     if kind is MoneyAtRiskKind.PROCEEDS_DEADLINE and passed:
         action = SuggestedActionCode.REQUEST_EXTENSION
+    key = money_key(kind, raw.subject_type, raw.subject_id)
     # --- #998 the limit has passed (or the bill is on the caution list): the alert is critical
     if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
         passed = raw.severity is AlertSeverity.CRITICAL
+        # --- #1058 a bill owed in several currencies: the first currency's line keeps the feed
+        # alert's key, each further one adds its currency (one line per currency).
+        if raw.params.get(PRIMARY_CURRENCY_PARAM, currency) != currency:
+            key = f"{key}:{currency}"
     return RiskItem(
-        key=money_key(kind, raw.subject_type, raw.subject_id),
+        key=key,
         kind=kind,
         raw=raw,
         currency=currency,
@@ -458,7 +466,9 @@ async def collect(
                     out.setdefault(found.key, found)
             continue
         raws = result
-        if len(raws) >= MAX_PER_SOURCE:
+        # A source reads at most `MAX_PER_SOURCE` records; one record may give several lines
+        # (--- #1058 a caution bill owed in two currencies), so records are counted.
+        if len({(r.subject_type, r.subject_id) for r in raws}) >= MAX_PER_SOURCE:
             capped.add(kind)
         for raw in raws:
             item = risk_item(raw, actx.today)

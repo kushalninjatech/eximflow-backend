@@ -3,11 +3,14 @@ per open shipping bill with money outstanding, by `export_proceeds_rules.caution
 rows of the export proceeds countdown (#865). A warning within 30 days of the pack's limit,
 critical once it has passed or the bill is in the `caution` band. Read-only.
 
+Money at risk (#998) reads `money_lines`: one line per bill and currency owed (#1058).
+
 A pack with neither limit (most packs today) or no realisation scheme raises nothing and runs no
 query. Entity scope applies through the session, as for every source."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from app.core.alert_constants import MAX_PER_SOURCE, AlertKind
@@ -28,6 +31,9 @@ from app.services.payments_support import pack_for
 
 SUBJECT_TYPE = "customs_declaration"
 _ZERO = Decimal(0)
+# --- #1058 on a money-at-risk line for a further currency of a bill owed in several: the bill's
+# first currency (the feed alert's). The line's key gains its own currency (`money_key_for`).
+PRIMARY_CURRENCY_PARAM = "primary_currency"
 
 
 def countdown_href(declaration_id: object) -> str:
@@ -54,6 +60,25 @@ class ProceedsCautionSource:
     write_permission = Permission.FINANCE_WRITE
 
     async def collect(self, db: DbSession, actx: AlertContext) -> list[RawAlert]:
+        """The alerts feed: one alert per bill. Its text names every currency owed; its amount is
+        the first one (the feed carries one amount, and hides it from members who can't see
+        money)."""
+        return [
+            _alert(actx, bill, bill.owed[0], primary=True) for bill in await self._bills(db, actx)
+        ]
+
+    async def money_lines(self, db: DbSession, actx: AlertContext) -> list[RawAlert]:
+        """--- #1058 money at risk: one alert per bill and currency owed (USD 5,000 and EUR 2,000
+        give two), each with its own amount, the shape `proceeds_deadline` lines have. The first
+        currency's alert is the feed's own; each further one carries `PRIMARY_CURRENCY_PARAM`."""
+        return [
+            _alert(actx, bill, owed, primary=index == 0)
+            for bill in await self._bills(db, actx)
+            for index, owed in enumerate(bill.owed)
+        ]
+
+    async def _bills(self, db: DbSession, actx: AlertContext) -> list[_Bill]:
+        """The bills at risk, most urgent first, at most `MAX_PER_SOURCE`."""
         if actx.tenant is None:
             return []
         scheme = pack_for(actx.tenant).realisation_for(TradeDirection.EXPORT)
@@ -67,7 +92,7 @@ class ProceedsCautionSource:
             ExportProceedsRepository(db),
             TenantRepository(db),
         )
-        found: list[tuple[CautionRisk, ExportProceedsRow, list[tuple[str, Decimal]]]] = []
+        found: list[_Bill] = []
         for row in await service.all_open_rows():
             owed = _owed(row)
             risk = caution_risk(
@@ -79,38 +104,49 @@ class ProceedsCautionSource:
                 open_=row.open,
                 owed=bool(owed),
             )
-            if risk is not None:
-                found.append((risk, row, owed))
+            if risk is not None and owed:
+                listed = risk.reason is CautionRiskReason.CAUTION_LIST
+                rule = caution.label if listed else caution.restriction_label
+                found.append(_Bill(risk, row, owed, rule or caution.label))
         # Most urgent first: the earliest limit date.
         found.sort(
-            key=lambda f: (f[0].limit_on, f[1].shipping_bill_number, str(f[1].declaration_id))
+            key=lambda b: (b.risk.limit_on, b.row.shipping_bill_number, str(b.row.declaration_id))
         )
-        out: list[RawAlert] = []
-        for risk, row, owed in found[:MAX_PER_SOURCE]:
-            listed = risk.reason is CautionRiskReason.CAUTION_LIST
-            rule = caution.label if listed else caution.restriction_label
-            out.append(
-                RawAlert(
-                    kind=AlertKind.PROCEEDS_CAUTION_RISK,
-                    severity=risk.severity,
-                    subject_type=SUBJECT_TYPE,
-                    subject_id=row.declaration_id,
-                    subject_ref=row.shipping_bill_number,
-                    href=countdown_href(row.declaration_id),
-                    due_on=risk.limit_on,
-                    params={
-                        "ref": row.shipping_bill_number,
-                        "date": day_text(risk.limit_on),
-                        "customer": row.customer_name or PROCEEDS_CAUTION_TEXT["no_customer"],
-                        "amount": _amount_text(actx, owed),
-                        "rule": rule or caution.label,
-                    },
-                    # The first currency with money outstanding; the feed hides the amount from
-                    # members who can't see money.
-                    amount=owed[0],
-                )
-            )
-        return out
+        return found[:MAX_PER_SOURCE]
+
+
+@dataclass(frozen=True)
+class _Bill:
+    risk: CautionRisk
+    row: ExportProceedsRow
+    owed: list[tuple[str, Decimal]]  # every currency with money outstanding, by code
+    rule: str
+
+
+def _alert(
+    actx: AlertContext, bill: _Bill, amount: tuple[str, Decimal], *, primary: bool
+) -> RawAlert:
+    row = bill.row
+    params = {
+        "ref": row.shipping_bill_number,
+        "date": day_text(bill.risk.limit_on),
+        "customer": row.customer_name or PROCEEDS_CAUTION_TEXT["no_customer"],
+        "amount": _amount_text(actx, bill.owed),
+        "rule": bill.rule,
+    }
+    if not primary:
+        params[PRIMARY_CURRENCY_PARAM] = bill.owed[0][0]
+    return RawAlert(
+        kind=AlertKind.PROCEEDS_CAUTION_RISK,
+        severity=bill.risk.severity,
+        subject_type=SUBJECT_TYPE,
+        subject_id=row.declaration_id,
+        subject_ref=row.shipping_bill_number,
+        href=countdown_href(row.declaration_id),
+        due_on=bill.risk.limit_on,
+        params=params,
+        amount=amount,
+    )
 
 
 register(ProceedsCautionSource())
