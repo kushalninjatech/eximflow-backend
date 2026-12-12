@@ -62,7 +62,6 @@ async def test_ac5_erasure_logs_user_and_count_not_the_number(
     at = datetime(2026, 12, 12, tzinfo=UTC)
     assert await OwnerChannelErasure(object()).erase_user_channels(user, at=at) == 2  # type: ignore[arg-type]
 
-
     user = uuid.uuid4()
     at = datetime(2026, 12, 12, tzinfo=UTC)
     with capture_logs() as logs:
