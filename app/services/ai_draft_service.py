@@ -1086,13 +1086,27 @@ class AIDraftService:
         def norm(text: JsonValue) -> str:
             return " ".join(text.split()).casefold() if isinstance(text, str) else ""
 
-        # The drafted line -> the quotation line it is about, by the draft's own values only (the
-        # person's row at the same index may be another line).
+        # The person's rows that carry a line id: line id (casefolded) -> row index.
+        rows = checks.lookup(current, "lines")
+        row_count = len(rows) if isinstance(rows, list) else 0
+        keyed: dict[str, int] = {}
+        for i in range(row_count):
+            value = checks.lookup(current, f"lines.{i}.{name}")
+            if isinstance(value, str) and value.strip():
+                keyed.setdefault(value.strip().casefold(), i)
+
+        # The drafted line -> the quotation line it is about. When no row carries a line id the
+        # person's row n is the target row of draft line n, so its product and description inform
+        # the hit as before #1093 (train W). When rows carry line ids the draft's own values only
+        # are used: the person's row at the same index may be another line.
+        by_index = not keyed
         hits: dict[int, tuple[QuotationLineFacts, float]] = {}
         for n in drafted:
             free = [ln for ln in loaded.quotation_lines if ln.id not in used]
             product = offers.get(f"lines.{n}.product_id")
             product_id = _uuid(product.value) if product is not None else None
+            if by_index:
+                product_id = _uuid(checks.prefer_current(current, offers, f"lines.{n}.product_id"))
             hit = (
                 next((ln for ln in free if ln.product_id == product_id), None)
                 if product_id is not None
@@ -1104,7 +1118,11 @@ class AIDraftService:
                 read = reading.offers.get(f"lines.{n}.product")
                 wanted = {
                     norm(x)
-                    for x in (described.value if described else None, read.value if read else None)
+                    for x in (
+                        described.value if described else None,
+                        read.value if read else None,
+                        checks.lookup(current, f"lines.{n}.description") if by_index else None,
+                    )
                 }
                 wanted.discard("")
                 hit = next((ln for ln in free if norm(ln.description) in wanted), None)
@@ -1118,17 +1136,12 @@ class AIDraftService:
         # #1093: the form row of each drafted line: the person's row holding that line id; a line
         # on no row (or none matched) goes to a new row after theirs. No rows yet: the draft's own
         # order.
-        rows = checks.lookup(current, "lines")
-        row_count = len(rows) if isinstance(rows, list) else 0
         target_row: dict[int, int] = {n: n for n in drafted}
         if row_count:
-            keyed: dict[str, int] = {}
-            for i in range(row_count):
-                value = checks.lookup(current, f"lines.{i}.{name}")
-                if isinstance(value, str) and value.strip():
-                    keyed.setdefault(value.strip().casefold(), i)
             fresh = row_count
-            for n in drafted:
+            # No row carries a line id (an older form, or rows typed by hand): keep the draft's
+            # order, as before #1093 (train W).
+            for n in drafted if keyed else ():
                 found = hits.get(n)
                 row = keyed.get(str(found[0].id).casefold()) if found is not None else None
                 if row is None:
