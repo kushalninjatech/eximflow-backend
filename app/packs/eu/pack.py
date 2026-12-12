@@ -17,6 +17,7 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.eu.calendar import MEMBER_STATE_CALENDAR
 from app.packs.eu.customs import EXPORT_SCHEMA, IMPORT_SCHEMA
 from app.packs.eu.einvoice import MEMBER_STATE_E_INVOICE, MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import (
@@ -131,7 +132,7 @@ PACK = CountryPack(
     # state's pack puts its own first (`for_member_state`).
     customs_value=(*CUSTOMS_VALUE_RULES, *IMPORT_CUSTOMS_VALUE_RULES),
     advance_filings=ADVANCE_FILINGS,
-    calendar=CALENDAR,
+    calendar=(*CALENDAR, *MEMBER_STATE_CALENDAR),  # --- #997 member-state calendars
     residency=RESIDENCY,
 )
 
@@ -165,10 +166,11 @@ def for_member_state(iso2: str) -> CountryPack:
         # --- #197: the state's own customs value rows (import levies) before the union-wide one,
         # so `customs_value_on` returns them; the union-wide row covers dates they don't.
         customs_value=tuple(sorted(pack.customs_value, key=lambda r: r.member_state is None)),
+        # --- #997: the state's own calendar row before the union-wide one (`calendar_on`)
         calendar=tuple(
             dataclasses.replace(c, holiday_country=country, holiday_subdivision=subdivision)
             if c.holiday_country is None
             else c
-            for c in pack.calendar
+            for c in sorted(pack.calendar, key=lambda c: c.member_state is None)
         ),
     )

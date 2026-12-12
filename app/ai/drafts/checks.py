@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import copy as _copy
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from typing import Literal, cast
@@ -70,6 +70,9 @@ MissingReason = Literal[
     # --- #697 credit_note and price_list (amounts from the source)
     "amount_not_in_quote",
     "currency_mismatch",
+    # --- #878 cost_sheet, counter_offer and the credit note from a receipt
+    "no_quotation_line",
+    "no_short_payment",
 ]
 MAX_VALIDATION_PASSES = 5
 VISION_CONFIDENCE_CAP = 0.6
@@ -682,7 +685,12 @@ def check_note_kind(offers: dict[str, Offer], path: str = "kind") -> list[Gap]:
     return [Gap(path, "invalid_value")]
 
 
-def check_amounts(spec: KindSpec, offers: dict[str, Offer], form_currency: str | None) -> list[Gap]:
+def check_amounts(
+    spec: KindSpec,
+    offers: dict[str, Offer],
+    form_currency: str | None,
+    currency_for: Callable[[str], str | None] | None = None,
+) -> list[Gap]:
     """The guard on amounts read from the source (#697), for the kind's amount paths, in order:
 
     1. a value or quote that holds bank details -> `invalid_value`;
@@ -692,13 +700,19 @@ def check_amounts(spec: KindSpec, offers: dict[str, Offer], form_currency: str |
        known; `$` may mean USD or CAD, `Rs` INR or PKR, `US$` only USD) -> `currency_mismatch`;
     4. kept: confidence capped at `AMOUNT_CONFIDENCE_CAP`, marked `from_source`.
 
-    Mutates `offers`."""
+    `currency_for` (#878) gives the form's currency per amount path (a cost sheet line's own cost
+    currency); without it every path is checked against `form_currency`. Mutates `offers`."""
     patterns = spec.amount_patterns()
-    form = form_currency.strip().upper() if form_currency else None
+    fixed = form_currency.strip().upper() if form_currency else None
     gaps: list[Gap] = []
     for path, offer in list(offers.items()):
         if generic(path) not in patterns:
             continue
+        if currency_for is None:
+            form = fixed
+        else:
+            own = currency_for(path)
+            form = own.strip().upper() if own and own.strip() else None
         quotes = _quotes(offer)
         if has_bank_details(offer.value) or any(has_bank_details(q) for q in quotes):
             del offers[path]

@@ -18,6 +18,7 @@ Pure: no database, no router.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -25,7 +26,9 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from app.core import copy
+from app.core.permissions import Permission
 from app.schemas.auth import TenantUpdate
+from app.schemas.common import StrictModel
 from app.schemas.company import RegistrationCreate
 from app.schemas.letter_of_credit import LCCreate
 from app.schemas.messaging import MessageCreate
@@ -34,6 +37,7 @@ from app.schemas.party import ContactCreate, PartyCreate
 from app.schemas.payments import InvoiceNoteCreate
 from app.schemas.price_list import PriceListCreate, PriceListLineWrite
 from app.schemas.product import DGInfoWrite, ProductCreate
+from app.schemas.sales import CostSheetLineIn, LongNote, ResponseLineIn
 from app.schemas.shipment import BookingCreate
 from app.schemas.shipment_execution import PackingListWrite, PartyDocumentRequirementCreate
 
@@ -55,6 +59,8 @@ class DraftKind(StrEnum):
     PARTY_DOCUMENT_REQUIREMENTS = "party_document_requirements"
     CREDIT_NOTE = "credit_note"  # --- #697
     PRICE_LIST = "price_list"
+    COST_SHEET = "cost_sheet"  # --- #878
+    COUNTER_OFFER = "counter_offer"
 
 
 class Parser(StrEnum):
@@ -103,6 +109,8 @@ class Resolver(StrEnum):
     # --- #695 product_dg and party_document_requirements
     DG = "dg"  # UN number, class, PG parsed and checked against the DG list; °F converted
     DOC_TYPE = "doc_type"  # document_type_code from the catalogue; legalisation and counts
+    # --- #878 cost_sheet and counter_offer: lines.N -> the quotation's own line id
+    QUOTATION_LINE = "quotation_line"
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +133,9 @@ class KindSpec:
     read_fields: tuple[ReadField, ...]
     # Form paths (with `*`) and their label keys, in form order.
     form_fields: tuple[tuple[str, str], ...]
+    # #879: the permission of the route that saves the kind's form (its manual twin); drafting
+    # the kind needs it (`AIDraftService.create`, `kinds(permissions)`). No default.
+    permission: Permission
     list_limits: Mapping[str, int] = field(default_factory=dict)
     resolvers: tuple[Resolver, ...] = ()
     # The values are written by the model (a message), not read from the source (#604).
@@ -194,6 +205,7 @@ MAX_EMAIL_DOMAINS = 5
 
 QUOTATION = KindSpec(
     kind=DraftKind.QUOTATION,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_quotation",
     create_schema=QuotationCreate,
     read_fields=(
@@ -235,6 +247,7 @@ QUOTATION = KindSpec(
 
 PARTY = KindSpec(
     kind=DraftKind.PARTY,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_party",
     create_schema=PartyCreate,
     read_fields=(
@@ -261,6 +274,7 @@ PARTY = KindSpec(
 
 CONTACT = KindSpec(
     kind=DraftKind.CONTACT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_contact",
     create_schema=ContactCreate,
     read_fields=(
@@ -281,6 +295,7 @@ CONTACT = KindSpec(
 
 MESSAGE = KindSpec(
     kind=DraftKind.MESSAGE,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_message",
     create_schema=MessageCreate,
     read_fields=(
@@ -316,6 +331,7 @@ _ORDER_LINE_FORM = (
 
 SALES_ORDER = KindSpec(
     kind=DraftKind.SALES_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_sales_order",
     create_schema=SalesOrderCreate,
     read_fields=(
@@ -354,6 +370,7 @@ SALES_ORDER = KindSpec(
 
 PURCHASE_ORDER = KindSpec(
     kind=DraftKind.PURCHASE_ORDER,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_purchase_order",
     create_schema=PurchaseOrderCreate,
     read_fields=(
@@ -388,6 +405,7 @@ PURCHASE_ORDER = KindSpec(
 # --- #97 product
 PRODUCT = KindSpec(
     kind=DraftKind.PRODUCT,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_product",
     create_schema=ProductCreate,
     read_fields=(
@@ -436,6 +454,7 @@ PRODUCT = KindSpec(
 # --- #693 registration and company_profile
 REGISTRATION = KindSpec(
     kind=DraftKind.REGISTRATION,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_registration",
     create_schema=RegistrationCreate,
     read_fields=(
@@ -485,6 +504,7 @@ _PROFILE_READ = (
 # `trade_roles`, `signatories` or a bank detail (bank accounts are their own form, ADR 0079).
 COMPANY_PROFILE = KindSpec(
     kind=DraftKind.COMPANY_PROFILE,
+    permission=Permission.SETTINGS_MANAGE,  # --- #879
     label="kind_company_profile",
     create_schema=TenantUpdate,
     read_fields=tuple(ReadField(p, k, parser, hint=h) for p, k, parser, h in _PROFILE_READ),
@@ -498,6 +518,7 @@ MAX_PACKING_ROWS = 33  # 15 paths a row: the model chooses among at most 500 (se
 _CUTOFF_HINT = "date and time as written in the source, with the year and any zone it states"
 SHIPMENT_BOOKING = KindSpec(
     kind=DraftKind.SHIPMENT_BOOKING,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_shipment_booking",
     create_schema=BookingCreate,
     read_fields=(
@@ -617,6 +638,7 @@ _PACK_ROWS = (
 # are not read paths: the packing-list service computes them with `packing_math`.
 PACKING_LIST = KindSpec(
     kind=DraftKind.PACKING_LIST,
+    permission=Permission.TRADE_WRITE,  # --- #879
     label="kind_packing_list",
     create_schema=PackingListWrite,
     read_fields=(
@@ -645,6 +667,7 @@ MAX_SUBSIDIARY_RISKS = 3
 # only checks what was read (`Resolver.DG`). `marine_pollutant` is never offered.
 PRODUCT_DG = KindSpec(
     kind=DraftKind.PRODUCT_DG,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_product_dg",
     create_schema=DGInfoWrite,
     read_fields=(
@@ -684,6 +707,7 @@ PRODUCT_DG = KindSpec(
 # and `name` are never offered: the person decides them.
 PARTY_DOCUMENT_REQUIREMENTS = KindSpec(
     kind=DraftKind.PARTY_DOCUMENT_REQUIREMENTS,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_party_document_requirements",
     create_schema=PartyDocumentRequirementCreate,
     read_fields=(
@@ -731,6 +755,7 @@ MAX_PRICE_LIST_LINES = 30
 
 CREDIT_NOTE = KindSpec(
     kind=DraftKind.CREDIT_NOTE,
+    permission=Permission.FINANCE_WRITE,  # --- #879
     label="kind_credit_note",
     create_schema=InvoiceNoteCreate,
     read_fields=(
@@ -784,6 +809,7 @@ class PriceListDraftForm(PriceListCreate):
 # read from the sheet, never from an existing list (no `Resolver.PRICE_LIST`).
 PRICE_LIST = KindSpec(
     kind=DraftKind.PRICE_LIST,
+    permission=Permission.MASTER_WRITE,  # --- #879
     label="kind_price_list",
     create_schema=PriceListDraftForm,
     read_fields=(
@@ -854,6 +880,7 @@ KINDS: dict[DraftKind, KindSpec] = {
 # come from the PO by code (`Resolver.IMPORT_PO`). The form is `LCCreate` with role applicant.
 LC_APPLICATION = KindSpec(
     kind=DraftKind.LC_APPLICATION,
+    permission=Permission.FINANCE_WRITE,  # --- #879
     label="kind_lc_application",
     create_schema=LCCreate,
     read_fields=(
@@ -899,6 +926,143 @@ LC_APPLICATION = KindSpec(
 )
 KINDS[DraftKind.LC_APPLICATION] = LC_APPLICATION
 # --- end #200
+
+
+# --- #878 cost_sheet and counter_offer (subject: the quotation, a document or none). Amounts read
+# from the source under `checks.check_amounts` (owner decision B, 2026-12-09); each drafted line is
+# mapped to the quotation's own line by code (`Resolver.QUOTATION_LINE`), never by the model.
+MAX_QUOTATION_RESPONSE_LINES = 30
+
+
+class CostSheetDraftLine(CostSheetLineIn):
+    """A cost sheet line as the editor holds it: the quotation line may be unresolved, and the
+    editor shows the line's description (never sent to the API)."""
+
+    quotation_line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CostSheetDraftForm(StrictModel):
+    """Only the cost sheet's lines are drafted: margin, Incoterm, elements, FX rates, incentives,
+    `apply_to_quotation` and `target_unit_price` (a price to the buyer) never are."""
+
+    lines: list[CostSheetDraftLine] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+class ResponseLineDraft(ResponseLineIn):
+    """A buyer's answer on one line as the editor holds it (`ResponseLineIn`'s counter check
+    still runs)."""
+
+    line_id: uuid.UUID | None = None  # type: ignore[assignment]
+    description: str | None = None
+
+
+class CounterOfferDraftForm(StrictModel):
+    """The buyer's response: `received_at` and `channel` are never drafted."""
+
+    note: LongNote | None = None
+    lines: list[ResponseLineDraft] = Field(
+        default_factory=list, max_length=MAX_QUOTATION_RESPONSE_LINES
+    )
+
+
+_LINE_PRODUCT = ReadField(
+    "lines.*.product",
+    "description",
+    form="lines.*.description",
+    hint="the product or item the cost is for, as written",
+)
+
+COST_SHEET = KindSpec(
+    kind=DraftKind.COST_SHEET,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_cost_sheet",
+    create_schema=CostSheetDraftForm,
+    read_fields=(
+        _LINE_PRODUCT,
+        ReadField(
+            "lines.*.unit_cost",
+            "unit_cost",
+            Parser.DECIMAL,
+            hint="the cost per unit as written, a number",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.packing_cost",
+            "packing_cost",
+            Parser.DECIMAL,
+            hint="the packing cost per unit, if stated",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.cost_currency",
+            "cost_currency",
+            Parser.CURRENCY,
+            hint="the currency of the costs",
+        ),
+    ),
+    form_fields=(
+        ("lines.*.quotation_line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.unit_cost", "unit_cost"),
+        ("lines.*.packing_cost", "packing_cost"),
+        ("lines.*.cost_currency", "cost_currency"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+
+COUNTER_OFFER = KindSpec(
+    kind=DraftKind.COUNTER_OFFER,
+    permission=Permission.TRADE_WRITE,  # --- #879
+    label="kind_counter_offer",
+    create_schema=CounterOfferDraftForm,
+    read_fields=(
+        ReadField("note", "response_note", hint="the buyer's overall answer in their words"),
+        ReadField(
+            "lines.*.product",
+            "description",
+            form="lines.*.description",
+            hint="the product or line the answer is about, as written",
+        ),
+        ReadField(
+            "lines.*.decision",
+            "decision",
+            Parser.LOWER,
+            hint="accepted, rejected or counter, for this line",
+        ),
+        ReadField(
+            "lines.*.counter_unit_price",
+            "counter_unit_price",
+            Parser.DECIMAL,
+            hint="the price per unit the buyer proposes, as written",
+            amount=True,
+        ),
+        ReadField(
+            "lines.*.counter_quantity",
+            "counter_quantity",
+            Parser.DECIMAL,
+            hint="the quantity the buyer proposes, a number",
+        ),
+        ReadField("lines.*.note", "line_note", hint="what the buyer says about this line"),
+    ),
+    form_fields=(
+        ("note", "response_note"),
+        ("lines.*.line_id", "quotation_line"),
+        ("lines.*.description", "description"),
+        ("lines.*.decision", "decision"),
+        ("lines.*.counter_unit_price", "counter_unit_price"),
+        ("lines.*.counter_quantity", "counter_quantity"),
+        ("lines.*.note", "line_note"),
+    ),
+    list_limits={"lines": MAX_QUOTATION_RESPONSE_LINES},
+    resolvers=(Resolver.CATALOGUE, Resolver.QUOTATION_LINE),
+)
+KINDS[DraftKind.COST_SHEET] = COST_SHEET
+KINDS[DraftKind.COUNTER_OFFER] = COUNTER_OFFER
+# --- end #878
 
 
 def spec_for(kind: DraftKind) -> KindSpec:

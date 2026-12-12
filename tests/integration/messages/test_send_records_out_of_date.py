@@ -206,3 +206,82 @@ async def test_the_log_shows_out_of_date_when_sent_per_attachment(
     # Tenant isolation is unchanged.
     other = await client.get(url, headers=other_ws.headers())
     assert other.status_code in (403, 404) or other.json()["items"] == []
+
+
+async def test_a_superseded_item_does_not_warn_at_send(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """#1045: an item reissued on its own leaves the set holding its old, superseded version
+    (still flagged in the database). The set shows nothing out of date, a set reissue answers
+    409, and a message carrying the merged file warns about nothing either."""
+    b = await buyer(client, ws)
+    w = await world(client, ws)
+    sid = w.shipment["id"]
+    stale, fresh = await flagged_and_current(client, ws, sid)
+    made = await ok(
+        await client.post(
+            f"{API}/document-sets",
+            json={
+                "name": "Presentation",
+                "shipment_id": sid,
+                "purpose": "buyer",
+                "items": [{"document_id": d["document_id"]} for d in (stale, fresh)],
+            },
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    reissued = await client.post(
+        f"{GENERATED}/{stale['id']}/reissue", headers={**ws.headers(), "If-Match": 'W/"1"'}
+    )
+    assert reissued.status_code == 201, reissued.text
+    old = await sql(
+        ws,
+        "SELECT d.is_current, g.out_of_date FROM documents d "
+        "JOIN generated_documents g ON g.document_id = d.id WHERE d.id = :i",
+        i=uuid.UUID(stale["document_id"]),
+    )
+    assert tuple(old[0]) == (False, True)
+
+    read = await ok(await client.get(f"{API}/document-sets/{made['id']}", headers=ws.headers()))
+    assert [(i["out_of_date"], i["changed_fields"]) for i in read["items"]] == [
+        (False, []),
+        (False, []),
+    ]
+    nothing = await client.post(
+        f"{API}/document-sets/{made['id']}/reissue",
+        headers={**ws.headers(), "If-Match": f'W/"{read["version"]}"'},
+    )
+    assert nothing.status_code == 409, nothing.text
+    assert nothing.json()["details"]["code"] == "nothing_out_of_date"
+
+    merged = await ok(
+        await client.post(
+            f"{API}/documents",
+            files={"file": ("set.pdf", pdf((("merged",),)), "application/pdf")},
+            data={"document_type_code": "BL", "shipment_id": sid},
+            headers=ws.headers(),
+        ),
+        201,
+    )
+    await sql(
+        ws,
+        "UPDATE document_sets SET status = 'merged', merged_document_id = :m WHERE id = :i",
+        m=uuid.UUID(merged["id"]),
+        i=uuid.UUID(made["id"]),
+    )
+    # The set route refuses a set whose item was replaced (`set_not_merged`); the merged file
+    # can still be attached to a message, which is where the warning was wrong.
+    sent = await ok(
+        await client.post(
+            f"{API}/messages", json=message(b, sid, [merged["id"]]), headers=ws.headers()
+        ),
+        201,
+    )
+    assert [a["out_of_date"] for a in sent["attachments"]] == [False]
+    stored = await sql(
+        ws,
+        "SELECT out_of_date_document_ids FROM outbound_messages WHERE id = :i",
+        i=uuid.UUID(sent["id"]),
+    )
+    assert stored[0][0] == []

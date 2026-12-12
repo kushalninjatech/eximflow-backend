@@ -301,6 +301,27 @@
       "trials": null
     },
     {
+      "suite": "template_sample",
+      "level": "L1",
+      "jobs": [
+        "form_drafts"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "graded from the committed recording once template_from_sample switches to the low-cost tier (evals/suites/template_sample; the owner records it)",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
+    },
+    {
       "suite": "report_questions",
       "level": "L1",
       "jobs": [
@@ -499,6 +520,27 @@
       "metrics": {},
       "families": [],
       "trials": null
+    },
+    {
+      "suite": "onboarding",
+      "level": "L1",
+      "jobs": [
+        "onboarding_import"
+      ],
+      "real_models": true,
+      "status": "not_run",
+      "reason": "replay gate in tests/evals over hand-made recordings (#691); not recorded yet",
+      "started_at": null,
+      "finished_at": null,
+      "tests": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "metrics": {},
+      "families": [],
+      "trials": null
     }
   ],
   "gates": {
@@ -676,7 +718,7 @@
     "form_drafts": {
       "job": "form_drafts",
       "feature": "form_drafts",
-      "status": "met",
+      "status": "not_run",
       "suites": [
         {
           "suite": "form_drafts",
@@ -706,6 +748,13 @@
               "holds": true
             }
           ]
+        },
+        {
+          "suite": "template_sample",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "graded from the committed recording once template_from_sample switches to the low-cost tier (evals/suites/template_sample; the owner records it)",
+          "checks": []
         }
       ]
     },
@@ -868,6 +917,20 @@
               "holds": true
             }
           ]
+        }
+      ]
+    },
+    "onboarding_import": {
+      "job": "onboarding_import",
+      "feature": "onboarding_import",
+      "status": "not_run",
+      "suites": [
+        {
+          "suite": "onboarding",
+          "level": "L1",
+          "status": "not_run",
+          "reason": "replay gate in tests/evals over hand-made recordings (#691); not recorded yet",
+          "checks": []
         }
       ]
     }
