@@ -572,6 +572,13 @@ class Settings(BaseSettings):
     ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
     # --- end #168
 
+    # --- #187 billing lifecycle (ADR 0435): the plan a new workspace starts on (`early_access`:
+    # the free plan, no trial; a paid plan code starts that plan's trial), and the days a
+    # past-due subscription keeps running before it is cancelled.
+    billing_default_plan: str = "early_access"
+    billing_past_due_grace_days: int = Field(default=14, ge=0)
+    # --- end #187
+
 
 class DcsaCarrierSettings(BaseModel):
     """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
