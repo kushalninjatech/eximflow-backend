@@ -28,6 +28,7 @@ from app.core.access_constants import (
     BankVerificationStatus,
 )
 from app.core.constants import AuditAction
+from app.core.copy.statement_rules import STATEMENT_RULES  # --- #266 statement column rules
 from app.core.diff import changes_between
 from app.core.exceptions import (
     ConflictError,
@@ -58,7 +59,21 @@ from app.schemas.company import (
     PartyBankAccountUpdate,
 )
 from app.schemas.pagination import Page
+from app.schemas.statement_rule import (  # --- #266 statement column rules
+    StatementCsvRule,
+    StatementRulePreview,
+    StatementRulePreviewIssue,
+    StatementRulePreviewLine,
+)
 from app.services.entity_support import resolve_entity
+from app.services.payments.csv_rules import (  # --- #266 statement column rules
+    RuleColumnsError,
+    rule_columns_error,
+    rule_invalid,
+    saved_rule,
+    validate_rule,
+)
+from app.services.payments.statements import StatementError, parse_statement  # --- #266
 from app.services.record_support import ensure_can_see_archived
 from app.services.subject_access import ensure_not_archived
 from app.validators.banking import validate_bic, validate_iban
@@ -145,6 +160,13 @@ def normalise_bank_values(values: dict[str, Any], *, country: str) -> dict[str, 
     if out.get("ad_code") is not None:
         out["ad_code"] = "".join(str(out["ad_code"]).split())
     return out
+
+
+# --- #266 statement column rules
+PREVIEW_LINES = 20
+
+
+# --- end #266
 
 
 def _invalid(field: str, message: str) -> UnprocessableError:
@@ -339,6 +361,96 @@ class BankAccountService:
             await self._refund_recheck(row.id, True)
         # --- end #880
 
+    # --- #266 statement column rules
+    async def set_statement_rule(
+        self, account_id: uuid.UUID, rule: StatementCsvRule, *, expected_version: int
+    ) -> CompanyBankAccountRead:
+        validate_rule(rule)
+        return await self._write_rule(
+            account_id, rule.model_dump(mode="json"), expected_version, "rule_saved_summary"
+        )
+
+    async def clear_statement_rule(
+        self, account_id: uuid.UUID, *, expected_version: int
+    ) -> CompanyBankAccountRead:
+        return await self._write_rule(account_id, None, expected_version, "rule_removed_summary")
+
+    async def _write_rule(
+        self,
+        account_id: uuid.UUID,
+        new: dict[str, Any] | None,
+        expected_version: int,
+        summary_key: str,
+    ) -> CompanyBankAccountRead:
+        row = await self._require_company(account_id, lock=True)
+        ensure_version(expected_version, row.version)
+        before = row.statement_csv_rule
+        row.statement_csv_rule = new
+        row.version += 1
+        row.updated_by = self._ctx.actor_id
+        await self._company.flush()
+        await self._company.refresh(row)
+        diff = changes_between({"statement_csv_rule": before}, {"statement_csv_rule": new})
+        if diff:
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=COMPANY_SUBJECT,
+                subject_id=row.id,
+                summary=STATEMENT_RULES[summary_key].format(label=row.label),
+                changes=diff,
+            )
+            await self._events.append(
+                self._ctx,
+                type=f"{COMPANY_SUBJECT}.updated",
+                subject_type=COMPANY_SUBJECT,
+                subject_id=row.id,
+                payload={"currency": row.currency, "is_default": row.is_default},
+            )
+        return self._company_read(row)
+
+    async def preview_statement_rule(
+        self, account_id: uuid.UUID, data: bytes, *, rule: StatementCsvRule | None
+    ) -> StatementRulePreview:
+        """The first lines a rule reads from a file (the given rule, else the saved one); writes
+        nothing."""
+        account = await self._require_company(account_id)
+        use = rule or saved_rule(account)
+        if use is None:
+            raise rule_invalid("reason_no_rule")
+        try:
+            parsed = parse_statement(data, default_currency=account.currency, rule=use)
+        except RuleColumnsError as err:
+            raise rule_columns_error(err) from err
+        except StatementError as err:
+            raise UnprocessableError(
+                STATEMENT_RULES["statement_rule_file"].format(detail=err.detail),
+                details={"code": "statement_rule_file", "reason": err.code},
+            ) from err
+        both = [(ln, "credit") for ln in parsed.lines] + [(ln, "debit") for ln in parsed.debits]
+        both.sort(key=lambda p: p[0].line_no)
+        return StatementRulePreview(
+            lines=[
+                StatementRulePreviewLine(
+                    line_no=ln.line_no,
+                    direction=kind,
+                    value_date=ln.value_date,
+                    amount=ln.amount,
+                    currency=ln.currency,
+                    counterparty=ln.payer_name,
+                    reference=ln.bank_reference,
+                    description=ln.description,
+                )
+                for ln, kind in both[:PREVIEW_LINES]
+            ],
+            issues=[
+                StatementRulePreviewIssue(line_no=i.line_no, code=i.code, detail=i.detail)
+                for i in parsed.issues
+            ],
+        )
+
+    # --- end #266
+
     async def _require_company(
         self, account_id: uuid.UUID, *, lock: bool = False
     ) -> CompanyBankAccount:
@@ -360,6 +472,7 @@ class BankAccountService:
             # --- #883 bank advice chase
             bank_party_id=row.bank_party_id,
             # --- end #883
+            statement_csv_rule=saved_rule(row),  # --- #266 statement column rules
         )
 
     # --- #883 bank advice chase
