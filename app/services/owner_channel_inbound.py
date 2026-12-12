@@ -177,7 +177,7 @@ class OwnerWhatsAppInbound:
                     tenant_id=link.active_tenant_id,
                     user_id=link.user_id,
                     user_channel_id=link.id,
-                    address=link.address,
+                    address=event.from_number,  # = link.address (found by it); #1076 made the column nullable
                     suspended_until=link.suspended_until,
                     button_id=event.button_id,
                     provider_message_id=event.provider_message_id,

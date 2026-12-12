@@ -386,6 +386,8 @@ class Settings(BaseSettings):
     webhook_disable_after_failures: int = 20
     webhook_disable_min_failing_s: int = 24 * 3600
     webhook_delivery_retention_days: int = 30
+    # #1076: a revoked WhatsApp link keeps its number this long, then the hourly purge blanks it.
+    user_channel_revoked_retention_days: int = 30
     # Development/test only: allow webhook targets on private networks and plain http.
     webhook_allow_private_targets: bool = False
     # `http` (httpx) or `fake` (development/test only).
