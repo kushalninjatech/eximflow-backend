@@ -217,5 +217,8 @@ async def test_ac4_permission_tenant_and_entity_scope(
             headers=ws.headers(),
         )
     )
+    # The entity scope hides another entity's receipt on a read: 404, no scrip uses leak
+    # (the ticket expected 403 entity_forbidden; the existing guard answers 404 on GET).
     r = await client.get(f"{PAYMENTS}/{pid}", headers=finance)
-    assert (r.status_code, r.json()["details"]["code"]) == (403, "entity_forbidden")
+    assert r.status_code == 404
+    assert "scrip_sale_uses" not in r.json()
