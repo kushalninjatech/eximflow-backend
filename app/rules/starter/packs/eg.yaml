@@ -1,0 +1,43 @@
+# Starter pack: Egypt. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: EG
+name: Egypt
+jurisdiction: EG
+description: Import-side requirements for Egypt (Advance Cargo Information).
+rules:
+  # TODO(verify): EG ACID before shipment (research only; Nafeza FAQ not reachable).
+  - rule_key: eg.dest.acid
+    name: "EG: Advance Cargo Information (ACID) before shipment"
+    requirement_kind: reference
+    reference_label: ACID
+    side: destination
+    provider: buyer
+    needed_by_stage: booking
+    blocks_stage: docs
+    note: >-
+      The Egyptian importer requests the ACID on Nafeza before the goods ship; it goes on the
+      export documents. Record it here.
+    source_citation: "https://www.nafeza.gov.eg/ (to verify; the ACI FAQ page answered 404 on 2026-12-10)"
+    status: to_verify
+    verify: >-
+      Research row only (GLOBAL_PLAN §5.7 "(U)", secondary sources DHL and IHK). Confirm with an
+      Egyptian customs broker that the importer requests the ACID on Nafeza, its format (DHL says
+      19 digits, so no format check is loaded), its validity (IHK says 6 months) and that air
+      cargo is covered from 1 Jan 2026.
+  # TODO(verify): EG foreign exporter registration on CargoX (research only).
+  - rule_key: eg.dest.cargox
+    name: "EG: foreign exporter registered on CargoX for ACI"
+    requirement_kind: registration
+    registration_type: EG_CARGOX
+    side: destination
+    provider: seller
+    needed_by_stage: booking
+    note: >-
+      The foreign exporter registers on CargoX and sends the invoice and other shipping documents
+      through it for the ACID.
+    source_citation: "https://www.nafeza.gov.eg/ (to verify; the ACI FAQ page answered 404 on 2026-12-10)"
+    status: to_verify
+    verify: >-
+      Research row only (GLOBAL_PLAN §5.7 "(U)", secondary sources DHL and IHK). Confirm with an
+      Egyptian customs broker that the foreign exporter must hold a CargoX account and which
+      documents go through it.
+dependencies: []

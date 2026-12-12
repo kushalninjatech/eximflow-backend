@@ -113,8 +113,12 @@ def evaluate(
     company: CompanyFacts,
     facts: OnboardingFacts,
     marks: Mapping[str, OnboardingStepMark],
+    getting_started: ChecklistRead | None = None,
 ) -> OnboardingRead:
-    """Every step's state, in wizard order (pure: the data wins over a person's mark)."""
+    """Every step's state, in wizard order (pure: the data wins over a person's mark).
+
+    `getting_started` is the checklist (ONB-08); without it the checklist is built from
+    `facts` alone with nothing else known (no quotation, shipment or document)."""
     steps: list[OnboardingStepRead] = []
     for step in ONBOARDING_ORDER:
         data = step_data(step, company, facts)
@@ -151,6 +155,8 @@ def evaluate(
         skipped=sum(1 for s in steps if s.state is OnboardingState.SKIPPED),
         total=len(steps),
         finished=not pending,
+        checklist=getting_started
+        or checklist(facts, GettingStartedFacts(False, False, False, 0), dismissed=False),
     )
 
 
@@ -251,3 +257,110 @@ class OnboardingService:
         if tenant is None:
             raise NotFoundError("Workspace not found.")
         return tenant
+
+
+# --- #37 getting started
+
+from app.models.membership import Membership  # noqa: E402
+from app.repositories.onboarding import (  # noqa: E402
+    GettingStartedFacts,
+    GettingStartedRepository,
+)
+from app.schemas.onboarding import ChecklistItemRead, ChecklistRead  # noqa: E402
+
+CHECKLIST: tuple[tuple[str, str, str], ...] = (
+    ("first_quote", "getting_started_first_quote", "QUO-02"),
+    ("first_shipment", "getting_started_first_shipment", "SHP-01"),
+    ("first_document", "getting_started_first_document", "DOC-01"),
+    ("invite_team", "getting_started_invite_team", "SET-06"),
+)
+
+
+def checklist(
+    facts: OnboardingFacts, extra: GettingStartedFacts, *, dismissed: bool
+) -> ChecklistRead:
+    """The four getting-started items, in order (pure; computed from real data, never stored)."""
+    done_by_key = {
+        "first_quote": extra.has_quotation,
+        "first_shipment": extra.has_shipment,
+        "first_document": extra.has_issued_document,
+        "invite_team": facts.members > 1 or extra.pending_invitations > 0,
+    }
+    items = [
+        ChecklistItemRead.model_validate(
+            {"key": key, "label": copy.SETUP[label], "screen": screen, "done": done_by_key[key]}
+        )
+        for key, label, screen in CHECKLIST
+    ]
+    return ChecklistRead(
+        dismissed=dismissed,
+        done=sum(1 for i in items if i.done),
+        total=len(items),
+        items=items,
+    )
+
+
+class GettingStartedService(OnboardingService):
+    """Onboarding progress plus the getting-started checklist and the caller's dismissal."""
+
+    _started: GettingStartedRepository
+
+    def __init__(
+        self,
+        ctx: TenantContext,
+        onboarding: GettingStartedRepository,
+        tenants: TenantRepository,
+        audit: AuditRepository,
+        events: EventRepository,
+    ) -> None:
+        super().__init__(ctx, onboarding, tenants, audit, events)
+        self._started = onboarding
+
+    async def get(self) -> OnboardingRead:
+        facts = await self._started.facts()
+        member = await self._member()
+        dismissed = member is not None and member.getting_started_dismissed_at is not None
+        return evaluate(
+            CompanyFacts.of(await self._tenant()),
+            facts,
+            await self._started.marks(),
+            checklist(facts, await self._started.getting_started_facts(), dismissed=dismissed),
+        )
+
+    async def dismiss(self) -> OnboardingRead:
+        return await self._set_dismissed(True)
+
+    async def restore(self) -> OnboardingRead:
+        return await self._set_dismissed(False)
+
+    async def _set_dismissed(self, dismissed: bool) -> OnboardingRead:
+        member = await self._member(lock=True)
+        if member is None:
+            raise NotFoundError("Member not found.")
+        if (member.getting_started_dismissed_at is not None) != dismissed:
+            before = member.getting_started_dismissed_at
+            member.getting_started_dismissed_at = clock.now() if dismissed else None
+            await self._started.flush()
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type="membership",
+                subject_id=member.id,
+                summary=copy.SETUP[
+                    "getting_started_dismissed" if dismissed else "getting_started_restored"
+                ],
+                changes={
+                    "getting_started_dismissed_at": {
+                        "from": before.isoformat() if before else None,
+                        "to": member.getting_started_dismissed_at.isoformat()
+                        if member.getting_started_dismissed_at
+                        else None,
+                    }
+                },
+            )
+        return await self.get()
+
+    async def _member(self, *, lock: bool = False) -> Membership | None:
+        if self._ctx.actor_id is None:
+            return None
+        return await self._started.membership_of(self._ctx.actor_id, lock=lock)

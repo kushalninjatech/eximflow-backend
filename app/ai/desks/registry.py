@@ -70,7 +70,29 @@ class DeskRegistry:
 
 def default_registry() -> DeskRegistry:
     """The desks of this build. AG2 adds its four desks here."""
-    return DeskRegistry()
+    registered: list[Desk] = []
+    # --- #80 documentation desk
+    from app.ai.desks.documentation import DocumentationDesk
+
+    registered.append(DocumentationDesk())
+    # --- end #80
+    # --- #81 logistics desk
+    from app.ai.desks.logistics.desk import LogisticsDesk
+
+    registered.append(LogisticsDesk())
+    # --- end #81
+    # --- #83 sales desk
+    from app.ai.desks.sales import SalesDesk
+
+    registered.append(SalesDesk())
+    # --- end #83
+
+    # --- #82 collections desk
+    from app.ai.desks.collections import CollectionsDesk
+
+    registered.append(CollectionsDesk())
+    # --- end #82
+    return DeskRegistry(tuple(registered))
 
 
 desks = default_registry()

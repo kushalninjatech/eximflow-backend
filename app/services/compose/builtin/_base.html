@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{% block lang %}{{ lang }}{% endblock %}">
+<html lang="{% block lang %}{{ lang }}{% endblock %}"{% if doc.dir == "rtl" %} dir="rtl"{% endif %}>
 <head>
 <meta charset="utf-8">
 <title>{% block title %}{{ doc.type }} {{ doc.number }}{% endblock %}</title>
@@ -29,6 +29,25 @@ td.num, th.num { text-align: right; }
 .letterhead-image { margin-bottom: 4mm; }
 .letterhead-image img { width: 100%; max-height: 40mm; object-fit: contain; }
 .bank { margin-top: 5mm; }
+{% if doc.font_faces %}
+{% for face in doc.font_faces %}
+@font-face { font-family: "{{ face.family }}"; font-weight: {{ face.weight }}; src: url("{{ face.uri }}") format("woff2"); }
+{% endfor %}
+body { font-family: "Noto Sans", "Amiri", "DejaVu Sans", sans-serif; }
+@page { font-family: "Noto Sans", "Amiri", "DejaVu Sans", sans-serif; }
+{% endif %}
+{% if doc.dir == "rtl" %}
+body { direction: rtl; }
+h1 { letter-spacing: 0; }
+th, td { text-align: start; }
+td.num, th.num { text-align: end; }
+.letterhead .lines { text-align: end; }
+.totals { margin-left: 0; margin-inline-start: 50%; }
+.f { unicode-bidi: isolate; }
+.bi > div { text-align: start; }
+@page { @bottom-right { content: none; }
+  @bottom-left { content: "{{ t.common.page }} " counter(page) " {{ t.common.page_of }} " counter(pages); font-size: 8pt; } }
+{% endif %}
 </style>
 </head>
 <body>

@@ -5,19 +5,27 @@ reference columns link to, and the helper columns filters and groups use.
 Every source runs in the request's tenant transaction (RLS), reads only live records and computes
 derived values in SQL (exact NUMERIC), so the engine can filter, sort, page and total them without
 a query per row. Per-row subqueries are LATERAL joins evaluated inside the one statement.
+
+For a member limited to some legal entities (ADR 0130 §3) every entity-scoped table a source
+reads, in its FROM, its joins and its LATERAL subqueries, carries `entity_id IN (...)`
+(`context.in_scope`): rows and totals then come only from those entities' records. Inner joins
+and subqueries filter in WHERE; outer joins in ON. Unrestricted readers get the same SQL as before.
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, Final
 
 from sqlalchemy import (
+    Date,
     Integer,
     Numeric,
     Select,
     String,
+    Uuid,
     and_,
     case,
     cast,
@@ -37,28 +45,56 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core import copy
+from app.core.bank_constants import DRAWN_STATUSES, LCLinkType
 from app.core.constants import TradeDirection
-from app.core.customs_constants import DeclarationStatus
+from app.core.customs_constants import CustomsDeclarationStatus
+from app.core.order_constants import SalesOrderStatus
 from app.core.payment_constants import (
     ISSUED_INVOICE_STATUSES,
     OPEN_INVOICE_STATUSES,
+    FxRateSource,
     InvoiceKind,
     RealisationStatus,
 )
-from app.core.report_constants import RealisationProgress, ReportKey
+from app.core.report_constants import (
+    RealisationProgress,
+    ReportKey,
+    SalesCompare,
+    SalesDimension,
+)
+from app.core.reports import (
+    DateRange,
+    SalesWindows,
+    sales_month_shift,
+    sales_windows,
+)
 from app.core.shipment_constants import (
     ACTIVE_STATUSES,
     OpsState,
     RequiredDocStatus,
     ShipmentStatus,
 )
+from app.models.bank_submission import BankSubmission
 from app.models.customs import CustomsDeclaration
+from app.models.letter_of_credit import LCLink, LetterOfCredit
 from app.models.orders import SalesOrder, SalesOrderLine
 from app.models.party import Party
-from app.models.payments import IncentiveClaim, Invoice, RealisationCertificate, RealisationRecord
+from app.models.payments import (
+    FxRateRecord,
+    IncentiveClaim,
+    Invoice,
+    RealisationCertificate,
+    RealisationRecord,
+)
 from app.models.product import Product
-from app.models.reference import Currency
-from app.models.shipment import Booking, Container, Shipment, ShipmentLine
+from app.models.reference import Country, Currency
+from app.models.relief import (  # --- #314 licences report
+    ReliefAuthorisation,
+    ReliefAuthorisationLink,
+    ReliefLinkKind,
+)
+from app.models.shipment import Booking, Container, Milestone, Shipment, ShipmentLine
 from app.models.shipment_execution import TransportDocument
 from app.models.shipment_requirement import ShipmentDocRequirement
 from app.models.user import User
@@ -69,12 +105,14 @@ from app.repositories.reports.context import (
     base_exact,
     days_between,
     deadline_months,
+    in_scope,
     local_date,
     local_month,
     money_round,
     month_of,
     rate_date_of,
     rate_of,
+    scoped_on,
     to_base,
 )
 from app.validators.units import UNITS
@@ -84,9 +122,9 @@ type Source = Select[*tuple[Any, ...]]
 _OPEN_ORDERS: Final = ("confirmed", "partially_shipped")
 _SHIPPED: Final = (OpsState.SAILED.value, OpsState.ARRIVED.value, OpsState.DELIVERED.value)
 _LIVE_DECLARATION: Final = (
-    DeclarationStatus.FILED.value,
-    DeclarationStatus.CLEARED.value,
-    DeclarationStatus.COMPLETED.value,
+    CustomsDeclarationStatus.FILED.value,
+    CustomsDeclarationStatus.CLEARED.value,
+    CustomsDeclarationStatus.COMPLETED.value,
 )
 _PENDING_DOCS: Final = (
     RequiredDocStatus.MISSING.value,
@@ -157,7 +195,10 @@ def order_book(ctx: ReportSqlContext) -> Source:
         .join(s, s.id == sl.shipment_id)
         .outerjoin(src, src.c.code == func.upper(sl.quantity_unit))
         .outerjoin(dst, dst.c.code == func.upper(ln.unit))
-        .where(sl.sales_order_line_id == ln.id, *_live_shipment(s))
+        # A restricted member's shipped quantity counts only their entities' shipments (#101: every
+        # figure from in-scope rows): a shipment booked under another entity against this order
+        # line leaves the line's balance larger for them than for an unrestricted reader.
+        .where(sl.sales_order_line_id == ln.id, *_live_shipment(s), *in_scope(ctx, s))
         .lateral("moved")
     )
     balance = ln.quantity - ln.cancelled_qty - moved.c.shipped
@@ -217,6 +258,7 @@ def order_book(ctx: ReportSqlContext) -> Source:
             so.status.in_(_OPEN_ORDERS),
             so.archived_at.is_(None),
             balance > 0,
+            *in_scope(ctx, so),
         )
     )
 
@@ -304,11 +346,11 @@ def shipment_register(ctx: ReportSqlContext) -> Source:
         .outerjoin(fwd, fwd.id == forwarder_id)
         .outerjoin(carrier, carrier.id == b.carrier_id)
         .outerjoin(cha, cha.id == s.cha_id)
-        .outerjoin(SalesOrder, SalesOrder.id == s.sales_order_id)
+        .outerjoin(SalesOrder, scoped_on(ctx, SalesOrder.id == s.sales_order_id, SalesOrder))
         .outerjoin(owner, owner.id == s.owner_user_id)
         .join(bls, true())
         .join(containers, true())
-        .where(s.archived_at.is_(None))
+        .where(s.archived_at.is_(None), *in_scope(ctx, s))
     )
 
 
@@ -354,6 +396,7 @@ def pending_documents(ctx: ReportSqlContext) -> Source:
             r.status.in_(_PENDING_DOCS),
             s.archived_at.is_(None),
             s.status.in_([v.value for v in ACTIVE_STATUSES]),
+            *in_scope(ctx, s),
         )
     )
 
@@ -402,15 +445,15 @@ def receivables_ageing(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
-        .where(i.status.in_([v.value for v in OPEN_INVOICE_STATUSES]))
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
+        .where(i.status.in_([v.value for v in OPEN_INVOICE_STATUSES]), *in_scope(ctx, i))
     )
 
 
 # ---------------------------------------------------------------- realisation (RPT-07, RPT-09)
 
 
-def _declaration(s_id: Any) -> Any:
+def _declaration(ctx: ReportSqlContext, s_id: Any) -> Any:
     """The shipment's first live export declaration (shipping bill in India)."""
     d = aliased(CustomsDeclaration, name="d")
     return (
@@ -430,6 +473,7 @@ def _declaration(s_id: Any) -> Any:
             d.shipment_id == s_id,
             d.trade_direction == TradeDirection.EXPORT.value,
             d.status.in_(_LIVE_DECLARATION),
+            *in_scope(ctx, d),
         )
         .order_by(d.declaration_date, d.created_at, d.id)
         .limit(1)
@@ -480,7 +524,7 @@ def realisation_pending(ctx: ReportSqlContext) -> Source:
     i = Invoice
     cust = aliased(Party, name="cust")
     s = aliased(Shipment, name="s")
-    decl = _declaration(i.shipment_id)
+    decl = _declaration(ctx, i.shipment_id)
     rlz = _realised(i)
     deadline = add_months(i.issue_date, deadline_months(ctx, i.issue_date, i.currency))
     # A fully credited invoice with nothing realised has nothing to realise.
@@ -513,10 +557,10 @@ def realisation_pending(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
         .outerjoin(decl, true())
         .join(rlz, true())
-        .where(*_export_invoices(i), pending)
+        .where(*_export_invoices(i), pending, *in_scope(ctx, i))
     )
 
 
@@ -557,7 +601,7 @@ def incentives_pending(ctx: ReportSqlContext) -> Source:
         .join(s, s.id == c.shipment_id)
         .join(cust, cust.id == s.customer_id)
         .outerjoin(broker, broker.id == c.broker_party_id)
-        .where(c.status.in_(_OPEN_CLAIMS))
+        .where(c.status.in_(_OPEN_CLAIMS), *in_scope(ctx, c, s))
     )
 
 
@@ -568,7 +612,7 @@ def export_register(ctx: ReportSqlContext) -> Source:
     i = Invoice
     cust = aliased(Party, name="cust")
     s = aliased(Shipment, name="s")
-    decl = _declaration(i.shipment_id)
+    decl = _declaration(ctx, i.shipment_id)
     rlz = _realised(i)
     bls = _bl_numbers(s)
     line, prod = aliased(ShipmentLine, name="hl"), aliased(Product, name="hp")
@@ -617,12 +661,542 @@ def export_register(ctx: ReportSqlContext) -> Source:
         )
         .select_from(i)
         .join(cust, cust.id == i.customer_id)
-        .outerjoin(s, s.id == i.shipment_id)
+        .outerjoin(s, scoped_on(ctx, s.id == i.shipment_id, s))
         .outerjoin(decl, true())
         .outerjoin(bls, true())
         .join(rlz, true())
-        .where(*_export_invoices(i))
+        .where(*_export_invoices(i), *in_scope(ctx, i))
     )
+
+
+# --- #295 lc report (ADR 0394)
+
+
+def _first_line(text: Any) -> ColumnElement[Any]:
+    """The first non-blank line of a free-text field (MT700 50 and 51a), trimmed; NULL if none."""
+    trimmed = func.btrim(text, " \r\n\t")
+    return func.nullif(func.btrim(func.split_part(trimmed, "\n", 1), " \r\t"), "")
+
+
+def _lc_utilised(ctx: ReportSqlContext, lc: Any) -> Any:
+    """Drawn against the LC as `GET /letters-of-credit/{id}/utilisation` computes it
+    (`LCTradeRepository.totals` plus the opening drawn amount): bank submissions in a drawn
+    status, whatever else they cover."""
+    sub = aliased(BankSubmission, name="bsub")
+    drawn = [s.value for s in DRAWN_STATUSES]
+    return (
+        select(func.coalesce(func.sum(sub.amount).filter(sub.status.in_(drawn)), 0).label("drawn"))
+        .where(sub.lc_id == lc.id, *in_scope(ctx, sub))
+        .lateral("drw")
+    )
+
+
+def lc_register(ctx: ReportSqlContext) -> Source:
+    lc = LetterOfCredit
+    so = aliased(SalesOrder, name="lso")
+    cust = aliased(Party, name="lcust")
+    link = aliased(LCLink, name="llink")
+    drw = _lc_utilised(ctx, lc)
+    linked_order = (
+        select(link.sales_order_id)
+        .where(
+            link.lc_id == lc.id,
+            link.link_type == LCLinkType.SALES_ORDER.value,
+            link.archived_at.is_(None),
+        )
+        .order_by(link.created_at, link.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    applicant = _first_line(lc.applicant)
+    utilised = drw.c.drawn + lc.opening_drawn_amount
+    balance = lc.amount - utilised
+    return (
+        select(
+            lc.id.label("row_id"),
+            lc.id.label("lc_id"),
+            lc.lc_number.label("lc"),
+            cust.id.label("buyer_id"),
+            func.coalesce(_name(cust), applicant).label("buyer"),
+            func.coalesce(cast(cust.id, String), "applicant:" + func.lower(applicant)).label(
+                "buyer_key"
+            ),
+            _first_line(lc.issuing_bank).label("bank"),
+            lc.currency.label("currency"),
+            # The currency group's key is an expression of its own: grouped by the very column
+            # that splits the money sums, GROUPING SETS would fold the group into the total.
+            func.upper(lc.currency).label("currency_group"),
+            lc.amount.label("amount"),
+            utilised.label("utilised"),
+            balance.label("balance"),
+            to_base(ctx, balance, lc.currency).label("balance_base"),
+            base_exact(ctx, balance, lc.currency).label("balance_base_exact"),
+            lc.latest_shipment_date.label("latest_shipment"),
+            lc.expiry_date.label("expiry"),
+            month_of(lc.expiry_date).label("expiry_month"),
+            lc.presentation_days.label("presentation_days"),
+            lc.status.label("status"),
+        )
+        .select_from(lc)
+        .join(drw, true())
+        .outerjoin(so, scoped_on(ctx, so.id == func.coalesce(lc.sales_order_id, linked_order), so))
+        .outerjoin(cust, cust.id == so.customer_id)
+        .where(*in_scope(ctx, lc))
+    )
+
+
+# --- end #295
+
+
+# --- #299 sales report (ADR 0394)
+
+# The ADR 0103 report rate rule (`payments.ageing.report_rate`), applied at each order's
+# confirmation date. Mirrored here because repositories don't import services; a test checks
+# both equal `SOURCE_PREFERENCE` and `REPORT_RATE_MAX_AGE_DAYS`.
+SALES_RATE_PREFERENCE: Final[tuple[str, ...]] = (
+    FxRateSource.REFERENCE.value,
+    FxRateSource.BANK.value,
+    FxRateSource.MANUAL.value,
+)
+SALES_RATE_MAX_AGE_DAYS: Final = 31
+# Orders that were confirmed and stay sold (a cancelled order is not a sale).
+_SOLD: Final = (
+    SalesOrderStatus.CONFIRMED.value,
+    SalesOrderStatus.PARTIALLY_SHIPPED.value,
+    SalesOrderStatus.SHIPPED.value,
+    SalesOrderStatus.CLOSED.value,
+)
+_PERCENT_SCALE: Final = 2
+
+
+def _sales_rate(ctx: ReportSqlContext, currency: Any, on: Any) -> Any:
+    """1 `currency` in the base currency on the date `on`: the latest live rate dated on or
+    before it and at most `SALES_RATE_MAX_AGE_DAYS` old, direct or the inverse of the opposite
+    pair; on the same date the preferred source wins, then a direct rate, then the newest."""
+    fx = aliased(FxRateRecord, name="sfx")
+    direct = and_(fx.base == currency, fx.quote == ctx.base_currency)
+    inverse = and_(fx.base == ctx.base_currency, fx.quote == currency)
+    rank = case(
+        *((fx.source == src, literal(i)) for i, src in enumerate(SALES_RATE_PREFERENCE)),
+        else_=literal(len(SALES_RATE_PREFERENCE)),
+    )
+    return (
+        select(
+            case(
+                (direct, cast(fx.rate, Numeric)),
+                else_=func.round(literal(Decimal(1), Numeric) / fx.rate, 8),
+            ).label("rate")
+        )
+        .where(
+            fx.archived_at.is_(None),
+            fx.rate > 0,
+            fx.rate_date <= on,
+            fx.rate_date >= on - SALES_RATE_MAX_AGE_DAYS,
+            or_(direct, inverse),
+        )
+        .order_by(fx.rate_date.desc(), rank, case((direct, 0), else_=1), fx.id.desc())
+        .limit(1)
+        .lateral("srate")
+    )
+
+
+def _sales_dimension(
+    dimension: SalesDimension,
+    *,
+    product: Any,
+    buyer: Any,
+    country: Any,
+    person: Any,
+    so: Any,
+    aligned: Any,
+) -> tuple[ColumnElement[Any], ColumnElement[Any]]:
+    """The row key of one order line for `dimension`, and its label."""
+    match dimension:
+        case SalesDimension.PRODUCT:
+            return cast(product.id, String), product.name
+        case SalesDimension.CATEGORY:
+            labels = [(product.category == k, literal(v)) for k, v in _SALES_CATEGORIES.items()]
+            return product.category, case(*labels, else_=product.category)
+        case SalesDimension.COUNTRY:
+            return buyer.country, func.coalesce(country.name, buyer.country)
+        case SalesDimension.BUYER:
+            return cast(buyer.id, String), _name(buyer)
+        case SalesDimension.SALESPERSON:
+            return cast(so.salesperson_user_id, String), person.full_name
+        case SalesDimension.MONTH:
+            month = month_of(aligned)
+            return month, month
+        case SalesDimension.QUARTER:
+            quarter = cast(
+                func.to_char(aligned, "YYYY") + literal("-Q") + func.to_char(aligned, "Q"),
+                String,
+            )
+            return quarter, quarter
+
+
+_SALES_CATEGORIES: Final = dict(copy.PRODUCT_CATEGORY_LABELS)
+_SALES_EMPTY: Final = {
+    SalesDimension.SALESPERSON: copy.SALES_REPORT["unassigned"],
+    SalesDimension.COUNTRY: copy.SALES_REPORT["no_country"],
+    SalesDimension.CATEGORY: copy.SALES_REPORT["no_category"],
+}
+
+
+def _sales_params(
+    ctx: ReportSqlContext,
+) -> tuple[SalesDimension, SalesWindows, dict[str, object]]:
+    p = ctx.params
+    period = p.get("period")
+    compare = p.get("compare")
+    mode = (
+        SalesCompare(compare[0])
+        if isinstance(compare, tuple) and compare
+        else SalesCompare.PREVIOUS_PERIOD
+    )
+    windows = sales_windows(ctx.today, period if isinstance(period, DateRange) else None, mode)
+    group = p.get("dimension")
+    dimension = (
+        SalesDimension(group[0]) if isinstance(group, tuple) and group else SalesDimension.PRODUCT
+    )
+    return dimension, windows, dict(p)
+
+
+def sales(ctx: ReportSqlContext) -> Source:
+    """One row per value of the chosen dimension (`ctx.params["dimension"]`): confirmed sales in the
+    period and in the period compared with, aggregated here (distinct orders, quantity in one
+    unit, base value at each confirmation date's rate, change and share by window sums)."""
+    dimension, w, params = _sales_params(ctx)
+    so, ln = SalesOrder, SalesOrderLine
+    buyer = aliased(Party, name="sbuyer")
+    country = aliased(Country, name="scountry")
+    person = aliased(User, name="sperson")
+    product = aliased(Product, name="sproduct")
+    on = local_date(ctx, so.confirmed_at)
+    in_cur = and_(on >= w.start, on <= w.end)
+    in_prev: ColumnElement[bool] = false()
+    aligned: Any = on
+    months = sales_month_shift(w)
+    by_date = dimension in (SalesDimension.MONTH, SalesDimension.QUARTER)
+    # Month and quarter rows have a previous value only when whole months line up: the previous
+    # window's lines move by that many months (31 August + 3 months is 30 November).
+    # (A previous-year window that overlaps the period has no month shift: no previous value.)
+    compared = w.previous_start is not None and not (by_date and months is None)
+    if compared and w.previous_start is not None and w.previous_end is not None:
+        in_prev = and_(on >= w.previous_start, on <= w.previous_end)
+        if by_date and months is not None:
+            moved = cast(on + func.make_interval(0, months), Date)
+            aligned = case((in_prev, moved), else_=on)
+    net = ln.quantity - ln.cancelled_qty
+    # The line's value net of its own discount, for what is still ordered (cancelled quantity
+    # out); unrounded: rows and totals round once.
+    exact = case((ln.quantity > 0, cast(ln.line_total, Numeric) * net / ln.quantity), else_=null())
+    rate = _sales_rate(ctx, so.currency, on)
+    exact_base = case((so.currency == ctx.base_currency, exact), else_=exact * rate.c.rate)
+    key, label = _sales_dimension(
+        dimension,
+        product=product,
+        buyer=buyer,
+        country=country,
+        person=person,
+        so=so,
+        aligned=aligned,
+    )
+    conds: list[ColumnElement[bool]] = [
+        so.archived_at.is_(None),
+        so.confirmed_at.is_not(None),
+        so.status.in_(_SOLD),
+        net > 0,
+        or_(in_cur, in_prev),
+        *in_scope(ctx, so),
+    ]
+    if isinstance(params.get("country"), str):
+        conds.append(buyer.country == params["country"])
+    category = params.get("category")
+    if isinstance(category, tuple) and category:
+        conds.append(product.category.in_(category))
+    if isinstance(params.get("salesperson"), uuid.UUID):
+        conds.append(so.salesperson_user_id == params["salesperson"])
+    lines = (
+        select(
+            so.id.label("order_id"),
+            key.label("dim_key"),
+            label.label("dim_label"),
+            on.label("on"),
+            in_cur.label("is_current"),
+            in_prev.label("is_previous"),
+            net.label("qty"),
+            ln.unit.label("unit"),
+            exact_base.label("exact"),
+        )
+        .select_from(ln)
+        .join(so, so.id == ln.sales_order_id)
+        .join(buyer, buyer.id == so.customer_id)
+        .join(product, product.id == ln.product_id)
+        .outerjoin(country, country.iso2 == buyer.country)
+        .outerjoin(person, person.id == so.salesperson_user_id)
+        .join(rate, true(), isouter=True)
+        .where(*conds)
+        .subquery("slines")
+    )
+    cur, prev = lines.c.is_current, lines.c.is_previous
+
+    def total_of(flag: Any) -> ColumnElement[Any]:
+        """The exact sum over the flagged lines; NULL when one of them has no rate."""
+        missing = func.count().filter(and_(flag, lines.c.exact.is_(None)))
+        return case(
+            (missing > 0, cast(null(), Numeric)),
+            else_=func.coalesce(func.sum(lines.c.exact).filter(flag), 0),
+        )
+
+    value_exact = total_of(cur)
+    prev_exact: ColumnElement[Any] = total_of(prev) if compared else cast(null(), Numeric)
+    units = func.count(distinct(lines.c.unit)).filter(cur)
+    one_unit = units == 1
+    grand = func.sum(value_exact).over()
+    complete = func.count().over() == func.count(value_exact).over()
+    empty = _SALES_EMPTY.get(dimension)
+    dim_label = func.min(lines.c.dim_label)
+    return (
+        select(
+            cast(
+                func.md5(literal(dimension.value + ":") + func.coalesce(lines.c.dim_key, "")),
+                Uuid,
+            ).label("row_id"),
+            lines.c.dim_key.label("dimension_key"),
+            (func.coalesce(dim_label, literal(empty)) if empty else dim_label).label("dimension"),
+            func.max(lines.c.on).filter(cur).label("last_order"),
+            func.count(distinct(lines.c.order_id)).filter(cur).label("orders"),
+            case((one_unit, func.sum(lines.c.qty).filter(cur)), else_=null()).label("quantity"),
+            case((one_unit, func.min(lines.c.unit).filter(cur)), else_=null()).label("unit"),
+            money_round(value_exact, ctx.base_digits).label("value_base"),
+            value_exact.label("value_base_exact"),
+            money_round(prev_exact, ctx.base_digits).label("previous_base"),
+            prev_exact.label("previous_base_exact"),
+            case(
+                (
+                    prev_exact > 0,
+                    func.round((value_exact - prev_exact) * 100 / prev_exact, _PERCENT_SCALE),
+                ),
+                else_=null(),
+            ).label("change"),
+            case(
+                (and_(complete, grand > 0), func.round(value_exact * 100 / grand, _PERCENT_SCALE)),
+                else_=null(),
+            ).label("share"),
+        )
+        .select_from(lines)
+        .group_by(lines.c.dim_key)
+    )
+
+
+# --- end #299
+
+
+# --- #313 margin and freight reports (ADR 0394)
+
+# The figures that come from the shipment-costs and margin services (one definition of margin,
+# ADR 0371) are worked out per shipment by `app/services/report_margin_freight.py` and handed over
+# in `ctx.params`; here they are a VALUES table the source joins, so the engine filters, sorts,
+# pages, groups and totals them like any other column. Without them (a caller who sees no cost or
+# amount column) the columns are NULL.
+MARGIN_FACT_COLUMNS: Final[tuple[tuple[str, Any], ...]] = (
+    ("shipment_id", Uuid()),
+    ("revenue_base", Numeric()),
+    ("costed_cost_base", Numeric()),
+    ("costed_margin", Numeric()),
+    ("actual_cost_base", Numeric()),
+    ("actual_margin", Numeric()),
+    ("variance_base", Numeric()),
+    ("variance_driver", String()),
+)
+FREIGHT_FACT_COLUMNS: Final[tuple[tuple[str, Any], ...]] = (
+    ("shipment_id", Uuid()),
+    ("freight_base", Numeric()),
+    ("local_base", Numeric()),
+)
+
+
+def _facts(ctx: ReportSqlContext, key: str, columns: tuple[tuple[str, Any], ...], name: str) -> Any:
+    rows = ctx.params.get(key)
+    if not rows:
+        return select(*(cast(null(), t).label(n) for n, t in columns)).where(false()).subquery(name)
+    table = values(*(column(n, t) for n, t in columns), name=name).data(list(rows))  # type: ignore[call-overload]
+    # A column that is NULL on every row has no type in VALUES: cast each back to its own.
+    return select(*(cast(table.c[n], t).label(n) for n, t in columns)).subquery(name + "_t")
+
+
+def _default_etd(ctx: ReportSqlContext, etd: Any) -> list[ColumnElement[bool]]:
+    """The window a request without an ETD filter gets (set by the service as `default_etd`): the
+    shipments dated inside it, and those with no ETD yet (they belong to no window)."""
+    window = ctx.params.get("default_etd")
+    if not isinstance(window, DateRange):
+        return []
+    inside = [etd >= window.start, etd <= window.end] if window.start and window.end else []
+    return [or_(etd.is_(None), and_(*inside))] if inside else []
+
+
+def margin_report(ctx: ReportSqlContext) -> Source:
+    s = Shipment
+    cust = aliased(Party, name="cust")
+    mf = _facts(ctx, "margin_facts", MARGIN_FACT_COLUMNS, "mf")
+    return (
+        select(
+            s.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment"),
+            s.customer_id.label("buyer_id"),
+            _name(cust).label("buyer"),
+            mf.c.revenue_base.label("revenue_base"),
+            mf.c.costed_cost_base.label("costed_cost_base"),
+            mf.c.costed_margin.label("costed_margin"),
+            mf.c.actual_cost_base.label("actual_cost_base"),
+            mf.c.actual_margin.label("actual_margin"),
+            mf.c.variance_base.label("variance_base"),
+            mf.c.variance_driver.label("variance_driver"),
+            (mf.c.actual_margin < mf.c.costed_margin).label("below_costed"),
+            local_date(ctx, s.etd).label("etd"),
+            local_month(ctx, s.etd).label("etd_month"),
+        )
+        .select_from(s)
+        .join(cust, cust.id == s.customer_id)
+        .outerjoin(mf, mf.c.shipment_id == s.id)
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
+    )
+
+
+# ISO 6346 size code, first character = length: 2 is 20', 4 is 40', L is 45', M is 48'.
+_TEU_BY_LENGTH: Final = (("2", 1), ("4", 2), ("L", 2), ("M", 2))
+
+
+def freight_report(ctx: ReportSqlContext) -> Source:
+    s = Shipment
+    b = aliased(Booking, name="b")
+    carrier, fwd = aliased(Party, name="carrier"), aliased(Party, name="fwd")
+    ff = _facts(ctx, "freight_facts", FREIGHT_FACT_COLUMNS, "ff")
+    length = func.upper(func.left(Container.size_type, 1))
+    teu_sum = func.coalesce(
+        func.sum(case(*((length == code, literal(n)) for code, n in _TEU_BY_LENGTH), else_=0)), 0
+    )
+    ctr = (
+        select(cast(teu_sum, Integer).label("teu"))
+        .where(Container.shipment_id == s.id, Container.archived_at.is_(None))
+        .lateral("ctr")
+    )
+    ms = (
+        select(
+            func.max(Milestone.actual_at).filter(Milestone.code == "SAILED").label("atd"),
+            func.max(Milestone.actual_at).filter(Milestone.code == "ARRIVED").label("ata"),
+        )
+        .where(Milestone.shipment_id == s.id)
+        .lateral("ms")
+    )
+    forwarder_id = func.coalesce(s.forwarder_id, b.forwarder_id)
+    mode = case(
+        (s.mode == "air", "air"),
+        (and_(s.mode == "sea", s.is_fcl.is_(True)), "sea_fcl"),
+        (s.mode == "sea", "sea_lcl"),
+        else_=null(),
+    )
+    per_teu = case(
+        (ctr.c.teu > 0, func.round(ff.c.freight_base / ctr.c.teu, ctx.base_digits)), else_=null()
+    )
+    return (
+        select(
+            s.id.label("row_id"),
+            s.id.label("shipment_id"),
+            s.ref.label("shipment"),
+            func.nullif(func.concat_ws(" \u2192 ", s.pol, s.pod), "").label("lane"),
+            b.carrier_id.label("carrier_id"),
+            _name(carrier).label("carrier"),
+            forwarder_id.label("forwarder_id"),
+            _name(fwd).label("forwarder"),
+            ctr.c.teu.label("teu"),
+            ff.c.freight_base.label("freight_base"),
+            ff.c.local_base.label("local_base"),
+            per_teu.label("per_teu_base"),
+            days_between(local_date(ctx, ms.c.ata), local_date(ctx, ms.c.atd)).label(
+                "transit_days"
+            ),
+            case(
+                (
+                    and_(ms.c.ata.is_not(None), s.baseline_eta.is_not(None)),
+                    ms.c.ata <= s.baseline_eta,
+                ),
+                else_=null(),
+            ).label("on_time"),
+            mode.label("freight_mode"),
+            local_date(ctx, s.etd).label("etd"),
+            local_month(ctx, s.etd).label("etd_month"),
+        )
+        .select_from(s)
+        .join(ctr, true())
+        .join(ms, true())
+        .outerjoin(b, and_(b.shipment_id == s.id, b.is_current.is_(True)))
+        .outerjoin(carrier, carrier.id == b.carrier_id)
+        .outerjoin(fwd, fwd.id == forwarder_id)
+        .outerjoin(ff, ff.c.shipment_id == s.id)
+        .where(*_live_shipment(s), *in_scope(ctx, s), *_default_etd(ctx, local_date(ctx, s.etd)))
+    )
+
+
+# --- end #313
+
+
+# --- #314 licences report (ADR 0394)
+
+_LICENCE_PERCENT_SCALE: Final = 2
+
+
+def _licence_fulfilled(a: Any) -> Any:
+    """What the licence's export links have discharged, exactly as the ledger computes it
+    (`ReliefRepository.fulfilled`: the sum of `value` over the `export` links). A LATERAL
+    aggregate in the one SELECT, not a query per licence."""
+    lk = aliased(ReliefAuthorisationLink, name="eolink")
+    return (
+        select(func.coalesce(func.sum(lk.value), 0).label("value"))
+        .where(lk.authorisation_id == a.id, lk.kind == ReliefLinkKind.EXPORT.value)
+        .lateral("eof")
+    )
+
+
+def licences(ctx: ReportSqlContext) -> Source:
+    a = ReliefAuthorisation
+    eof = _licence_fulfilled(a)
+    required = a.eo_required_value
+    fulfilled = eof.c.value
+    # Left to export: never below zero (an over-fulfilled licence has nothing left).
+    balance = func.greatest(required - fulfilled, 0)
+
+    def base(key: str, amount: Any) -> list[Any]:
+        return [
+            to_base(ctx, amount, a.currency).label(key),
+            base_exact(ctx, amount, a.currency).label(f"{key}_exact"),
+        ]
+
+    return (
+        select(
+            a.id.label("row_id"),
+            a.id.label("licence_id"),
+            a.number.label("licence"),
+            a.programme_code.label("type"),
+            a.issued_on.label("issued"),
+            *base("eo_required_base", required),
+            *base("eo_fulfilled_base", fulfilled),
+            *base("eo_balance_base", balance),
+            case(
+                (required > 0, func.round(fulfilled * 100 / required, _LICENCE_PERCENT_SCALE)),
+                else_=null(),
+            ).label("fulfilled"),
+            a.obligation_due_on.label("eo_deadline"),
+            a.status.label("status"),
+        )
+        .select_from(a)
+        .join(eof, true())
+        .where(a.archived_at.is_(None))
+    )
+
+
+# --- end #314
 
 
 SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
@@ -633,4 +1207,17 @@ SOURCES: Final[dict[ReportKey, Callable[[ReportSqlContext], Source]]] = {
     ReportKey.REALISATION_PENDING: realisation_pending,
     ReportKey.INCENTIVES_PENDING: incentives_pending,
     ReportKey.EXPORT_REGISTER: export_register,
+    # --- #295 lc report
+    ReportKey.LC: lc_register,
+    # --- end #295
+    # --- #299 sales report
+    ReportKey.SALES: sales,
+    # --- end #299
+    # --- #313 margin and freight reports
+    ReportKey.MARGIN: margin_report,
+    ReportKey.FREIGHT: freight_report,
+    # --- end #313
+    # --- #314 licences report
+    ReportKey.LICENCES: licences,
+    # --- end #314
 }

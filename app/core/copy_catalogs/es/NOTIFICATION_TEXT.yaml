@@ -1,0 +1,14 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+task_assigned: {title: "{actor} le asignó una tarea"}
+task_reminder: {title: "Recordatorio: {title}"}
+mention: {title: "{actor} le mencionó"}
+approval_waiting: {title: "Aprobación pendiente: {summary}"}
+cutoff_near: {title: "{record}: {cutoff} en {hours} horas"}
+payment_overdue: {title: "La factura {record} está vencida"}
+export_ready: {title: "Su exportación está lista", body: "{resource}: {rows} filas"}
+ai_allowance: {body: "{used} de {included} {unit} · {next}"}
+integration_failed: {title: "{integration} dejó de funcionar"}
+access_request: {title: "{requester} solicitó acceso"}
+lead_received: {title: "Nuevo contacto comercial de {source}"}
+expiry_reminder: {title: "{record}: {what} {when}"}

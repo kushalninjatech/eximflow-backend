@@ -17,6 +17,7 @@ from app.core.exceptions import PROBLEM_MEDIA_TYPE
 from app.core.permissions import permissions_for
 from app.schemas.auth import CurrentUser
 from tests.ai_switches import StubFeatures
+from tests.openapi_spec import openapi_spec
 
 API = "/api/v1"
 ID = str(uuid.uuid4())
@@ -94,9 +95,7 @@ async def test_permission_is_checked_before_the_switch(
 
 
 def test_ai_only_routes_document_the_conflict() -> None:
-    from app.main import create_app
-
-    spec = create_app().openapi()
+    spec = openapi_spec()
     for _, method, path, _ in AI_ONLY:
         templated = next(
             p
@@ -156,14 +155,12 @@ async def test_old_path_is_gone_and_new_path_exists(
     as_(app, Role.OWNER, set())
     r = await client.request(method, API + old.replace("{id}", ID), json={})
     assert r.status_code == 404, (old, r.status_code)
-    spec = app.openapi()
+    spec = openapi_spec()
     assert method.lower() in spec["paths"][API + new]
 
 
 def test_path_parameters_follow_resource_names() -> None:
-    from app.main import create_app
-
-    paths = create_app().openapi()["paths"]
+    paths = openapi_spec()["paths"]
     for old in (
         "{lc_id}",
         "{generated_id}",
@@ -175,10 +172,11 @@ def test_path_parameters_follow_resource_names() -> None:
         "{rule_id}",
         "{quote_id}",
         "{record_id}",
-        "{claim_id}",
         "{item_id}",
     ):
         assert not [p for p in paths if old in p], old
     assert f"{API}/letters-of-credit/{{letter_of_credit_id}}" in paths
     assert f"{API}/freight-quotes/{{freight_quote_id}}" in paths
     assert f"{API}/outbox/{{outbox_item_id}}/undo" in paths
+    # #318: `claims` is now a resource of its own, so `{claim_id}` is its resource name again.
+    assert f"{API}/claims/{{claim_id}}" in paths

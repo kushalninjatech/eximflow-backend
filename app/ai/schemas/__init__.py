@@ -1,6 +1,6 @@
 """Output schemas the model router can produce, by the name `tasks.yaml` and prompts reference.
 
-A schema name carries its version (`message_intent.v1`). Changing a schema's shape means a new
+A schema name carries its version (`intake_classification.v1`). Changing a schema's shape means a new
 name, so stored `ai_runs.output` rows stay interpretable.
 """
 
@@ -14,7 +14,11 @@ from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
 from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
+
+# --- #588 AG2 schemas
+from app.ai.schemas.form_draft import FormDraft
 from app.ai.schemas.freight_quote import FreightQuoteExtraction
+from app.ai.schemas.hs_suggestions import HsSuggestions
 from app.ai.schemas.import_column_mapping import ImportColumnMapping
 from app.ai.schemas.intake import (
     IntakeClassification,
@@ -22,13 +26,18 @@ from app.ai.schemas.intake import (
     ReplyDraft,
     RequirementExtraction,
 )
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.lc_clause_review import LcClauseReview  # --- #200
+from app.ai.schemas.money_at_risk import MoneyAtRiskDraft, MoneyAtRiskRanking  # --- #671
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
+from app.ai.schemas.report_query import ReportQuery
+from app.ai.schemas.report_summary import ReportSummaryOutput  # --- #107
+from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
+from app.ai.schemas.template_draft import TemplateDraft  # --- #662 template from a sample
 from app.ai.schemas.transcript import Transcript
+from app.ai.schemas.voice_note import VoiceNoteFacts  # --- #127 voice notes
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
-    "message_intent.v1": MessageIntent,
     "import_column_mapping.v1": ImportColumnMapping,
     "document_type.v1": DocumentTypeGuess,
     "document_reading.v1": DocumentReading,
@@ -45,6 +54,20 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "desk_selection.v1": DeskSelection,
     "buyer_po_extraction.v1": BuyerPoExtraction,
     "coa_reading.v1": CoaReading,
+    # --- #56 swift_text
+    "swift_text.v1": SwiftText,
+    "form_draft.v1": FormDraft,
+    "hs_suggestions.v1": HsSuggestions,
+    "report_query.v1": ReportQuery,
+    "report_summary.v1": ReportSummaryOutput,  # --- #107
+    # --- #671 money at risk
+    "money_at_risk_rank.v1": MoneyAtRiskRanking,
+    "money_at_risk_draft.v1": MoneyAtRiskDraft,
+    "lc_clause_review.v1": LcClauseReview,  # --- #200
+    # --- #662 template from a sample
+    "template_draft.v1": TemplateDraft,
+    # --- end #662
+    "voice_note_facts.v1": VoiceNoteFacts,  # --- #127 voice notes
 }
 
 

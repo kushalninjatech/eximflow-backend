@@ -11,20 +11,41 @@ from app.packs.base import (
     DeclarationType,
     IncentiveProgram,
     ProgrammeKind,
+    RecordRetention,
     TariffSchedule,
     TaxIdHolder,
     TaxIdType,
     check_tax_id,
 )
+from app.packs.za import customs as za_customs
 from app.packs.za.facts import (
+    CALENDAR,
+    CUSTOMS_RECORDS,
+    CUSTOMS_VALUE_RULES,
     RESIDENCY,
+    RETAINED_RECORD_TYPES,
     RETENTION,
+    SARS_RECORDS,
+    TAA,
     TAX_TREATMENTS,
 )
+from app.packs.za.payments import PARAMETERS, REALISATION
+from app.packs.za.programmes import PROGRAMMES
+from app.packs.za.registrations import REGISTRATIONS
+from app.packs.za.registrations import SOURCES as REGISTRATION_SOURCES
 from app.validators.checksums import luhn_valid
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
+# SARS FAQ: an ITR14 is submitted within 12 months after the company's financial year end
+# (accessed 2026-12-04).
+ITR14_DUE = "https://www.sars.gov.za/faq/faq-when-must-the-itr14-return-be-submitted-to-sars"
+# SARS Interpretation Note 90 (issue 3, 24 June 2025) §4.1, "financial year" and "year of
+# assessment" of a company (accessed 2026-12-04).
+FISCAL_YEAR_NOTE = (
+    "https://www.sars.gov.za/legal-intr-in-90-yoa-company-accounts-accepted-to-date-other-than-"
+    "last-day-of-companys-financial-year"
+)
 VAT_RE = re.compile(r"4\d{9}")
 INCOME_TAX_RE = re.compile(r"[01239]\d{9}")
 
@@ -59,6 +80,9 @@ PACK = CountryPack(
     code="ZA",
     name="South Africa",
     default_currency="ZAR",
+    # TODO(verify): the default fiscal year starts in March: a company's year of assessment is its
+    # financial year, which ends on the last day of February unless the Commissioner approves
+    # another date (Income Tax Act s.1(1); `FISCAL_YEAR_NOTE`).
     fiscal_year_start_month=3,
     # TODO(verify): tariff lines carry a check digit ("CD" column) after the 8 digits; its
     # algorithm is not implemented, so 9-digit codes are accepted on shape only.
@@ -81,34 +105,61 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
+        # #166: SARS goods declaration schemas (fields, rules, events).
         DeclarationType(
-            "EXPORT_DECLARATION", "Customs declaration, export (SAD500)", EXPORT, "SARS customs"
+            "EXPORT_DECLARATION",
+            "Customs declaration, export (SAD500)",
+            EXPORT,
+            "SARS customs",
+            schema=za_customs.EXPORT_DECLARATION,
         ),
         DeclarationType(
-            "IMPORT_DECLARATION", "Customs declaration, import (SAD500)", IMPORT, "SARS customs"
+            "IMPORT_DECLARATION",
+            "Customs declaration, import (SAD500)",
+            IMPORT,
+            "SARS customs",
+            schema=za_customs.IMPORT_DECLARATION,
         ),
     ),
     incentive_programs=(
-        IncentiveProgram(
-            "SCHEDULE_4_REBATE", "Schedule 4 rebates", IMPORT, kind=ProgrammeKind.RELIEF
-        ),
-        IncentiveProgram(
-            "SCHEDULE_5_DRAWBACK", "Schedule 5 drawbacks", kind=ProgrammeKind.DRAWBACK
-        ),
+        # #167: the Schedule 4 rebate and Schedule 5 drawback, sourced (same codes as before).
+        *PROGRAMMES,
         IncentiveProgram("SEZ", "Special economic zones", IMPORT, kind=ProgrammeKind.RELIEF),
     ),
     customs_systems=("SARS eFiling (customs)",),
     notes=(
         "Companies choose their financial year; a February year-end (March start) is common. "
         "The government's year starts 1 April.",
-        # TODO(verify): customs client number format (not validated yet).
         "Importers and exporters register for a customs client number.",
     ),
     sources=(
         "https://www.sars.gov.za/wp-content/uploads/Docs/3rdParty/SARS_External-BRS-Insurance-Payments-INS_v1.0.3.pdf",
         "https://www.sars.gov.za/legal-lprim-ce-sch1p1chpt1-to-99-schedule-no-1-part-1-chapters-1-to-99",
+        *REGISTRATION_SOURCES,  # #159: the customs client number's shape
+        FISCAL_YEAR_NOTE,  # #159: the default fiscal year
     ),
     tax_treatments=TAX_TREATMENTS,
     retention=RETENTION,
     residency=RESIDENCY,
+    registrations=REGISTRATIONS,
+    calendar=CALENDAR,
+    realisation=REALISATION,  # #167: exchange control on export proceeds (ADR 0331)
+    parameters=PARAMETERS,  # #167
+    customs_value=CUSTOMS_VALUE_RULES,  # #166: FOB; import VAT on the added tax value
+    # TODO(verify): workspace deletion counts from the issue date, the Tax Administration Act from
+    # the submission of the return: 5 years after an ITR14 filed within its 12 months, for a
+    # financial year of at most 12 months, is at most 7 years after the record's issue.
+    record_retention=RecordRetention(
+        years=7,
+        # The tax records plus the customs and export-proof rows' types (packing lists, orders).
+        document_types=RETAINED_RECORD_TYPES,
+        basis=(
+            "Tax records are kept 5 years from the date the return for the tax period was "
+            "submitted (Tax Administration Act s.29(3)(a)), customs records 5 years from "
+            "importation or exportation (Customs and Excise Act s.101); counted from the issue "
+            "date, 7 years covers a company's income tax return filed within 12 months after a "
+            "financial year of up to 12 months."
+        ),
+        sources=(TAA, SARS_RECORDS, CUSTOMS_RECORDS, ITR14_DUE),
+    ),
 )

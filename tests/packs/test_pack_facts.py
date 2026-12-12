@@ -40,6 +40,7 @@ from app.packs.facts import (
     verified,
 )
 from app.packs.registry import get_pack, list_packs
+from tests.packs.pack_baseline import full_content
 from tests.packs.pack_contents import KNOWN_DOCUMENT_TYPES, problems
 
 SPECIALISED = [get_pack(code) for code in ("DE", "FR", "NL", "IT", "GR", "XI")]
@@ -106,8 +107,9 @@ def test_india_irn_threshold_and_import_levies() -> None:
     irn = pack.e_invoice_scheme("IRN")
     assert irn is not None
     assert irn.covers_exports
-    assert irn.required_from == date(2023, 8, 1)
-    assert (irn.phases[0].threshold, irn.phases[0].currency) == (50_000_000, "INR")
+    in_force = [p for p in irn.phases if p.starts <= date(2023, 8, 1)][-1]
+    assert in_force.starts == date(2023, 8, 1)
+    assert (in_force.threshold, in_force.currency) == (50_000_000, "INR")
     value = pack.customs_value_on(date(2026, 12, 2))
     assert value is not None
     assert value.basis is ValueBasis.CIF
@@ -150,7 +152,8 @@ def test_eu_legends_and_member_state_rows() -> None:
     intra = eu.tax_treatment("INTRA_EU_SUPPLY")
     assert intra is not None
     assert (intra.destinations, intra.buyer_registered) == ((Destination.UNION,), True)
-    assert {r.member_state for r in eu.retention} == {None, "DE", "FR", "NL"}
+    # At least these member states; EU tickets add more (#218: IT).
+    assert {r.member_state for r in eu.retention} >= {None, "DE", "FR", "NL"}
 
 
 def test_member_states_get_union_wide_rows_and_their_own() -> None:
@@ -168,11 +171,11 @@ def test_member_states_get_union_wide_rows_and_their_own() -> None:
     assert de.residency is not None
     assert {r.code for r in de.residency.rules} == {"GDPR_TRANSFERS", "BOOKS_LOCATION"}
     it = get_pack("IT")
-    assert {r.code for r in it.retention} == {"CUSTOMS_DOCUMENTS"}
+    assert "CUSTOMS_DOCUMENTS" in {r.code for r in it.retention}
     assert it.residency is not None
     assert {r.code for r in it.residency.rules} == {"GDPR_TRANSFERS"}
-    assert [s.code for s in get_pack("FR").e_invoice] == ["VIDA_DRR", "E_INVOICING_REPORTING"]
-    assert [s.code for s in it.e_invoice] == ["VIDA_DRR"]
+    assert {s.code for s in get_pack("FR").e_invoice} >= {"VIDA_DRR", "E_INVOICING_REPORTING"}
+    assert "VIDA_DRR" in [s.code for s in it.e_invoice]  # #211 adds IT's SDI
 
 
 @pytest.mark.parametrize(
@@ -231,9 +234,13 @@ def test_us_filings_value_and_retention() -> None:
 
 def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() -> None:
     """Standard packs load verified facts; a row is `to_verify` only where its start event (or
-    edition) wasn't stated, and it says so."""
-    for code in ("AE", "CN", "JP", "KR", "MX", "CA", "ZA", "VN", "TH", "ID", "EG", "KE", "NG",
-                 "MA", "BD"):  # fmt: skip
+    edition) wasn't stated, and it says so.
+
+    A pack leaves this list when its Deep tickets start: TICKET_STANDARD §10 makes every new fact
+    `to_verify` until an expert signs it off (AE, CA, MX, ZA left on 2026-12-04, EG on 2026-12-05,
+    BD on 2026-12-11, VN on 2026-12-11 (#189), JP on 2026-12-11 (#117), KR on 2026-12-11 (#135),
+    TH on 2026-12-11 (#174); GB, BR, TR, SA were never on it)."""
+    for code in ("CN", "ID", "KE", "NG", "MA"):  # fmt: skip
         for fact in get_pack(code).facts():
             if fact.status is FactStatus.TO_VERIFY:
                 assert isinstance(fact, RetentionRule), (code, fact)
@@ -242,11 +249,14 @@ def test_standard_packs_carry_only_verified_legal_facts_except_flagged_starts() 
 
 
 def test_every_pack_but_global_suggests_a_cell() -> None:
+    """Today's packs and every Deep pack suggest a cell; a pack below Deep may not have one yet."""
     for pack in list_packs():
         if pack.code == "_global":
             assert pack.residency is None
-        else:
+        elif full_content(pack):
             assert pack.residency is not None, pack.code
+            assert pack.residency.suggested_cells, pack.code
+        elif pack.residency is not None:
             assert pack.residency.suggested_cells, pack.code
 
 

@@ -1,0 +1,120 @@
+# CPTPP (incorporating TPP Chapter 3 and Annex 3-D product-specific rules, HS 2012).
+# In force 30 December 2018 for the first six Parties; later for the others and for
+# the United Kingdom.
+# - per-party entry into force (#739), from the depositary's tables, NZ MFAT,
+#   https://www.mfat.govt.nz/en/about-us/who-we-are/treaties/comprehensive-and-progressive-agreement-for-tpp
+#   (read 2026-12-11): VN 14/01/2019, PE 19/09/2021, MY 29/11/2022, CL 21/02/2023,
+#   BN 12/07/2023. JP keeps effective_from (2018-12-30), from the same MFAT table: CPTPP
+#   entered into force 60 days after the sixth ratification, deposited 31/10/2018
+#   (Australia), and Japan deposited on 06/07/2018, among the first six. MFAT's
+#   "30/12/2019" in Japan's row is a typo.
+#   UK: the Accession Protocol table gives 15/12/2024 for JP, MY, CL, NZ, PE, SG and VN,
+#   12/02/2025 BN, 24/12/2025 AU, 22/06/2026 MX, 01/09/2026 CA and 22/02/2025 for the UK
+#   itself. The engine holds one date per party, so GB takes the latest of these
+#   (2026-09-01), the first day the Protocol is in force for the UK with every Party: a
+#   UK trade dated earlier is refused rather than risk a pair not yet in force.
+#   TODO(verify): CPTPP per-party dates (#739), UK pairwise dates.
+# - de minimis: Art. 3.11(1) 10 % of the value of the good; Annex 3-C exceptions
+#   don't touch the loaded chapters.
+# - RVC: no value-content line is loaded (thresholds differ by method), so
+#   rvc_method is unused.
+# - cumulation: Art. 3.10 between the Parties (the parties list covers it).
+# Only chapters 25, 72, 73, 84 and 85 are loaded, and only single tariff-shift
+# lines. Chapters 27-40 (section and chapter alternative rules) and 50-63 (textile
+# rules, de minimis by weight) are left out.
+# HS edition (#943): rules in HS 2012; codes amended since are refused (hs_editions.yaml).
+# TODO(verify): starter rules of origin for CPTPP (#153); a customs broker checks them.
+code: CPTPP
+name: "Comprehensive and Progressive Agreement for Trans-Pacific Partnership (CPTPP)"
+parties: ["AU", "BN", "CA", "CL", "JP", "MY", "MX", "NZ", "PE", "SG", "VN", "GB"]
+effective_from: 2018-12-30
+hs_edition: HS2012
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+party_entry_into_force: {VN: 2019-01-14, PE: 2021-09-19, MY: 2022-11-29, CL: 2023-02-21, BN: 2023-07-12, GB: 2026-09-01}
+status: to_verify
+source_citation: "CPTPP / TPP Annex 3-D Product-Specific Rules of Origin, NZ MFAT (depositary), https://www.mfat.govt.nz/assets/Trade-agreements/CPTPP/Annex-3-D.-Product-Specific-Rules-of-Origin.pdf (read 2026-12-10); TPP Chapter 3, https://www.mfat.govt.nz/assets/Trade-agreements/TPP/Text-ENGLISH/3.-Rules-of-Origin-and-Origin-Procedures-Chapter.pdf (read 2026-12-10); entry into force table, https://www.mfat.govt.nz/en/about-us/who-we-are/treaties/comprehensive-and-progressive-agreement-for-tpp (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: check the loaded lines against Annex 3-D (HS 2012; the HS 2017/2022 transposition was only provisionally confirmed in 2023) and each Party's entry into force (MFAT and other official dates differ for Japan and the UK)."
+# 80 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "251710", rule: CTH}  # 2517.10 (Annex 3-D p. 44 (PDF p. 44))
+  - {hs_prefix: "252310", rule: CTH}  # 2523.10 (Annex 3-D p. 44 (PDF p. 44))
+  - {hs_prefix: "2524", rule: CTH}  # 25.24 (Annex 3-D p. 45 (PDF p. 45))
+  - {hs_prefix: "252530", rule: CTSH}  # 2525.30 (Annex 3-D p. 45 (PDF p. 45))
+  - {hs_prefix: "7201", rule: CC}  # 72.01 - 72.05 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7202", rule: CC}  # 72.01 - 72.05 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7203", rule: CC}  # 72.01 - 72.05 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7204", rule: CC}  # 72.01 - 72.05 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7205", rule: CC}  # 72.01 - 72.05 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7206", rule: CTH}  # 72.06 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7208", rule: CTH}  # 72.08 (Annex 3-D p. 73 (PDF p. 73))
+  - {hs_prefix: "7213", rule: CTH}  # 72.13 (Annex 3-D p. 74 (PDF p. 74))
+  - {hs_prefix: "7218", rule: CTH}  # 72.18 (Annex 3-D p. 74 (PDF p. 74))
+  - {hs_prefix: "7221", rule: CTH}  # 72.21 (Annex 3-D p. 74 (PDF p. 74))
+  - {hs_prefix: "7224", rule: CTH}  # 72.24 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7227", rule: CTH}  # 72.27 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7301", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7302", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7303", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7304", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7305", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7306", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7307", rule: CC}  # 73.01 - 73.07 (Annex 3-D p. 75 (PDF p. 75))
+  - {hs_prefix: "7313", rule: CC}  # 73.13 (Annex 3-D p. 76 (PDF p. 76))
+  - {hs_prefix: "7317", rule: CC}  # 73.17 (Annex 3-D p. 79 (PDF p. 79))
+  - {hs_prefix: "840140", rule: CTH}  # 8401.40 (Annex 3-D p. 95 (PDF p. 95))
+  - {hs_prefix: "840310", rule: CTSH}  # 8403.10 (Annex 3-D p. 95 (PDF p. 95))
+  - {hs_prefix: "840390", rule: CTH}  # 8403.90 (Annex 3-D p. 95 (PDF p. 95))
+  - {hs_prefix: "840490", rule: CTH}  # 8404.90 (Annex 3-D p. 96 (PDF p. 96))
+  - {hs_prefix: "840510", rule: CTSH}  # 8405.10 (Annex 3-D p. 96 (PDF p. 96))
+  - {hs_prefix: "840590", rule: CTH}  # 8405.90 (Annex 3-D p. 96 (PDF p. 96))
+  - {hs_prefix: "840790", rule: CTH}  # 8407.90 (Annex 3-D p. 97 (PDF p. 97))
+  - {hs_prefix: "840810", rule: CTH}  # 8408.10 (Annex 3-D p. 97 (PDF p. 97))
+  - {hs_prefix: "840890", rule: CTH}  # 8408.90 (Annex 3-D p. 97 (PDF p. 97))
+  - {hs_prefix: "841191", rule: CTH}  # 8411.91 (Annex 3-D p. 98 (PDF p. 98))
+  - {hs_prefix: "841290", rule: CTH}  # 8412.90 (Annex 3-D p. 99 (PDF p. 99))
+  - {hs_prefix: "841690", rule: CTH}  # 8416.90 (Annex 3-D p. 102 (PDF p. 102))
+  - {hs_prefix: "841790", rule: CTH}  # 8417.90 (Annex 3-D p. 102 (PDF p. 102))
+  - {hs_prefix: "842010", rule: CTSH}  # 8420.10 (Annex 3-D p. 106 (PDF p. 106))
+  - {hs_prefix: "843290", rule: CTH}  # 8432.90 (Annex 3-D p. 108 (PDF p. 108))
+  - {hs_prefix: "843390", rule: CTH}  # 8433.90 (Annex 3-D p. 108 (PDF p. 108))
+  - {hs_prefix: "843510", rule: CTSH}  # 8435.10 (Annex 3-D p. 109 (PDF p. 109))
+  - {hs_prefix: "843790", rule: CTH}  # 8437.90 (Annex 3-D p. 110 (PDF p. 110))
+  - {hs_prefix: "844010", rule: CTSH}  # 8440.10 (Annex 3-D p. 110 (PDF p. 110))
+  - {hs_prefix: "844090", rule: CTH}  # 8440.90 (Annex 3-D p. 110 (PDF p. 110))
+  - {hs_prefix: "844230", rule: CTSH}  # 8442.30 (Annex 3-D p. 111 (PDF p. 111))
+  - {hs_prefix: "844339", rule: CTSH}  # 8443.39 (Annex 3-D p. 111 (PDF p. 111))
+  - {hs_prefix: "8444", rule: CTH}  # 84.44 (Annex 3-D p. 112 (PDF p. 112))
+  - {hs_prefix: "845230", rule: CTH}  # 8452.30 (Annex 3-D p. 116 (PDF p. 116))
+  - {hs_prefix: "845390", rule: CTH}  # 8453.90 (Annex 3-D p. 117 (PDF p. 117))
+  - {hs_prefix: "845490", rule: CTH}  # 8454.90 (Annex 3-D p. 117 (PDF p. 117))
+  - {hs_prefix: "846791", rule: CTH}  # 8467.91 (Annex 3-D p. 122 (PDF p. 122))
+  - {hs_prefix: "846890", rule: CTH}  # 8468.90 (Annex 3-D p. 122 (PDF p. 122))
+  - {hs_prefix: "8472", rule: CTH}  # 84.72 (Annex 3-D p. 122 (PDF p. 122))
+  - {hs_prefix: "847590", rule: CTH}  # 8475.90 (Annex 3-D p. 123 (PDF p. 123))
+  - {hs_prefix: "847810", rule: CTSH}  # 8478.10 (Annex 3-D p. 124 (PDF p. 124))
+  - {hs_prefix: "847890", rule: CTH}  # 8478.90 (Annex 3-D p. 124 (PDF p. 124))
+  - {hs_prefix: "8480", rule: CTH}  # 84.80 (Annex 3-D p. 125 (PDF p. 125))
+  - {hs_prefix: "848310", rule: CTSH}  # 8483.10 (Annex 3-D p. 126 (PDF p. 126))
+  - {hs_prefix: "848360", rule: CTSH}  # 8483.60 (Annex 3-D p. 127 (PDF p. 127))
+  - {hs_prefix: "848710", rule: CTSH}  # 8487.10 (Annex 3-D p. 130 (PDF p. 130))
+  - {hs_prefix: "848790", rule: CTH}  # 8487.90 (Annex 3-D p. 130 (PDF p. 130))
+  - {hs_prefix: "850690", rule: CTH}  # 8506.90 (Annex 3-D p. 133 (PDF p. 133))
+  - {hs_prefix: "850870", rule: CTH}  # 8508.70 (Annex 3-D p. 135 (PDF p. 135))
+  - {hs_prefix: "850990", rule: CTH}  # 8509.90 (Annex 3-D p. 136 (PDF p. 136))
+  - {hs_prefix: "851090", rule: CTH}  # 8510.90 (Annex 3-D p. 136 (PDF p. 136))
+  - {hs_prefix: "851190", rule: CTH}  # 8511.90 (Annex 3-D p. 136 (PDF p. 136))
+  - {hs_prefix: "851390", rule: CTH}  # 8513.90 (Annex 3-D p. 137 (PDF p. 137))
+  - {hs_prefix: "851490", rule: CTH}  # 8514.90 (Annex 3-D p. 137 (PDF p. 137))
+  - {hs_prefix: "851590", rule: CTH}  # 8515.90 (Annex 3-D p. 137 (PDF p. 137))
+  - {hs_prefix: "851650", rule: CTSH}  # 8516.50 (Annex 3-D p. 138 (PDF p. 138))
+  - {hs_prefix: "851671", rule: CTSH}  # 8516.71 (Annex 3-D p. 138 (PDF p. 138))
+  - {hs_prefix: "852210", rule: CTH}  # 8522.10 (Annex 3-D p. 141 (PDF p. 141))
+  - {hs_prefix: "852341", rule: CTH}  # 8523.41 (Annex 3-D p. 142 (PDF p. 142))
+  - {hs_prefix: "852349", rule: CTSH}  # 8523.49 (Annex 3-D p. 142 (PDF p. 142))
+  - {hs_prefix: "853090", rule: CTH}  # 8530.90 (Annex 3-D p. 143 (PDF p. 143))
+  - {hs_prefix: "853190", rule: CTH}  # 8531.90 (Annex 3-D p. 143 (PDF p. 143))
+  - {hs_prefix: "853290", rule: CTH}  # 8532.90 (Annex 3-D p. 143 (PDF p. 143))
+  - {hs_prefix: "853390", rule: CTH}  # 8533.90 (Annex 3-D p. 144 (PDF p. 144))
+  - {hs_prefix: "853990", rule: CTH}  # 8539.90 (Annex 3-D p. 144 (PDF p. 144))

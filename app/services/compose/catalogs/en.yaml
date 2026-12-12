@@ -167,6 +167,23 @@ pl:
 
 si:
   heading: "SHIPPING INSTRUCTIONS"
+  also_notify: "Also notify"
+  bl_particulars: "B/L particulars"
+  transport_document: "Transport document"
+  document_type_bl: "Bill of lading"
+  document_type_awb: "Air waybill"
+  document_type_cmr: "Road consignment note (CMR)"
+  document_type_cim: "Rail consignment note (CIM)"
+  bl_form: "B/L form"
+  bl_form_order: "To order (negotiable)"
+  bl_form_straight: "Straight (named consignee, not negotiable)"
+  bl_form_sea_waybill: "Sea waybill (not negotiable)"
+  originals: "Originals"
+  copies: "Copies"
+  freight_payable_at: "Freight payable at"
+  shipping_marks: "Shipping marks"
+  lc_clauses: "LC clauses for the B/L"
+  special_instructions: "Special instructions"
 
 vgm:
   heading: "VERIFIED GROSS MASS DECLARATION (SOLAS VI/2)"
@@ -210,6 +227,22 @@ dgd:
   flash_point: "Flash point °C"
   ems: "EmS"
   declaration: "I hereby declare that the contents of this consignment are fully and accurately described above by the proper shipping name, and are classified, packaged, marked and labelled/placarded and are in all respects in proper condition for transport according to the applicable international and national governmental regulations."
+  # --- #220 dg declaration (ADR 0352)
+  limited_quantity: "Limited qty"
+  net_quantity: "Net qty of DG"
+  emergency_contact: "24-hour emergency contact"
+  emergency_phone: "Emergency telephone"
+  additional_information: "Additional information"
+  packing_certificate: "CONTAINER/VEHICLE PACKING CERTIFICATE"
+  # TODO(verify): wording of the container/vehicle packing certificate box of the IMDG Code's
+  # multimodal dangerous goods form (5.4.2 and 5.4.5), against the current amendment.
+  packing_certificate_text: "I hereby declare that the goods described above have been packed/loaded into the container/vehicle identified above in accordance with the applicable provisions."
+  packed_by: "Name of the person responsible for packing/loading"
+  shipper_declaration: "SHIPPER'S DECLARATION"
+  signatory: "Name of the person signing"
+  signatory_position: "Position"
+  place_and_date: "Place and date"
+  # --- end #220
 
 ins:
   heading: "INSURANCE DECLARATION"
@@ -297,6 +330,27 @@ sa:
   insurance_note: "Under the agreed delivery terms the cargo insurance is yours to arrange: please cover this shipment from the date of shipment."
   lc_clause: "As required by the documentary credit:"
 
+clp:
+  heading: "CONTAINER LOAD PLAN"
+  number: "Load plan no."
+  intro: "What goes into which container, from the packing list."
+  container: "Container"
+  size_type: "Size/type"
+  packages: "Packages"
+  gross_kg: "Gross (kg)"
+  volume_cbm: "Volume (CBM)"
+  payload_kg: "Max payload (kg)"
+  payload_pct: "Payload used (%)"
+  capacity_cbm: "Capacity (CBM)"
+  volume_pct: "Volume used (%)"
+  line: "Line"
+  description: "Description"
+  imdg_class: "IMDG class"
+  unassigned: "Packages not in a container"
+  warnings_heading: "Warnings"
+  typical_note: "Capacities are typical figures for the container type; check the carrier's own."
+  no_containers: "No containers on this shipment."
+
 # Wording the data of a bill of exchange and bank covering letter is built from (ADR 0095).
 coa:
   heading: "CERTIFICATE OF ANALYSIS"
@@ -362,6 +416,7 @@ document_types:
   INS: "Insurance certificate"
   BC: "Beneficiary certificate"
   SHIPPING_ADVICE: "Shipment advice"
+  CLP: "Container load plan"
   PHYTO: "Phytosanitary certificate"
   HEALTH: "Health certificate"
   FUMIG: "Fumigation / ISPM 15 treatment certificate"
@@ -369,3 +424,219 @@ document_types:
   INSP: "Inspection certificate"
   DGD: "Dangerous goods declaration"
   PI: "Proforma invoice"
+  # --- #324
+  LABELS: "Package labels"
+  # --- #646
+  CUSTOMS_INV: "Customs invoice"
+  SLI: "Shipper's letter of instruction"
+  # --- #678
+  NON_HAZ: "Non-hazardous cargo declaration"
+  NWPD: "Wood packaging declaration"
+  # --- #679
+  EVD: "Export value declaration"
+  # --- #291
+  REALISATION_REQUEST: "Letter to the bank: realisation request"
+  # --- #680
+  CB_AUTH: "Letter of authority to the customs broker"
+  AD_LETTER: "Letter to the AD bank"
+
+# --- #324 package labels (ADR 0360)
+labels:
+  heading: "PACKAGE LABELS"
+  package: "Package"
+  pallet: "Pallet"
+  packages: "Packages"
+  consignee: "Consignee"
+  destination: "Destination"
+  marks: "Shipping marks"
+  description: "Goods"
+  batch: "Batch"
+  net: "N"
+  gross: "G"
+  kg: "KG"
+  dangerous: "Dangerous goods"
+  instructions: "Labelling instructions"
+# --- end #324
+
+# --- #317 origin certificates (ADR 0359): the certificate the CoO data sheet prints
+coo_certificate:
+  heading: "6. Certificate applied for"
+  kind: "Kind"
+  form: "Form"
+  agreement: "Trade agreement"
+  issuing_body: "Issuing body"
+  countries: "Exporting → importing country"
+  status: "Status"
+  application_ref: "Application reference"
+  applied_on: "Applied on"
+  certificate_no: "Certificate no."
+  issued_on: "Issued on"
+  line_no: "Line"
+  origin: "Origin"
+  criterion: "Origin criterion"
+  kind_non_preferential: "Non-preferential"
+  kind_preferential: "Preferential"
+  status_draft: "Draft"
+  status_applied: "Applied for"
+  status_issued: "Issued"
+  status_rejected: "Rejected"
+  status_cancelled: "Cancelled"
+# --- end #317
+
+# --- #646 customs invoice and shipper's letter of instruction (ADR 0710)
+customs_inv:
+  heading: "CUSTOMS INVOICE"
+  number: "Customs invoice no."
+  commercial_invoice_no: "Commercial invoice no."
+  commercial_invoice_date: "Commercial invoice date"
+  goods_value: "Value of goods {currency}"
+  discount: "Less discount {currency}"
+  freight: "Freight {currency}"
+  insurance: "Insurance {currency}"
+  other_charges: "Other charges {currency}"
+  total_value: "Total invoice value {currency}"
+  declaration_heading: "Exporter's declaration"
+  declaration: "I declare that this invoice shows the price actually paid or payable for the goods, that the goods are of the origin shown for each line, and that the particulars given are true and correct."
+
+sli:
+  heading: "SHIPPER'S LETTER OF INSTRUCTION"
+  number: "Instruction no."
+  to: "To (freight forwarder or carrier)"
+  booking_no: "Booking no."
+  routing: "Routing"
+  goods_heading: "Goods"
+  marks: "Marks and numbers"
+  total_packages: "Total packages"
+  total_gross_weight_kg: "Total gross weight (kg)"
+  total_net_weight_kg: "Total net weight (kg)"
+  incoterm: "Incoterm"
+  freight_payable_by: "Freight payable by"
+  payable_by_shipper: "Shipper (prepaid)"
+  payable_by_consignee: "Consignee (collect)"
+  documents_heading: "Documents to prepare"
+  instructions_heading: "Special instructions"
+  authorisation: "Please arrange carriage of the goods described above in line with these instructions."
+# --- end #646
+
+# --- #678 shipper declarations: non-hazardous cargo and wood packaging (ADR 0710)
+non_haz:
+  heading: "NON-HAZARDOUS CARGO DECLARATION"
+  intro_imdg: "The shipper declares that the goods described below are not dangerous goods under the IMDG Code."
+  intro_iata_dgr: "The shipper declares that the goods described below are not dangerous goods under the IATA Dangerous Goods Regulations."
+  intro_adr: "The shipper declares that the goods described below are not dangerous goods under the ADR."
+  intro_rid: "The shipper declares that the goods described below are not dangerous goods under the RID."
+  intro_generic: "The shipper declares that the goods described below are not dangerous goods under the dangerous goods regulations applicable to the mode of transport."
+  total_packages: "Total packages"
+  total_gross_weight_kg: "Total gross weight (kg)"
+  certification: "I declare that the particulars above are correct and that the goods are properly described, packed and marked for carriage as non-hazardous cargo."
+
+nwpd:
+  heading_no_wood: "NON-WOOD PACKING DECLARATION"
+  heading_ispm15: "WOOD PACKAGING DECLARATION (ISPM 15)"
+  statement_no_wood: "The shipper declares that no wood packaging material is used in this shipment."
+  statement_ispm15: "The shipper declares that wood packaging material is used in this shipment and that it has been treated and marked in accordance with ISPM 15."
+  treatment: "Treatment (HT or MB)"
+  mark_country: "Country code on the ISPM 15 mark"
+  mark_producer: "Producer or treatment provider no."
+# --- end #678 shipper declarations
+
+# --- #311 buyer variant
+buyer_variant:
+  origin: "Country of origin"
+  total_in_words: "TOTAL:"
+# --- end #311
+
+# --- #679 pack documents (ADR 0710): generic words only; the form's own words come from the pack
+pack_form:
+  particulars: "Particulars"
+  value: "Value"
+  declaration: "Declaration"
+  signature: "Signature"
+  exporter: "Exporter"
+  place: "Place"
+# --- end #679
+
+# --- #252 insurance declarations (ADR 0354 "Declarations"): the declaration the INS prints
+ins_declaration:
+  heading: "Declaration under the open cover"
+  declaration_ref: "Declaration"
+  policy_no: "Policy no."
+  insurer: "Insurer"
+  clauses: "Clauses"
+  status: "Status"
+  certificate_no: "Certificate no."
+  cif_value: "CIF value"
+  uplift: "Uplift"
+  insured_value: "Insured value"
+  premium: "Premium"
+  status_draft: "Draft (not yet declared)"
+  status_declared: "Declared to the insurer"
+  status_certified: "Certified"
+  status_cancelled: "Cancelled"
+  clause_icc_a: "Institute Cargo Clauses (A)"
+  clause_icc_b: "Institute Cargo Clauses (B)"
+  clause_icc_c: "Institute Cargo Clauses (C)"
+  clause_icc_air: "Institute Cargo Clauses (Air)"
+  clause_war: "Institute War Clauses"
+  clause_strikes: "Institute Strikes Clauses"
+# --- end #252
+
+# --- #685 REX statements on origin (ADR 0713): the heading only; the statement comes from the pack
+origin_statement:
+  heading: "Statement on origin"
+# --- end #685
+
+# --- #686 preferential certificate of origin draft (ADR 0713)
+coo_form:
+  draft_notice: "Draft – not valid until certified by the issuing authority"
+# --- end #686
+
+
+# --- #291 letter to the bank about a realisation request (ADR 0375)
+rrq:
+  heading: "REALISATION REQUEST"
+  subject_extension: "Request for extension of the realisation period"
+  subject_write_off: "Request for write-off of unrealised export proceeds"
+  subject_reduction: "Request for reduction in value of export proceeds"
+  to: "To"
+  to_default: "The Manager"
+  our_reference: "Our reference"
+  subject: "Subject"
+  salutation: "Dear Sir or Madam,"
+  intro_extension: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the realisation period to be extended."
+  intro_write_off: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the amount stated below to be written off."
+  intro_reduction: "We write about the export proceeds of the invoices listed below, which remain unrealised. We ask for the value of the exports to be reduced by the amount stated below."
+  declarations: "Shipping bills / export declarations"
+  declaration_ref: "Reference"
+  declaration_date: "Date"
+  invoices: "Invoices"
+  invoice_ref: "Invoice"
+  invoice_date: "Date"
+  currency: "Currency"
+  amount: "Amount"
+  outstanding: "Outstanding"
+  outstanding_total: "Total outstanding"
+  reason: "Reason"
+  request: "What we ask"
+  ask_extension: "We request that the realisation period be extended to {date}."
+  ask_extension_from: "The period now ends on {deadline}."
+  ask_amount_write_off: "We request that {amount} be written off."
+  ask_amount_reduction: "We request that the value be reduced by {amount}."
+  enclosures: "Enclosures"
+  closing: "We shall be grateful for your early reply."
+  regards: "Yours faithfully,"
+# --- end #291 rrq letter
+
+# --- #680 pack letters (ADR 0710): generic words only; the letter's own words come from the pack
+pack_letter:
+  to: "To"
+  salutation: "Dear Sir or Madam,"
+  regards: "Yours faithfully,"
+  remittances: "Inward remittances"
+  irm_reference: "IRM reference"
+  date: "Date"
+  currency: "Currency"
+  amount: "Amount"
+  shipping_bill: "Shipping bill"
+  port: "Port"
+# --- end #680

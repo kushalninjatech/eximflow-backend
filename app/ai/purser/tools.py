@@ -21,10 +21,14 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
 
 from app.ai.readers.base import UntrustedText, wrap_untrusted
+from app.ai.schemas.report_query import ReportFilterValue
 from app.clients.llm.base import ToolSpec
 from app.clients.llm.schema import strict_json_schema
+from app.core.alert_constants import AlertKind
+from app.core.money_constants import AlertSeverity
 from app.core.permissions import Permission
 from app.core.purser_constants import MemoryKind, MemoryScope, ToolKind, ToolStatus
+from app.core.report_constants import ReportKey
 from app.core.shipment_constants import RiskLevel, ShipmentPhase
 
 Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -111,6 +115,18 @@ class QueryMetricsInput(ToolInput):
         if self.period_from and self.period_to and self.period_to < self.period_from:
             raise ValueError("period_to is before period_from")
         return self
+
+
+ReportPart = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class RunReportInput(ToolInput):
+    report_key: ReportKey
+    filters: list[ReportFilterValue] = Field(default_factory=list, max_length=30)
+    group_by: ReportPart | None = None
+    sort: ReportPart | None = Field(
+        default=None, description='A sortable column; "-" prefix for descending.'
+    )
 
 
 class SearchMessagesInput(ToolInput):
@@ -208,6 +224,16 @@ class ToolDefinition:
         return ToolSpec(self.name, self.description, strict_json_schema(self.input_model))
 
 
+# --- #669 list_alerts input
+class ListAlertsInput(ToolInput):
+    kinds: list[AlertKind] = Field(default_factory=list, max_length=14)
+    severities: list[AlertSeverity] = Field(default_factory=list, max_length=3)
+    mine: bool = Field(default=False, description="Only alerts assigned to me.")
+    limit: Limit = 10
+
+
+# --- end #669
+
 TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
         "search_shipments",
@@ -248,6 +274,19 @@ TOOLS: tuple[ToolDefinition, ...] = (
         "Run one of a fixed set of analytics (counts and totals). Pick a metric; optional period "
         "and customer filters.",
         QueryMetricsInput,
+    ),
+    ToolDefinition(
+        "run_report",
+        ToolKind.READ,
+        Permission.TRADE_READ,
+        "Run one of the workspace's reports (order book, shipment register, pending documents, "
+        "receivables ageing, realisation, incentives, export register, letters of credit, sales) "
+        "and read up to 25 rows with totals. Filters are key/value pairs using the report's own "
+        'filter keys and option codes; date ranges are [from, to] ISO dates ("" for an open '
+        "end); put names in the text filter q, never ids. If something doesn't fit the report, "
+        "nothing runs and the answer lists the report's filters, groupings and sortable "
+        "columns: try again with those.",
+        RunReportInput,
     ),
     ToolDefinition(
         "get_receivables",
@@ -319,6 +358,18 @@ TOOLS: tuple[ToolDefinition, ...] = (
         "lane). It isn't used until a person confirms it.",
         ProposeMemoryInput,
     ),
+    # --- #669 list_alerts
+    ToolDefinition(
+        "list_alerts",
+        ToolKind.READ,
+        Permission.TRADE_READ,
+        "What needs attention now, most urgent first: overdue or near proceeds deadlines, "
+        "documents not ready before departure, LC dates, forward cover, incentives not credited, "
+        "expiring lots and registrations, low-margin quotations. Each item has its record, due "
+        "date and amount.",
+        ListAlertsInput,
+    ),
+    # --- end #669
 )
 
 TOOLS_BY_NAME: dict[str, ToolDefinition] = {t.name: t for t in TOOLS}

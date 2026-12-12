@@ -1,4 +1,4 @@
-"""Workspace API keys end to end (SET-18, ADR 0146): shown once and hashed at rest; scopes per
+"""Workspace API keys end to end (SET-19, ADR 0146): shown once and hashed at rest; scopes per
 resource and read/write; public operations only; revoked, expired and rotated keys; IP
 allow-lists; per-key rate limits; the audit of key use; and a key from one workspace never
 reaching another."""
@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text, update
 
 from app.api import deps
+from app.api.deps import base as deps_base  # #799: patch where the provider reads it
 from app.api.ratelimits import get_request_rate_limiter
 from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.core import clock
@@ -243,7 +244,7 @@ async def test_ip_allow_list(client: httpx.AsyncClient, ws: Workspace) -> None:
 def limited_app(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     real = deps.get_settings()
     monkeypatch.setattr(
-        deps, "get_settings", lambda: real.model_copy(update={"http_rate_limits": True})
+        deps_base, "get_settings", lambda: real.model_copy(update={"http_rate_limits": True})
     )
     limiter = MemoryRateLimiter()
     app.dependency_overrides[get_request_rate_limiter] = lambda: limiter

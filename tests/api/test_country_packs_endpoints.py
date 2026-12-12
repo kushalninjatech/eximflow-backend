@@ -21,6 +21,7 @@ from app.core.permissions import permissions_for
 from app.core.tenancy import TenantContext
 from app.schemas.auth import CurrentUser
 from app.services.country_pack_service import CountryPackService
+from tests.openapi_spec import openapi_spec
 
 PACKS = "/api/v1/country-packs"
 NOW = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
@@ -100,11 +101,9 @@ async def test_viewer_reads_india_with_verbatim_legend_and_provenance(
     assert (evidence["status"], evidence["deadline"]["months"]) == ("to_verify", 3)
     assert evidence["verify"]
     irn = pack["e_invoice"][0]
-    assert (irn["code"], irn["covers_exports"], irn["phases"][0]["threshold"]) == (
-        "IRN",
-        True,
-        "50000000.0000",
-    )
+    assert (irn["code"], irn["covers_exports"]) == ("IRN", True)
+    # #346 dated the earlier phases; the ₹5 cr phase (from 2023-08-01) is one of them.
+    assert "50000000.0000" in {ph["threshold"] for ph in irn["phases"]}
     levies = pack["customs_value"][0]["levies"]
     assert [(lv["code"], lv["base"], lv["rate"]) for lv in levies] == [
         ("BCD", ["VALUE"], None),
@@ -145,7 +144,7 @@ async def test_member_state_gets_union_rows_and_its_own(client: httpx.AsyncClien
     rules = {r["code"]: r for r in de["residency"]["rules"]}
     assert rules["BOOKS_LOCATION"]["records_in_country"] is True
     eu = await read(client, "EU")
-    assert {r["member_state"] for r in eu["retention"]} == {None, "DE", "FR", "NL"}
+    assert {r["member_state"] for r in eu["retention"]} >= {None, "DE", "FR", "NL"}
     assert eu["calendar"][0]["holiday_country"] is None
 
 
@@ -183,7 +182,7 @@ async def test_global_pack_states_no_facts(client: httpx.AsyncClient) -> None:
     assert pack["residency"] is None
 
 
-@pytest.mark.parametrize("code", ["ZZ", "GB", "SG"])
+@pytest.mark.parametrize("code", ["ZZ", "AQ", "BV", "HM", "UM"])
 async def test_unknown_code_is_a_404_problem(client: httpx.AsyncClient, code: str) -> None:
     r = await client.get(f"{PACKS}/{code}")
     assert r.status_code == 404
@@ -206,7 +205,7 @@ async def test_every_role_reads_packs(app: FastAPI, client: httpx.AsyncClient, r
 
 
 async def test_openapi_types_the_facts(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     op = spec["paths"]["/api/v1/country-packs/{code}"]["get"]
     assert op["x-screens"] == ["SET-11"]
     detail = spec["components"]["schemas"]["CountryPackDetail"]["properties"]

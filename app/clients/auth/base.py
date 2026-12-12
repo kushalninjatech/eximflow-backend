@@ -59,6 +59,32 @@ class InvitationResult(BaseModel):
     status: str
 
 
+class DirectoryUser(BaseModel):
+    """A user as the auth provider's directory knows them (ADR 0262). Read from the provider's
+    backend API, never from token claims."""
+
+    model_config = ConfigDict(frozen=True)
+
+    subject: str
+    email: str  # the primary email address, lowercased
+    first_name: str | None = None
+    last_name: str | None = None
+
+
+class DirectoryMembership(BaseModel):
+    """A user's membership of an organization in the auth provider (ADR 0262). `role` is the
+    provider's role key (e.g. Clerk's `org:admin`); our roles never come from it (ADR 0009)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    org_external_id: str
+    user_subject: str
+    role: str
+    # Who created the organization, when the provider says: its creator becomes the owner of a
+    # workspace that has none, exactly as the membership webhook decides (ADR 0077).
+    org_created_by: str | None = None
+
+
 class DirectoryError(Exception):
     """The provider refused (`retryable` False) or could not be reached (`retryable` True)."""
 
@@ -79,3 +105,70 @@ class OrganizationDirectory(Protocol):
     async def remove_membership(self, org_external_id: str, user_subject: str) -> None:
         """Remove the user from the organization. Not a member any more is not an error."""
         ...
+
+    async def get_user(self, user_subject: str) -> DirectoryUser | None:
+        """The user, or None when the provider has no such user (or none with an email).
+        Raises `DirectoryError` when the provider refuses or can't be reached (ADR 0262)."""
+        ...
+
+    async def get_membership(
+        self, org_external_id: str, user_subject: str
+    ) -> DirectoryMembership | None:
+        """The user's membership of the organization, or None when they are not a member (or
+        the organization doesn't exist). Raises `DirectoryError` like `get_user` (ADR 0262)."""
+        ...
+
+    # --- #28 create workspace (ADR 0457)
+
+    async def create_organization(
+        self, *, name: str, created_by: str, public_metadata: dict[str, object]
+    ) -> str:
+        """Create an organization with `created_by` as its first member; returns its id.
+        Raises DirectoryError (retryable for network/429/5xx)."""
+        ...
+
+    # --- #410 application-level external invitations (ADR 0450)
+    # An outside person (broker, forwarder, buyer or supplier contact) is invited to the
+    # application, never to an organization: accepting creates a sign-in and no membership.
+
+    async def create_user_invitation(self, request: UserInvitationRequest) -> UserInvitationResult:
+        """Invite the person to the application, never to an organization. When the address
+        already has a user, creates nothing and answers status "existing_user". Idempotent per
+        invitation_key. Raises DirectoryError (retryable or not) like the other calls."""
+        ...
+
+    async def revoke_user_invitation(self, external_id: str) -> None:
+        """Revoke a pending application invitation. One that no longer exists is not an error."""
+        ...
+
+
+from typing import Literal  # noqa: E402
+
+from pydantic import Field  # noqa: E402
+
+
+class UserInvitationRequest(BaseModel):
+    """An application-level invitation (ADR 0450): lets the person create a sign-in, joins no
+    organization, carries no role."""
+
+    model_config = ConfigDict(frozen=True)
+
+    email: str
+    # Set by the sender from the outbox item's TenantContext, never from the payload.
+    tenant_id: str
+    # Our external_users.id (#173); correlation only.
+    external_user_id: str
+    # The outbox item's idempotency key: a retry of the same item reuses the invitation.
+    invitation_key: str
+    redirect_url: str | None = None
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class UserInvitationResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    # The provider's invitation id; None when none was created.
+    external_id: str | None
+    status: Literal["pending", "existing_user"]
+    # Set only with status "existing_user".
+    existing_user_subject: str | None = None

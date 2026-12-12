@@ -16,7 +16,7 @@ from __future__ import annotations
 import builtins
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -28,6 +28,7 @@ from app.core.access_constants import (
     BankVerificationStatus,
 )
 from app.core.constants import AuditAction
+from app.core.copy.statement_rules import STATEMENT_RULES  # --- #266 statement column rules
 from app.core.diff import changes_between
 from app.core.exceptions import (
     ConflictError,
@@ -38,6 +39,7 @@ from app.core.exceptions import (
 from app.core.http import ensure_version
 from app.core.masking import last4, mask_tail
 from app.core.permissions import Permission
+from app.core.refund_account_constants import CHECKED_STATUSES, RefundAccountStatus
 from app.core.tenancy import TenantContext
 from app.models.company import CompanyBankAccount
 from app.models.party_bank import PartyBankAccount
@@ -57,7 +59,21 @@ from app.schemas.company import (
     PartyBankAccountUpdate,
 )
 from app.schemas.pagination import Page
+from app.schemas.statement_rule import (  # --- #266 statement column rules
+    StatementCsvRule,
+    StatementRulePreview,
+    StatementRulePreviewIssue,
+    StatementRulePreviewLine,
+)
 from app.services.entity_support import resolve_entity
+from app.services.payments.csv_rules import (  # --- #266 statement column rules
+    RuleColumnsError,
+    rule_columns_error,
+    rule_invalid,
+    saved_rule,
+    validate_rule,
+)
+from app.services.payments.statements import StatementError, parse_statement  # --- #266
 from app.services.record_support import ensure_can_see_archived
 from app.services.subject_access import ensure_not_archived
 from app.validators.banking import validate_bic, validate_iban
@@ -76,6 +92,20 @@ MASKED_FIELDS = (
 NON_DETAIL_FIELDS = frozenset({"is_default"})
 _ACCOUNT_NUMBER = re.compile(r"^[A-Z0-9]{4,34}$")
 _IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+# --- #880 refund account: changing these voids the authority's validation of the account.
+REFUND_DETAIL_FIELDS = (
+    "account_number",
+    "iban",
+    "routing_code",
+    "ad_code",
+    "account_holder",
+    "bank_name",
+    "currency",
+)
+# Re-checks the entity's open claims after an account's refund status reset or its archive:
+# (account id, archived). Wired by the API deps so this service needn't know about claims.
+RefundRecheck = Callable[[uuid.UUID, bool], Awaitable[object]]
+# --- end #880
 
 
 class ApprovalSettler(Protocol):
@@ -132,6 +162,14 @@ def normalise_bank_values(values: dict[str, Any], *, country: str) -> dict[str, 
     return out
 
 
+# --- #266 statement column rules
+PREVIEW_LINES = 20
+PREVIEW_ISSUES = 100
+
+
+# --- end #266
+
+
 def _invalid(field: str, message: str) -> UnprocessableError:
     return UnprocessableError(message, details={"code": "bank_invalid", "field": field})
 
@@ -186,8 +224,10 @@ class BankAccountService:
         settings: BankSettings | None = None,
         permissions: frozenset[Permission] = frozenset(),
         entities: LegalEntityRepository | None = None,
+        refund_recheck: RefundRecheck | None = None,  # --- #880 refund account
     ) -> None:
         self._ctx = ctx
+        self._refund_recheck = refund_recheck  # --- #880 refund account
         self._entities = entities
         self._company = company
         self._party_accounts = party_accounts
@@ -223,16 +263,25 @@ class BankAccountService:
     async def get_company(self, account_id: uuid.UUID) -> CompanyBankAccountRead:
         return self._company_read(await self._require_company(account_id))
 
-    async def create_company(self, data: CompanyBankAccountCreate) -> CompanyBankAccountRead:
+    async def create_company(
+        self,
+        data: CompanyBankAccountCreate,
+        *,
+        auto_default: bool = True,  # --- #690: False from onboarding import review
+    ) -> CompanyBankAccountRead:
         values = normalise_bank_values(data.model_dump(), country=data.country)
         self._require_number(values)
+        # --- #883 bank advice chase
+        await self._check_bank_party(values.get("bank_party_id"))
+        # --- end #883
         # The account belongs to a legal entity; one default per entity and currency (ADR 0130).
         requested = values.pop("entity_id", None)
         entity_id = (
             await resolve_entity(self._entities, requested) if self._entities is not None else None
         )
         make_default = values.pop("is_default") or (
-            await self._company.default_for(data.currency, entity_id=entity_id) is None
+            auto_default  # --- #690: an imported account never becomes the default by itself
+            and await self._company.default_for(data.currency, entity_id=entity_id) is None
         )
         if make_default:
             await self._company.clear_default(data.currency, entity_id=entity_id)
@@ -257,11 +306,30 @@ class BankAccountService:
         changes = data.model_dump(exclude_unset=True)
         country = changes.get("country") or row.country
         changes = normalise_bank_values(changes, country=country)
+        # --- #883 bank advice chase
+        if "bank_party_id" in changes:
+            await self._check_bank_party(changes["bank_party_id"])
+        # --- end #883
         fields = sorted(changes)
         before = _bank_snapshot(row, fields)
         for field, value in changes.items():
             setattr(row, field, value)
         self._require_number({"account_number": row.account_number, "iban": row.iban})
+        # --- #880 refund account: the authority validated the old details; new ones go back to
+        # `registered` until a person checks again.
+        refund_reset: dict[str, Any] | None = None
+        status_before = row.refund_account_status
+        if status_before in CHECKED_STATUSES and any(
+            before[f] != _plain(getattr(row, f)) for f in REFUND_DETAIL_FIELDS if f in before
+        ):
+            row.refund_account_status = RefundAccountStatus.REGISTERED.value
+            refund_reset = {
+                "refund_account_status": {
+                    "from": status_before,
+                    "to": RefundAccountStatus.REGISTERED.value,
+                }
+            }
+        # --- end #880
         if changes.get("is_default") or ("currency" in changes and row.is_default):
             await self._company.clear_default(row.currency, keep=row.id, entity_id=row.entity_id)
         row.version += 1
@@ -269,8 +337,12 @@ class BankAccountService:
         await self._company.flush()
         await self._company.refresh(row)
         diff = changes_between(audit_view(before), audit_view(_bank_snapshot(row, fields)))
+        if refund_reset:  # --- #880 refund account
+            diff.update(refund_reset)
         if diff:
             await self._log_company(row, AuditAction.UPDATE, "updated", "updated", diff)
+        if refund_reset and self._refund_recheck is not None:  # --- #880 refund account
+            await self._refund_recheck(row.id, False)
         return self._company_read(row)
 
     async def archive_company(self, account_id: uuid.UUID, *, expected_version: int) -> None:
@@ -282,6 +354,105 @@ class BankAccountService:
         row.updated_by = self._ctx.actor_id
         await self._company.flush()
         await self._log_company(row, AuditAction.DELETE, "archived", "archived", None)
+        # --- #880 refund account: an archived account stops counting for the entity's claims.
+        if (
+            row.refund_account_status != RefundAccountStatus.NONE.value
+            and self._refund_recheck is not None
+        ):
+            await self._refund_recheck(row.id, True)
+        # --- end #880
+
+    # --- #266 statement column rules
+    async def set_statement_rule(
+        self, account_id: uuid.UUID, rule: StatementCsvRule, *, expected_version: int
+    ) -> CompanyBankAccountRead:
+        validate_rule(rule)
+        return await self._write_rule(
+            account_id, rule.model_dump(mode="json"), expected_version, "rule_saved_summary"
+        )
+
+    async def clear_statement_rule(
+        self, account_id: uuid.UUID, *, expected_version: int
+    ) -> CompanyBankAccountRead:
+        return await self._write_rule(account_id, None, expected_version, "rule_removed_summary")
+
+    async def _write_rule(
+        self,
+        account_id: uuid.UUID,
+        new: dict[str, Any] | None,
+        expected_version: int,
+        summary_key: str,
+    ) -> CompanyBankAccountRead:
+        row = await self._require_company(account_id, lock=True)
+        ensure_version(expected_version, row.version)
+        before = row.statement_csv_rule
+        row.statement_csv_rule = new
+        row.version += 1
+        row.updated_by = self._ctx.actor_id
+        await self._company.flush()
+        await self._company.refresh(row)
+        diff = changes_between({"statement_csv_rule": before}, {"statement_csv_rule": new})
+        if diff:
+            await self._audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=COMPANY_SUBJECT,
+                subject_id=row.id,
+                summary=STATEMENT_RULES[summary_key].format(label=row.label),
+                changes=diff,
+            )
+            await self._events.append(
+                self._ctx,
+                type=f"{COMPANY_SUBJECT}.updated",
+                subject_type=COMPANY_SUBJECT,
+                subject_id=row.id,
+                payload={"currency": row.currency, "is_default": row.is_default},
+            )
+        return self._company_read(row)
+
+    async def preview_statement_rule(
+        self, account_id: uuid.UUID, data: bytes, *, rule: StatementCsvRule | None
+    ) -> StatementRulePreview:
+        """The first lines a rule reads from a file (the given rule, else the saved one); writes
+        nothing."""
+        account = await self._require_company(account_id)
+        use = rule or saved_rule(account)
+        if use is None:
+            raise rule_invalid("reason_no_rule")
+        try:
+            parsed = parse_statement(data, default_currency=account.currency, rule=use)
+        except RuleColumnsError as err:
+            raise rule_columns_error(err) from err
+        except StatementError as err:
+            raise UnprocessableError(
+                STATEMENT_RULES["statement_rule_file"].format(detail=err.detail),
+                details={"code": "statement_rule_file", "reason": err.code},
+            ) from err
+        both = [(ln, "credit") for ln in parsed.lines] + [(ln, "debit") for ln in parsed.debits]
+        both.sort(key=lambda p: p[0].line_no)
+        return StatementRulePreview(
+            lines=[
+                StatementRulePreviewLine(
+                    line_no=ln.line_no,
+                    direction=kind,
+                    value_date=ln.value_date,
+                    amount=ln.amount,
+                    currency=ln.currency,
+                    counterparty=ln.payer_name,
+                    reference=ln.bank_reference,
+                    description=ln.description,
+                )
+                for ln, kind in both[:PREVIEW_LINES]
+            ],
+            issues=[
+                StatementRulePreviewIssue(line_no=i.line_no, code=i.code, detail=i.detail)
+                for i in parsed.issues[:PREVIEW_ISSUES]
+            ],
+            issue_count=len(parsed.issues),
+            issues_truncated=len(parsed.issues) > PREVIEW_ISSUES,
+        )
+
+    # --- end #266
 
     async def _require_company(
         self, account_id: uuid.UUID, *, lock: bool = False
@@ -293,8 +464,42 @@ class BankAccountService:
 
     def _company_read(self, row: CompanyBankAccount) -> CompanyBankAccountRead:
         return CompanyBankAccountRead(
-            **self._base_read(row), kind=row.kind, entity_id=row.entity_id
+            **self._base_read(row),
+            kind=row.kind,
+            entity_id=row.entity_id,
+            # --- #880 refund account
+            refund_account_status=RefundAccountStatus(row.refund_account_status),
+            refund_account_checked_on=row.refund_account_checked_on,
+            refund_account_note=row.refund_account_note,
+            # --- end #880
+            # --- #883 bank advice chase
+            bank_party_id=row.bank_party_id,
+            # --- end #883
+            statement_csv_rule=saved_rule(row),  # --- #266 statement column rules
         )
+
+    # --- #883 bank advice chase
+    async def _check_bank_party(self, party_id: uuid.UUID | None) -> None:
+        """The bank party of a company account: a live party of this workspace (RLS hides
+        another's, so its id is "not found") that holds the role `bank`."""
+        from app.core.constants import PartyRole
+        from app.core.copy.bank_advice_chase import BANK_ADVICE
+
+        if party_id is None:
+            return
+        party = await self._parties.get_live(party_id)
+        if party is None:
+            raise UnprocessableError(
+                BANK_ADVICE["bank_party_not_found"],
+                details={"code": "bank_party_not_found", "field": "bank_party_id"},
+            )
+        if PartyRole.BANK.value not in (party.roles or []):
+            raise UnprocessableError(
+                BANK_ADVICE["bank_party_role"],
+                details={"code": "bank_party_role", "field": "bank_party_id"},
+            )
+
+    # --- end #883
 
     async def _log_company(
         self,

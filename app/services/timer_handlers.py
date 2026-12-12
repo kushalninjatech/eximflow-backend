@@ -262,7 +262,30 @@ async def handle_invoice_collection(ctx: TenantContext, uow: UnitOfWork, job: Ti
     signals = ShipmentSignals(ShipmentCoordinator(ctx, uow.shipments), uow.payments.invoices)
     service = CollectionsService(ctx, uow.payments, uow.payment_lookups, approvals, signals)
     # Collections off (ADR 0080): the invoice is still flagged overdue; no reminder is drafted.
-    await service.on_collection_timer(job.subject_id, remind=await _on(uow, AIFeature.COLLECTIONS))
+    remind = await _on(uow, AIFeature.COLLECTIONS)
+    # --- #82 collections desk: an active Collections desk case on the invoice proposes the
+    # reminders itself (ADR 0456 "Collections desk (#82)"); the legacy timer only flags.
+    if remind and await _collections_desk_owns(uow, job.subject_id):
+        remind = False
+    # --- end #82
+    await service.on_collection_timer(job.subject_id, remind=remind)
+
+
+# --- #82 collections desk
+async def _collections_desk_owns(uow: UnitOfWork, invoice_id: uuid.UUID) -> bool:
+    """The Collections desk is on and has an active case on this invoice."""
+    from app.core.desk_constants import DeskCaseStatus, DeskKey
+    from app.repositories.desk import DeskCaseRepository
+
+    if not await _on(uow, AIFeature.COLLECTIONS_DESK):
+        return False
+    case = await uow.repo(DeskCaseRepository).for_record(
+        DeskKey.COLLECTIONS.value, "invoice", invoice_id
+    )
+    return case is not None and case.status == DeskCaseStatus.ACTIVE.value
+
+
+# --- end #82
 
 
 async def handle_free_time(ctx: TenantContext, uow: UnitOfWork, job: TimerJob) -> None:
@@ -380,6 +403,99 @@ def default_registry() -> TimerHandlerRegistry:
     from app.services.tally.hooks import register_tally_timers
 
     register_tally_timers(registry)
+
+    # --- #236 fx contracts: a forward contract past maturity with a balance (ADR 0373).
+    from app.services.fx_contract_service import register_fx_contract_timers
+
+    register_fx_contract_timers(registry)
+
+    # --- #315 scrips: reminders before a scrip expires, and its expiry (ADR 0377).
+    from app.services.scrip_timers import register_scrip_timers
+
+    register_scrip_timers(registry)
+
+    # --- #318 claims: the owner's reminders before a claim's time bar (ADR 0378).
+    from app.services.claim_timers import register_claim_timers
+
+    register_claim_timers(registry)
+
+    # --- #323 accounting sync: a domain event's record reconciled into sync items (ADR 0395).
+    from app.services.accounting.hooks import register_accounting_timers
+
+    register_accounting_timers(registry)
+    # --- end #323
+
+    # --- #241 bank facilities: a drawdown past its due date becomes overdue.
+    from app.services.facility_timers import register_facility_timers
+
+    register_facility_timers(registry)
+
+    # --- #308 cases: the owner's alert when a case passes its response target.
+    from app.services.case_timers import register_case_timers
+
+    register_case_timers(registry)
+
+    # --- #325 legalisation: the reminder before a job's needed-by date (ADR 0361).
+    from app.services.legalisation_service import register_legalisation_timers
+
+    register_legalisation_timers(registry)
+    # --- end #325
+
+    # --- #284 guarantees: deadline alerts before expiry and at the claim period's end, then
+    # the guarantee lapses.
+    from app.services.guarantee_timers import register_guarantee_timers
+
+    register_guarantee_timers(registry)
+
+    # --- #301 job work: material due back from a job worker (ADR 0414).
+    from app.services.job_work_service import register_job_work_timers
+
+    register_job_work_timers(registry)
+    # --- end #301
+
+    # --- #589 autonomy digest: the owner's "done for you" summary (ADR 0459 part 2c).
+    from app.services.autonomy_digest import register_autonomy_timers
+
+    register_autonomy_timers(registry)
+    # --- end #589
+
+    # --- #350 import lc presentations: the reminder before the bank's waiver deadline.
+    from app.services.lc_presentation_timers import register_lc_presentation_timers
+
+    register_lc_presentation_timers(registry)
+    # --- end #350
+
+    # --- #649 out-of-date documents: recheck issued documents against their source data.
+    from app.services.compose_staleness_hooks import register_compose_staleness_timers
+
+    register_compose_staleness_timers(registry)
+    # --- end #649
+
+    # --- #306 licence obligations: reminders before a duty-relief licence's dates, and expiry.
+    from app.services.licence_timers import register_licence_timers
+
+    register_licence_timers(registry)
+    # --- end #306
+    # --- #730 inbound parking (ADR 0761): items received while the workspace was on hold.
+    from app.services.inbound_parking import register_inbound_parking_timers
+
+    register_inbound_parking_timers(registry)
+    # --- end #730
+    # --- #281 schedule runs: a report schedule's slot is due (ADR 0393 "Runs").
+    from app.services.report_schedule_runner import register_report_schedule_timers
+
+    register_report_schedule_timers(registry)
+    # --- end #281
+    # --- #124 owner WhatsApp: an alert held for the member's quiet hours is queued at their end.
+    from app.services.owner_channel_delivery import register_owner_whatsapp_timers
+
+    register_owner_whatsapp_timers(registry)
+    # --- end #124
+    # --- #187 billing lifecycle: trial end, period end and past-due grace end (ADR 0435).
+    from app.services.billing_timers import register_billing_timers
+
+    register_billing_timers(registry)
+    # --- end #187
     return registry
 
 

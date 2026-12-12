@@ -1,0 +1,8 @@
+# review: pending-native-speaker
+# Arabic (ar). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+not_found: "لم نعثر على هذا الإشعار."
+unknown_kind: "نوع إشعار غير معروف: {kind}."
+digest_subject: "EximFlow: لديك {count} تحديثات"
+digest_intro: "إليك ما حدث منذ ملخصك الأخير:"
+email_footer: "اختر رسائل البريد التي تصلك من الإعدادات > الملف الشخصي > الإشعارات."
+preferences_updated: "تم تحديث تفضيلات الإشعارات"

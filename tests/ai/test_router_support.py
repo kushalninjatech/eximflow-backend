@@ -22,7 +22,7 @@ from app.ai.schemas import (
     resolve_output_schema,
     schema_name_of,
 )
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.budget.fake import MemoryBudgetStore
 from app.clients.llm.base import LLMUsage
 from app.core import clock
@@ -37,8 +37,8 @@ T0 = datetime(2026, 12, 1, 23, 59, tzinfo=UTC)
 
 def test_shipped_tasks_yaml_is_valid() -> None:
     cfg = load_router_config()
-    assert {"message_intent", "purser_chat"} <= set(cfg.tasks)
-    assert cfg.candidates("message_intent")[0] == "claude-haiku-5-5"
+    assert {"intake_classify", "purser_chat"} <= set(cfg.tasks)
+    assert cfg.candidates("intake_classify")[0] == "claude-haiku-5-5"
     assert cfg.candidates("purser_chat")[0] == "claude-opus-5-5"
 
 
@@ -69,20 +69,20 @@ def test_anthropic_models_never_take_temperature() -> None:
 
 
 def test_candidates_deduplicate_and_respect_task_overrides() -> None:
-    cfg = config(message_intent=task(primary="o-1", fallbacks=("o-1", "a-1")))
-    assert cfg.candidates("message_intent") == ["o-1", "a-1"]
+    cfg = config(intake_classify=task(primary="o-1", fallbacks=("o-1", "a-1")))
+    assert cfg.candidates("intake_classify") == ["o-1", "a-1"]
 
 
 def test_second_opinion_defaults_to_another_provider() -> None:
-    cfg = config(message_intent=task(second_opinion=True))
-    assert cfg.second_opinion_model("message_intent") == "o-1"
-    explicit = config(message_intent=task(second_opinion=True, second_opinion_model="g-1"))
-    assert explicit.second_opinion_model("message_intent") == "g-1"
+    cfg = config(intake_classify=task(second_opinion=True))
+    assert cfg.second_opinion_model("intake_classify") == "o-1"
+    explicit = config(intake_classify=task(second_opinion=True, second_opinion_model="g-1"))
+    assert explicit.second_opinion_model("intake_classify") == "g-1"
 
 
 def test_config_rejects_unknown_models() -> None:
     with pytest.raises(ValidationError, match="unknown model"):
-        config(message_intent=task(primary="nope"))
+        config(intake_classify=task(primary="nope"))
 
 
 def test_config_rejects_second_opinion_without_other_provider() -> None:
@@ -94,7 +94,7 @@ def test_config_rejects_second_opinion_without_other_provider() -> None:
                 t: base.tiers[t].model_copy(update={"primary": "a-1", "fallbacks": ()})
                 for t in base.tiers
             },
-            tasks={"message_intent": task(second_opinion=True)},
+            tasks={"intake_classify": task(second_opinion=True)},
         )
 
 
@@ -124,11 +124,11 @@ def test_unknown_task_lookup_raises_key_error() -> None:
 
 def test_prompt_registry_loads_versions_and_hashes() -> None:
     reg = get_prompt_registry()
-    prompt = reg.get("message_intent", "v1")
-    assert prompt.output_schema == "message_intent.v1"
+    prompt = reg.get("intake_classify", "v1")
+    assert prompt.output_schema == "intake_classification.v1"
     assert len(prompt.content_hash) == 64
-    assert reg.versions("message_intent") == ["v1"]
-    assert {p.task for p in reg.all()} >= {"message_intent", "purser_chat"}
+    assert reg.versions("intake_classify") == ["v1"]
+    assert {p.task for p in reg.all()} >= {"intake_classify", "purser_chat"}
     assert "---" not in prompt.body.splitlines()[0]
 
 
@@ -166,7 +166,7 @@ def test_bad_prompt_files_are_rejected(text: str, match: str) -> None:
 def test_registry_from_custom_directory(tmp_path: Path) -> None:
     (tmp_path / "t").mkdir()
     (tmp_path / "t" / "v2.md").write_text(
-        "---\ntask: t\nversion: v2\noutput_schema: message_intent.v1\ndescription: d\n---\nX\n"
+        "---\ntask: t\nversion: v2\noutput_schema: intake_classification.v1\ndescription: d\n---\nX\n"
     )
     reg = PromptRegistry(tmp_path)
     assert reg.get("t", "v2").body == "X\n"
@@ -175,8 +175,8 @@ def test_registry_from_custom_directory(tmp_path: Path) -> None:
 
 
 def test_output_schema_registry() -> None:
-    assert resolve_output_schema("message_intent.v1") is MessageIntent
-    assert schema_name_of(MessageIntent) == "message_intent.v1"
+    assert resolve_output_schema("intake_classification.v1") is IntakeClassification
+    assert schema_name_of(IntakeClassification) == "intake_classification.v1"
     assert schema_name_of(LLMUsage) is None
     with pytest.raises(UnknownOutputSchemaError):
         resolve_output_schema("nope")
@@ -260,6 +260,30 @@ def test_ordinary_trade_numbers_are_kept(text: str) -> None:
     result = redact_text(text)
     assert not result.redacted
     assert result.text == text
+
+
+def test_ibans_with_valid_checksum_still_redacted_and_bad_ones_not() -> None:
+    for good in ("GB82 WEST 1234 5698 7654 32", "DE89 3704 0044 0532 0130 00"):
+        assert redact_text(f"pay {good} now").redacted
+    assert not redact_text("pay GB82 WEST 1234 5698 7654 33 now").redacted
+
+
+def test_untrusted_data_delimiter_lines_are_never_redacted() -> None:
+    import secrets
+
+    from app.ai.readers.base import CLOSE_TAG, OPEN_TAG
+
+    # IBAN-valid-looking ids are rare, so force the worst case too: an id that IS a valid IBAN.
+    ids = [secrets.token_hex(8) for _ in range(1000)] + ["GB82WEST12345698765432"]
+    for nonce in ids:
+        start = f'{OPEN_TAG} id={nonce} source="doc:x" kind="image">>>'
+        end = f"{CLOSE_TAG} id={nonce}>>>"
+        text = f"{start}\nbody DE89 3704 0044 0532 0130 00\n{end}"
+        out = redact_text(text).text
+        lines = out.split("\n")
+        assert lines[0] == start
+        assert lines[2] == end
+        assert "[IBAN REDACTED]" in lines[1]
 
 
 def test_redaction_counts_each_kind() -> None:

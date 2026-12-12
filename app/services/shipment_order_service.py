@@ -67,6 +67,10 @@ class ShipmentFromOrderService:
         try:
             create = ShipmentCreate(
                 trade_direction=order.trade_direction,
+                # --- #38 trade flow (ADR 0301): the order's flow; the coordinator checks the
+                # countries for it (422 trade_flow_countries).
+                trade_flow=order.trade_flow,
+                # --- end #38
                 customer_id=order.customer_id,
                 mode=data.mode,
                 origin_country=data.origin_country,
@@ -102,6 +106,7 @@ class ShipmentFromOrderService:
                     quantity_unit=line.unit,
                     value_amount=line.line_total,
                     value_currency=order.currency if line.line_total is not None else None,
+                    tax_rate_pct=line.tax_rate_pct,  # --- #640 line tax rate
                 )
             except ValidationError as exc:
                 raise UnprocessableError(

@@ -15,10 +15,12 @@ authorisation, 19 drawback, 41 drawback with advance authorisation, 60 drawback 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import date
 from decimal import Decimal
 from typing import Final
 
 from app.core.customs_constants import CustomsEffect, FieldKind
+from app.packs.base import PackParameter
 from app.packs.customs import (
     DeclarationInput,
     DeclarationIssue,
@@ -58,6 +60,36 @@ LICENCE_TYPES: Final = (
     ("AA", "Advance authorisation"),
     ("EPCG", "EPCG authorisation"),
     ("DFIA", "Duty-free import authorisation"),
+)
+
+CUSTOMS_ACT_2022: Final = (
+    "https://taxinformation.cbic.gov.in/content/html/tax_repository/customs/acts/1962_custom_act/"
+    "documents/Customs_Act__1962_30-March-2022.html"
+)
+
+# TODO(verify): courier export value cap. CBIC Circular 17/2026-Customs (31.03.2026) says the cap
+# (Rs. 10 lakh) is removed from 1 April 2026 by Notification 33/2026-Customs (N.T.); no cap is
+# published as a parameter until a customs broker confirms it.
+
+# Customs Act s.25(6) (the ticket said s.25(7); CBIC's text numbers it (6)), inserted w.e.f.
+# 14-05-2003 by Act 32 of 2003.
+CUSTOMS_PARAMETERS: Final = (
+    PackParameter(
+        key="customs_duty_waiver_max",
+        label="Duty not collected when the duty on a bill of entry is at most this amount",
+        value="100",
+        unit="INR",
+        sources=(CUSTOMS_ACT_2022,),
+        effective_from=date(2003, 5, 14),
+        applies_to="Bill of entry duty (Customs Act s.25(6))",
+        verify=(
+            'Confirm the wording of s.25(6) ("no duty shall be collected if the amount of duty '
+            'leviable is equal to, or less than, one hundred rupees"), that Rs 100 is still the '
+            "amount after the Finance Acts since 2022 (CBIC's consolidated text is of 30-03-2022), "
+            "since when it applies (sub-section inserted w.e.f. 14-05-2003), and whether it is "
+            "per bill of entry or per item."
+        ),
+    ),
 )
 
 
@@ -141,6 +173,8 @@ SB_LINE_FIELDS: Final = (
         pattern=r"[0-9A-Z]{1,20}",
         hint="as in the drawback schedule",
     ),
+    FieldSpec("rodtep_amount", "RoDTEP amount (INR)", FieldKind.DECIMAL),
+    FieldSpec("drawback_amount", "Drawback amount (INR)", FieldKind.DECIMAL),
     FieldSpec("licence_type", "Licence", FieldKind.CHOICE, choices=LICENCE_TYPES),
     FieldSpec("licence_number", "Licence number", FieldKind.TEXT, max_length=40),
 )
@@ -220,6 +254,7 @@ def _sb_type(d: DeclarationInput) -> Iterable[DeclarationIssue]:
 def _sb_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[str, FieldValue]:
     """The facts the incentive rules read (ADR 0045: `rodtep_claimed`, `drawback_claimed`,
     `egm_filed`), and what the register shows per shipping bill."""
+    igst_paid = d.data.get("igst_status") == "igst_paid"
     return {
         "rodtep_claimed": any(ln.data.get("rodtep") is True for ln in d.lines),
         "drawback_claimed": any(
@@ -230,7 +265,31 @@ def _sb_facts(d: DeclarationInput, effects: frozenset[CustomsEffect]) -> dict[st
         "leo_granted": CustomsEffect.CLEARED in effects,
         "egm_filed": CustomsEffect.EXITED in effects,
         "igst_status": str(d.data["igst_status"]) if "igst_status" in d.data else None,
+        # #703: what the shipping bill claims, in INR (2 dp; None when nothing is declared).
+        "rodtep_amount": _sum_amounts(ln.data.get("rodtep_amount") for ln in d.lines),
+        "drawback_amount": _sum_amounts(ln.data.get("drawback_amount") for ln in d.lines),
+        "igst_amount": _sum_amounts([d.data.get("igst_amount")]) if igst_paid else None,
+        "igst_paid": igst_paid,
     }
+
+
+def _sum_amounts(values: Iterable[object]) -> str | None:
+    """The sum of the amounts given, as a 2-dp decimal string; None when there is none."""
+    found = [_decimal(v) for v in values]
+    amounts = [a for a in found if a is not None]
+    if not amounts:
+        return None
+    return f"{sum(amounts, Decimal(0)).quantize(Decimal('0.01')):f}"
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(str(value))
+    except ArithmeticError:
+        return None
+    return amount if amount.is_finite() else None
 
 
 SHIPPING_BILL: Final = DeclarationSchema(
@@ -260,11 +319,33 @@ SHIPPING_BILL: Final = DeclarationSchema(
     ),
     rules=(_igst, _schemes, _sb_type),
     facts=_sb_facts,
+    locks_invoice=True,  # #650: the invoice must match the filed shipping bill
     notes=(
         "Your customs broker (CHA) files the shipping bill on ICEGATE; record its number, date "
         "and port here, then the LEO and EGM when they happen.",
     ),
 )
+
+# --- #648 shipping bill proposal (ADR 0720)
+# The shipping bill's fields whose difference from the invoice holds up the IGST refund: ICES
+# validates each SB-invoice record GSTN sends against the SB, and "SB005 - Invalid Invoice Number"
+# is raised when "the invoice number declared in the Invoice Table in the SB does not match the one
+# declared in GSTR-1 for the same supply" (no amendment once the EGM is filed). Chennai Customs
+# (CBIC), "IGST Refund Response/Error Codes and Rectification procedure" (Aug 2025),
+# https://chennaicustoms.gov.in/wp-content/uploads/2025/08/IGST-Refund-Response.pdf, read
+# 2026-12-11. The same table lists SB001 (SB number), SB003 (GSTIN, against the GST returns, not the
+# invoice) and SB002/SB006 (EGM); it doesn't say the invoice date or the IGST amount are matched,
+# so they are left out. TODO(verify): the fields ICES matches for the IGST refund (SB005 and
+# whether the invoice date or IGST amount are matched too).
+# The CBIC circulars that set the shipping bill / GSTR-1 matching for the IGST refund are
+# Circular 05/2018-Customs (23.02.2018) and Circular 15/2018-Customs (06.06.2018). #955: not yet
+# read, so IN-IGST-REFUND-MATCH stays to-verify (verify_register.yaml). The shipping bill's invoice
+# number is compared with the GST invoice number filed in GSTR-1 Table 6A (the uploaded line), and
+# a difference in the IGST amount or taxable value is a non-blocking check (the refund is paid on
+# the lower amount).
+IGST_REFUND_MATCH_FIELDS: Final[frozenset[str]] = frozenset({"invoice.number"})
+IGST_REFUND_MATCH_VERIFIED: Final = False  # only a qualified person flips this (ADR 0250 §9)
+# --- end #648
 
 # Duties, exemptions and licence debits are P1 (CUS-07); the header and events work today.
 BILL_OF_ENTRY: Final = DeclarationSchema(

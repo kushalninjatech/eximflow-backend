@@ -44,6 +44,9 @@ class DocumentTemplate(
         CheckConstraint("variant ~ '^[a-z0-9][a-z0-9_-]{0,39}$'", name="variant_format"),
         CheckConstraint("locale ~ '^[a-z]{2}(-[A-Z]{2})?$'", name="locale_format"),
         CheckConstraint("length(source) BETWEEN 1 AND 200000", name="source_size"),
+        CheckConstraint(
+            "(layout IS NULL) = (layout_version IS NULL)", name="layout_version_with_layout"
+        ),  # --- #333
         Index(
             "uq_document_templates_key_live",
             "tenant_id",
@@ -79,6 +82,14 @@ class DocumentTemplate(
     )
     is_default: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # --- #333 layouts: the designer's blocks; when set, `source` is generated from them
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), default=None)
+    layout_version: Mapped[int | None] = mapped_column(default=None)
+    # --- end #333 layouts
+
+    @property
+    def source_generated(self) -> bool:
+        return self.layout is not None
 
 
 class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
@@ -90,7 +101,8 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         enum_check("status", GeneratedStatus),
         CheckConstraint(
             "shipment_id IS NOT NULL OR sales_order_id IS NOT NULL OR quotation_id IS NOT NULL "
-            "OR purchase_order_id IS NOT NULL OR inspection_id IS NOT NULL",
+            "OR purchase_order_id IS NOT NULL OR inspection_id IS NOT NULL "
+            "OR realisation_request_id IS NOT NULL",
             name="has_subject",
         ),
         CheckConstraint("context_sha256 ~ '^[0-9a-f]{64}$'", name="context_sha256_format"),
@@ -100,6 +112,18 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         Index("ix_generated_documents_quotation", "tenant_id", "quotation_id"),
         Index("ix_generated_documents_purchase_order", "tenant_id", "purchase_order_id"),
         Index("ix_generated_documents_inspection", "tenant_id", "inspection_id"),
+        Index(
+            "ix_generated_documents_realisation_request", "tenant_id", "realisation_request_id"
+        ),  # --- #291
+        # --- #649 out-of-date documents
+        CheckConstraint("cardinality(changed_fields) <= 50", name="changed_fields_max"),
+        Index(
+            "ix_generated_documents_out_of_date",
+            "tenant_id",
+            "shipment_id",
+            postgresql_where=text("out_of_date"),
+        ),
+        # --- end #649
     )
 
     document_id: Mapped[uuid.UUID] = mapped_column(
@@ -123,6 +147,10 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
     # A certificate of analysis drafted from an inspection (ADR 0135).
     inspection_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("inspections.id", ondelete="CASCADE"), default=None
+    )
+    # --- #291 the letter to the bank drafted from a realisation request (ADR 0375)
+    realisation_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("realisation_requests.id", ondelete="CASCADE"), default=None
     )
     doc_number: Mapped[str] = mapped_column(String(100))
     doc_date: Mapped[date]
@@ -162,6 +190,14 @@ class GeneratedDocument(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditM
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
     version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    # --- #649 out-of-date documents (ADR 0711): issued, current documents whose source data has
+    # changed since; `changed_fields` are the data paths that differ from master data today.
+    out_of_date: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    changed_fields: Mapped[list[str]] = mapped_column(
+        ARRAY(String(200)), default=list, server_default=text("'{}'")
+    )
+    staleness_checked_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- end #649
 
 
 class DocumentDataOverride(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):

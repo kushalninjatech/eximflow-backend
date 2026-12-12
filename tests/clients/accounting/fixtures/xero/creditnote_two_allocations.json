@@ -1,0 +1,19 @@
+{
+  "CreditNotes": [
+    {
+      "CreditNoteID": "b2000000-0000-4000-8000-000000000001",
+      "Status": "PAID",
+      "Payments": [],
+      "Allocations": [
+        {
+          "AllocationID": "f5000000-0000-4000-8000-000000000001",
+          "Amount": 100.0
+        },
+        {
+          "AllocationID": "f5000000-0000-4000-8000-000000000002",
+          "Amount": 18.0
+        }
+      ]
+    }
+  ]
+}

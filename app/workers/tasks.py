@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from importlib import import_module
+
 from app.clients.queue.factory import get_task_queue
 from app.core import clock, tenancy
 from app.db.session import SessionFactory, SessionMaker
@@ -38,6 +40,7 @@ def fire_due_timers() -> int:
 # Task modules beyond this file register themselves on import (Celery autodiscovery only loads
 # `tasks`): documents rendering, approval/outbox dispatch (+ beat schedule), inbound ingest.
 from app.workers import (  # noqa: E402
+    ai_credit_tasks,  # noqa: F401  # --- #707 early access plan (isort keeps the list sorted)
     ai_usage_tasks,  # noqa: F401
     approval_tasks,  # noqa: F401
     data_rights,  # noqa: F401
@@ -52,5 +55,43 @@ from app.workers import (  # noqa: E402
     ops,  # noqa: F401
     screening_tasks,  # noqa: F401
     shadow,  # noqa: F401
+    tally_sync,  # noqa: F401
     tracking_tasks,  # noqa: F401
 )
+
+# --- #329 accounting pushes (ADR 0395)
+# isort: off
+from app.workers import accounting_tasks  # noqa: E402, F401
+
+# isort: on
+
+# --- end #329
+
+# --- #708 platform insights (registers its tasks and beat entry on import)
+import_module("app.workers.ops_insights_tasks")
+
+# --- end #708
+
+# --- #712 operator emails (registers its task and beat entry on import)
+import_module("app.workers.ops_digest_tasks")
+
+# --- end #712
+
+
+# --- #682 onboarding import (registers read_file and consolidate on import)
+import_module("app.workers.onboarding")
+# --- end #682
+
+
+# --- #661 money at risk (registers its tasks and beat entry on import)
+import_module("app.workers.money_at_risk_tasks")
+# --- end #661
+
+# --- #124 owner WhatsApp: inbound media copied to storage (registers its task on import)
+import_module("app.workers.owner_channel")
+
+# --- end #124
+# --- #127 voice notes (registers its task on import)
+import_module("app.workers.voice")
+
+# --- end #127

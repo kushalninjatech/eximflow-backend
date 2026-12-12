@@ -19,6 +19,7 @@ from app.core.access_constants import (
     RegistrationStatus,
 )
 from app.core.payment_terms import TermComponent, components_problem
+from app.core.refund_account_constants import RefundAccountStatus
 from app.schemas.common import (
     CountryCode,
     CurrencyCode,
@@ -27,6 +28,7 @@ from app.schemas.common import (
     ShortText,
     StrictModel,
 )
+from app.schemas.statement_rule import StatementCsvRule
 
 # ---------------------------------------------------------------- profile
 
@@ -112,6 +114,8 @@ class RegistrationCreate(_RegistrationDates):
     document_id: uuid.UUID | None = None
     # Default: the pack's choice for this type (IEC and GSTIN print; AD codes don't).
     print_on_documents: bool | None = None
+    # Make it the entity's primary registration of its type; clears the previous one.
+    is_primary: bool = False
     notes: Annotated[str, Field(max_length=2000)] | None = None
     # The legal entity that holds it (default: the location's entity, else the caller's) and the
     # branch, plant or warehouse it belongs to (ADR 0130). With a location, the country defaults
@@ -131,6 +135,7 @@ class RegistrationUpdate(_RegistrationDates):
     scope: ShortText | None = None
     document_id: uuid.UUID | None = None
     print_on_documents: bool | None = None
+    is_primary: bool | None = None
     notes: Annotated[str, Field(max_length=2000)] | None = None
 
     @model_validator(mode="after")
@@ -156,6 +161,7 @@ class RegistrationRead(BaseModel):
     days_to_expiry: int | None = None
     document_id: uuid.UUID | None
     print_on_documents: bool
+    is_primary: bool = False
     notes: str | None
     # A warning-level finding of the pack validator (e.g. an unofficial check digit).
     warning: str | None = None
@@ -205,11 +211,19 @@ class CompanyBankAccountCreate(_BankCreate):
     ad_code: BankCode | None = None
     # The legal entity that holds it (default: the caller's entity, else the default one).
     entity_id: uuid.UUID | None = None
+    # --- #883 bank advice chase
+    # The bank party behind the account (a live party with role `bank`).
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
 
 
 class CompanyBankAccountUpdate(_BankFields):
     kind: BankAccountKind | None = None
     ad_code: BankCode | None = None
+    # --- #883 bank advice chase
+    # The bank party behind the account; an explicit null clears it.
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> CompanyBankAccountUpdate:
@@ -263,6 +277,18 @@ class CompanyBankAccountRead(_BankRead):
     kind: BankAccountKind
     ad_code: str | None
     entity_id: uuid.UUID | None = None
+    # --- #880 refund account: what a person saw on the authority's portal (IN: ICEGATE / PFMS);
+    # set through PUT /bank-accounts/{id}/refund-status, never through create / update.
+    refund_account_status: RefundAccountStatus = RefundAccountStatus.NONE
+    refund_account_checked_on: date | None = None
+    refund_account_note: str | None = None
+    # --- end #880
+    # --- #883 bank advice chase
+    bank_party_id: uuid.UUID | None = None
+    # --- end #883
+    # --- #266 statement column rules: set through PUT /bank-accounts/{id}/statement-rule
+    statement_csv_rule: StatementCsvRule | None = None
+    # --- end #266
 
 
 class PartyBankAccountRead(_BankRead):

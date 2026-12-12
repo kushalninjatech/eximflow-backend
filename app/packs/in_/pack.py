@@ -14,18 +14,21 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
-from app.packs.in_.customs import BILL_OF_ENTRY, SHIPPING_BILL
+from app.packs.in_.customs import BILL_OF_ENTRY, CUSTOMS_PARAMETERS, SHIPPING_BILL
 from app.packs.in_.documents import DOCUMENT_DECLARATIONS
 from app.packs.in_.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
     CUSTOMS_VALUE_RULES,
     E_INVOICE,
+    IMPORT_TAX_PARAMETERS,
     NUMBERING,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.in_.gov_files import GOV_FILE_KINDS  # --- #340 IRP e-invoice response
+from app.packs.in_.gstr1 import TAX_RETURN_KINDS  # --- #864 IGST refund pre-check
 from app.packs.in_.payments import REALISATION
 from app.packs.in_.programmes import PROGRAMMES
 from app.packs.in_.registrations import REGISTRATIONS
@@ -100,7 +103,7 @@ PACK = CountryPack(
     registrations=REGISTRATIONS,
     document_declarations=DOCUMENT_DECLARATIONS,
     remittance=REMITTANCE,
-    parameters=PARAMETERS,
+    parameters=(*PARAMETERS, *CUSTOMS_PARAMETERS, *IMPORT_TAX_PARAMETERS),
     tax_treatments=TAX_TREATMENTS,
     e_invoice=E_INVOICE,
     retention=RETENTION,
@@ -111,4 +114,6 @@ PACK = CountryPack(
     numbering=NUMBERING,
     # Credit and debit notes carry a GST part (ADR 0102); Tally posts it to a GST ledger.
     accounting=AccountingProfile(tax_label="GST"),
+    gov_file_kinds=GOV_FILE_KINDS,  # --- #340 IRP e-invoice response
+    tax_return_kinds=TAX_RETURN_KINDS,  # --- #864 IGST refund pre-check
 )

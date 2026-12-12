@@ -243,6 +243,7 @@ def problem(
         body["traceId"] = trace_id
     if extra:
         body.update(extra)
+    _localize_problem(body, error_class)  # --- #338 languages
     return JSONResponse(body, status_code=http_status, media_type=PROBLEM_MEDIA_TYPE)
 
 
@@ -255,6 +256,8 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
         error_message=exc.message,
         **exc.context,
     )
+    if (undeclared := _check_problem_code(request, exc)) is not None:  # --- #972 problem codes
+        return undeclared
     extra: dict[str, Any] = {}
     if exc.details:
         extra["details"] = exc.details
@@ -334,3 +337,104 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
+    # --- #89 ClamAV scanner (ADR 0431)
+    app.add_exception_handler(ScannerUnavailableError, scanner_unavailable_handler)
+
+
+# --- #89 ClamAV scanner (ADR 0431)
+from app.clients.scanning.base import ScannerUnavailableError  # noqa: E402
+
+SCANNER_UNAVAILABLE = "scanner_unavailable"
+
+
+async def scanner_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    """The virus scanner gave no verdict (unreachable, timed out, or an error): the upload was
+    refused, never stored unscanned (fail closed). 503 with `details.code` `scanner_unavailable`;
+    the scanner's own message goes to the logs only. Safe to retry."""
+    assert isinstance(exc, ScannerUnavailableError)
+    log.warning("scanner_unavailable", trace_id=_trace_id(request), reason=str(exc))
+    return problem(
+        ErrorClass.UNAVAILABLE,
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "Files can't be checked for viruses right now, so this file wasn't saved. "
+        "Try again in a few minutes.",
+        request,
+        {"details": {"code": SCANNER_UNAVAILABLE}},
+    )
+
+
+# --- #338 languages (ADR 0419)
+from app.core.localization import (  # noqa: E402
+    DEFAULT_LANGUAGE,
+    LocalizedGroup,
+    current_language,
+)
+
+# The problem titles as a copy group, so a catalog can translate them (keys: the `type` slugs).
+PROBLEM_TITLES: LocalizedGroup[str] = LocalizedGroup(
+    "PROBLEM_TITLES", {error_class.value: title for error_class, title in _TITLES.items()}
+)
+
+
+def _localize_problem(body: dict[str, Any], error_class: ErrorClass) -> None:
+    """A problem answered in another language than English carries its translated title and
+    `lang`; English problems stay byte-identical. `type`, `status` and every `code` never
+    change: clients key on codes, never on text."""
+    language = current_language()
+    if language == DEFAULT_LANGUAGE:
+        return
+    body["title"] = PROBLEM_TITLES[error_class.value]
+    body["lang"] = language
+
+
+# --- end #338
+
+
+# --- #972 problem codes (x-problem-codes)
+from app.core.config import get_settings  # noqa: E402
+from app.core.constants import AppEnv  # noqa: E402
+from app.core.problem_codes import GLOBAL_CODES, declared  # noqa: E402
+
+PROBLEM_CODE_UNDECLARED = "problem_code_undeclared"
+# The English problem titles by error class, for the OpenAPI examples (`app/api/openapi.py`).
+PROBLEM_TITLES_EN: dict[ErrorClass, str] = _TITLES
+
+
+def _check_problem_code(request: Request, exc: AppError) -> JSONResponse | None:
+    """A route that declares its problem codes (`problems(...)` in `openapi_extra`) raised a
+    `(code, status)` it didn't declare: log it; under `APP_ENV=test` answer 500
+    `problem_code_undeclared` so the route's tests fail until the declaration is fixed. Codeless
+    problems, global codes and routes that haven't opted in pass through (None)."""
+    code = (exc.details or {}).get("code")
+    if not isinstance(code, str) or code in GLOBAL_CODES:
+        return None
+    route = request.scope.get("route")
+    allowed = declared(getattr(route, "openapi_extra", None))
+    if allowed is None or (code, exc.http_status) in allowed:
+        return None
+    operation_id = getattr(route, "operation_id", None) or getattr(route, "name", None)
+    log.error(
+        PROBLEM_CODE_UNDECLARED,
+        trace_id=_trace_id(request),
+        operation_id=operation_id,
+        code=code,
+        status=exc.http_status,
+    )
+    if get_settings().app_env is not AppEnv.TEST:
+        return None
+    return problem(
+        ErrorClass.UNKNOWN,
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
+        "This route raised a problem code it does not declare.",
+        request,
+        {
+            "details": {
+                "code": PROBLEM_CODE_UNDECLARED,
+                "operation_id": operation_id,
+                "undeclared": {"code": code, "status": exc.http_status},
+            }
+        },
+    )
+
+
+# --- end #972

@@ -1,10 +1,10 @@
-"""Workspace API keys (SET-18, ADR 0146). Managing keys is never possible with a key: these routes
+"""Workspace API keys (SET-19, ADR 0146). Managing keys is never possible with a key: these routes
 are outside the public API, so a key calling them gets 403."""
 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -27,7 +27,7 @@ from app.schemas.platform_access import (
 from app.services.api_key_service import ApiKeyService, scopes_catalogue
 
 router = APIRouter(tags=["api-keys"])
-KEYS = screens("SET-18")
+KEYS = screens("SET-19")
 manager = require(Permission.INTEGRATIONS_MANAGE)
 READ = [Depends(manager)]
 WRITE = [Depends(sensitive_action_limit("api_keys"))]
@@ -176,3 +176,7 @@ async def list_api_key_requests(
 ) -> Page[ApiKeyRequestRead]:
     """The audit of the key's use, newest first: allowed and refused requests alike."""
     return await service.requests(api_key_id, cursor=cursor, limit=limit)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 60

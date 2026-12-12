@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.ai.purser.language import base_tag, language_rule, resolve
 from app.ai.purser.planner import (
     Done,
     PlannerResult,
@@ -41,10 +42,17 @@ from app.clients.stream.base import StreamMessage
 from app.core import clock, copy
 from app.core.ai_features import AIFeature
 from app.core.constants import ActorType
-from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    UnprocessableError,
+)
 from app.core.ids import new_id
 from app.core.logging import get_logger
 from app.core.purser_constants import (
+    ANSWER_LANGUAGES,
     ConversationStatus,
     PurserMessageStatus,
     PurserRole,
@@ -68,6 +76,7 @@ from app.schemas.purser import (
 )
 from app.services import ai_usage_emitters as emit
 from app.services.ai_feature_service import AIFeatureGate
+from app.services.ai_settings_service import purser_allowed
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import ApprovalSettings
 from app.services.memory_index import MemoryIndex
@@ -108,7 +117,11 @@ class _Prepared:
 
 def human_ctx(user: CurrentUser) -> TenantContext:
     return TenantContext(
-        tenant_id=user.tenant_id, actor_type=ActorType.HUMAN, actor_id=user.user_id
+        tenant_id=user.tenant_id,
+        actor_type=ActorType.HUMAN,
+        actor_id=user.user_id,
+        entity_id=user.entity_id,
+        entity_scope=user.entity_ids,
     )
 
 
@@ -184,6 +197,7 @@ class PurserService:
         if body.skill is not None:
             await self._require_skills(human_ctx(user))
         async with self._scope(human_ctx(user)) as r:
+            await self._require_role(r, user)
             skill_id: uuid.UUID | None = None
             if body.skill is not None:
                 skill = await r.skills.by_name(body.skill)
@@ -204,15 +218,62 @@ class PurserService:
             return ConversationRead.model_validate(conversation)
 
     async def list_conversations(
-        self, user: CurrentUser, *, cursor: str | None = None, limit: int | None = None
+        self,
+        user: CurrentUser,
+        *,
+        cursor: str | None = None,
+        limit: int | None = None,
+        include_archived: bool = False,
     ) -> ConversationPage:
+        # Owner-scoped rows are exempt from ensure_can_see_archived: members list their own.
         async with self._scope(human_ctx(user)) as r:
             rows, next_cursor = await r.conversations.for_user(
-                user.user_id, cursor=cursor, limit=limit
+                user.user_id, cursor=cursor, limit=limit, include_archived=include_archived
             )
             return ConversationPage(
                 items=[ConversationRead.model_validate(c) for c in rows], next_cursor=next_cursor
             )
+
+    async def archive_conversation(
+        self, user: CurrentUser, conversation_id: uuid.UUID
+    ) -> ConversationRead:
+        return await self._set_status(user, conversation_id, ConversationStatus.ARCHIVED)
+
+    async def restore_conversation(
+        self, user: CurrentUser, conversation_id: uuid.UUID
+    ) -> ConversationRead:
+        return await self._set_status(user, conversation_id, ConversationStatus.ACTIVE)
+
+    async def _set_status(
+        self, user: CurrentUser, conversation_id: uuid.UUID, target: ConversationStatus
+    ) -> ConversationRead:
+        """Owner only (others see 404); idempotent: already there returns it unchanged."""
+        ctx = human_ctx(user)
+        archiving = target is ConversationStatus.ARCHIVED
+        async with self._scope(ctx) as r:
+            conversation = await self._own(r, user, conversation_id, lock=True)
+            if conversation.status != target.value:
+                before = conversation.status
+                conversation.status = target.value
+                await r.conversations.flush()
+                action = "archived" if archiving else "restored"
+                await r.audit.record(
+                    ctx,
+                    action=f"purser.conversation_{action}",
+                    subject_type=SUBJECT,
+                    subject_id=conversation.id,
+                    summary=copy.PURSER[f"conversation_{action}_summary"],
+                    changes={"status": {"from": before, "to": target.value}},
+                )
+                await r.events.append(
+                    ctx,
+                    type=f"purser.conversation_{action}",
+                    subject_type=SUBJECT,
+                    subject_id=conversation.id,
+                    payload={"audience_user_ids": [str(user.user_id)]},
+                )
+            await r.conversations.refresh(conversation)
+            return ConversationRead.model_validate(conversation)
 
     async def get_conversation(
         self, user: CurrentUser, conversation_id: uuid.UUID
@@ -253,7 +314,13 @@ class PurserService:
         use_memory = await self._feature_on(ctx, AIFeature.MEMORY)
         skills_on = await self._feature_on(ctx, AIFeature.SKILLS)
         prepared = await self._prepare(
-            ctx, user, conversation_id, body.content, use_memory=use_memory, skills_on=skills_on
+            ctx,
+            user,
+            conversation_id,
+            body.content,
+            use_memory=use_memory,
+            skills_on=skills_on,
+            answer_language=body.answer_language,
         )
         answer_id = new_id()
         tools = permitted_tools(user.permissions, prepared.allowlist)
@@ -339,9 +406,24 @@ class PurserService:
         *,
         use_memory: bool = True,
         skills_on: bool = True,
+        answer_language: str | None = None,
     ) -> _Prepared:
         async with self._scope(ctx) as r:
             conversation = await self._own(r, user, conversation_id, lock=True)
+            await self._require_role(r, user)
+            if answer_language is not None and base_tag(answer_language) not in ANSWER_LANGUAGES:
+                raise UnprocessableError(
+                    copy.PURSER["answer_language_unsupported"],
+                    details={
+                        "code": "answer_language_unsupported",
+                        "supported": sorted(ANSWER_LANGUAGES),
+                    },
+                )
+            if conversation.status == ConversationStatus.ARCHIVED.value:
+                raise ConflictError(
+                    copy.PURSER["conversation_archived"],
+                    details={"code": "conversation_archived"},
+                )
             earlier = await r.messages.for_conversation(conversation.id, last=HISTORY_MESSAGES)
             seq = (earlier[-1].seq if earlier else 0) + 1
             now = clock.now()
@@ -401,6 +483,7 @@ class PurserService:
             )
             tenant = await r.tenants.get(user.tenant_id)
             user_name = await r.lookups.user_name(user.user_id)
+            member_locale = await r.lookups.user_locale(user.user_id)
             scope_names = await r.lookups.party_names(
                 [m.scope_id for m in memories if m.scope == "party" and m.scope_id]
             )
@@ -422,6 +505,9 @@ class PurserService:
                 "user_role": user.role.value,
                 "memories": _memory_lines(memories, scope_names),
                 "skill": skill_text,
+                "language_rule": language_rule(
+                    resolve(answer_language, member_locale, tenant.locale if tenant else None)
+                ),
             },
             citable={("memory", m.id): RecordRef("memory", m.id, _short(m.text)) for m in memories},
             memory_ids=tuple(m.id for m in memories),
@@ -440,6 +526,8 @@ class PurserService:
     ) -> PurserMessageRead:
         checked = result.checked
         async with self._scope(ctx) as r:
+            # The question was accepted before any archive, so the answer is stored even if the
+            # conversation was archived in flight; status is left as it is.
             conversation = await self._own(r, user, prepared.conversation_id, lock=True)
             earlier = await r.messages.for_conversation(conversation.id, last=1)
             seq = (earlier[-1].seq if earlier else prepared.seq) + 1
@@ -491,6 +579,14 @@ class PurserService:
             return _message_read(message)
 
     # ================================================================ helpers
+
+    async def _require_role(self, r: PurserStoreRepositories, user: CurrentUser) -> None:
+        """#655: the workspace may restrict Purser to some roles (`purser_roles`)."""
+        if not purser_allowed(await r.ai_settings.current(), user):
+            raise PermissionDeniedError(
+                copy.PURSER["not_enabled_for_role"],
+                details={"code": "purser_not_enabled_for_role"},
+            )
 
     async def _own(
         self,

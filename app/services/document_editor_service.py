@@ -57,7 +57,7 @@ from app.services.compose import overrides as ov
 from app.services.compose.agreement import extract_fields, first_values
 from app.services.compose.context import ComposeContext, VgmSnap
 from app.services.compose.finalize import blocking_rules, doc_name, ensure_finalizable
-from app.services.compose.loader import SnapshotLoader
+from app.services.compose.loader import SnapshotLoader, stored_purpose  # --- #680
 from app.services.compose.rendering import builtin
 from app.services.compose_service import (
     LC_DESCRIPTION_TYPES,
@@ -377,7 +377,12 @@ class DocumentEditorService(ComposeService):
 
     # ================================================================ revise (DOC-07)
 
-    async def revise(self, document_id: uuid.UUID, reason: str) -> RevisionRead:
+    async def revise(
+        self,
+        document_id: uuid.UUID,
+        reason: str,
+        declaration_amendment_event_id: uuid.UUID | None = None,
+    ) -> RevisionRead:
         doc = await self._document(document_id, lock=True)
         ensure_not_archived(doc.archived_at)
         if not doc.is_current:
@@ -393,6 +398,26 @@ class DocumentEditorService(ComposeService):
             raise ConflictError(
                 copy.DOCUMENT_RECORDS["revise_not_final"], details={"code": "not_finalized"}
             )
+        amendment: uuid.UUID | None = None
+        if gen.document_type_code == ComposeDocType.CI.value and gen.shipment_id is not None:
+            # --- #650: the CI must match the shipment's filed export declaration (ADR 0102).
+            from app.services.declaration_lock import (
+                DOCUMENT_LOCKED,
+                check_amendment,
+                lock_for_shipment,
+            )
+
+            db = self._r.generated.db
+            lock = await lock_for_shipment(db, gen.shipment_id)
+            if lock is not None:
+                event = await check_amendment(
+                    db,
+                    lock,
+                    declaration_amendment_event_id,
+                    after=doc.locked_at,
+                    code=DOCUMENT_LOCKED,
+                )
+                amendment = event.id
         doc_type = ComposeDocType(gen.document_type_code)
         template = await self._template_of(gen)
         loaded = await SnapshotLoader(self._r, self._ctx.tenant_id).for_request(
@@ -404,6 +429,8 @@ class DocumentEditorService(ComposeService):
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
+            realisation_request_id=gen.realisation_request_id,  # --- #291
+            purpose=stored_purpose(gen.context),  # --- #680
         )
         stored_vgm = (gen.context.get("master") or {}).get("vgm")
         if stored_vgm:
@@ -420,6 +447,7 @@ class DocumentEditorService(ComposeService):
             goods_description=lc.goods_description
             if doc_type in LC_DESCRIPTION_TYPES and lc is not None and lc.goods_description
             else None,
+            **_issued_variant(gen.context),  # --- #311
         )
         base = base_ctx.model_dump(mode="json")
         kept, dropped = ov.carried(base, dict(gen.overrides))
@@ -454,6 +482,7 @@ class DocumentEditorService(ComposeService):
                 quotation_id=gen.quotation_id,
                 purchase_order_id=gen.purchase_order_id,
                 inspection_id=gen.inspection_id,
+                realisation_request_id=gen.realisation_request_id,  # --- #291
                 doc_number=gen.doc_number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -498,7 +527,14 @@ class DocumentEditorService(ComposeService):
             subject_type=GENERATED_SUBJECT,
             subject_id=new.id,
             summary=line[:500],
-            changes={"revision_reason": {"from": None, "to": reason}},
+            changes={
+                "revision_reason": {"from": None, "to": reason},
+                **(
+                    {"declaration_amendment_event_id": {"from": None, "to": str(amendment)}}
+                    if amendment is not None
+                    else {}
+                ),
+            },
         )
         current = await self._document(stored.id)
         return RevisionRead(
@@ -623,5 +659,54 @@ class DocumentEditorService(ComposeService):
     async def _documents_changed(self, shipment_id: uuid.UUID | None) -> None:
         await self._documents.shipment_facts_changed(shipment_id)
 
+    # --- #331 signing (ADR 0362)
+    async def finalize_and_sign(
+        self,
+        document_id: uuid.UUID,
+        actor: CurrentUser,
+        sign: SignRequest,
+        signing: SigningService,
+    ) -> FinalizeResult:
+        """Finalise, then sign the finalised PDF with the signatory's certificate. Who may sign
+        and with which certificate is checked first, so a refused signature locks nothing; the
+        whole request is one transaction. The signed file becomes the next version of the same
+        lineage (`signed: true`); a generated document's record follows it, so revising works
+        from the signed version as it did from the finalised one."""
+        plan = await signing.authorise(document_id, sign, actor)
+        result = await self.finalize(document_id, actor)
+        signed, created = await signing.sign_finalised(result.document.id, plan)
+        if not created:
+            return result.model_copy(update={"document": signed})
+        gen = await self._r.generated.by_document(result.document.id, lock=True)
+        if gen is not None:
+            gen.document_id = signed.id
+            gen.updated_by = actor.user_id
+            await self._r.generated.flush()
+        await self._documents_changed(signed.shipment_id)
+        return result.model_copy(
+            update={
+                "document": signed,
+                "generated_document": await self._read(gen) if gen else None,
+            }
+        )
+
+    # --- end #331
+
 
 __all__ = ["DocumentEditorService"]
+
+# --- #331 signing (ADR 0362): types of `finalize_and_sign`
+from app.schemas.signing import SignRequest  # noqa: E402
+from app.services.signing_service import SigningService  # noqa: E402
+
+# --- end #331
+
+
+# --- #311 buyer variant: a revision keeps the variant its document was issued under
+def _issued_variant(stored: dict[str, Any]) -> dict[str, Any]:
+    """`layout`, `buyer_wording` and `buyer_variant` of the stored context; a context from before
+    variants existed lacks them and gets the defaults (no spurious change)."""
+    return {k: stored[k] for k in ("layout", "buyer_wording", "buyer_variant") if stored.get(k)}
+
+
+# --- end #311

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import (
     APIRouter,
@@ -508,12 +508,25 @@ async def record_payment(
 async def import_statement(
     file: Annotated[UploadFile, File()],
     currency: Annotated[CurrencyCode | None, Form()] = None,
+    # --- #266 statement column rules
+    bank_account_id: Annotated[uuid.UUID | None, Form()] = None,
+    # --- end #266
     service: PaymentService = Depends(get_payment_service),
 ) -> StatementImportResult:
-    """A bank statement (CSV or MT940): each credit becomes a payment to match; lines already
-    recorded are skipped. `currency` is used when a CSV has no currency column."""
+    """A bank statement (CSV, MT940 or CAMT.053): each credit becomes a payment to match; lines
+    already recorded are skipped. `currency` is used when a CSV has no currency column. The file
+    and every line are also kept as a bank statement (`statement_id`); the same file again
+    returns its statement with `already_imported`. With `bank_account_id` (or when the statement
+    names one of our accounts) a CSV is read by that account's saved column rule (#266): 422
+    `statement_rule_columns` lists the columns the file lacks; without a rule the header is
+    guessed as before."""
     data = await read_capped(file, get_settings().statement_max_bytes)
-    return await service.import_statement(data, default_currency=currency)
+    return await service.import_statement(
+        data,
+        default_currency=currency,
+        filename=file.filename,
+        bank_account_id=bank_account_id,  # --- #266 statement column rules
+    )
 
 
 @payments_router.get(
@@ -822,4 +835,15 @@ routers = (
     incentives_router,
     fx_router,
     reminders_router,
+)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (770, payments_router),
+    (780, invoices_router),
+    (790, realisation_router),
+    (800, incentives_router),
+    (810, fx_router),
+    (820, reminders_router),
 )

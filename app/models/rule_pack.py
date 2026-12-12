@@ -7,12 +7,13 @@ to their rules); edits go into the pack's single draft version, which publishing
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     ForeignKey,
     Index,
     Numeric,
@@ -26,6 +27,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.rules_constants import (
     DependencyKind,
+    FactStatus,
+    RequirementKind,
     RequirementLevel,
     RequirementStage,
     RuleOrigin,
@@ -122,6 +125,17 @@ class DocRequirementRule(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
         CheckConstraint(
             "lead_time_days IS NULL OR lead_time_days BETWEEN 0 AND 365", name="lead_time_range"
         ),
+        # --- #128 destination requirements (ADR 0285)
+        enum_check("requirement_kind", RequirementKind),
+        enum_check("blocks_stage", RequirementStage, nullable=True),
+        enum_check("fact_status", FactStatus, nullable=True),
+        CheckConstraint(
+            "requirement_kind <> 'document' OR document_type_code IS NOT NULL",
+            name="document_has_type",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(statement_documents) = 'array'", name="statement_documents_array"
+        ),
     )
 
     rule_pack_version_id: Mapped[uuid.UUID] = mapped_column(
@@ -130,7 +144,8 @@ class DocRequirementRule(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
     position: Mapped[int] = mapped_column(default=0)
     rule_key: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(200))
-    document_type_code: Mapped[str] = mapped_column(String(32))
+    # NULL for the kinds that aren't documents (#128).
+    document_type_code: Mapped[str | None] = mapped_column(String(32))
     side: Mapped[str] = mapped_column(String(16), default=RuleSide.ANY)
     # RuleConditions (app/rules/requirements.py), validated by the service before every write.
     conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
@@ -142,6 +157,23 @@ class DocRequirementRule(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base)
     note: Mapped[str | None] = mapped_column(Text, default=None)
     source_citation: Mapped[str | None] = mapped_column(Text, default=None)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # --- #128 destination requirements (ADR 0285): references, registrations and statements.
+    requirement_kind: Mapped[str] = mapped_column(
+        String(16), default=RequirementKind.DOCUMENT, server_default=text("'document'")
+    )
+    reference_label: Mapped[str | None] = mapped_column(Text, default=None)
+    reference_pattern: Mapped[str | None] = mapped_column(Text, default=None)
+    registration_type: Mapped[str | None] = mapped_column(Text, default=None)
+    statement_text: Mapped[str | None] = mapped_column(Text, default=None)
+    statement_documents: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    blocks_stage: Mapped[str | None] = mapped_column(String(16), default=None)
+    effective_from: Mapped[date | None] = mapped_column(Date, default=None)
+    effective_to: Mapped[date | None] = mapped_column(Date, default=None)
+    # The rule's `status` (verified / to_verify) and `verify` note.
+    fact_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    fact_verify: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class DocumentDependency(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):

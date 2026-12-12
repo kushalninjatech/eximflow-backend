@@ -16,6 +16,19 @@ class ReportKey(StrEnum):
     REALISATION_PENDING = "realisation-pending"
     INCENTIVES_PENDING = "incentives-pending"
     EXPORT_REGISTER = "export-register"
+    # --- #295 lc report
+    LC = "lc"
+    # --- end #295
+    # --- #299 sales report
+    SALES = "sales"
+    # --- end #299
+    # --- #313 margin and freight reports
+    MARGIN = "margin"
+    FREIGHT = "freight"
+    # --- end #313
+    # --- #314 licences report
+    LICENCES = "licences"
+    # --- end #314
 
 
 class ColumnType(StrEnum):
@@ -86,3 +99,64 @@ REPORT_PDF_MAX_ROWS: Final = 2_000
 REPORT_EXPORT_BATCH: Final = 1_000
 # The JSON `filters` query parameter, at most (as saved views, MAX_FILTERS_BYTES).
 REPORT_FILTERS_MAX_BYTES: Final = 8_000
+
+
+# --- #299 sales report
+
+
+class SalesCompare(StrEnum):
+    """What the sales report compares the period with."""
+
+    PREVIOUS_PERIOD = "previous_period"  # as many days, just before
+    PREVIOUS_YEAR = "previous_year"  # the same dates a year earlier
+    NONE = "none"
+
+
+class SalesDimension(StrEnum):
+    """What one row of the sales report is (its group-by)."""
+
+    PRODUCT = "product"
+    CATEGORY = "category"
+    COUNTRY = "country"
+    BUYER = "buyer"
+    SALESPERSON = "salesperson"
+    MONTH = "month"
+    QUARTER = "quarter"
+
+
+# --- end #299
+
+
+# --- #603 saved view state, groups only
+REPORT_MAX_GROUPS: Final = 1_000
+# --- end #603
+
+
+# --- #313 margin and freight reports (ADR 0394)
+
+
+class VarianceDriver(StrEnum):
+    """The cost group whose actual differs most from its costed amount (margin report)."""
+
+    PURCHASE = "purchase"
+    FREIGHT = "freight"
+    LOCAL = "local"
+    FX = "fx"
+    OTHER = "other"
+    NONE = "none"
+
+
+class FreightMode(StrEnum):
+    """How the cargo travelled (freight report filter)."""
+
+    SEA_FCL = "sea_fcl"
+    SEA_LCL = "sea_lcl"
+    AIR = "air"
+
+
+# The margin and freight reports compute each shipment with the shipment-costs and margin
+# services (one definition of margin); a filtered set larger than this is refused (422).
+REPORT_MARGIN_MAX_SHIPMENTS: Final = 500
+# A request without an ETD filter gets the last this many days, up to today.
+MARGIN_FREIGHT_DEFAULT_DAYS: Final = 90
+# --- end #313

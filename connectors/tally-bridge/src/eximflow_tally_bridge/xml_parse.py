@@ -85,6 +85,7 @@ class Classified:
 class MasterName:
     name: str
     parent: str | None = None
+    guid: str | None = None
 
 
 # ---------------------------------------------------------------- decoding
@@ -287,7 +288,7 @@ def parse_collection(raw: bytes) -> list[MasterName]:
             if not name or name in seen:
                 continue
             seen.add(name)
-            names.append(MasterName(name=name, parent=_parent(element)))
+            names.append(MasterName(name=name, parent=_parent(element), guid=_guid(element)))
             if len(names) >= MAX_NAMES:
                 return names
     return names
@@ -315,4 +316,16 @@ def _parent(element: ET.Element) -> str | None:
     for child in element:
         if child.tag.upper() == "PARENT":
             return _clean(child.text)[:200] or None
+    return None
+
+
+MAX_GUID = 64
+
+
+def _guid(element: ET.Element) -> str | None:
+    """Tally's GUID child, trimmed; empty or longer than 64 characters counts as absent."""
+    for child in element:
+        if child.tag.upper() == "GUID":
+            value = _clean(child.text)
+            return value if value and len(value) <= MAX_GUID else None
     return None

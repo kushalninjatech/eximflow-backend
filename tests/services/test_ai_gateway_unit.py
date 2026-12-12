@@ -89,8 +89,9 @@ def test_only_four_shipment_commands_and_the_handoff_exist_for_ai() -> None:
         "shipment.risk_refresh",
         "shipment.requirements_refresh",
         "desk.handoff",
+        "tasks.add",
     }
-    assert {c.name for c in SHIPMENT_COMMANDS} == commands.names() - {"desk.handoff"}
+    assert {c.name for c in SHIPMENT_COMMANDS} == commands.names() - {"desk.handoff", "tasks.add"}
     registry = default_commands()
     with pytest.raises(ValueError, match="already registered"):
         registry.register(AICommand("shipment.risk_refresh", ShipmentArgs, risk_refresh))

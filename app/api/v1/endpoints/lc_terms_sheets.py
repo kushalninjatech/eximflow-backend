@@ -10,7 +10,7 @@ Reading needs `trade:read`, writing `trade:write`. Edits and `mark-sent` take `I
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -160,3 +160,8 @@ async def get_lc_terms_sheet_comparison(
     """Every term the LC grants less favourably than the sheet asked for, keyed by the scrutiny
     clause it belongs to; the same deviations are flagged in `GET …/scrutiny`."""
     return await service.comparison(letter_of_credit_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 1000
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((1010, lc_router),)

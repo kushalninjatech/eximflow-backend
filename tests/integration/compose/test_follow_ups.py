@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import text
 
 from app.clients.messaging.fake import FakeMessagingSender
@@ -23,6 +25,7 @@ from app.services.follow_up_service import FollowUpService
 from app.services.followups.memory import MemoryFact, StaticMemoryFacts
 from app.services.outbox_dispatcher import OutboxDispatcher
 from app.services.timer_dispatch_service import TimerDispatchService
+from tests.integration.autonomy.evidence import seed_gate_evidence
 from tests.integration.compose.support import FOLLOW_UPS, World, get, world
 from tests.integration.conftest import Workspace
 
@@ -224,7 +227,7 @@ async def test_confirmed_memory_picks_contact_and_channel(
 
 
 async def test_act_then_tell_runs_with_the_undo_window(
-    client: httpx.AsyncClient, ws: Workspace
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     await _world(client, ws)
     await fire(ws, SI_AT - timedelta(hours=48))
@@ -237,16 +240,19 @@ async def test_act_then_tell_runs_with_the_undo_window(
         ws.sessions, FakeMessagingSender(), MemoryRateLimiter()
     ).dispatch_tenant(ws.tenant_id)
     assert sent.sent == 1
-    # The owner allows routine reminders to forwarders to run on their own.
-    r = await client.put(
-        "/api/v1/automations/follow_ups/policy",
-        json={
-            "action_type": "send_reminder",
-            "recipient_class": "regular_forwarder",
-            "level": "act_then_tell",
-        },
-        headers=ws.headers(),
-    )
+    # The owner allows routine reminders to forwarders to run on their own: refused until the
+    # autonomy gate is met on this workspace's evidence (ADR 0213), then allowed.
+    policy = {
+        "action_type": "send_reminder",
+        "recipient_class": "regular_forwarder",
+        "level": "act_then_tell",
+    }
+    url = "/api/v1/automations/follow_ups/policy"
+    r = await client.put(url, json=policy, headers=ws.headers())
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "autonomy_gate_not_met"
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)
+    r = await client.put(url, json=policy, headers=ws.headers())
     assert r.status_code == 200, r.text
     at = SI_AT - timedelta(hours=24)
     await fire(ws, at)

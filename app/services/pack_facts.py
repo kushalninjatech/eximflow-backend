@@ -13,6 +13,7 @@ from app.packs.facts import (
     DocumentLanguageRule,
     EInvoiceScheme,
     EvidenceRule,
+    ExportControlRegime,  # --- #109
     ImportLevy,
     NumberingRule,
     PackCalendar,
@@ -31,6 +32,7 @@ from app.schemas.country_pack import (
     EInvoicePhaseRead,
     EInvoiceSchemeRead,
     EvidenceRead,
+    ExportControlRegimeRead,  # --- #109
     FactRead,
     FilingDeadlineRead,
     ImportLevyRead,
@@ -65,6 +67,7 @@ def _deadline(d: Deadline | None) -> DeadlineRead | None:
         months=d.months,
         day_count=d.day_count,
         end_of_month=d.end_of_month,
+        day_of_month=d.day_of_month,
         rule=d.rule,
     )
 
@@ -75,6 +78,7 @@ def _evidence(e: EvidenceRule | None, today: date) -> EvidenceRead | None:
     return EvidenceRead(
         **_fact(e, today).model_dump(),
         documents=list(e.documents),
+        any_of=[list(option) for option in e.any_of],
         deadline=_deadline(e.deadline),
         consequence=e.consequence,
     )
@@ -150,6 +154,9 @@ def _levy(lv: ImportLevy, today: date) -> ImportLevyRead:
         base=list(lv.base),
         rate=lv.rate,
         recoverable=lv.recoverable,
+        base_uplift=lv.base_uplift,
+        uplift_exempt_origins=list(lv.uplift_exempt_origins),
+        uplift_exempt_when=lv.uplift_exempt_when,
     )
 
 
@@ -257,4 +264,27 @@ def pack_facts(pack: CountryPack, today: date) -> PackFactsRead:
         residency=residency(pack.residency, today),
         document_languages=[document_language(d, today) for d in pack.document_languages],
         numbering=[numbering_rule(n, today) for n in pack.numbering],
+        export_control_regimes=[  # --- #109
+            export_control_regime(r, today) for r in pack.export_control_regimes
+        ],
     )
+
+
+# --- #109 export-control contracts
+def export_control_regime(r: ExportControlRegime, today: date) -> ExportControlRegimeRead:
+    return ExportControlRegimeRead(
+        **_fact(r, today).model_dump(),
+        code=r.code,
+        name=r.name,
+        authority=r.authority,
+        list_name=r.list_name,
+        list_version=r.list_version,
+        code_pattern=r.code_pattern.pattern,
+        not_listed_code=r.not_listed_code,
+        general_licences=list(r.general_licences),
+        legend_treatment=r.legend_treatment,
+        notes=list(r.notes),
+    )
+
+
+# --- end #109

@@ -4,7 +4,7 @@ background; poll `GET /exports/{id}` for its status and a short-lived download l
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
@@ -62,3 +62,7 @@ async def list_exports(
 async def get_export(export_id: uuid.UUID, response: Response, service: Service) -> ExportRead:
     response.headers["Cache-Control"] = "no-store"
     return await service.get(export_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 740

@@ -30,11 +30,25 @@ class NotificationKind(StrEnum):
     EXPIRY_REMINDER = "expiry_reminder"
     # An integration stopped working on its own (a webhook subscription turned off, ADR 0147).
     INTEGRATION_FAILED = "integration_failed"
+    # --- #36 access requests: a member asked owners and admins for access to a page (ST-03).
+    ACCESS_REQUEST = "access_request"
+    # --- #316 leads: a lead from a website form or marketplace became an enquiry (in-app).
+    LEAD_RECEIVED = "lead_received"
+    # --- #30 autonomy demotion: a policy was lowered to "always ask" on its own (ADR 0459);
+    # owners and admins, in-app. The digest of what ran on its own (the digest ticket).
+    AUTOMATION_DEMOTED = "automation_demoted"
+    AUTONOMY_DIGEST = "autonomy_digest"
+    # --- #653 enquiry owner: an enquiry was given to you (in-app; email on by default).
+    ENQUIRY_ASSIGNED = "enquiry_assigned"
+    # --- #651 alerts feed: an alert was assigned to you (in-app; email off by default).
+    ALERT_ASSIGNED = "alert_assigned"
 
 
 class NotificationChannel(StrEnum):
     IN_APP = "in_app"
     EMAIL = "email"
+    # --- #98 web push (ADR 0432)
+    PUSH = "push"
 
 
 # Immediate email is on by default only where a person is waiting on the reader.
@@ -44,6 +58,8 @@ EMAIL_BY_DEFAULT = frozenset(
         NotificationKind.MENTION,
         NotificationKind.APPROVAL_WAITING,
         NotificationKind.INTEGRATION_FAILED,
+        # --- #36 access requests: a person is waiting on the reader.
+        NotificationKind.ACCESS_REQUEST,
     }
 )
 
@@ -109,3 +125,67 @@ EXPORT_TASK = "eximflow.exports.run"
 COMMENT_MAX_CHARS = 10_000
 MAX_MENTIONS = 20
 MAX_CHECKLIST_ITEMS = 100
+
+
+# --- #55 support requests
+# Outbox kind for a customer's message to the EximFlow support inbox (never to a member, never to
+# an address taken from a request). Carried out by `SupportEmailSender`.
+SUPPORT_EMAIL_KIND = "support.email"
+SUPPORT_REQUEST_SUBJECT = "support_request"
+SUPPORT_REFERENCE_PREFIX = "SUP-"
+SUPPORT_MESSAGE_MAX = 2000
+SUPPORT_PAGE_MAX = 300
+SUPPORT_USER_AGENT_MAX = 300
+SUPPORT_ERROR_REFERENCE_PATTERN = r"^[A-Za-z0-9._:-]{1,100}$"
+
+
+class SupportRequestKind(StrEnum):
+    ERROR_REPORT = "error_report"
+    QUESTION = "question"
+    FEEDBACK = "feedback"
+
+
+# --- #185 playbooks
+class PlaybookAnchor(StrEnum):
+    """The shipment date a playbook step counts from (ADR 0390)."""
+
+    BOOKING_CONFIRMED = "booking_confirmed"
+    SI_CUTOFF = "si_cutoff"
+    VGM_CUTOFF = "vgm_cutoff"
+    CY_CUTOFF = "cy_cutoff"
+    ETD = "etd"
+    ETA = "eta"
+    DELIVERED = "delivered"
+
+
+# --- #98 web push notifications (ADR 0432)
+# Push is on by default only for what a person is waiting on or must act on soon.
+PUSH_BY_DEFAULT = frozenset(
+    {
+        NotificationKind.APPROVAL_WAITING,
+        NotificationKind.CUTOFF_NEAR,
+        NotificationKind.PAYMENT_OVERDUE,
+        NotificationKind.MENTION,
+    }
+)
+# Outbox kind for a browser push to one of a member's own subscriptions.
+NOTIFICATION_PUSH_KIND = "notification.push"
+# What a `notification.push` outbox item is about: the notification it announces.
+NOTIFICATION_PUSH_SUBJECT = "notification"
+# After this many failures in a row a subscription is turned off.
+PUSH_DISABLE_AFTER_FAILURES = 5
+# --- end #98
+
+# --- #589 autonomy digest: the owner's summary of what ran on its own (ADR 0459 part 2c).
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.AUTONOMY_DIGEST})
+# --- end #589
+
+# --- #653 enquiry owner: a person is waiting on the new owner, like a task assignee.
+EMAIL_BY_DEFAULT = EMAIL_BY_DEFAULT | frozenset({NotificationKind.ENQUIRY_ASSIGNED})
+# --- end #653
+
+# --- #890 member email attachments
+# What a `notification.email` outbox item is about: one report schedule run sent to one member
+# recipient (`subject_id` = `report_schedule_runs.id`, payload `user_id`), ADR 0076 amendment 2.
+REPORT_SCHEDULE_RUN_EMAIL_SUBJECT = "report_schedule_run"
+# --- end #890

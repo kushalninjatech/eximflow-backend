@@ -12,6 +12,7 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
+    Field,
     StringConstraints,
     model_validator,
 )
@@ -32,6 +33,7 @@ from app.core.tracking_constants import (
     TrackingRefType,
 )
 from app.schemas.common import Decimal4, StrictModel
+from app.schemas.pagination import Page
 from app.validators.container import validate_container_number
 
 
@@ -129,6 +131,15 @@ class FreeTimeRead(BaseModel):
     stopped_at: datetime | None
     running: bool
     days_left: int
+    # --- #259 origin detention: free days counted, days past them, per-diem estimate (ADR 0355).
+    free_days: int | None = None
+    days_over: int = 0
+    per_diem: MoneyOut | None = Field(
+        None, description="Estimate: per-diem rate of the selected quote, per day over."
+    )
+    cost_so_far: MoneyOut | None = Field(
+        None, description="Estimate, not an invoice: days over x per-diem."
+    )
 
 
 class ShipmentTracking(BaseModel):
@@ -147,6 +158,12 @@ class ShipmentTracking(BaseModel):
     # The clock that ends first among those still running (what alerts follow).
     free_time_ends: FreeTimeRead | None
     open_exceptions: int
+    # --- #259 sum of the clocks' costs so far (one currency; null when unknown or mixed).
+    free_time_cost_total: MoneyOut | None = Field(
+        None,
+        description="Estimate of exposure: sum of cost_so_far over all clocks. Overlapping"
+        " demurrage and combined clocks of one container are both counted.",
+    )
 
 
 # ---------------------------------------------------------------- exception plans
@@ -215,6 +232,16 @@ class ShipmentExceptionRead(BaseModel):
     note: str | None
     created_at: datetime
     version: int
+
+
+class ShipmentExceptionListRead(ShipmentExceptionRead):
+    """An exception in the workspace-wide list: the per-shipment item plus its shipment's ref."""
+
+    shipment_ref: str
+
+
+class ShipmentExceptionPage(Page[ShipmentExceptionListRead]):
+    pass
 
 
 def money_out(amount: Decimal | None, currency: str | None) -> MoneyOut | None:

@@ -25,7 +25,7 @@ async def test_a_paused_feature_is_refused_with_allowance_exhausted(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     router = gated(h, StubFeatures(paused={AIFeature.SMART_INBOX}))
     with pytest.raises(AIFeatureDisabledError) as caught:
         await run(router, tenant_a)
@@ -38,7 +38,7 @@ async def test_another_meters_pause_changes_nothing(
     make_harness: MakeHarness, tenant_a: TenantContext
 ) -> None:
     h = make_harness()
-    h.a.push("message_intent", VALID_INTENT)
+    h.a.push("intake_classify", VALID_INTENT)
     assert (await run(gated(h, StubFeatures(paused={AIFeature.PURSER})), tenant_a)).ok
 
 
@@ -58,6 +58,14 @@ class _Features:
     async def paused_features(self, at: datetime) -> frozenset[str]:
         self.asked_at.append(at)
         return self.paused
+
+    async def credit_account(self) -> None:
+        """Not on AI credits (#709): nothing pauses on credits."""
+        return None
+
+    async def platform_off(self) -> frozenset[str]:
+        """No EximFlow override (#716)."""
+        return frozenset()
 
 
 @dataclass

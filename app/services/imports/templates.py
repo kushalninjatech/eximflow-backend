@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -112,9 +113,15 @@ def render_xlsx(kind: ImportKind) -> RenderedTemplate:
     return RenderedTemplate(_filename(kind, ImportTemplateFormat.XLSX), XLSX_MEDIA, data)
 
 
+CORE_PROPS = "docProps/core.xml"
+_MODIFIED = re.compile(rb"(<dcterms:modified[^>]*>)[^<]*(</dcterms:modified>)")
+_FIXED_W3CDTF = FIXED_TIME.strftime("%Y-%m-%dT%H:%M:%SZ").encode()
+
+
 def _fixed_zip_times(data: bytes) -> bytes:
     """The XLSX with every ZIP entry stamped FIXED_TIME. openpyxl stamps entries with the current
-    time, so two renders a few seconds apart would otherwise serve different bytes."""
+    time, and `save_workbook` overwrites `properties.modified` with it too (docProps/core.xml), so
+    two renders a second apart would otherwise serve different bytes."""
     stamp = (
         FIXED_TIME.year,
         FIXED_TIME.month,
@@ -129,7 +136,10 @@ def _fixed_zip_times(data: bytes) -> bytes:
             entry = zipfile.ZipInfo(info.filename, date_time=stamp)
             entry.compress_type = info.compress_type
             entry.external_attr = info.external_attr
-            dst.writestr(entry, src.read(info.filename))
+            body = src.read(info.filename)
+            if info.filename == CORE_PROPS:
+                body = _MODIFIED.sub(rb"\g<1>" + _FIXED_W3CDTF + rb"\g<2>", body)
+            dst.writestr(entry, body)
     return out.getvalue()
 
 

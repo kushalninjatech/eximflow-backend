@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# French (fr). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+what: "garantie de {amount}"
+when_claim_end: "la période de réclamation se termine le {date}"
+when_expiry: "expire le {date} ({days} jours restants)"
+detail_claim_end: "La période de réclamation de la garantie de {amount} {label} se termine le {date}. Passé ce jour, elle devient caduque et peut être libérée."
+detail_expiry: "La garantie de {amount} {label} expire le {date}. Demandez à la banque de la libérer ou de la prolonger avant cette date ; la banque continue de facturer sa commission tant que l'original n'est pas restitué."

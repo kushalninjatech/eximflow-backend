@@ -17,16 +17,24 @@ from app.packs.base import (
     TaxIdHolder,
     TaxIdType,
 )
+from app.packs.eu.calendar import MEMBER_STATE_CALENDAR
+from app.packs.eu.customs import EXPORT_SCHEMA, IMPORT_SCHEMA
+from app.packs.eu.einvoice import MEMBER_STATE_E_INVOICE, MEMBER_STATE_TREATMENTS
 from app.packs.eu.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
+    CBAM_DECLARANT,
     CUSTOMS_VALUE_RULES,
     E_INVOICE,
+    IMPORT_CUSTOMS_VALUE_RULES,
+    LOW_VALUE_DUTY,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.eu.registrations import REGISTRATIONS
 from app.packs.eu.relief import INWARD_PROCESSING, PARAMETERS
+from app.packs.eu.retention import MEMBER_STATE_RETENTION
 from app.packs.eu.vat import (
     MEMBER_STATES,
     NON_EURO_CURRENCIES,
@@ -66,9 +74,16 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES"),
+        DeclarationType(
+            "EXPORT_DECLARATION", "Export declaration (MRN / EAD)", EXPORT, "AES", EXPORT_SCHEMA
+        ),
         DeclarationType("EXIT_SUMMARY", "Exit summary declaration", EXPORT),
-        DeclarationType("IMPORT_DECLARATION", "Customs declaration for release (H1)", IMPORT),
+        DeclarationType(
+            "IMPORT_DECLARATION",
+            "Customs declaration for release (H1)",
+            IMPORT,
+            schema=IMPORT_SCHEMA,
+        ),
         DeclarationType("ENTRY_SUMMARY", "Entry summary declaration (ENS)", IMPORT, "ICS2"),
         DeclarationType("TRANSIT", "Transit declaration", IMPORT, "NCTS"),
     ),
@@ -86,7 +101,8 @@ PACK = CountryPack(
             kind=ProgrammeKind.REFUND,
         ),
     ),
-    parameters=PARAMETERS,
+    parameters=(*PARAMETERS, *LOW_VALUE_DUTY),  # --- #197 the EUR 3 low-value duty
+    registrations=(CBAM_DECLARANT, *REGISTRATIONS),  # --- #197 CBAM declarant; #218 AEO, REX, BTI
     customs_systems=(
         "AES",
         "ICS2",
@@ -107,12 +123,16 @@ PACK = CountryPack(
         "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.pr260101~c830245e42.en.html",
         "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02013R0952-20221212",
     ),
-    tax_treatments=TAX_TREATMENTS,
-    e_invoice=E_INVOICE,
-    retention=RETENTION,
-    customs_value=CUSTOMS_VALUE_RULES,
+    # --- #211 member-state e-invoicing: member-state variants appended; narrowing puts each in
+    # place of the union row it shadows (`CountryPack.narrowed_to`).
+    tax_treatments=(*TAX_TREATMENTS, *MEMBER_STATE_TREATMENTS),
+    e_invoice=(*E_INVOICE, *MEMBER_STATE_E_INVOICE),
+    retention=(*RETENTION, *MEMBER_STATE_RETENTION),  # --- #218 member-state retention
+    # --- #197: each member state's own row (import VAT) after the union-wide one; a member
+    # state's pack puts its own first (`for_member_state`).
+    customs_value=(*CUSTOMS_VALUE_RULES, *IMPORT_CUSTOMS_VALUE_RULES),
     advance_filings=ADVANCE_FILINGS,
-    calendar=CALENDAR,
+    calendar=(*CALENDAR, *MEMBER_STATE_CALENDAR),  # --- #997 member-state calendars
     residency=RESIDENCY,
 )
 
@@ -143,10 +163,14 @@ def for_member_state(iso2: str) -> CountryPack:
         default_currency=NON_EURO_CURRENCIES.get(code, "GBP" if code == "XI" else "EUR"),
         tax_ids=(vat, eori),
         member_state=code,
+        # --- #197: the state's own customs value rows (import levies) before the union-wide one,
+        # so `customs_value_on` returns them; the union-wide row covers dates they don't.
+        customs_value=tuple(sorted(pack.customs_value, key=lambda r: r.member_state is None)),
+        # --- #997: the state's own calendar row before the union-wide one (`calendar_on`)
         calendar=tuple(
             dataclasses.replace(c, holiday_country=country, holiday_subdivision=subdivision)
             if c.holiday_country is None
             else c
-            for c in pack.calendar
+            for c in sorted(pack.calendar, key=lambda c: c.member_state is None)
         ),
     )

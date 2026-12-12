@@ -41,6 +41,7 @@ from app.core.approval_constants import (
     AutonomyLevel,
     FeedbackKind,
     RecipientClass,
+    RejectReasonCode,
     RiskFlag,
     RouteReason,
     action_spec,
@@ -55,8 +56,10 @@ from app.core.autonomy import (
     decide_route,
     effective_recipient_class,
     policy_violation,
+    provenance_flags,
     record_decision,
 )
+from app.core.autonomy_gates import gate_for
 from app.core.config import get_settings
 from app.core.constants import AuditAction, Channel, OutboxStatus, Role
 from app.core.delivery import recipient_time_zone
@@ -69,6 +72,7 @@ from app.core.exceptions import (
 )
 from app.core.ids import new_id
 from app.core.outbound_scanner import PriceFact, ScanContext, ScanResult, scan_outbound
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import ShadowJob
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
@@ -77,7 +81,8 @@ from app.models.party import Contact, Party
 from app.repositories.ai_usage import AIUsageRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.company import ApprovalLimitSettingsRepository
-from app.repositories.subjects import SubjectRepository
+from app.repositories.entity import LegalEntityRepository
+from app.repositories.subjects import SubjectRepository, subject_entity
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalRead,
@@ -100,6 +105,13 @@ from app.schemas.auth import CurrentUser
 from app.schemas.shadow import ProposalShadowOutput, ShadowRunCreate
 from app.services.approval_guards import ApprovalGuards
 from app.services.approval_guards import guards as default_guards
+from app.services.automation_readiness_service import (
+    DbGateEvidence,
+    GateEvidenceSource,
+    require_gate,
+)
+from app.services.invoice_tax.send_gate import CODE as E_INVOICE_REFERENCE_MISSING
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from app.services.payee_checks import payee_risk_flags
 from app.services.shadow.sink import ShadowSink
 from app.services.subject_access import SubjectAccess
@@ -214,9 +226,12 @@ class ApprovalService:
         shadow: ShadowSink | None = None,
         shadow_job: ShadowJob | None = None,
         policy: AccessPolicy | None = None,
+        gate_evidence: GateEvidenceSource | None = None,
     ) -> None:
         self._ctx = ctx
         self._r = repos
+        # What "allow similar" checks before raising a policy (ADR 0213).
+        self._gate_evidence: GateEvidenceSource = gate_evidence or DbGateEvidence.on(repos)
         # Shadow mode (ADR 0212): `propose` records what it would have done in this sink and
         # writes no approval, timer or outbox item. Only code running a job in shadow gets one.
         if (shadow is None) != (shadow_job is None):
@@ -264,6 +279,20 @@ class ApprovalService:
             flags.add(RiskFlag.FIRST_CONTACT.value)
         if data.action_type is ActionType.MOVE_MONEY:
             flags |= set(await self._money_flags(data.recipient_party_id, payload, data.money))
+        if spec.sends_message and await self._carries_gated_invoice(payload):
+            # An automation's message carrying an invoice that lacks its e-invoice reference is
+            # flagged, never refused (that would break its job): a person always decides, and
+            # approving refuses until the reference is recorded (#496, ADR 0453).
+            flags.add(E_INVOICE_REFERENCE_MISSING)
+        # Where it came from (ADR 0213): shown as flags; routing answers them with its own
+        # reasons (an unstated provenance is routed to a person too).
+        # Routing sees every flag the caller and the checks raised (a caller's own
+        # `untrusted_trigger` included); only the ones added here for provenance are left to
+        # `decide_route`'s own provenance checks.
+        routing_flags = sorted(flags)
+        flags |= set(
+            provenance_flags(data.action_type, data.trigger_provenance, data.content_provenance)
+        )
 
         policy = await self._r.policies.get_exact(
             data.automation.value, data.action_type.value, recipient.recipient_class.value
@@ -276,10 +305,12 @@ class ApprovalService:
                 party_id=data.recipient_party_id,
                 money_amount=data.money.amount if data.money else None,
                 money_currency=data.money.currency if data.money else None,
+                trigger_provenance=data.trigger_provenance,
+                content_provenance=data.content_provenance,
             ),
             _policy_view(policy),
             data.confidence,
-            sorted(flags),
+            routing_flags,
             RecipientView(recipient.recipient_class, recipient.first_contact),
         )
         if decision.automatic and await self._automatic_paused():
@@ -288,10 +319,20 @@ class ApprovalService:
             decision = RouteDecision(
                 ApprovalRoute.REQUIRE_APPROVAL, RouteReason.ALLOWANCE_EXHAUSTED
             )
+        # --- #590 caps: daily caps and the anomaly hold route it to a person (ADR 0459 Part 2b)
+        if decision.automatic:
+            from app.services.autonomy_caps import AutonomyCaps
+
+            assert policy is not None  # decide_route never automates without one
+            held = await AutonomyCaps(self._ctx, self._r.session).hold_reason(policy, now)
+            if held is not None:
+                decision = RouteDecision(ApprovalRoute.REQUIRE_APPROVAL, held)
+        # --- end #590
         if self._shadow is not None:
             # Shadow mode (ADR 0212): record the route it would really have taken (a paused
             # allowance included) and stop here; nothing is written.
             return await self._propose_in_shadow(data, payload, flags, recipient, decision, now)
+        entity_id = await self._entity_for(data)
         approval = await self._r.approvals.add(
             Approval(
                 tenant_id=self._ctx.tenant_id,
@@ -322,8 +363,16 @@ class ApprovalService:
                 dedupe_key=data.dedupe_key,
                 desk_case_id=data.desk_case_id,
                 desk_turn_id=data.desk_turn_id,
+                trigger_provenance=_value(data.trigger_provenance),
+                content_provenance=_value(data.content_provenance),
+                entity_id=entity_id,
             )
         )
+        # --- #30 autonomy demotion: a scan block on what would have run on its own (ADR 0459)
+        if scan.blocked:
+            await self._demote_if_scan_blocked(
+                data, policy, routing_flags, scan, recipient, approval.id
+            )
         if decision.automatic:
             assert policy is not None  # decide_route never automates without one
             return await self._run_automatically(approval, policy, recipient, now)
@@ -425,6 +474,8 @@ class ApprovalService:
             ai_run_id=data.ai_run_id,
             desk_case_id=data.desk_case_id,
             desk_turn_id=data.desk_turn_id,
+            trigger_provenance=_value(data.trigger_provenance),
+            content_provenance=_value(data.content_provenance),
             version=1,
         )
         return ProposalOutcome(
@@ -434,9 +485,34 @@ class ApprovalService:
             shadow_run_id=ref.id,
         )
 
+    async def _entity_for(self, data: ProposalCreate) -> uuid.UUID | None:
+        """The legal entity an approval belongs to (ADR 0130 §3, #631), first match: the
+        proposer's, the desk case's, the subject's; else None (belongs to no entity). Every
+        lookup ignores the caller's entity scope."""
+        if data.entity_id is not None:
+            # Foreign-key checks bypass RLS: the entity must be one of this workspace's.
+            if await LegalEntityRepository(self._r.session).get_live(data.entity_id) is None:
+                raise BadRequestError(
+                    copy.ENTITIES["not_found"], details={"code": "entity_not_found"}
+                )
+            return data.entity_id
+        if data.desk_case_id is not None:
+            found = await self._r.approvals.desk_case_entity(data.desk_case_id)
+            if found is not None:
+                return found
+        return await subject_entity(self._r.session, data.subject_type, data.subject_id)
+
     async def _automatic_paused(self) -> bool:
         paused = await AIUsageRepository(self._r.session).paused_meters(clock.now())
-        return Meter.AUTONOMOUS_ACTIONS in paused
+        if Meter.AUTONOMOUS_ACTIONS in paused:
+            return True
+        # --- #709: AI credits at 0 in `pause` mode, or the runaway cap, treat the automatic-
+        # actions meter as paused (same route reason; no new one in V1).
+        from app.repositories.ai_feature import AIFeatureSettingRepository
+        from app.services.ai_feature_service import credit_pause
+
+        credits = await credit_pause(AIFeatureSettingRepository(self._r.session))
+        return credits.exhausted or credits.cap_reached
 
     async def _run_automatically(
         self,
@@ -456,6 +532,9 @@ class ApprovalService:
         approval.outbox_item_id = item_id
         await self._r.approvals.flush()
         await self._record(approval, AuditAction.APPROVE, "approval.auto_approved", "approval_auto")
+        # --- #589 autonomy digest
+        await self._schedule_digest(now)
+        # --- end #589
         return ProposalOutcome(
             route=ApprovalRoute.AUTO_WITH_UNDO,
             route_reason=RouteReason(approval.route_reason),
@@ -463,6 +542,25 @@ class ApprovalService:
             outbox_item_id=item_id,
             undo_until=undo_until,
         )
+
+    # --- #589 autonomy digest
+    async def _schedule_digest(self, now: datetime) -> None:
+        """The "done for you" digest of the next slot (ADR 0459 part 2c): one timer write."""
+        from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
+        from app.repositories.autonomy_digest import AutonomyDigestRepository
+        from app.services.autonomy_digest import schedule_digest
+
+        tenant = await self._r.tenants.get(self._ctx.tenant_id)
+        row = await AIWorkspaceSettingsRepository(self._r.session).current()
+        await schedule_digest(
+            self._ctx,
+            AutonomyDigestRepository(self._r.session),
+            tenant.timezone if tenant is not None else None,
+            now,
+            row.digest if row is not None else None,
+        )
+
+    # --- end #589
 
     async def _outcome(self, approval: Approval) -> ProposalOutcome:
         undo_until = None
@@ -525,6 +623,7 @@ class ApprovalService:
             await self._check_limit(approval, actor)
         if request.allow_similar:
             self._check_allow_similar(approval, actor)
+            await self._check_allow_similar_gate(approval)
         await self._guards.check(self._ctx, self._r, approval)
 
         final, diff = self._apply_edits(approval, request)
@@ -591,10 +690,13 @@ class ApprovalService:
         approval.decided_by = actor.user_id
         approval.decided_at = now
         approval.reject_reason = request.reason
+        approval.reject_reason_code = request.reason_code.value if request.reason_code else None
         approval.version += 1
         await self._r.approvals.flush()
         await self._feedback(approval, FeedbackKind.REJECT, actor, reason=request.reason)
         await self._learn(approval, FeedbackKind.REJECT, now)
+        # --- #30 autonomy demotion: a critical code lowers the exact policy (ADR 0459)
+        await self._demote_on_critical_reject(approval)
         await self._r.timers.cancel_for_subject(SUBJECT, approval.id)
         await self._record(
             approval,
@@ -609,6 +711,14 @@ class ApprovalService:
         """Cancel an automatic action inside its undo window (BUILD_PROMPT §8.7)."""
         item = await self._r.outbox.get_for_update(outbox_item_id)
         if item is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        if (
+            self._ctx.entity_scope is not None
+            and item.approval_id is not None
+            and await self._r.approvals.by_outbox_item(item.id) is None
+        ):
+            # The action's approval is about another entity's record (#631): not this member's
+            # to undo, and cancelling it would leave its approval approved.
             raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
         now = clock.now()
         if (
@@ -769,6 +879,10 @@ class ApprovalService:
                 decided_at=now,
                 final_payload=dict(payload),
                 dedupe_key=data.dedupe_key,
+                # A person's own message: they are the trigger and they chose the words.
+                trigger_provenance=Provenance.PERSON.value,
+                content_provenance=ContentProvenance.PERSON.value,
+                entity_id=await subject_entity(self._r.session, data.subject_type, data.subject_id),
             )
         )
         item_id = await self._enqueue(
@@ -969,6 +1083,26 @@ class ApprovalService:
         if violation is not None:
             raise BadRequestError(copy.APPROVAL_ERRORS["allow_similar_never"])
 
+    async def _check_allow_similar_gate(self, approval: Approval) -> None:
+        """ "Allow similar" raises an always_ask policy to ask_if_unsure: only where the pair's
+        autonomy gate is met on this workspace's evidence (ADR 0210 §5.1), else 409."""
+        cls = RecipientClass(approval.recipient_class or RecipientClass.OTHER)
+        policy = await self._r.policies.get_exact(
+            approval.automation, approval.action_type, cls.value
+        )
+        current = AutonomyLevel(policy.level) if policy else AutonomyLevel.ALWAYS_ASK
+        if LEVEL_LADDER.index(current) >= LEVEL_LADDER.index(AutonomyLevel.ASK_IF_UNSURE):
+            return  # nothing is raised: allow similar only widens the party scope
+        await require_gate(
+            self._gate_evidence,
+            AutomationKey(approval.automation),
+            ActionType(approval.action_type),
+            cls,
+            AutonomyLevel.ASK_IF_UNSURE,
+            current_level=current,
+            max_auto_per_day=policy.max_auto_per_day if policy else None,
+        )
+
     async def _check_attachments(self, final: Mapping[str, Any], actor: CurrentUser) -> None:
         """A person sends only documents they may read, as in the composer (ADR 0096, 0108):
         record access and, for supplier-cost documents, cost visibility (403 `costs_hidden`)."""
@@ -980,6 +1114,24 @@ class ApprovalService:
         )
         for raw in ids:
             await access.require(SubjectType.DOCUMENT, uuid.UUID(str(raw)))
+        # On the edited payload, before any write: an approver can't send (or add in an edit)
+        # an invoice that lacks its e-invoice reference (#496, ADR 0453).
+        await self._send_gate().require_documents([uuid.UUID(str(raw)) for raw in ids])
+
+    def _send_gate(self) -> EInvoiceSendGate:
+        return EInvoiceSendGate(self._r.session)
+
+    async def _carries_gated_invoice(self, payload: Mapping[str, Any]) -> bool:
+        raw = payload.get("attachments") or []
+        if not isinstance(raw, list) or not raw:
+            return False
+        ids: list[uuid.UUID] = []
+        for value in raw:
+            try:
+                ids.append(uuid.UUID(str(value)))
+            except ValueError:
+                continue
+        return await self._send_gate().documents_problem(ids) is not None
 
     def _apply_edits(
         self, approval: Approval, request: ApproveRequest
@@ -1055,6 +1207,10 @@ class ApprovalService:
         elif party and isinstance(conditions.get("party_ids"), list):
             conditions["party_ids"] = sorted({*conditions["party_ids"], party})
         target = max(current, AutonomyLevel.ASK_IF_UNSURE, key=LEVEL_LADDER.index)
+        gate = gate_for(ActionType(policy.action_type), RecipientClass(policy.recipient_class))
+        if policy.max_auto_per_day is None and gate is not None:
+            # The gate's daily cap, as a raise through PUT /automations/{key}/policy sets it.
+            policy.max_auto_per_day = gate.cap_per_day
         policy.level = target.value
         policy.conditions = conditions
         policy.version += 1
@@ -1173,6 +1329,8 @@ class ApprovalService:
                 addresses.append(address)
         if action_type is ActionType.GOVERNMENT_FILING:
             recipient_class = RecipientClass.GOVERNMENT
+        elif action_type is ActionType.SAVE_TO_DRIVE:  # --- #332 drives: our own drive (ADR 0418)
+            recipient_class = RecipientClass.OWN_STORAGE
         elif party is not None:
             recipient_class = classify_recipient(party.roles)
         else:
@@ -1301,6 +1459,154 @@ class ApprovalService:
             return read
         return read.model_copy(update={"money": None})
 
+    # --- #30 autonomy demotion and "report wrong" (ADR 0210 §5.3, ADR 0459)
+
+    async def report_wrong(
+        self, outbox_item_id: uuid.UUID, body: ReportWrongCreate, actor: CurrentUser
+    ) -> ReportWrongRead:
+        """A person reports an item that ran on its own as wrong. The code is stored on its
+        approval (the autonomy gate counts it); a critical code lowers the policy it ran under to
+        `always_ask`. Status, `reject_reason` and the decision stay as they are."""
+        item = await self._r.outbox.get(outbox_item_id)
+        if item is None:
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        approval = await self._r.approvals.by_outbox_item(item.id)
+        if approval is None and item.approval_id is not None and self._ctx.entity_scope is not None:
+            # Its approval is about another entity's record (#631): not this member's to report.
+            raise NotFoundError(copy.APPROVAL_ERRORS["outbox_not_found"])
+        if (
+            approval is None
+            or approval.autonomy_policy_id is None
+            or approval.decided_by is not None
+            or approval.status
+            not in (ApprovalStatus.APPROVED.value, ApprovalStatus.CANCELLED.value)
+        ):
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["not_automatic"], details={"code": "not_automatic"}
+            )
+        if approval.reject_reason_code is not None:
+            raise ConflictError(
+                copy.APPROVAL_ERRORS["already_reported"], details={"code": "already_reported"}
+            )
+        code = body.reason_code
+        critical = code in CRITICAL_REASON_CODES
+        approval.reject_reason_code = code.value
+        approval.version += 1
+        await self._r.approvals.flush()
+        # The undo (if any) already counted one reject in the stats: no `_learn` here.
+        await self._feedback(
+            approval, FeedbackKind.THUMBS_DOWN, actor, reason=body.note or code.value
+        )
+        line = copy.ACTIVITY["approval_reported_wrong"].format(summary=approval.summary)
+        await self._r.audit.record(
+            self._ctx,
+            action=AuditAction.UPDATE,
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            summary=line[:500],
+            changes={"reject_reason_code": {"from": None, "to": code.value}},
+            ai_run_id=approval.ai_run_id,
+        )
+        await self._r.events.append(
+            self._ctx,
+            type="approval.reported_wrong",
+            subject_type=SUBJECT,
+            subject_id=approval.id,
+            payload={
+                "automation": approval.automation,
+                "action_type": approval.action_type,
+                "status": approval.status,
+                "summary": approval.summary,
+                "route_reason": approval.route_reason,
+                "outbox_item_id": str(item.id),
+                "line": line,
+                "reason_code": code.value,
+                "critical": critical,
+                **({"note": body.note} if body.note else {}),
+            },
+        )
+        demoted = False
+        if critical:
+            demoted = await AutonomyDemotion(self._ctx, self._r).demote(
+                approval.autonomy_policy_id,
+                reason=DemotionReason.CRITICAL_ERROR,
+                reason_code=code,
+                approval_id=approval.id,
+            )
+        return ReportWrongRead(
+            outbox_item_id=item.id,
+            approval_id=approval.id,
+            reason_code=code,
+            demoted=demoted,
+            policy_id=approval.autonomy_policy_id,
+        )
+
+    async def _demote_on_critical_reject(self, approval: Approval) -> None:
+        """A person rejected with a critical code: lower the exact policy (no-op at always_ask)."""
+        code = approval.reject_reason_code
+        if code is None or RejectReasonCode(code) not in CRITICAL_REASON_CODES:
+            return
+        if approval.recipient_class is None:
+            return
+        policy = await self._r.policies.get_exact(
+            approval.automation, approval.action_type, approval.recipient_class
+        )
+        if policy is None:
+            return
+        await AutonomyDemotion(self._ctx, self._r).demote(
+            policy.id,
+            reason=DemotionReason.CRITICAL_ERROR,
+            reason_code=RejectReasonCode(code),
+            approval_id=approval.id,
+        )
+
+    async def _demote_if_scan_blocked(
+        self,
+        data: ProposalCreate,
+        policy: AutonomyPolicy | None,
+        routing_flags: Sequence[str],
+        scan: ScanResult,
+        recipient: ResolvedRecipient,
+        approval_id: uuid.UUID,
+    ) -> None:
+        """The scanner blocked a message: if the same proposal without the scan's own flags would
+        have run on its own (a policy allowing it, and this month's allowance not paused), the
+        policy is lowered (`scan_blocked`). Routing is unchanged. Never in shadow mode, which
+        returns before any approval is written."""
+        if policy is None or policy.level == AutonomyLevel.ALWAYS_ASK.value:
+            return
+        scan_added = (set(scan.codes) | {RiskFlag.SCAN_BLOCKED.value}) - {
+            str(f) for f in data.risk_flags
+        }
+        without_scan = [f for f in routing_flags if f not in scan_added]
+        counterfactual = decide_route(
+            ActionView(
+                automation=data.automation,
+                action_type=data.action_type,
+                channel=data.channel.value if data.channel else None,
+                party_id=data.recipient_party_id,
+                money_amount=data.money.amount if data.money else None,
+                money_currency=data.money.currency if data.money else None,
+                trigger_provenance=data.trigger_provenance,
+                content_provenance=data.content_provenance,
+            ),
+            _policy_view(policy),
+            data.confidence,
+            without_scan,
+            RecipientView(recipient.recipient_class, recipient.first_contact),
+        )
+        if not counterfactual.automatic or await self._automatic_paused():
+            # It would have waited for a person anyway (a paused allowance included).
+            return
+        await AutonomyDemotion(self._ctx, self._r).demote(
+            policy.id,
+            reason=DemotionReason.SCAN_BLOCKED,
+            reason_code=None,
+            approval_id=approval_id,
+        )
+
+    # --- end #30
+
 
 def _policy_view(policy: AutonomyPolicy | None) -> PolicyView | None:
     if policy is None:
@@ -1410,6 +1716,26 @@ def to_read(
         never_automatic=action_spec(action).never_automatic,
         desk_case_id=approval.desk_case_id,
         desk_turn_id=approval.desk_turn_id,
+        trigger_provenance=(
+            Provenance(approval.trigger_provenance) if approval.trigger_provenance else None
+        ),
+        content_provenance=(
+            ContentProvenance(approval.content_provenance) if approval.content_provenance else None
+        ),
+        reject_reason_code=(
+            RejectReasonCode(approval.reject_reason_code) if approval.reject_reason_code else None
+        ),
+        decided_via=approval.decided_via,
         created_at=approval.created_at,
         version=approval.version,
     )
+
+
+def _value(v: Provenance | ContentProvenance | None) -> str | None:
+    return v.value if v is not None else None
+
+
+# --- #30 autonomy demotion (ADR 0459)
+from app.core.approval_constants import CRITICAL_REASON_CODES, DemotionReason  # noqa: E402
+from app.schemas.outbox import ReportWrongCreate, ReportWrongRead  # noqa: E402
+from app.services.autonomy_demotion import AutonomyDemotion  # noqa: E402

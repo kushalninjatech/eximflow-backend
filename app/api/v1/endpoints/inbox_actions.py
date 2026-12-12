@@ -4,7 +4,7 @@ reply; save an attachment to a record. The manual twins of Smart inbox."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
 
@@ -89,3 +89,33 @@ async def save_message_attachment(
     if not result.created:
         response.status_code = status.HTTP_200_OK
     return result.document
+
+
+# --- #308 cases
+from app.api.deps import get_case_service  # noqa: E402
+from app.schemas.case import CaseFromThread, CaseRead  # noqa: E402
+from app.services.case_service import CaseService  # noqa: E402
+
+
+@router.post(
+    "/threads/{thread_id}/case",
+    response_model=CaseRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=WRITE,
+    summary="Open a case from a conversation (one case per conversation)",
+    openapi_extra=screens("INB-01", "CAS-01", "CAS-02"),
+)
+async def create_case_from_thread(
+    thread_id: uuid.UUID,
+    body: CaseFromThread,
+    response: Response,
+    service: CaseService = Depends(get_case_service),
+) -> CaseRead:
+    """The conversation stays linked and its party becomes the case's party."""
+    result = await service.create_from_thread(thread_id, body)
+    response.headers["ETag"] = etag_for(result.version)
+    return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 600

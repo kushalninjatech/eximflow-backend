@@ -75,14 +75,23 @@ class ViewService:
         self._reports = reports
 
     async def _check_report(
-        self, page: ViewPage | str, filters: dict[str, Any], group_by: str | None, *, team: bool
+        self,
+        page: ViewPage | str,
+        filters: dict[str, Any],
+        group_by: str | None,
+        *,
+        team: bool,
+        sort: str | None = None,
+        columns: builtins.list[str] | None = None,
     ) -> None:
         key = report_of_page(str(page.value if isinstance(page, ViewPage) else page))
         if key is None:
             return
         if self._reports is None:  # pragma: no cover - wiring error
             raise RuntimeError("the report service is not wired")
-        await self._reports.check_view(key, filters=filters, group_by=group_by, shared=team)
+        await self._reports.check_view(
+            key, filters=filters, group_by=group_by, shared=team, sort=sort, columns=columns
+        )
 
     @property
     def _user(self) -> uuid.UUID:
@@ -183,7 +192,9 @@ class ViewService:
         team = data.scope is SavedViewScope.TEAM
         if team:
             self._require_team_manager()
-        await self._check_report(data.page, data.filters, data.group_by, team=team)
+        await self._check_report(
+            data.page, data.filters, data.group_by, team=team, sort=data.sort, columns=data.columns
+        )
         view = await self._saved.add(
             SavedView(
                 tenant_id=self._ctx.tenant_id,
@@ -208,6 +219,8 @@ class ViewService:
             changes.get("filters", view.filters),
             changes.get("group_by", view.group_by),
             team=view.scope == SavedViewScope.TEAM.value,
+            sort=changes.get("sort", view.sort),
+            columns=changes.get("columns", view.columns),
         )
         before = _fields(view)
         for key, value in changes.items():
@@ -265,4 +278,7 @@ def _fields(view: SavedView) -> dict[str, Any]:
         "group_by": view.group_by,
         "filters": view.filters,
         "show_empty": view.show_empty,
+        "sort": view.sort,
+        "columns": view.columns,
+        "display": view.display,
     }

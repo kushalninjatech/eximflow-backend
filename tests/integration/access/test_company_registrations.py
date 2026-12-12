@@ -340,3 +340,120 @@ async def test_already_expired_registration_reminds_now(
         ).scalar_one()
     assert "expired on 01 Nov 2026" in task.title
     assert date(2026, 11, 1) < NOW.date() + timedelta(days=1)
+
+
+async def test_one_primary_gstin_per_entity(client: httpx.AsyncClient, ws: Workspace) -> None:
+    ids = []
+    for code in ("WH-A", "WH-B"):
+        loc = await client.post(
+            f"{API}/locations",
+            json={
+                "code": code, "name": code, "kind": "warehouse", "line1": "Plot 9",
+                "city": "Vapi", "country": "IN",
+            },
+            headers=ws.headers(),
+        )  # fmt: skip
+        assert loc.status_code == 201, loc.text
+        ids.append(loc.json()["id"])
+    first = await post(
+        client,
+        ws,
+        {"type_code": "GSTIN", "number": GSTIN, "location_id": ids[0], "is_primary": True},
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["is_primary"] is True
+    second = await post(
+        client, ws, {"type_code": "GSTIN", "number": "24KCNJD4522E4Z1", "location_id": ids[1]}
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["is_primary"] is False
+    r = await client.patch(
+        f"{REG}/{second.json()['id']}",
+        json={"is_primary": True},
+        headers=if_match(ws.headers(), 1),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["is_primary"] is True
+    assert r.json()["version"] == 2
+    again = await client.get(f"{REG}/{first.json()['id']}", headers=ws.headers())
+    assert again.json()["is_primary"] is False
+    assert again.json()["version"] == 2
+    # the registration that lost the flag is audited too (#949)
+    ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
+    async with tenant_session(ctx, ws.sessions) as db:
+        logged = (
+            (
+                await db.execute(
+                    select(DomainEvent).where(
+                        DomainEvent.subject_id == uuid.UUID(first.json()["id"]),
+                        DomainEvent.type == "registration.updated",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(logged) == 1
+
+
+async def _gstin(client: httpx.AsyncClient, ws: Workspace, number: str, **extra: object) -> dict:
+    r = await post(client, ws, {"type_code": "GSTIN", "number": number, **extra})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_primary_can_be_unset_and_archiving_frees_the_slot(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    a = await _gstin(client, ws, GSTIN, is_primary=True)
+    unset = await client.patch(
+        f"{REG}/{a['id']}", json={"is_primary": False}, headers=if_match(ws.headers(), a["version"])
+    )
+    assert unset.status_code == 200, unset.text
+    assert unset.json()["is_primary"] is False
+    marked = await client.patch(
+        f"{REG}/{a['id']}", json={"is_primary": True}, headers=if_match(ws.headers(), 2)
+    )
+    assert marked.json()["is_primary"] is True
+    gone = await client.delete(f"{REG}/{a['id']}", headers=if_match(ws.headers(), 3))
+    assert gone.status_code == 204, gone.text
+    b = await _gstin(client, ws, "24KCNJD4522E4Z1", is_primary=True)
+    assert b["is_primary"] is True
+
+
+async def test_primary_is_per_entity(client: httpx.AsyncClient, ws: Workspace) -> None:
+    ent = await client.post(
+        f"{API}/entities",
+        json={
+            "code": "GUJ",
+            "legal_name": "Second Co",
+            "country": "IN",
+            "base_currency": "INR",
+            "timezone": "Asia/Kolkata",
+        },
+        headers=ws.headers(),
+    )
+    assert ent.status_code == 201, ent.text
+    mine = await _gstin(client, ws, GSTIN, is_primary=True)
+    other = await _gstin(client, ws, "24KCNJD4522E4Z1", is_primary=True, entity_id=ent.json()["id"])
+    assert other["is_primary"] is True
+    again = await client.get(f"{REG}/{mine['id']}", headers=ws.headers())
+    assert again.json()["is_primary"] is True
+    assert again.json()["version"] == mine["version"]
+
+
+async def test_primary_is_rejected_on_non_gstin_types(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    r = await post(client, ws, {"type_code": "IEC", "number": IEC, "is_primary": True})
+    assert r.status_code == 422, r.text
+    assert r.json()["details"]["code"] == "primary_only_for_gstin"
+    made = await post(client, ws, {"type_code": "IEC", "number": IEC})
+    assert made.status_code == 201, made.text
+    patched = await client.patch(
+        f"{REG}/{made.json()['id']}",
+        json={"is_primary": True},
+        headers=if_match(ws.headers(), 1),
+    )
+    assert patched.status_code == 422, patched.text
+    assert patched.json()["details"]["code"] == "primary_only_for_gstin"

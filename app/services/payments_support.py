@@ -11,9 +11,8 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core import clock, copy
+from app.core import copy
 from app.core.constants import Channel
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
@@ -61,6 +60,8 @@ from app.services.payments.patterns import PatternKind, PaymentPattern
 from app.services.payments.reminders import TIMER_OFFSETS
 from app.services.shipments.coordinator import ShipmentCoordinator
 from app.services.shipments.proposals import RiskSignalsUpdated, TracksRefreshRequested
+from app.services.tenant_time import tenant_today as tenant_today
+from app.services.tenant_time import tenant_zone as tenant_zone
 
 log = get_logger("payments")
 
@@ -69,17 +70,6 @@ PAYMENT = "payment"
 REALISATION = "realisation_record"
 INCENTIVE = "incentive_claim"
 REMINDER_HOUR = 9  # collection timers fire at 09:00 in the tenant's time zone
-
-
-def tenant_zone(tenant: Tenant | None) -> ZoneInfo:
-    try:
-        return ZoneInfo(tenant.timezone if tenant is not None else "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo("UTC")
-
-
-def tenant_today(tenant: Tenant | None) -> date:
-    return clock.now().astimezone(tenant_zone(tenant)).date()
 
 
 def local_morning(tenant: Tenant | None, day: date) -> datetime:
@@ -263,6 +253,13 @@ def invoice_read(
         adjusted_total=balance_of(invoice).adjusted if visible else None,
         finalized_at=invoice.finalized_at,
         cancel_reason=invoice.cancel_reason,
+        # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+        tax_treatment_code=invoice.tax_treatment_code,
+        tax_treatment=invoice.tax_treatment or None,  # validated into TaxTreatmentSnapshot
+        e_invoice_scheme=invoice.e_invoice_scheme,
+        e_invoice_reference=invoice.e_invoice_reference,
+        e_invoice_qr=invoice.e_invoice_qr,
+        e_invoice_recorded_at=invoice.e_invoice_recorded_at,
     )
 
 

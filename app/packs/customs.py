@@ -17,11 +17,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from typing import Final
 
 from app.core import copy
 from app.core.constants import TradeDirection
 from app.core.customs_constants import CustomsEffect, FieldKind
 from app.packs.base import CountryPack, DeclarationType
+from app.validators.iso import currency as iso_currency
+from app.validators.iso import is_country
 
 type FieldValue = str | bool | None
 
@@ -131,6 +134,9 @@ class DeclarationSchema:
     rules: tuple[DeclarationRule, ...] = ()
     facts: FactsBuilder | None = None
     notes: tuple[str, ...] = ()
+    # Product rule (#650, ADR 0102): once filed, this declaration locks the shipment's export
+    # commercial invoice and its generated CI; changes then cite a recorded amendment.
+    locks_invoice: bool = False
 
     def event(self, code: str) -> EventKind | None:
         key = code.strip().lower()
@@ -159,8 +165,13 @@ def schema_for(dtype: DeclarationType) -> DeclarationSchema:
 
 
 def declaration_type(pack: CountryPack, code: str) -> DeclarationType | None:
+    """The type a user files as `code` under `pack`: one of its own, else a `_global` generic one
+    when the pack declares none (`registry.declarations_of`)."""
+    # Local import: the registry imports the packs, and some packs import this module.
+    from app.packs.registry import declarations_of
+
     key = code.strip().upper()
-    return next((d for d in pack.declarations if d.code == key), None)
+    return next((d for d in declarations_of(pack) if d.code == key), None)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -173,9 +184,11 @@ def validate_declaration(
     """Every issue at once, plus the normalised `data` and line `data`. Errors block; warnings
     are shown on the record."""
     schema = schema_for(dtype)
+    d, duty_issues, duty_data, duty_lines = _duty_inputs(pack, dtype, d)  # --- #971
     issues: list[DeclarationIssue] = []
     issues += _identity(schema, d)
     issues += _values(schema, d)
+    issues += duty_issues
     data, found = _fields(schema.fields, d.data, "data")
     issues += found
     lines: list[dict[str, object]] = []
@@ -198,6 +211,9 @@ def validate_declaration(
         normalised = replace(d, data=data, lines=_with_data(d.lines, lines))
         for rule in schema.rules:
             issues += rule(normalised)
+    data.update(duty_data)  # --- #971: the duty inputs go back in, normalised
+    for line_data, duty in zip(lines, duty_lines, strict=True):
+        line_data.update(duty)
     return tuple(issues), data, tuple(lines)
 
 
@@ -390,3 +406,173 @@ def _coerce(spec: FieldSpec, value: object) -> tuple[object, str | None]:
             if spec.pattern and not re.fullmatch(spec.pattern, text):
                 return None, invalid.format(label=spec.label, hint=spec.hint or "the usual shape")
             return text, None
+
+
+# --- #971 duty inputs
+# The import duty computation (#93) reads freight and insurance from `data` and per-line levy
+# rates and origin from line `data`. They are core-defined (not pack `FieldSpec`s: those are
+# scalar), accepted on import declarations of a pack with a customs valuation rule.
+
+DUTY_DATA_KEYS: Final = ("freight", "insurance")
+DUTY_LINE_KEYS: Final = ("levy_rates", "origin_country")
+MAX_LEVY_RATE: Final = Decimal(1000)  # a percentage; the duty service's MAX_RATE
+LEVY_RATE_PLACES: Final = 4
+_LEVY_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
+_DUTY_LABELS: Final = {
+    "freight": "Freight",
+    "insurance": "Insurance",
+    "levy_rates": "Levy rates",
+    "origin_country": "Country of origin",
+}
+
+
+def duty_inputs_allowed(pack: CountryPack, dtype: DeclarationType) -> bool:
+    """Duty inputs belong on import declarations of a pack that states a customs valuation
+    (date-free: a changed declaration date never invalidates what is stored)."""
+    return dtype.direction is TradeDirection.IMPORT and bool(pack.customs_value)
+
+
+def entered_levy_codes(pack: CountryPack) -> frozenset[str]:
+    """Levies whose rate the pack leaves to the tariff line, in any of its rules."""
+    return frozenset(
+        lv.code for rule in pack.customs_value for lv in rule.levies if lv.rate is None
+    )
+
+
+def split_duty_inputs(
+    data: Mapping[str, object], keys: tuple[str, ...]
+) -> tuple[dict[str, object], dict[str, object]]:
+    """(`data` without `keys`, the `keys` it holds)."""
+    rest = {k: v for k, v in data.items() if k not in keys}
+    reserved = {k: v for k, v in data.items() if k in keys}
+    return rest, reserved
+
+
+def _duty_inputs(
+    pack: CountryPack, dtype: DeclarationType, d: DeclarationInput
+) -> tuple[DeclarationInput, list[DeclarationIssue], dict[str, object], list[dict[str, object]]]:
+    """Take the duty inputs out of `d` (so `_fields` doesn't refuse them), validate them and return
+    their normalised values. Where they don't belong, `d` is returned as it is: `_fields` then
+    refuses them as `field_unknown`."""
+    if not duty_inputs_allowed(pack, dtype):
+        return d, [], {}, [{} for _ in d.lines]
+    issues: list[DeclarationIssue] = []
+    rest, reserved = split_duty_inputs(d.data, DUTY_DATA_KEYS)
+    data_out: dict[str, object] = {}
+    for key in DUTY_DATA_KEYS:
+        value = reserved.get(key)
+        if value is None:
+            continue
+        addition = _addition(value)
+        if addition is None:
+            hint = "an amount (zero or more) and a currency code"
+            issues.append(error(f"data.{key}", "field_invalid", _invalid(key, hint)))
+        else:
+            data_out[key] = addition
+    codes = entered_levy_codes(pack)
+    lines: list[LineInput] = []
+    lines_out: list[dict[str, object]] = []
+    for line in d.lines:
+        prefix = f"lines.{line.line_no}.data"
+        line_rest, line_reserved = split_duty_inputs(line.data, DUTY_LINE_KEYS)
+        out: dict[str, object] = {}
+        rates = line_reserved.get("levy_rates")
+        if rates is not None:
+            normalised, found = _levy_rates(rates, codes, f"{prefix}.levy_rates")
+            issues += found
+            if normalised:
+                out["levy_rates"] = normalised
+        origin = line_reserved.get("origin_country")
+        if origin is not None and not (isinstance(origin, str) and not origin.strip()):
+            code = origin.strip().upper() if isinstance(origin, str) else ""
+            if is_country(code):
+                out["origin_country"] = code
+            else:
+                hint = "a two-letter ISO country code"
+                issues.append(
+                    error(
+                        f"{prefix}.origin_country",
+                        "field_invalid",
+                        _invalid("origin_country", hint),
+                    )
+                )
+        lines.append(replace(line, data=line_rest))
+        lines_out.append(out)
+    return replace(d, data=rest, lines=tuple(lines)), issues, data_out, lines_out
+
+
+def _invalid(key: str, hint: str) -> str:
+    return copy.CUSTOMS_ISSUES["field_invalid"].format(label=_DUTY_LABELS[key], hint=hint)
+
+
+def _decimal(value: object) -> Decimal | None:
+    """An exact decimal from a string, int or Decimal (never a bool or float)."""
+    if isinstance(value, bool) or not isinstance(value, str | int | Decimal):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def _places(number: Decimal) -> int:
+    exponent = number.as_tuple().exponent
+    return -exponent if isinstance(exponent, int) and exponent < 0 else 0
+
+
+def _addition(value: object) -> dict[str, str] | None:
+    """Freight or insurance as stored: {"amount": "<decimal>", "currency": "<ISO 4217>"}."""
+    if not isinstance(value, Mapping) or set(value) - {"amount", "currency"}:
+        return None
+    amount = _decimal(value.get("amount"))
+    raw_currency = value.get("currency")
+    currency = raw_currency.strip().upper() if isinstance(raw_currency, str) else ""
+    if amount is None or amount < 0 or len(currency) != 3 or iso_currency(currency) is None:
+        return None
+    return {"amount": format(amount, "f"), "currency": currency}
+
+
+def _levy_rates(
+    raw: object, codes: frozenset[str], path: str
+) -> tuple[dict[str, str], list[DeclarationIssue]]:
+    """Rates by levy code (upper-case), as exact percentage strings."""
+    if not isinstance(raw, Mapping):
+        hint = "rates by levy code"
+        return {}, [error(path, "field_invalid", _invalid("levy_rates", hint))]
+    issues: list[DeclarationIssue] = []
+    out: dict[str, str] = {}
+    for key, value in raw.items():
+        code = str(key).strip().upper()
+        if code in out:
+            hint = "one rate per levy"
+            issues.append(error(path, "field_invalid", _invalid("levy_rates", hint)))
+            continue
+        if not _LEVY_CODE.fullmatch(code) or code not in codes:
+            issues.append(
+                error(
+                    f"{path}.{code}",
+                    "levy_rate_unknown",
+                    copy.CUSTOMS_ISSUES["levy_rate_unknown"].format(levy=code),
+                )
+            )
+            continue
+        rate = _decimal(value)
+        if (
+            rate is None
+            or not 0 <= rate <= MAX_LEVY_RATE
+            or _places(rate.normalize()) > LEVY_RATE_PLACES
+        ):
+            issues.append(
+                error(
+                    f"{path}.{code}",
+                    "levy_rate_invalid",
+                    copy.CUSTOMS_ISSUES["levy_rate_invalid"].format(levy=code),
+                )
+            )
+            continue
+        out[code] = format(rate, "f")
+    return out, issues
+
+
+# --- end #971

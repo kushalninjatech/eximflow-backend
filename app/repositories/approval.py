@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -12,12 +12,20 @@ from sqlalchemy import ColumnElement, Select, and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.approval_constants import ACTIONS, ApprovalStatus, ApprovalTab, AutonomyLevel
+from app.core.approval_constants import (
+    ACTIONS,
+    CRITICAL_REASON_CODES,
+    ApprovalStatus,
+    ApprovalTab,
+    AutonomyLevel,
+)
 from app.core.ids import new_id
 from app.core.tenancy import TenantContext
 from app.db.session import SessionFactory, tenant_session
 from app.models.approval import Approval, AutonomyPolicy, Feedback
+from app.models.desk import DeskCase
 from app.models.party import Contact, Party
+from app.models.shadow import ShadowMatch
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.base import BaseRepository
 from app.repositories.identity import TenantRepository
@@ -60,7 +68,11 @@ class ApprovalRepository(BaseRepository[Approval]):
     model = Approval
 
     async def by_dedupe_key(self, key: str) -> Approval | None:
-        stmt = select(Approval).where(Approval.dedupe_key == key)
+        # Whatever the caller's entity scope (#631): the key is unique per workspace, so a
+        # restricted proposer must find another entity's approval instead of inserting again.
+        stmt = (
+            select(Approval).where(Approval.dedupe_key == key).execution_options(entity_scope=False)
+        )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_locked(self, approval_id: uuid.UUID) -> Approval | None:
@@ -76,8 +88,20 @@ class ApprovalRepository(BaseRepository[Approval]):
                 Approval.status == "pending",
             )
             .with_for_update()
+            # Closing them when the record changes is a system effect (#631).
+            .execution_options(entity_scope=False)
         )
         return list((await self.db.execute(stmt)).scalars())
+
+    async def desk_case_entity(self, desk_case_id: uuid.UUID) -> uuid.UUID | None:
+        """The entity of a desk case, whatever the caller's entity scope (#631)."""
+        stmt = (
+            select(DeskCase.entity_id)
+            .where(DeskCase.id == desk_case_id)
+            .execution_options(entity_scope=False)
+        )
+        found: uuid.UUID | None = (await self.db.execute(stmt)).scalar_one_or_none()
+        return found
 
     async def by_outbox_item(self, outbox_item_id: uuid.UUID) -> Approval | None:
         stmt = select(Approval).where(Approval.outbox_item_id == outbox_item_id).with_for_update()
@@ -156,6 +180,8 @@ class ApprovalRepository(BaseRepository[Approval]):
                 Approval.autonomy_policy_id.is_not(None), Approval.created_at >= window_from
             ),
         ).group_by(Approval.automation)
+        # Workspace-wide accuracy and volume per automation (#631 Decision 5).
+        stmt = stmt.execution_options(entity_scope=False)
         out: dict[str, AutomationCounts] = {}
         for row in (await self.db.execute(stmt)).all():
             out[row[0]] = AutomationCounts(row[0], *(int(v) for v in row[1:]))
@@ -287,6 +313,293 @@ class ApprovalRepositories:
             audit=AuditRepository(session),
             events=EventRepository(session),
         )
+
+
+# ================================================================ autonomy gate evidence (ADR 0213)
+
+# Approvals that were decided, by a person or a policy (an undo cancels an automatic one).
+DECIDED_STATUSES = (
+    ApprovalStatus.APPROVED.value,
+    ApprovalStatus.EDITED_AND_APPROVED.value,
+    ApprovalStatus.REJECTED.value,
+    ApprovalStatus.CANCELLED.value,
+)
+# What a person decided on the approvals screen (examples on the readiness screen).
+HUMAN_OUTCOMES = (
+    ApprovalStatus.APPROVED.value,
+    ApprovalStatus.EDITED_AND_APPROVED.value,
+    ApprovalStatus.REJECTED.value,
+)
+# `ApprovalService.undo` marks an undone automatic action this way.
+UNDONE_REASON = "undone"
+_CRITICAL = sorted(c.value for c in CRITICAL_REASON_CODES)
+
+PairKey = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class ApprovalKeyCounts:
+    """One (action type, recipient class) of one automation, from its approvals."""
+
+    # Human decisions since the evidence window began.
+    decided: int = 0
+    approved_as_is: int = 0
+    edited: int = 0
+    rejected: int = 0
+    # Automatic actions undone in the window.
+    undone: int = 0
+    # Proposals created since the volume window began.
+    volume: int = 0
+
+
+@dataclass(frozen=True)
+class RecentCritical:
+    """Among the last `recent` decided items of a pair: how many, how many critical, the last."""
+
+    recent: int = 0
+    critical: int = 0
+    last_critical_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class DecisionExample:
+    approval_id: uuid.UUID
+    at: datetime
+    summary: str
+    status: str
+
+
+class AutonomyEvidenceRepository:
+    """What the autonomy gates and the readiness screen read (ADR 0210 §5.1, §5.4): grouped by
+    (action type, recipient class) in one query each, never one query per pair."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    @staticmethod
+    def _pairs(action_type: str | None, recipient_class: str | None) -> list[ColumnElement[bool]]:
+        """Filters narrowing a query to one action type and/or recipient class."""
+        out: list[ColumnElement[bool]] = []
+        if action_type is not None:
+            out.append(Approval.action_type == action_type)
+        if recipient_class is not None:
+            out.append(Approval.recipient_class == recipient_class)
+        return out
+
+    async def counts(
+        self,
+        automation: str,
+        *,
+        decided_from: datetime,
+        volume_from: datetime,
+        action_type: str | None = None,
+        recipient_class: str | None = None,
+    ) -> dict[PairKey, ApprovalKeyCounts]:
+        human = and_(Approval.decided_by.is_not(None), Approval.decided_at >= decided_from)
+
+        def count_where(*conditions: ColumnElement[bool]) -> ColumnElement[int]:
+            return func.count(case((and_(*conditions), 1)))
+
+        stmt = (
+            select(
+                Approval.action_type,
+                Approval.recipient_class,
+                count_where(human),
+                count_where(human, Approval.status == ApprovalStatus.APPROVED.value),
+                count_where(human, Approval.status == ApprovalStatus.EDITED_AND_APPROVED.value),
+                count_where(human, Approval.status == ApprovalStatus.REJECTED.value),
+                count_where(
+                    Approval.autonomy_policy_id.is_not(None),
+                    Approval.status == ApprovalStatus.CANCELLED.value,
+                    Approval.reject_reason == UNDONE_REASON,
+                    Approval.decided_at >= decided_from,
+                ),
+                count_where(Approval.created_at >= volume_from),
+            )
+            .where(
+                Approval.automation == automation,
+                Approval.recipient_class.is_not(None),
+                *self._pairs(action_type, recipient_class),
+            )
+            .group_by(Approval.action_type, Approval.recipient_class)
+            # Policy evidence is workspace-wide (#631 Decision 5).
+            .execution_options(entity_scope=False)
+        )
+        return {
+            (row[0], str(row[1])): ApprovalKeyCounts(*(int(v) for v in row[2:]))
+            for row in (await self.db.execute(stmt)).all()
+        }
+
+    async def rejects_by_reason(
+        self,
+        automation: str,
+        *,
+        decided_from: datetime,
+        action_type: str | None = None,
+        recipient_class: str | None = None,
+    ) -> dict[PairKey, dict[str, int]]:
+        stmt = (
+            select(
+                Approval.action_type,
+                Approval.recipient_class,
+                Approval.reject_reason_code,
+                func.count(),
+            )
+            .where(
+                Approval.automation == automation,
+                Approval.reject_reason_code.is_not(None),
+                Approval.decided_at >= decided_from,
+                *self._pairs(action_type, recipient_class),
+            )
+            .group_by(Approval.action_type, Approval.recipient_class, Approval.reject_reason_code)
+            # Policy evidence is workspace-wide (#631 Decision 5).
+            .execution_options(entity_scope=False)
+        )
+        out: dict[PairKey, dict[str, int]] = {}
+        for at, rc, code, n in (await self.db.execute(stmt)).all():
+            out.setdefault((at, str(rc)), {})[str(code)] = int(n)
+        return out
+
+    async def recent_critical(
+        self,
+        automation: str,
+        *,
+        recent: int,
+        action_type: str | None = None,
+        recipient_class: str | None = None,
+    ) -> dict[PairKey, RecentCritical]:
+        """Critical errors (a critical reason code) among each pair's last `recent` decided
+        items, human or automatic."""
+        ranked = (
+            select(
+                Approval.action_type,
+                Approval.recipient_class,
+                Approval.reject_reason_code,
+                Approval.decided_at,
+                func.row_number()
+                .over(
+                    partition_by=(Approval.action_type, Approval.recipient_class),
+                    order_by=(Approval.decided_at.desc(), Approval.id.desc()),
+                )
+                .label("rn"),
+            ).where(
+                Approval.automation == automation,
+                Approval.recipient_class.is_not(None),
+                Approval.decided_at.is_not(None),
+                Approval.status.in_(DECIDED_STATUSES),
+                *self._pairs(action_type, recipient_class),
+            )
+        ).subquery()
+        critical = ranked.c.reject_reason_code.in_(_CRITICAL)
+        stmt = (
+            select(
+                ranked.c.action_type,
+                ranked.c.recipient_class,
+                func.count(),
+                func.count(case((critical, 1))),
+                func.max(case((critical, ranked.c.decided_at))),
+            )
+            .where(ranked.c.rn <= recent)
+            .group_by(ranked.c.action_type, ranked.c.recipient_class)
+        )
+        return {
+            (row[0], row[1]): RecentCritical(int(row[2]), int(row[3]), row[4])
+            for row in (await self.db.execute(stmt)).all()
+        }
+
+    async def shadow_recent_critical(
+        self,
+        action_types: Collection[str],
+        *,
+        jobs: Collection[str],
+        recent: int,
+        verdicts: Collection[str],
+        recipient_class: str | None = None,
+    ) -> dict[PairKey, RecentCritical]:
+        """The same over shadow comparisons (ADR 0212): critical errors among each pair's last
+        `recent` graded matches, newest first as `ShadowMatchRepository.recent` orders them."""
+        if not action_types or not jobs:
+            return {}
+        base = select(
+            ShadowMatch.action_type,
+            ShadowMatch.recipient_class,
+            ShadowMatch.critical_error,
+            ShadowMatch.run_created_at,
+            func.row_number()
+            .over(
+                partition_by=(ShadowMatch.action_type, ShadowMatch.recipient_class),
+                order_by=(ShadowMatch.run_created_at.desc(), ShadowMatch.id.desc()),
+            )
+            .label("rn"),
+        ).where(
+            ShadowMatch.action_type.in_(list(action_types)),
+            ShadowMatch.job.in_(list(jobs)),
+            ShadowMatch.recipient_class.is_not(None),
+            ShadowMatch.verdict.in_(list(verdicts)),
+        )
+        if recipient_class is not None:
+            base = base.where(ShadowMatch.recipient_class == recipient_class)
+        ranked = base.subquery()
+        stmt = (
+            select(
+                ranked.c.action_type,
+                ranked.c.recipient_class,
+                func.count(),
+                func.count(case((ranked.c.critical_error, 1))),
+                func.max(case((ranked.c.critical_error, ranked.c.run_created_at))),
+            )
+            .where(ranked.c.rn <= recent)
+            .group_by(ranked.c.action_type, ranked.c.recipient_class)
+        )
+        return {
+            (row[0], row[1]): RecentCritical(int(row[2]), int(row[3]), row[4])
+            for row in (await self.db.execute(stmt)).all()
+        }
+
+    async def examples(
+        self, automation: str, *, per_pair: int, decided_from: datetime
+    ) -> dict[PairKey, list[DecisionExample]]:
+        """Each pair's latest decisions by a person (newest first, at most `per_pair`)."""
+        ranked = (
+            select(
+                Approval.id,
+                Approval.action_type,
+                Approval.recipient_class,
+                Approval.summary,
+                Approval.status,
+                Approval.decided_at,
+                func.row_number()
+                .over(
+                    partition_by=(Approval.action_type, Approval.recipient_class),
+                    order_by=(Approval.decided_at.desc(), Approval.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(
+                Approval.automation == automation,
+                Approval.recipient_class.is_not(None),
+                Approval.decided_by.is_not(None),
+                Approval.decided_at >= decided_from,
+                Approval.status.in_(HUMAN_OUTCOMES),
+            )
+            .subquery()
+        )
+        stmt = (
+            select(
+                ranked.c.id,
+                ranked.c.action_type,
+                ranked.c.recipient_class,
+                ranked.c.summary,
+                ranked.c.status,
+                ranked.c.decided_at,
+            )
+            .where(ranked.c.rn <= per_pair)
+            .order_by(ranked.c.decided_at.desc(), ranked.c.id.desc())
+        )
+        out: dict[PairKey, list[DecisionExample]] = {}
+        for aid, at, rc, summary, status, decided_at in (await self.db.execute(stmt)).all():
+            out.setdefault((at, rc), []).append(DecisionExample(aid, decided_at, summary, status))
+        return out
 
 
 @asynccontextmanager

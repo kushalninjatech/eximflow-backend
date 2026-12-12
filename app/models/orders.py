@@ -18,6 +18,7 @@ from sqlalchemy import (
     Date,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -27,7 +28,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.buying_constants import DutySource
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.order_constants import (
     CostSource,
     IncotermCode,
@@ -213,6 +214,8 @@ class Requirement(EntityScopedMixin, _Header, Base):
             name="destination_port_format",
         ),
         Index("ix_requirements_board", "tenant_id", "status", "created_at"),
+        # --- #653 enquiry owner
+        Index("ix_requirements_owner", "tenant_id", "owner_user_id"),
     )
 
     # Nullable: a message can carry an RFQ before intake links its sender to a party.
@@ -233,6 +236,17 @@ class Requirement(EntityScopedMixin, _Header, Base):
     currency: Mapped[str | None] = mapped_column(String(3), default=None)
     # {field: {status, confidence, evidence[]}}: placeholders the AI analysis fills (M8 graph).
     analysis: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # --- #316 leads: the lead source it came from, what the lead said (untrusted, shown as "not
+    # verified"; never matched to a party) and how many times the same lead arrived again.
+    lead_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lead_sources.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    lead: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    lead_duplicates: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # --- #653 enquiry owner: the member who handles it (NULL: unassigned).
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
 
 
 class RequirementLine(_Line, Base):
@@ -280,6 +294,14 @@ class Quotation(EntityScopedMixin, _PricedHeader, Base):
             name="margin_approval_has_pct",
         ),
         *_priced_checks("quotations"),
+        # One quotation per approved Purser draft (#632): the outbox handler is idempotent.
+        Index(
+            "uq_quotations_source_approval",
+            "tenant_id",
+            "source_approval_id",
+            unique=True,
+            postgresql_where=text("source_approval_id IS NOT NULL"),
+        ),
     )
 
     revision: Mapped[int] = mapped_column(default=1)
@@ -312,6 +334,18 @@ class Quotation(EntityScopedMixin, _PricedHeader, Base):
     margin_approval_note: Mapped[str | None] = mapped_column(String(500), default=None)
     margin_approval_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
     margin_approval_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The approval this quotation was created from (Purser's drafted quotation, #632).
+    # use_alter: without it this edge closes an FK cycle (approvals, quotations, sales_orders,
+    # shipments, ...) and scrambles the workspace purge's delete order (data_rights.tenant_tables).
+    source_approval_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "approvals.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_quotations_source_approval_id_approvals",
+        ),
+        default=None,
+    )
 
 
 class QuotationLine(_PricedLine, Base):
@@ -354,6 +388,7 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
         _percent("advance_pct"),
         _non_negative("advance_amount"),
         *_priced_checks("sales_orders"),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
     )
 
     quotation_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -364,6 +399,10 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("parties.id", ondelete="RESTRICT"), index=True
+    )
+    # --- #38 trade flow: next to `trade_direction` (ADR 0301); existing rows are `direct`.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
     )
     customer_po_number: Mapped[str | None] = mapped_column(String(100), default=None)
     customer_po_date: Mapped[date | None] = mapped_column(Date, default=None)
@@ -392,6 +431,20 @@ class SalesOrder(EntityScopedMixin, _PricedHeader, Base):
     bill_from_location_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("locations.id", ondelete="RESTRICT"), default=None
     )
+    # --- #255 commissions: the sales representative who brought the order and the commission
+    # agreement that applies (ADR 0411).
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    commission_agreement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("commission_agreements.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- #299 salesperson: the member credited with the sale; defaulted from the buyer on
+    # create, editable while the order is open (ADR 0394, Sales section).
+    salesperson_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
+    )
+    # --- end #299
 
 
 class SalesOrderLine(_PricedLine, Base):
@@ -406,6 +459,7 @@ class SalesOrderLine(_PricedLine, Base):
             "opening_shipped_qty >= 0 AND cancelled_qty + opening_shipped_qty <= quantity",
             name="opening_shipped_qty_range",
         ),
+        _percent("tax_rate_pct"),  # --- #640 line tax rate (ADR 0745)
     )
 
     sales_order_id: Mapped[uuid.UUID] = mapped_column(
@@ -425,6 +479,9 @@ class SalesOrderLine(_PricedLine, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), index=True
     )
+    # --- #640 line tax rate (ADR 0745): the seller-country indirect-tax rate for the goods, in
+    # percent, whether or not tax is charged. NULL = not stated; 0 = zero-rated or exempt.
+    tax_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), default=None)
 
 
 # ---------------------------------------------------------------- purchase orders
@@ -467,6 +524,7 @@ class PurchaseOrder(EntityScopedMixin, _PricedHeader, Base):
             name="expected_duty_currency_format",
         ),
         *_priced_checks("purchase_orders"),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
     )
 
     supplier_id: Mapped[uuid.UUID] = mapped_column(
@@ -476,6 +534,10 @@ class PurchaseOrder(EntityScopedMixin, _PricedHeader, Base):
         ForeignKey("sales_orders.id", ondelete="RESTRICT"), default=None, index=True
     )
     order_date: Mapped[date] = mapped_column(Date)
+    # --- #38 trade flow: next to `trade_direction` (ADR 0301); existing rows are `direct`.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
+    )
     cargo_ready_date: Mapped[date | None] = mapped_column(Date, default=None)
     # The date the supplier confirmed the order (PO-04).
     acknowledged_on: Mapped[date | None] = mapped_column(Date, default=None)

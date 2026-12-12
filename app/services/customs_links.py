@@ -41,7 +41,7 @@ from app.repositories.payments import (
 from app.repositories.shipment import ShipmentRepositories
 from app.services.customs_declaration_service import CustomsDeclarationService
 from app.services.customs_shipping_bills import CustomsShippingBills
-from app.services.incentive_service import IncentiveService
+from app.services.incentive_service import IncentiveService, RefundPrecheckSource  # --- #881
 from app.services.payments.shipping_bills import ShippingBillDirectory
 from app.services.payments_support import REALISATION, ShipmentSignals
 from app.services.record_support import jsonable
@@ -80,7 +80,10 @@ class CustomsLinkService:
     async def refresh(self, declaration_id: uuid.UUID, shipment_id: uuid.UUID) -> dict[str, int]:
         """Bring every money record that names the declaration up to date. Returns how many
         claims, realisation records and IRM mappings changed."""
-        claims = await self._incentives.refresh_declaration(declaration_id, shipment_id)
+        # #703: a filed declaration that declares a programme opens the shipment's missing claim.
+        opened = await self._incentives.open_from_declaration(declaration_id, shipment_id)
+        refreshed = await self._incentives.refresh_declaration(declaration_id, shipment_id)
+        claims = [*opened, *(c for c in refreshed if c not in opened)]
         bill = await self._bills.get(declaration_id)
         records = mappings = 0
         if bill is not None:  # cancelled or withdrawn: what was copied stays as recorded
@@ -146,6 +149,32 @@ def _put(row: Any, **values: Any) -> dict[str, Any]:
     return changes
 
 
+# --- #881 pre-check blockers
+def _refund_precheck(
+    scope: HookScope, ctx: TenantContext, bills: ShippingBillDirectory, lookups: PaymentLookups
+) -> RefundPrecheckSource:
+    """A refresh re-evaluates the claims: it keeps their tax-return blockers too."""
+    from app.repositories.entity import LegalEntityRepository
+    from app.repositories.tax_return import TaxReturnLineRepository, TaxReturnRepository
+    from app.services.tax_returns.precheck import RefundPrecheck
+    from app.services.tax_returns.service import TaxReturnService
+
+    return RefundPrecheck(
+        TaxReturnService(
+            ctx,
+            scope.repo(TaxReturnRepository),
+            scope.repo(TaxReturnLineRepository),
+            scope.repo(LegalEntityRepository),
+            bills,
+            lookups.audit,
+            lookups.events,
+        )
+    )
+
+
+# --- end #881
+
+
 def build(scope: HookScope, ctx: TenantContext) -> CustomsLinkService:
     """The service on the event's own session (hooks never open one)."""
     repos = scope.repo(PaymentRepositories.on)
@@ -173,6 +202,7 @@ def build(scope: HookScope, ctx: TenantContext) -> CustomsLinkService:
         signals=signals,
         draft_amendments=False,
         shipping_bills=bills,
+        precheck=_refund_precheck(scope, ctx, bills, lookups),  # --- #881
     )
     return CustomsLinkService(ctx, repos, lookups, bills, incentives)
 

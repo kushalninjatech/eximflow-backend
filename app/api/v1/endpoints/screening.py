@@ -7,7 +7,7 @@ Reads need `master:read`; screening a party by hand `master:write`; clearing or 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -145,3 +145,7 @@ async def decide_screening_match(
     )
     response.headers["ETag"] = etag_for(match.version)
     return match
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 180

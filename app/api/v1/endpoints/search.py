@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query
 
@@ -43,3 +43,7 @@ async def search_records(
     limit: Annotated[int | None, Query(ge=1, le=50)] = None,
 ) -> SearchPage:
     return await service.search(q, types, cursor=cursor, limit=limit)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 760

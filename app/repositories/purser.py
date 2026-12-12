@@ -22,18 +22,20 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.purser_constants import ConversationStatus
 from app.core.shipment_constants import TERMINAL_STATUSES
 from app.core.tenancy import TenantContext
+from app.db.entities import entity_scope, linked_in_scope
 from app.db.session import tenant_session
 from app.models.approval import Approval
 from app.models.check import Discrepancy
 from app.models.document import Document, DocumentField
 from app.models.message import MessageThread
-from app.models.orders import Quotation, QuotationLine
+from app.models.orders import PurchaseOrder, Quotation, QuotationLine, SalesOrder
 from app.models.party import Contact, Party
 from app.models.product import Product
 from app.models.purser import PurserConversation, PurserMessage
 from app.models.shipment import Booking, Shipment
 from app.models.user import User
 from app.repositories.activity import AuditRepository, EventRepository
+from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
 from app.repositories.cost_documents import cost_bearing
@@ -42,6 +44,7 @@ from app.repositories.memory import MemoryItemRepository
 from app.repositories.numbering import NumberingRepository
 from app.repositories.party import PartyRepository
 from app.repositories.product import ProductRepository
+from app.repositories.reports import ReportRepository
 from app.repositories.rule_pack import (
     DocRequirementRuleRepository,
     DocumentDependencyRepository,
@@ -80,12 +83,16 @@ class PurserConversationRepository(BaseRepository[PurserConversation]):
         return (await self.db.execute(stmt)).scalars().first()
 
     async def for_user(
-        self, user_id: uuid.UUID, *, cursor: str | None, limit: int | None
+        self,
+        user_id: uuid.UUID,
+        *,
+        cursor: str | None,
+        limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[PurserConversation], str | None]:
-        stmt = select(PurserConversation).where(
-            PurserConversation.user_id == user_id,
-            PurserConversation.status == ConversationStatus.ACTIVE.value,
-        )
+        stmt = select(PurserConversation).where(PurserConversation.user_id == user_id)
+        if not include_archived:
+            stmt = stmt.where(PurserConversation.status == ConversationStatus.ACTIVE.value)
         return await self.page(
             stmt,
             sort=[PurserConversation.created_at, PurserConversation.id],
@@ -143,11 +150,25 @@ class QuotedPrice:
     quoted_at: datetime
 
 
+type _EntityModel = type[Shipment] | type[SalesOrder] | type[PurchaseOrder] | type[Quotation]
+
+
 class PurserLookupRepository:
     """Read-only queries for Purser's tools."""
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    def _linked_in_scope(
+        self, *links: tuple[InstrumentedAttribute[uuid.UUID | None], _EntityModel]
+    ) -> builtins.list[ColumnElement[bool]]:
+        """For a member limited to some legal entities (ADR 0130 §3): a row of a table without an
+        entity is kept only when every record it links to is in scope (an unset link is fine).
+        Unrestricted readers get no extra predicate."""
+        scope = entity_scope(self.db.sync_session)
+        if scope is None:
+            return []
+        return linked_in_scope(sorted(scope), *links)
 
     # ---------------------------------------------------------------- shipments
 
@@ -208,6 +229,10 @@ class PurserLookupRepository:
         stmt = select(User.full_name).where(User.id == user_id)
         return (await self.db.execute(stmt)).scalars().first()
 
+    async def user_locale(self, user_id: uuid.UUID) -> str | None:
+        stmt = select(User.locale).where(User.id == user_id)
+        return (await self.db.execute(stmt)).scalars().first()
+
     # ---------------------------------------------------------------- documents and messages
 
     async def documents(
@@ -219,7 +244,15 @@ class PurserLookupRepository:
         limit: int,
         exclude_cost_bearing: bool = False,
     ) -> builtins.list[Document]:
-        stmt = select(Document).where(Document.is_current.is_(True))
+        stmt = select(Document).where(
+            Document.is_current.is_(True),
+            *self._linked_in_scope(
+                (Document.shipment_id, Shipment),
+                (Document.sales_order_id, SalesOrder),
+                (Document.purchase_order_id, PurchaseOrder),
+                (Document.quotation_id, Quotation),
+            ),
+        )
         if exclude_cost_bearing:
             # Supplier-cost documents stay out for roles that can't see them (ADR 0025, 0145).
             stmt = stmt.where(~cost_bearing())
@@ -255,7 +288,11 @@ class PurserLookupRepository:
         party_id: uuid.UUID | None,
         limit: int,
     ) -> builtins.list[MessageThread]:
-        stmt = select(MessageThread)
+        stmt = select(MessageThread).where(
+            *self._linked_in_scope(
+                (MessageThread.shipment_id, Shipment), (MessageThread.order_id, SalesOrder)
+            )
+        )
         if shipment_id is not None:
             stmt = stmt.where(MessageThread.shipment_id == shipment_id)
         if party_id is not None:
@@ -380,6 +417,14 @@ class PurserLookupRepository:
         self, *, customer_id: uuid.UUID | None
     ) -> builtins.list[CountRow]:
         stmt = select(Discrepancy.severity, func.count()).where(Discrepancy.status == "open")
+        scope = entity_scope(self.db.sync_session)
+        if scope is not None:
+            # A discrepancy always belongs to a shipment: count only the member's entities'.
+            stmt = stmt.where(
+                Discrepancy.shipment_id.in_(
+                    select(Shipment.id).where(Shipment.entity_id.in_(sorted(scope)))
+                )
+            )
         if customer_id is not None:
             stmt = stmt.join(Shipment, Shipment.id == Discrepancy.shipment_id).where(
                 Shipment.customer_id == customer_id
@@ -462,6 +507,7 @@ class PurserToolRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    reports: ReportRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PurserToolRepositories:
@@ -481,6 +527,7 @@ class PurserToolRepositories:
             tenants=TenantRepository(session),
             audit=AuditRepository(session),
             events=EventRepository(session),
+            reports=ReportRepository(session),
         )
 
 
@@ -497,6 +544,7 @@ class PurserStoreRepositories:
     tenants: TenantRepository
     audit: AuditRepository
     events: EventRepository
+    ai_settings: AIWorkspaceSettingsRepository
 
     @classmethod
     def on(cls, session: AsyncSession) -> PurserStoreRepositories:
@@ -512,6 +560,7 @@ class PurserStoreRepositories:
             tenants=TenantRepository(session),
             audit=AuditRepository(session),
             events=EventRepository(session),
+            ai_settings=AIWorkspaceSettingsRepository(session),
         )
 
 

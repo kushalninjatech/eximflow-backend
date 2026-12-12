@@ -1,0 +1,30 @@
+{# --- #679 pack document (ADR 0710): prints the form the issuing company's country pack registers
+   (title, rows in the form's order, declaration). No jurisdiction wording here: it all comes from
+   `pack_form`; a blank row is for the person to fill in the data editor. #}
+{% extends "_base.html" %}
+{% import "_macros.html" as m %}
+{% block heading %}{{ pack_form.title if pack_form else "" }}{% endblock %}
+{% block body %}
+<table class="meta">
+  <tr><th>{{ t.common.our_reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td></tr>
+</table>
+<div class="parties">
+  {{ m.party(t.pack_form.exporter, "seller", seller) }}
+</div>
+{% if pack_form %}
+<table class="grid">
+  <tr><th>#</th><th>{{ t.pack_form.particulars }}</th><th>{{ t.pack_form.value }}</th></tr>
+  {% for r in pack_form.rows %}
+  <tr><td>{{ loop.index }}</td><td>{{ r.label }}</td><td>{% for l in r.value.split("\n") %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% if pack_form.declaration %}<h3>{{ t.pack_form.declaration }}</h3>
+{% for l in pack_form.declaration %}<p class="declaration">{{ l }}</p>
+{% endfor %}{% endif %}
+{% endif %}
+<table class="meta">
+  <tr><th>{{ t.pack_form.place }}</th><td></td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+</table>
+<h3>{{ t.pack_form.signature }}</h3>
+{{ m.signature(seller, signatory) }}
+{% endblock %}

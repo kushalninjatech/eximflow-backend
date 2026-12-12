@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, String, false, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import TenantStatus, TradeRole
+from app.core.platform_ops_constants import PlatformHold
 from app.core.setup_constants import ScreeningStatus
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_array_check, enum_check
 
@@ -23,6 +25,29 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "fiscal_year_start_month BETWEEN 1 AND 12", name="fiscal_year_start_month_valid"
         ),
+        # One workspace per (person, Idempotency-Key) created from the app (ADR 0457).
+        Index(
+            "uq_tenants_creation_key",
+            "created_by_user_id",
+            "creation_key",
+            unique=True,
+            postgresql_where=text("creation_key IS NOT NULL"),
+        ),
+        # --- #168 platform operators: the platform system workspace (ADR 0269) never has an
+        # organisation, and there is exactly one.
+        CheckConstraint("NOT is_platform OR external_org_id IS NULL", name="platform_has_no_org"),
+        Index(
+            "uq_tenants_platform", "is_platform", unique=True, postgresql_where=text("is_platform")
+        ),
+        # --- end #168
+        # --- #714 platform holds (ADR 0704): null = no hold.
+        enum_check("platform_hold", PlatformHold, nullable=True),
+        Index(
+            "ix_tenants_platform_hold",
+            "platform_hold",
+            postgresql_where=text("platform_hold IS NOT NULL"),
+        ),
+        # --- end #714
     )
 
     name: Mapped[str] = mapped_column(String(200))
@@ -62,6 +87,24 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     screening_jurisdiction: Mapped[str | None] = mapped_column(String(8), default=None)
     screened_at: Mapped[datetime | None] = mapped_column(default=None)
     screening_list_version: Mapped[date | None] = mapped_column(default=None)
+    # Created from the app (`POST /workspaces`, ADR 0457): by whom, with which Idempotency-Key and
+    # request hash. NULL for tenants made by the auth provider's webhook, the seed CLI or tests.
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id"), default=None
+    )
+    creation_key: Mapped[str | None] = mapped_column(String(200), default=None)
+    creation_request_hash: Mapped[str | None] = mapped_column(String(64), default=None)
+    # --- #168 platform operators: the platform system workspace (ADR 0269); platform-level AI
+    # runs (regulatory watch) run under it. No token ever reaches it.
+    is_platform: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # --- end #168
+    # --- #714 platform holds (ADR 0704): EximFlow has put the workspace on hold (sign-up under
+    # review, paused, not approved). Separate from `status` (a claim without an organisation is
+    # `suspended` there, ADR 0457). The reason is internal: members never see it.
+    platform_hold: Mapped[str | None] = mapped_column(String(20), default=None)
+    platform_hold_reason: Mapped[str | None] = mapped_column(String(500), default=None)
+    platform_hold_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- end #714
 
     @property
     def has_logo(self) -> bool:

@@ -22,6 +22,8 @@ from typing import Any, Final
 
 import yaml
 
+from app.core.compose_constants import ComposeDocType
+
 DEFAULT_LANGUAGE: Final = "en"
 LANGUAGE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
 _PACKAGE = "app.services.compose.catalogs"
@@ -30,6 +32,14 @@ _PACKAGE = "app.services.compose.catalogs"
 RESERVED_KEYS: Final = frozenset(name for name in dir(dict) if not name.startswith("_"))
 
 type Labels = Mapping[str, Any]
+
+# A language whose catalog covers only some documents and that is never picked on its own: it is
+# offered for these document types and printed only when requested by name (ticket #141; the
+# bilingual-selection ticket lifts this). Until then a buyer whose language is `ar` still gets
+# English documents, and SI, VGM, COO and the rest cannot be asked for in Arabic.
+EXPLICIT_ONLY: Final[Mapping[str, frozenset[ComposeDocType]]] = MappingProxyType(
+    {"ar": frozenset({ComposeDocType.CI, ComposeDocType.PI, ComposeDocType.PL})}
+)
 
 
 class CatalogError(ValueError):
@@ -124,6 +134,21 @@ def supported(language: str | None) -> str | None:
         return code
     base = code.split("-", 1)[0].lower()
     return base if base in languages else None
+
+
+def offered_languages(doc_type: ComposeDocType) -> tuple[str, ...]:
+    """Languages a document type can be requested in (English first)."""
+    return tuple(
+        lang
+        for lang in available_languages()
+        if lang not in EXPLICIT_ONLY or doc_type in EXPLICIT_ONLY[lang]
+    )
+
+
+def automatic_language(language: str | None) -> str | None:
+    """Like `supported`, but None for a language that is only printed when requested by name."""
+    found = supported(language)
+    return None if found in EXPLICIT_ONLY else found
 
 
 def labels(language: str = DEFAULT_LANGUAGE) -> Labels:

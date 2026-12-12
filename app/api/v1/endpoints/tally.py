@@ -4,16 +4,18 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Response, status
 
-from app.api.deps import get_tally_service, require, require_any
+from app.api.deps import get_queue, get_tally_service, require, require_any
 from app.api.ratelimits import sensitive_action_limit
 from app.api.screens import screens
+from app.clients.queue.base import TaskQueue
 from app.core.http import etag_for, parse_if_match
 from app.core.permissions import Permission
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallyReviewStatus, TallySyncStatus
+from app.schemas.pagination import Page
 from app.schemas.tally import (
     BridgeKeyCreate,
     BridgeKeyCreated,
@@ -26,6 +28,8 @@ from app.schemas.tally import (
     RetryRequest,
     SyncItemRead,
     SyncLogPage,
+    TallyReviewRead,
+    TallyReviewResolve,
     TallyStatusRead,
 )
 from app.services.tally.service import TallyService
@@ -78,7 +82,7 @@ async def set_tally_mappings(
 
 @router.get("/sync-log", response_model=SyncLogPage, dependencies=READ, openapi_extra=TLY)
 async def list_tally_sync_log(
-    status_: Annotated[SyncStatus | None, Query(alias="status")] = None,
+    status_: Annotated[TallySyncStatus | None, Query(alias="status")] = None,
     kind: SyncKind | None = None,
     source_type: SyncSource | None = None,
     source_id: uuid.UUID | None = None,
@@ -189,3 +193,68 @@ async def revoke_tally_bridge_key(
 ) -> BridgeKeyRead:
     """Stops the key at once."""
     return await service.revoke_key(bridge_key_id)
+
+
+# --- #675 tally read-back (ADR 0733)
+@router.get("/reviews", response_model=Page[TallyReviewRead], dependencies=READ, openapi_extra=TLY)
+async def list_tally_reviews(
+    status_: Annotated[TallyReviewStatus, Query(alias="status")] = TallyReviewStatus.OPEN,
+    kind: Literal["ledger", "stock_item"] | None = None,
+    cursor: str | None = None,
+    limit: Limit = None,
+    service: TallyService = Depends(get_tally_service),
+) -> Page[TallyReviewRead]:
+    """Names read back from Tally that a person decides on: several matches, or a linked name
+    that is gone from Tally. Newest first."""
+    return await service.reviews(status=status_, kind=kind, cursor=cursor, limit=limit)
+
+
+@router.post(
+    "/reviews/{tally_review_id}/resolve",
+    response_model=TallyReviewRead,
+    dependencies=MAP,
+    openapi_extra=TLY,
+)
+async def resolve_tally_review(
+    tally_review_id: uuid.UUID,
+    body: TallyReviewResolve,
+    service: TallyService = Depends(get_tally_service),
+) -> TallyReviewRead:
+    """`link` a party or product (`party_id`/`product_id`), or point a missing link at a name that
+    is in Tally (`tally_name`); or `ignore` the name."""
+    return await service.resolve_review(tally_review_id, body)
+
+
+# --- end #675
+
+
+# --- #29 sync now
+@router.post(
+    "/sync",
+    response_model=TallyStatusRead,
+    responses={status.HTTP_202_ACCEPTED: {"model": TallyStatusRead}},
+    dependencies=MAP,
+    # The plan's `POST …/sync` (SET-13) also matches this path, so it carries both screens.
+    openapi_extra=screens("SET-13", "TLY-01"),
+    operation_id="sync_tally_now",
+    summary="Queue everything not yet in Tally",
+)
+async def sync_tally_now(
+    response: Response,
+    service: TallyService = Depends(get_tally_service),
+    queue: TaskQueue = Depends(get_queue),
+) -> TallyStatusRead:
+    """Queue every finalised invoice, credit/debit note and payment from the mapping's start date
+    that is not in the sync log yet. Up to 500 records are queued in the request (200); more are
+    left to a worker (202), and a second click while that run waits queues nothing new."""
+    result, queued = await service.sync_now(queue)
+    if queued:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return result
+
+
+# --- end #29
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 560

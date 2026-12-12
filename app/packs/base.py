@@ -23,13 +23,15 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.payment_constants import CertificateStatus
 from app.packs.facts import (
     AdvanceFiling,
     CustomsValueRule,
     DocumentLanguageRule,
     EInvoiceScheme,
+    ExportControlRegime,  # --- #109 export-control contracts
+    NoRule,
     NumberingRule,
     PackCalendar,
     PackFact,
@@ -37,6 +39,8 @@ from app.packs.facts import (
     RetentionRule,
     TaxTreatment,
 )
+from app.packs.gov_files import GovFileKind  # --- #339 government files
+from app.packs.tax_returns import TaxReturnKind  # --- #864 IGST refund pre-check
 from app.validators.codes import ValidationCode
 from app.validators.hs import validate_hs_code
 from app.validators.result import Result, failed, passed, warning
@@ -298,6 +302,43 @@ def _no_overlap(windows: Sequence[ClaimWindow], what: str) -> None:
             raise ValueError(f"{what} windows overlap")
 
 
+# --- #880 refund account
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PayoutAccountRule:
+    """The account the authority pays a programme's refund into must be registered with it and
+    validated by its payment system (IN: ICEGATE incentive account, validated by PFMS). A person
+    records what they saw; only an explicit "not validated" blocks the programme's claims."""
+
+    label: str
+    authority: str
+    # Where the person sees the status (IN: ICEGATE "IEC wise PFMS invalidated A/Cs" report).
+    where_to_check: str
+    # The blocker message shown on the claim.
+    blocked_message: str
+    # The account currency the rule applies to (IN: "INR"); None = any.
+    currency: str | None
+    sources: tuple[str, ...]
+    accessed_on: date
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("label", "authority", "where_to_check", "blocked_message"):
+            if not str(getattr(self, name)).strip():
+                raise ValueError(f"a payout account rule needs a {name}")
+        if not self.sources:
+            raise ValueError("a payout account rule cites its sources")
+        if not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("payout account rule sources are https links")
+        if not self.verified and not (self.verify or "").strip():
+            raise ValueError("an unverified payout account rule says what to verify")
+        if self.currency is not None and not re.fullmatch(r"[A-Z]{3}", self.currency):
+            raise ValueError("a payout account rule's currency is an ISO 4217 code")
+
+
+# --- end #880
+
+
 @dataclass(frozen=True, slots=True)
 class IncentiveProgram:
     """A refund, drawback, incentive or relief a pack offers (ADR 0045, ADR 0126): its rules,
@@ -324,6 +365,16 @@ class IncentiveProgram:
     # what to check. An unverified end date never blocks a claim.
     verified: bool = field(default=True, kw_only=True)
     verify: str | None = field(default=None, kw_only=True)
+    # --- #315 scrips: how the programme's duty-credit scrips live, when it pays in scrips.
+    scrip: ScripTerms | None = field(default=None, kw_only=True)
+    # --- #703 claims from the declaration: a bool fact that, true on a live filed declaration,
+    # opens the claim; the fact holding the claimed amount in the declaration's base currency.
+    opened_by_fact: str | None = field(default=None, kw_only=True)
+    claimed_amount_fact: str | None = field(default=None, kw_only=True)
+    # --- #880 refund account: the account the refund is paid into must be validated (IN: IGST
+    # refund into the ICEGATE incentive account, validated by PFMS); None = no such rule.
+    payout_account: PayoutAccountRule | None = field(default=None, kw_only=True)
+    # --- end #880
 
     def __post_init__(self) -> None:
         if self.relief is not None and self.kind is not ProgrammeKind.RELIEF:
@@ -443,6 +494,19 @@ class RealisationFacts:
     declaration_date: date | None
     buyer_name: str
     buyer_country: str | None
+    # --- #641 the inward remittance (and its mapping) the payment arrived on; pack-neutral names,
+    # all None when no remittance is mapped to the invoice.
+    port_code: str | None = None
+    remittance_reference: str | None = None
+    remittance_issue_date: date | None = None
+    remittance_date: date | None = None
+    remittance_currency: str | None = None
+    remittance_mapped_amount: Decimal | None = None
+    remittance_bank_code: str | None = None
+    remittance_branch_code: str | None = None
+    remittance_purpose_code: str | None = None
+    # The IRM's lines name different ports: the port code is left for the person to pick.
+    port_code_conflict: bool = False
 
 
 type FilingDraftBuilder = Callable[[RealisationFacts], dict[str, str | None]]
@@ -538,6 +602,43 @@ class CertificateFormat:
     notes: tuple[str, ...] = ()
 
 
+# --- #865 export proceeds countdown
+@dataclass(frozen=True, slots=True)
+class CautionRule:
+    """When unrealised proceeds put an exporter at risk of the regulator's caution list. A
+    `None` threshold means no official source states a number of days: the countdown then shows
+    `overdue`, never `caution`."""
+
+    label: str
+    after_days_overdue: int | None
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    verified: bool = False
+    verify: str | None = None
+    notes: tuple[str, ...] = ()
+    # --- #885 caution alert: the regulator's restriction on further exports once proceeds stay
+    # unrealised this many months past the due date (None: the pack states none), in its words.
+    restriction_after_months: int | None = None
+    restriction_label: str | None = None
+    # --- end #885
+
+    def __post_init__(self) -> None:
+        if self.after_days_overdue is not None and not 1 <= self.after_days_overdue <= 3650:
+            raise ValueError("a caution threshold is 1-3650 days overdue")
+        if not self.sources:
+            raise ValueError("a caution rule cites its sources")
+        # --- #885 caution alert
+        months = self.restriction_after_months
+        if months is not None and not 1 <= months <= 120:
+            raise ValueError("a restriction applies 1-120 months after the due date")
+        if months is not None and not (self.restriction_label or "").strip():
+            raise ValueError("a restriction states what it restricts (restriction_label)")
+        # --- end #885
+
+
+# --- end #865
+
+
 @dataclass(frozen=True, slots=True)
 class RealisationScheme:
     name: str
@@ -552,6 +653,14 @@ class RealisationScheme:
     periods: tuple[RealisationPeriod, ...] = ()
     # The certificate people import to complete realisation (ADR 0104), if the pack has one.
     certificate: CertificateFormat | None = None
+    # --- #283 realisation requests: what the pack allows (ADR 0375); none -> request_not_in_pack.
+    requests: tuple[RealisationRequestRule, ...] = ()
+    # --- end #283
+    # --- #865 export proceeds countdown: the regulator's caution list, and which declaration
+    # field names the bank that tracks the shipping bill (IN: "ad_code"); the core reads both.
+    caution: CautionRule | None = None
+    declaration_bank_field: str | None = None
+    # --- end #865
 
     def __post_init__(self) -> None:
         if not self.stages or self.stages[0].recorded_by is not StageRecorder.PAYMENT:
@@ -741,6 +850,10 @@ class DeclarationFacts:
     registrations: Mapping[str, str] = field(default_factory=dict)
     payment_method: str | None = None
     has_lc: bool = False
+    # --- #38 trade flow (ADR 0301): how the goods move; None when the caller doesn't know,
+    # which a condition treats like `direct` (today's behaviour).
+    trade_flow: TradeFlow | None = None
+    # --- end #38
 
 
 type DeclarationCondition = Callable[[DeclarationFacts], bool]
@@ -763,6 +876,10 @@ class DocumentDeclaration:
     replaces: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
     verify: str | None = None
+    # --- #66 invoice legends: the invoice's tax treatment legend says this already, so a document
+    # of an invoice that has a treatment doesn't print it (one endorsement only, ADR 0230).
+    superseded_by_treatment: bool = False
+    # --- end #66
 
     def placeholders(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(re.findall(r"\{([A-Z][A-Z0-9_]*)\}", self.text)))
@@ -823,6 +940,15 @@ class CountryPack:
     document_declarations: tuple[DocumentDeclaration, ...] = ()
     # Accounting labels for voucher sync (ADR 0117); None means the generic "Tax".
     accounting: AccountingProfile | None = None
+    # --- #21 pack tiers
+    # Rules the jurisdiction doesn't have, stated as facts (ADR 0300): they let a tier row reach
+    # Deep where "no such rule" is the honest answer. Empty: the pack states none.
+    no_rules: tuple[NoRule, ...] = ()
+    # --- end #21
+    # --- #109 export-control contracts
+    # Control lists products are classified against (ADR 0284). Empty: the pack states none yet.
+    export_control_regimes: tuple[ExportControlRegime, ...] = ()
+    # --- end #109
 
     def __post_init__(self) -> None:
         if not 1 <= self.fiscal_year_start_month <= 12:
@@ -874,6 +1000,18 @@ class CountryPack:
             yield key(language, "document_language", language.document), language
         for numbering in self.numbering:
             yield key(numbering, "numbering", numbering.document), numbering
+        # --- #21 pack tiers: last, so no other fact's key changes (`no_rule:NO_FX_RULE`).
+        for no_rule in self.no_rules:
+            yield key(no_rule, "no_rule", no_rule.code), no_rule
+        # --- #109 export-control contracts: after #21's, so no other fact's key changes.
+        for regime in self.export_control_regimes:
+            yield key(regime, "export_control_regime", regime.code), regime
+        # --- #339 government files: last, so no other fact's key changes (`gov_file:<CODE>`).
+        for kind in self.gov_file_kinds:
+            yield key(kind, "gov_file", kind.code), kind
+        # --- #864 IGST refund pre-check: after #339's, so no other fact's key changes.
+        for return_kind in self.tax_return_kinds:
+            yield key(return_kind, "tax_return", return_kind.code), return_kind
 
     def narrowed_to(self, member_state: str) -> CountryPack:
         """The pack with only the union-wide facts and `member_state`'s own (EU pack)."""
@@ -881,10 +1019,25 @@ class CountryPack:
         def keep[F: PackFact](facts: tuple[F, ...]) -> tuple[F, ...]:
             return tuple(f for f in facts if f.member_state in (None, member_state))
 
+        # --- #211 member-state e-invoicing: a member state's own treatment with a union row's
+        # code, direction and validity window stands in for that row, in its place, so the
+        # member state's invoice sees one option per code (ADR 0330 "Member-state e-invoicing").
+        def own_over_union(treatments: tuple[TaxTreatment, ...]) -> tuple[TaxTreatment, ...]:
+            def slot(t: TaxTreatment) -> tuple[object, ...]:
+                return (t.code, t.direction, t.effective_from, t.effective_to)
+
+            own = {slot(t): t for t in treatments if t.member_state == member_state}
+            union = {slot(t) for t in treatments if t.member_state is None}
+            return tuple(
+                own.get(slot(t), t) if t.member_state is None else t
+                for t in keep(treatments)
+                if t.member_state is None or slot(t) not in union
+            )
+
         residency = self.residency
         return dataclasses.replace(
             self,
-            tax_treatments=keep(self.tax_treatments),
+            tax_treatments=own_over_union(self.tax_treatments),
             e_invoice=keep(self.e_invoice),
             retention=keep(self.retention),
             customs_value=tuple(
@@ -898,6 +1051,10 @@ class CountryPack:
             else None,
             document_languages=keep(self.document_languages),
             numbering=keep(self.numbering),
+            no_rules=keep(self.no_rules),  # --- #21 pack tiers
+            export_control_regimes=keep(self.export_control_regimes),  # --- #109
+            gov_file_kinds=keep(self.gov_file_kinds),  # --- #339 government files
+            tax_return_kinds=keep(self.tax_return_kinds),  # --- #864 IGST refund pre-check
         )
 
     def tax_treatment(self, code: str, on: date | None = None) -> TaxTreatment | None:
@@ -985,6 +1142,20 @@ class CountryPack:
     def declarations_for(self, direction: TradeDirection) -> tuple[DeclarationType, ...]:
         return tuple(d for d in self.declarations if d.direction is direction)
 
+    # --- #38 trade flow (ADR 0301)
+    def declaration_for(self, direction: TradeDirection, flow: TradeFlow) -> DeclarationType | None:
+        """The home-country customs declaration goods moving this way need, or None when the
+        home country takes no declaration for them. Default: the pack's first declaration for
+        the direction for `direct` and `re_export` (the goods cross the home border); None for
+        `merchant` (they never touch it) and `transshipment` (they stay on a through bill of
+        lading, never imported). A pack whose rules differ answers here; the core never decides.
+        """
+        if flow in (TradeFlow.MERCHANT, TradeFlow.TRANSSHIPMENT):
+            return None
+        return next(iter(self.declarations_for(direction)), None)
+
+    # --- end #38
+
     def incentive_program(self, code: str) -> IncentiveProgram | None:
         key = code.strip().upper()
         return next((p for p in self.incentive_programs if p.code == key), None)
@@ -992,6 +1163,89 @@ class CountryPack:
     def realisation_for(self, direction: TradeDirection) -> RealisationScheme | None:
         scheme = self.realisation
         return scheme if scheme is not None and direction in scheme.directions else None
+
+    # --- #109 export-control contracts
+    def export_control_regime(
+        self, code: str, on: date | None = None
+    ) -> ExportControlRegime | None:
+        """The regime with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (
+                r
+                for r in self.export_control_regimes
+                if r.code == key and (on is None or r.in_force(on))
+            ),
+            None,
+        )
+
+    # --- end #109
+
+    # --- #241 bank facilities: the pack's names for the core's facility kinds.
+    # Pairs of (kind, label); a kind the pack doesn't name gets the generic English label.
+    facility_labels: tuple[tuple[str, str], ...] = ()
+
+    def facility_label(self, kind: str) -> str:
+        """The local name of a facility kind ("Packing credit" in India)."""
+        return dict(self.facility_labels).get(kind) or GENERIC_FACILITY_LABELS.get(kind, kind)
+
+    # --- end #241
+
+    # --- #294 returns: duty relief on goods re-imported after export (ADR 0413). Empty: the
+    # pack states none, so `reimport_relief` is None (the `_global` default; no relief invented).
+    reimport_reliefs: tuple[ReimportRelief, ...] = ()
+
+    def reimport_relief(self, facts: ReimportFacts) -> ReimportRelief | None:
+        """The pack's relief (declaration type, relief code) for these re-imported goods, the first
+        that applies; None when the pack states none."""
+        return next((r for r in self.reimport_reliefs if r.applies(facts)), None)
+
+    # --- end #294
+
+    # --- #301 job work (ADR 0414): how long material sent for job work may stay out before the
+    # law treats it as supplied, per goods class (`input`, `capital_goods`), in days; and the
+    # document types sending material for job work needs (a job-work challan). Empty: the pack
+    # states none (the `_global` default), so no return period is set and no document required.
+    job_work_return_days: tuple[tuple[str, int], ...] = ()
+    job_work_document_types: tuple[str, ...] = ()
+
+    def job_work_return_period(self, goods_class: str) -> int | None:
+        """Days the goods class may stay at the job worker; None when the pack sets no limit."""
+        return dict(self.job_work_return_days).get(goods_class)
+
+    def job_work_documents(self) -> list[str]:
+        """Document type codes material sent for job work needs (empty: none)."""
+        return list(self.job_work_document_types)
+
+    # --- end #301
+
+    # --- #339 government files (ADR 0396): files the jurisdiction's portals take or return.
+    # Empty: the pack declares none yet.
+    gov_file_kinds: tuple[GovFileKind, ...] = ()
+
+    def gov_file_kind(self, code: str, on: date | None = None) -> GovFileKind | None:
+        """The government file kind with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (k for k in self.gov_file_kinds if k.code == key and (on is None or k.in_force(on))),
+            None,
+        )
+
+    # --- end #339
+
+    # --- #864 IGST refund pre-check: tax returns read back to check export declarations.
+    # Empty: the pack declares none yet.
+    tax_return_kinds: tuple[TaxReturnKind, ...] = ()
+
+    def tax_return_kind(self, code: str, on: date | None = None) -> TaxReturnKind | None:
+        """The tax return kind with this code (in force on `on`, when given)."""
+        key = code.strip().upper()
+        return next(
+            (k for k in self.tax_return_kinds if k.code == key and (on is None or k.in_force(on))),
+            None,
+        )
+
+    # --- end #864
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1051,3 +1305,318 @@ def first_valid(raw: str, *validators: TaxIdValidator) -> Result[str]:
             return r
     shallow = {ValidationCode.TAX_ID_FORMAT, ValidationCode.REQUIRED}
     return next((r for r in results if r.code not in shallow), results[0])
+
+
+# --- #315 scrips: duty-credit scrips (ADR 0377)
+
+# What a scrip's validity is counted from. Only the scrip's creation (India's e-scrips) so far.
+SCRIP_VALIDITY_FROM = ("creation",)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ScripTerms:
+    """How a programme's duty-credit scrips live (ADR 0377): valid `validity_months` from their
+    creation, transferable to another trader or not, with the sources that say so. A scrip's
+    expiry date defaults to `expires_on(issued_on)`; an unverified term still gives the default
+    (a person can change it, with a reason)."""
+
+    validity_months: int
+    transferable: bool
+    validity_from: str = "creation"
+    sources: tuple[str, ...] = ()
+    verified: bool = True
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.validity_months <= 120:
+            raise ValueError("a scrip is valid between 1 and 120 months")
+        if self.validity_from not in SCRIP_VALIDITY_FROM:
+            raise ValueError(f"scrip validity runs from one of {SCRIP_VALIDITY_FROM}")
+        if not self.sources or not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("scrip terms cite their sources as https links")
+        if not self.verified and not self.verify:
+            raise ValueError("unverified scrip terms say what to verify")
+
+    def expires_on(self, issued_on: date) -> date:
+        """The default expiry: `validity_months` after the scrip's creation (a 29 Feb creation
+        expires on the 28th in a common year)."""
+        return add_months(issued_on, self.validity_months)
+
+
+# --- #283 realisation requests
+# Extension, write-off and reduction requests for unrealised export proceeds (ADR 0375). The pack
+# says which kinds its regulator allows, who decides and the limits it publishes. Limits are
+# advisory: a request above one is still recorded, with an `above_pack_limit` warning, because
+# the bank decides. A pack without a rule for a kind refuses it (never a generic fallback).
+
+
+class RealisationRequestKind(StrEnum):
+    EXTENSION = "extension"  # more time to realise the proceeds
+    WRITE_OFF = "write_off"  # nothing more will be realised of an amount
+    REDUCTION = "reduction"  # the export value is reduced (claim, discount, short payment)
+
+
+class RequestLimitMeasure(StrEnum):
+    """What a limit is compared with."""
+
+    # Whole months from the latest current deadline to the requested date.
+    EXTENSION_MONTHS = "extension_months"
+    # The requested amount as a percentage of the invoices' total value.
+    PERCENT_OF_EXPORT_VALUE = "percent_of_export_value"
+    # Each invoice's value (per invoice / shipping bill), in the limit's currency.
+    EXPORT_VALUE = "export_value"
+    # The requested amount, in the limit's currency.
+    AMOUNT = "amount"
+
+
+_MONEY_MEASURES = frozenset({RequestLimitMeasure.EXPORT_VALUE, RequestLimitMeasure.AMOUNT})
+_HUNDRED = Decimal(100)
+
+
+@dataclass(frozen=True, slots=True)
+class RequestLimit:
+    """A limit the regulator publishes for a request kind, effective-dated, with its sources."""
+
+    key: str
+    label: str
+    measure: RequestLimitMeasure
+    value: Decimal
+    sources: tuple[str, ...]
+    # When the sources were read (the citation's access date).
+    accessed_on: date | None = None
+    currency: str | None = None  # money measures only
+    effective_from: date | None = None  # inclusive
+    effective_to: date | None = None  # inclusive
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.value <= 0:
+            raise ValueError("a request limit is positive")
+        if (self.measure in _MONEY_MEASURES) != (self.currency is not None):
+            raise ValueError("money limits carry a currency; other limits don't")
+        if self.effective_from and self.effective_to and self.effective_to < self.effective_from:
+            raise ValueError("a limit can't end before it starts")
+        if not self.sources:
+            raise ValueError("a request limit cites its sources")
+
+    @property
+    def unit(self) -> str:
+        if self.measure is RequestLimitMeasure.EXTENSION_MONTHS:
+            return "months"
+        if self.measure is RequestLimitMeasure.PERCENT_OF_EXPORT_VALUE:
+            return "percent"
+        assert self.currency is not None
+        return self.currency
+
+    def applies(self, on: date) -> bool:
+        if self.effective_from is not None and on < self.effective_from:
+            return False
+        return self.effective_to is None or on <= self.effective_to
+
+
+@dataclass(frozen=True, slots=True)
+class RealisationRequestRule:
+    """What the pack's regulator allows for one kind of request."""
+
+    kind: RealisationRequestKind
+    authority: str  # who decides, e.g. "Authorised Dealer (AD) bank"
+    sources: tuple[str, ...]
+    accessed_on: date | None = None
+    limits: tuple[RequestLimit, ...] = ()
+    required_documents: tuple[str, ...] = ()
+    # The letter template the letter ticket renders (a key, not a file).
+    letter_template: str | None = None
+    notes: tuple[str, ...] = ()
+    verified: bool = False
+    verify: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.sources:
+            raise ValueError("a request rule cites its sources")
+        keys = [limit.key for limit in self.limits]
+        if len(keys) != len(set(keys)):
+            raise ValueError("request limit keys must be unique within a rule")
+
+    def limits_on(self, on: date) -> tuple[RequestLimit, ...]:
+        return tuple(limit for limit in self.limits if limit.applies(on))
+
+
+def request_rule(
+    scheme: RealisationScheme | None, kind: RealisationRequestKind
+) -> RealisationRequestRule | None:
+    """The scheme's rule for `kind`, or None when the pack has none (409 request_not_in_pack)."""
+    if scheme is None:
+        return None
+    return next((r for r in scheme.requests if r.kind is kind), None)
+
+
+@dataclass(frozen=True, slots=True)
+class RequestInvoice:
+    """One invoice of a request as the limit checks read it."""
+
+    ref: str
+    currency: str
+    total: Decimal
+    # The invoice's value in the workspace's base currency at its booked rate, when it has one.
+    base_currency: str | None = None
+    base_total: Decimal | None = None
+
+    def value_in(self, currency: str) -> Decimal | None:
+        if currency == self.currency:
+            return self.total
+        if currency == self.base_currency and self.base_total is not None:
+            return self.base_total
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class RequestFacts:
+    on: date  # the day the request is checked
+    currency: str
+    invoices: tuple[RequestInvoice, ...]
+    amount: Decimal | None = None
+    requested_date: date | None = None
+    current_deadline: date | None = None  # the latest deadline the request moves
+
+
+@dataclass(frozen=True, slots=True)
+class RequestFinding:
+    """`above_pack_limit` (the request is above the limit) or `limit_not_checked` (the facts
+    can't be compared with it, e.g. no rate to the limit's currency)."""
+
+    code: str
+    limit: RequestLimit
+    actual: Decimal | None = None
+    invoice_ref: str | None = None
+
+
+def _months_later(day: date, months: int) -> date:
+    month = day.month - 1 + months
+    year = day.year + month // 12
+    month = month % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _whole_months(start: date, end: date) -> int:
+    """The fewest whole months after `start` that reach `end`."""
+    months = (end.year - start.year) * 12 + end.month - start.month
+    months = max(months, 0)
+    while _months_later(start, months) < end:
+        months += 1
+    return months
+
+
+def check_request(rule: RealisationRequestRule, facts: RequestFacts) -> list[RequestFinding]:
+    """Compare a request with the rule's limits in force on `facts.on` (advisory only)."""
+    out: list[RequestFinding] = []
+    for limit in rule.limits_on(facts.on):
+        if limit.measure is RequestLimitMeasure.EXTENSION_MONTHS:
+            if facts.requested_date is None:
+                continue
+            if facts.current_deadline is None:
+                out.append(RequestFinding("limit_not_checked", limit))
+                continue
+            months = _whole_months(facts.current_deadline, facts.requested_date)
+            if months > limit.value:
+                out.append(RequestFinding("above_pack_limit", limit, Decimal(months)))
+        elif limit.measure is RequestLimitMeasure.PERCENT_OF_EXPORT_VALUE:
+            if facts.amount is None:
+                continue
+            total = sum((i.total for i in facts.invoices), Decimal(0))
+            if total <= 0:
+                out.append(RequestFinding("limit_not_checked", limit))
+                continue
+            percent = facts.amount * _HUNDRED / total
+            if percent > limit.value:
+                out.append(
+                    RequestFinding("above_pack_limit", limit, percent.quantize(Decimal("0.01")))
+                )
+        elif limit.measure is RequestLimitMeasure.EXPORT_VALUE:
+            assert limit.currency is not None
+            for invoice in facts.invoices:
+                value = invoice.value_in(limit.currency)
+                if value is None:
+                    out.append(RequestFinding("limit_not_checked", limit, invoice_ref=invoice.ref))
+                elif value > limit.value:
+                    out.append(
+                        RequestFinding("above_pack_limit", limit, value, invoice_ref=invoice.ref)
+                    )
+        else:  # AMOUNT
+            if facts.amount is None:
+                continue
+            if limit.currency != facts.currency:
+                out.append(RequestFinding("limit_not_checked", limit))
+            elif facts.amount > limit.value:
+                out.append(RequestFinding("above_pack_limit", limit, facts.amount))
+    return out
+
+
+# --- end #283
+
+
+# --- #241 bank facilities
+# The `_global` default: jurisdiction-neutral English names for the core's facility kinds.
+GENERIC_FACILITY_LABELS: dict[str, str] = {
+    "pre_shipment": "Pre-shipment credit",
+    "pre_shipment_fc": "Pre-shipment credit (foreign currency)",
+    "bill_discounting": "Bill discounting",
+    "bill_negotiation": "Bill negotiation",
+    "overdraft": "Overdraft",
+    "import_loan": "Import loan",
+    "trade_loan": "Trade loan",
+}
+# --- end #241
+
+
+# --- #294 returns
+# Goods that come back after export usually re-enter free of duty, on conditions (proof of export,
+# a time limit, no processing abroad). The pack says which declaration type and relief code apply;
+# the core only passes the facts of the return (ADR 0413, hard rule 9).
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReimportFacts:
+    """What a pack needs to decide a re-import relief. Countries are ISO alpha-2; the export
+    declaration is the original shipment's latest live one (None when none was recorded)."""
+
+    importing_country: str
+    exported_to: str | None
+    export_declaration_number: str | None
+    export_declaration_date: date | None
+    reimported_on: date
+    resolution: str
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReimportRelief:
+    """A pack's relief for returned goods: its code, the import declaration type (a
+    `DeclarationType.code` of the pack) and the conditions a person checks. `within_months`
+    bounds the time since the export declaration (None: no limit stated)."""
+
+    code: str
+    name: str
+    declaration_type: str | None = None
+    within_months: int | None = None
+    conditions: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.code.strip() or not self.name.strip():
+            raise ValueError("a re-import relief has a code and a name")
+        if self.within_months is not None and not 1 <= self.within_months <= 240:
+            raise ValueError("within_months is between 1 and 240")
+        if not self.sources or not all(s.startswith("https://") for s in self.sources):
+            raise ValueError("a re-import relief cites its sources as https links")
+
+    def applies(self, facts: ReimportFacts) -> bool:
+        if self.within_months is None:
+            return True
+        exported = facts.export_declaration_date
+        return exported is not None and facts.reimported_on <= add_months(
+            exported, self.within_months
+        )
+
+
+# --- end #294

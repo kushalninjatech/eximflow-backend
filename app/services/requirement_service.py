@@ -12,12 +12,12 @@ import builtins
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from app.core import clock, copy
-from app.core.constants import AuditAction, PartyRole, TradeDirection
+from app.core.constants import ActorType, AuditAction, PartyRole, TradeDirection
 from app.core.diff import changes_between
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.order_constants import (
     CostSource,
@@ -29,6 +29,7 @@ from app.core.order_constants import (
 )
 from app.models.orders import Quotation, QuotationLine, Requirement, RequirementLine
 from app.repositories.orders import ListFilters, PriceHit
+from app.repositories.records import MemberDirectory  # --- #653 enquiry owner
 from app.schemas.orders import (
     Board,
     QuotationDetail,
@@ -109,11 +110,13 @@ class RequirementService(OrderBase):
         q: str | None = None,
         cursor: str | None = None,
         limit: int | None = None,
+        owner: str | None = None,
     ) -> Page[RequirementRead]:
         filters = ListFilters(
             statuses=tuple(s.value for s in statuses) if statuses else None,
             party_id=customer_id,
             q=q,
+            owner=self._owner_filter(owner),
         )
         rows, next_cursor = await self._r.requirements.search(filters, cursor=cursor, limit=limit)
         return Page(items=await self._reads(rows), next_cursor=next_cursor)
@@ -127,11 +130,13 @@ class RequirementService(OrderBase):
         q: str | None = None,
         show_empty: bool = False,
         per_group: int = BOARD_PER_GROUP,
+        owner: str | None = None,
     ) -> Board[RequirementRead]:
         filters = ListFilters(
             statuses=tuple(s.value for s in statuses) if statuses else None,
             party_id=customer_id,
             q=q,
+            owner=self._owner_filter(owner),
         )
         return await self._board(
             stats=await self._r.requirements.group_stats(filters, group_by.value),
@@ -154,8 +159,11 @@ class RequirementService(OrderBase):
         if data.customer_id is not None:
             await self._party(data.customer_id, PartyRole.CUSTOMER)
         await self._products(ln.product_id for ln in data.lines)
-        values = data.model_dump(exclude={"lines", "analysis", "received_at", "entity_id"})
+        values = data.model_dump(
+            exclude={"lines", "analysis", "received_at", "entity_id", "owner_user_id"}
+        )
         entity_id = await self._entity_for(data.entity_id)
+        owner_id = await self._owner_on_create(data)
         requirement = await self._r.requirements.add(
             Requirement(
                 tenant_id=self._ctx.tenant_id,
@@ -166,6 +174,7 @@ class RequirementService(OrderBase):
                 status=RequirementStatus.NEW.value,
                 received_at=data.received_at or clock.now(),
                 analysis=_analysis(data.analysis),
+                owner_user_id=owner_id,
                 **values,
             )
         )
@@ -180,6 +189,14 @@ class RequirementService(OrderBase):
             event="requirement.created",
             payload={"ref": requirement.ref, "source_channel": requirement.source_channel},
         )
+        # A person gave it to someone else: that member is told. System-created enquiries
+        # (leads) emit nothing here: `lead_received` already tells the owner.
+        if (
+            owner_id is not None
+            and self._ctx.actor_type == ActorType.HUMAN
+            and owner_id != self._ctx.actor_id
+        ):
+            await self._owner_changed(requirement, None, owner_id)
         return await self._detail(requirement)
 
     async def update(
@@ -188,9 +205,16 @@ class RequirementService(OrderBase):
         requirement = await self._require(requirement_id, lock=True)
         self._ensure_live(requirement)
         ensure_version(expected_version, requirement.version)
-        self._ensure_not_terminal("requirement", requirement.status, REQUIREMENT_EDITABLE)
-        before = RequirementRead.model_validate(requirement).model_dump(mode="json")
         changes = data.model_dump(exclude_unset=True, exclude={"lines", "analysis"})
+        # --- #653 enquiry owner: reassigning is allowed on a closed enquiry (not an archived one);
+        # every other field keeps the editable-status rule.
+        owner_only = set(data.model_fields_set) == {"owner_user_id"}
+        if not owner_only:
+            self._ensure_not_terminal("requirement", requirement.status, REQUIREMENT_EDITABLE)
+        before = RequirementRead.model_validate(requirement).model_dump(mode="json")
+        previous_owner = requirement.owner_user_id
+        if "owner_user_id" in changes:
+            await self._check_owner(changes["owner_user_id"])
         if changes.get("customer_id") is not None:
             await self._party(changes["customer_id"], PartyRole.CUSTOMER)
         start = changes.get("delivery_from", requirement.delivery_from)
@@ -224,6 +248,8 @@ class RequirementService(OrderBase):
             payload={"fields": sorted(diff)},
             changes=diff,
         )
+        if requirement.owner_user_id != previous_owner:
+            await self._owner_changed(requirement, previous_owner, requirement.owner_user_id)
         return await self._detail(requirement)
 
     async def transition(
@@ -401,12 +427,76 @@ class RequirementService(OrderBase):
 
     async def _reads(self, rows: builtins.list[Requirement]) -> builtins.list[RequirementRead]:
         names = await self._names(r.customer_id for r in rows)
+        owners = await self._owner_names(rows)
         return [
             RequirementRead.model_validate(r).model_copy(
-                update={"customer_name": names.get(r.customer_id) if r.customer_id else None}
+                update={
+                    "customer_name": names.get(r.customer_id) if r.customer_id else None,
+                    "owner_name": owners.get(r.owner_user_id) if r.owner_user_id else None,
+                }
             )
             for r in rows
         ]
+
+    # --- #653 enquiry owner: an active member of the workspace; reads carry their name.
+
+    def _members(self) -> MemberDirectory:
+        return MemberDirectory(self._r.requirements.db)
+
+    async def _check_owner(self, user_id: uuid.UUID | None) -> None:
+        if user_id is not None and user_id not in await self._members().by_ids([user_id]):
+            raise UnprocessableError(
+                copy.ORDERS["owner_not_member"],
+                details={"code": "owner_not_member", "field": "owner_user_id"},
+            )
+
+    async def _owner_on_create(self, data: RequirementCreate) -> uuid.UUID | None:
+        if "owner_user_id" in data.model_fields_set:
+            owner = data.owner_user_id
+            await self._check_owner(owner)
+            return owner
+        return self._ctx.actor_id if self._ctx.actor_type == ActorType.HUMAN else None
+
+    async def _owner_names(self, rows: builtins.list[Requirement]) -> dict[uuid.UUID, str]:
+        ids = list(dict.fromkeys(r.owner_user_id for r in rows if r.owner_user_id))
+        if not ids:
+            return {}
+        return {uid: m.full_name for uid, m in (await self._members().by_ids(ids)).items()}
+
+    def _owner_filter(self, owner: str | None) -> Literal["none"] | uuid.UUID | None:
+        if owner is None:
+            return None
+        if owner == "none":
+            return "none"
+        if owner == "me":
+            # A caller with no user (an API key) owns nothing: the filter matches no row.
+            me = self._ctx.actor_id if self._ctx.actor_type == ActorType.HUMAN else None
+            return me or uuid.UUID(int=0)
+        try:
+            return uuid.UUID(owner)
+        except ValueError:
+            raise UnprocessableError(
+                copy.ORDERS["owner_filter_invalid"],
+                details={"code": "owner_filter_invalid", "field": "owner"},
+            ) from None
+
+    async def _owner_changed(
+        self, requirement: Requirement, before: uuid.UUID | None, after: uuid.UUID | None
+    ) -> None:
+        await self._r.events.append(
+            self._ctx,
+            type="requirement.owner_changed",
+            subject_type=SUBJECT,
+            subject_id=requirement.id,
+            payload={
+                "ref": requirement.ref,
+                "requirement_id": str(requirement.id),
+                "from": str(before) if before else None,
+                "to": str(after) if after else None,
+            },
+        )
+
+    # --- end #653
 
     async def _detail(self, requirement: Requirement) -> RequirementDetail:
         (read,) = await self._reads([requirement])

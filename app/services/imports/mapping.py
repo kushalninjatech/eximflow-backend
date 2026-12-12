@@ -742,3 +742,58 @@ def resolve_conflicts(proposals: Sequence[Proposal]) -> list[Proposal]:
             )
         out.append(p)
     return out
+
+
+# --- #316 leads: marketplace lead exports ("Sender Name", "Query ID", "Requirement"...).
+SYNONYMS.update(
+    {
+        F.MESSAGE: (
+            "message",
+            "requirement",
+            "requirement details",
+            "enquiry",
+            "inquiry",
+            "query",
+            "query message",
+            "buyer message",
+            "enquiry details",
+            "inquiry details",
+            "mensaje",
+            "nachricht",
+            "संदेश",
+            "الرسالة",
+            "留言",
+        ),
+        F.LEAD_REFERENCE: (
+            "lead reference",
+            "lead id",
+            "lead no",
+            "lead number",
+            "enquiry id",
+            "inquiry id",
+            "query id",
+            "unique query id",
+            "enquiry no",
+            "inquiry no",
+        ),
+        F.LEAD_SOURCE: ("lead source", "source", "channel", "marketplace", "portal"),
+    }
+)
+_NORMALIZED.update(
+    {
+        f: tuple(normalize_header(s) for s in SYNONYMS[f])
+        for f in (F.MESSAGE, F.LEAD_REFERENCE, F.LEAD_SOURCE)
+    }
+)
+EXACT_ONLY[ImportKind.LEADS] = {
+    "name": F.CONTACT_NAME,
+    "full name": F.CONTACT_NAME,
+    "sender name": F.CONTACT_NAME,
+    "buyer name": F.CONTACT_NAME,
+    "sender company": F.LEGAL_NAME,
+    "sender email": F.EMAIL,
+    "sender mobile": F.PHONE,
+    "product": F.NAME,
+    "query product name": F.NAME,
+}
+AMBIGUOUS[ImportKind.LEADS] = {}

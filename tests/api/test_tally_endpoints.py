@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from app.api.deps import get_current_user, get_tally_bridge_service, get_tally_service
 from app.core.constants import Role
 from app.core.permissions import permissions_for
-from app.core.tally_constants import SyncKind, SyncSource, SyncStatus
+from app.core.tally_constants import SyncKind, SyncSource, TallySyncStatus
 from app.schemas.auth import CurrentUser
 from app.schemas.tally import (
     BridgeRegistered,
@@ -27,6 +27,7 @@ from app.schemas.tally import (
     SyncItemRead,
     SyncLogPage,
 )
+from tests.openapi_spec import openapi_spec
 
 API = "/api/v1"
 TALLY = f"{API}/integrations/tally"
@@ -63,7 +64,7 @@ class FakeTally:
             source_id=uuid.uuid4(),
             source_ref="INV/26-27/0001",
             party_id=None,
-            status=SyncStatus.PENDING,
+            status=TallySyncStatus.PENDING,
             status_label="Waiting",
             attempts=0,
             generation=1,
@@ -107,7 +108,7 @@ class FakeBridge:
         self.calls.append(("report", (job_id, result)))
         return JobResultRead(
             job_id=job_id,
-            items=[ItemStatus(id=i.id, status=SyncStatus.SUCCEEDED) for i in result.items],
+            items=[ItemStatus(id=i.id, status=TallySyncStatus.SUCCEEDED) for i in result.items],
             released=[],
         )
 
@@ -150,7 +151,7 @@ async def test_sync_log_passes_filters_and_paging(
     [(name, kw)] = tally.calls
     assert name == "sync_log"
     assert kw == {
-        "status": SyncStatus.FAILED,
+        "status": TallySyncStatus.FAILED,
         "kind": SyncKind.RECEIPT_VOUCHER,
         "source_type": SyncSource.PAYMENT_ALLOCATION,
         "source_id": source,
@@ -292,7 +293,7 @@ async def test_bridge_routes_refuse_without_a_well_formed_key(
 
 
 def test_bridge_routes_use_their_own_security_scheme(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     schemes = spec["components"]["securitySchemes"]
     assert "TallyBridgeKey" in schemes
     for path, ops in spec["paths"].items():
@@ -305,12 +306,13 @@ def test_bridge_routes_use_their_own_security_scheme(app: FastAPI) -> None:
 
 
 def test_tally_routes_carry_the_screen_tag(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     tally_paths = [p for p in spec["paths"] if "/tally" in p]
-    assert len(tally_paths) == 12
+    assert len(tally_paths) == 15  # + reviews, reviews/{id}/resolve (#675), sync (#29)
     for path in tally_paths:
         for op in spec["paths"][path].values():
-            assert op["x-screens"] == ["TLY-01"], path
+            # Sync now (#29) also serves the integrations list (SET-13).
+            assert "TLY-01" in op["x-screens"], path
 
 
 def test_lease_and_result_round_trip_money_exactly() -> None:

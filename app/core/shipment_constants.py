@@ -312,6 +312,8 @@ class TaskSource(StrEnum):
     AI = "ai"
     # Raised by live tracking (rolled container, delays, free days) (ADR 0056).
     TRACKING = "tracking"
+    # Created by applying a playbook to a shipment (ADR 0390).
+    PLAYBOOK = "playbook"
 
 
 class ViewPage(StrEnum):
@@ -331,6 +333,64 @@ class ViewPage(StrEnum):
     REPORT_REALISATION_PENDING = "report:realisation-pending"
     REPORT_INCENTIVES_PENDING = "report:incentives-pending"
     REPORT_EXPORT_REGISTER = "report:export-register"
+    # --- #19 view pages: the web app's list pages (W-01)
+    ACTIVITY = "activity"
+    BANK_SUBMISSIONS = "bank-submissions"
+    CERTIFICATES = "certificates"
+    CLAIMS = "claims"
+    CUSTOMS_DECLARATIONS = "customs-declarations"
+    DOCUMENTS = "documents"
+    FORWARDS = "forwards"
+    GOODS_RECEIPTS = "goods-receipts"
+    INCENTIVES = "incentives"
+    INVOICES = "invoices"
+    LETTERS_OF_CREDIT = "letters-of-credit"
+    LICENCES = "licences"
+    PRICE_LISTS = "price-lists"
+    PRODUCTS = "products"
+    PURCHASE_ORDERS = "purchase-orders"
+    REALISATION_REQUESTS = "realisation-requests"
+    REALISATIONS = "realisations"
+    RECEIPTS = "receipts"
+    REMINDERS = "reminders"
+    REMITTANCES = "remittances"
+    RFQS = "rfqs"
+    SALES_ENQUIRIES = "sales-enquiries"
+    SALES_ORDERS = "sales-orders"
+    SALES_PIPELINE = "sales-pipeline"
+    SALES_QUOTATIONS = "sales-quotations"
+    SCREENING = "screening"
+    SCRIPS = "scrips"
+    SHARE_LINKS = "share-links"
+    STOCK = "stock"
+    TASKS = "tasks"
+    VENDOR_BILLS = "vendor-bills"
+    VOICE_NOTES = "voice-notes"
+    # --- #295 lc report page
+    REPORT_LC = "report:lc"
+    # --- end #295
+    # --- #299 sales report page
+    REPORT_SALES = "report:sales"
+    # --- end #299
+    # --- #313 margin and freight reports
+    REPORT_MARGIN = "report:margin"
+    REPORT_FREIGHT = "report:freight"
+    # --- end #313
+    # --- #873 cases view page
+    CASES = "cases"
+    # --- end #873
+    # --- #979 returns, guarantees and job-work list pages (FE #147, #146, #148)
+    RETURNS = "returns"
+    GUARANTEES = "guarantees"
+    JOB_WORK = "job-work"
+    # --- end #979
+    # --- #1029 igst-check and commissions list pages (FE #355, FE #144)
+    IGST_CHECK = "igst-check"
+    COMMISSIONS = "commissions"
+    # --- end #1029
+    # --- #314 licences report page
+    REPORT_LICENCES = "report:licences"
+    # --- end #314
 
 
 class ViewLayout(StrEnum):
@@ -394,3 +454,43 @@ class RequiredDocStatus(StrEnum):
 
 # The statuses that count as done for the documents track and the regulatory filing guard.
 REQUIREMENT_DONE = frozenset({RequiredDocStatus.APPROVED, RequiredDocStatus.WAIVED})
+
+
+# --- #186 inland trips (ADR 0350)
+class TripLeg(StrEnum):
+    """Which inland leg a trip is: factory to port, or port to the buyer."""
+
+    PRE_CARRIAGE = "pre_carriage"
+    ON_CARRIAGE = "on_carriage"
+
+
+class TripStatus(StrEnum):
+    PLANNED = "planned"
+    DISPATCHED = "dispatched"
+    IN_TRANSIT = "in_transit"
+    DELIVERED = "delivered"
+    CANCELLED = "cancelled"
+
+
+# The one-way flow; a trip may skip ahead (recorded after the fact) but never go back.
+TRIP_FLOW: tuple[TripStatus, ...] = (
+    TripStatus.PLANNED,
+    TripStatus.DISPATCHED,
+    TripStatus.IN_TRANSIT,
+    TripStatus.DELIVERED,
+)
+TRIP_FINAL = frozenset({TripStatus.DELIVERED, TripStatus.CANCELLED})
+# Statuses a trip has left its origin in (they carry a departure time).
+TRIP_DEPARTED = frozenset({TripStatus.DISPATCHED, TripStatus.IN_TRANSIT, TripStatus.DELIVERED})
+
+
+def trip_transition_allowed(current: TripStatus, target: TripStatus) -> bool:
+    """Forward along `TRIP_FLOW`, or cancel from any non-final status. Staying put is not a move."""
+    if current in TRIP_FINAL or current is target:
+        return False
+    if target is TripStatus.CANCELLED:
+        return True
+    return TRIP_FLOW.index(target) > TRIP_FLOW.index(current)
+
+
+# --- end #186

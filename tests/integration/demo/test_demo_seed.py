@@ -16,6 +16,8 @@ from app.seed.demo_data import (
     SHIPMENTS,
     USERS,
 )
+from app.seed.modules.work_ai import CLEARED_PARTY, PENDING_PARTY
+from app.seed.modules.workspaces import DEMO_WORKSPACES
 
 
 @pytest.fixture
@@ -46,13 +48,15 @@ async def test_workspace_people_and_settings(api: DemoClient) -> None:
 
 async def test_parties_contacts_and_products(api: DemoClient) -> None:
     parties = {p["legal_name"]: p for p in (await api.get("parties", limit=200))["items"]}
-    assert set(parties) == {p.legal_name for p in PARTIES}
+    core = {p.legal_name for p in PARTIES}
+    # The core parties plus the two the work_ai module adds for its screenings (#272).
+    assert set(parties) == core | {PENDING_PARTY, CLEARED_PARTY}
     assert parties["Shah & Co. Customs Brokers"]["roles"] == ["customs_broker"]
     assert parties["Coastal Bank Ltd."]["roles"] == ["bank"]
     carriers = {p["display_name"] for p in parties.values() if "shipping_line" in p["roles"]}
     assert carriers == {"Hapag-Lloyd", "Maersk", "MSC", "CMA CGM", "ONE"}
-    for p in parties.values():
-        assert await api.get(f"parties/{p['id']}/contacts"), p["legal_name"]
+    for name in core:
+        assert await api.get(f"parties/{parties[name]['id']}/contacts"), name
     products = {p["sku"]: p for p in (await api.get("products", limit=200))["items"]}
     dg = {sku for sku, p in products.items() if p["is_dg"]}
     assert dg == {"CHM-ACE-995", "CHM-ETAC-IBC"}
@@ -190,7 +194,8 @@ async def test_operations_summary_and_payments(api: DemoClient) -> None:
 
 async def test_seeding_again_changes_nothing(demo: list[DemoReport], demo_world: DemoWorld) -> None:
     again = await seed_demo(demo_world.sessions, world=demo_world)
-    assert [r.already_seeded for r in again] == [True, True]
+    assert len(again) == len(DEMO_WORKSPACES)
+    assert all(r.already_seeded for r in again)
     assert [r.tenant_id for r in again] == [r.tenant_id for r in demo]
     api = demo_world.client(DEMO_ORG)
     assert len(await shipments(api)) == len(SHIPMENTS)
@@ -234,3 +239,59 @@ async def test_eu_importer_is_isolated(api: DemoClient, eu: DemoClient) -> None:
     intruder = {"Authorization": f"Bearer fake:{EU_ORG}:{api.prefix}owner"}
     r = await eu.http.get("/api/v1/shipments", headers=intruder)
     assert r.status_code == 403
+
+
+async def test_margin_floor_is_seeded(api: DemoClient) -> None:
+    limits = await api.get("settings/approval-limits")
+    assert limits["margin_floor_pct"] == "10.0000"
+    assert limits["role_limits"] == []
+    assert limits["payment_threshold"] is None
+
+
+async def test_below_cost_quotation_margin_approval_round_trip(api: DemoClient) -> None:
+    # Adds one draft quotation to the session-shared demo workspace: tests that count demo
+    # quotations or expect none needing margin approval must not rely on a fresh workspace.
+    customer = next(
+        p["id"] for p in (await api.get("parties", limit=200))["items"] if "customer" in p["roles"]
+    )
+    q = await api.post(
+        "orders/quotations",
+        {
+            "customer_id": customer,
+            "currency": "USD",
+            "incoterm": "FOB",
+            "trade_direction": "export",
+            "lines": [
+                {
+                    "description": "Smoke quote line (margin-approval round trip)",
+                    "quantity": "10",
+                    "unit": "KG",
+                    "unit_price": "10",
+                    "unit_cost": "12",
+                }
+            ],
+        },
+    )
+    assert q["margin_approval"]["below_floor"] is True
+    assert q["margin_approval"]["required"] is True
+    assert q["margin_approval"]["floor_pct"] == "10.0000"
+    url = f"orders/quotations/{q['id']}/margin-approval"
+    first = await api.call_full(
+        "POST",
+        url,
+        {"decision": "requested", "note": "smoke"},
+        headers={"If-Match": f'"{q["version"]}"'},
+    )
+    requested = first.body
+    assert requested["margin_approval"]["status"] == "requested"
+    assert first.headers["ETag"] == f'W/"{requested["version"]}"'
+    second = await api.call_full(
+        "POST",
+        url,
+        {"decision": "approved", "note": "smoke"},
+        headers={"If-Match": f'"{requested["version"]}"'},
+    )
+    approved = second.body
+    assert approved["margin_approval"]["status"] == "approved"
+    assert second.headers["ETag"] == f'W/"{approved["version"]}"'
+    assert len({first.headers["ETag"], second.headers["ETag"], f'W/"{q["version"]}"'}) == 3

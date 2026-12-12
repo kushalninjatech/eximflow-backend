@@ -11,7 +11,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,7 +23,10 @@ from app.core.tally_constants import (
     RateSource,
     SyncKind,
     SyncSource,
-    SyncStatus,
+    TallyMatchedBy,
+    TallyReviewReason,
+    TallyReviewStatus,
+    TallySyncStatus,
 )
 from app.db.base import (
     AuditMixin,
@@ -125,6 +128,17 @@ class TallySettings(
     rate_source: Mapped[str] = mapped_column(String(16), default=RateSource.ANY)
     rate_max_age_days: Mapped[int] = mapped_column(default=31)
     masters_synced_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #654 purchase vouchers (ADR 0732)
+    purchase_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    expense_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_tax_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_igst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_cgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    input_sgst_ledger: Mapped[str | None] = mapped_column(String(200), default=None)
+    supplier_group: Mapped[str] = mapped_column(String(200), default="Sundry Creditors")
+    purchase_voucher_type: Mapped[str] = mapped_column(String(200), default="Purchase")
+    payment_voucher_type: Mapped[str] = mapped_column(String(200), default="Payment")
+    # --- end #654
 
 
 class TallyMaster(UUIDPrimaryKeyMixin, TenantMixin, Base):
@@ -140,6 +154,9 @@ class TallyMaster(UUIDPrimaryKeyMixin, TenantMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     parent: Mapped[str | None] = mapped_column(String(200), default=None)
     synced_at: Mapped[datetime]
+    # --- #675 tally read-back
+    guid: Mapped[str | None] = mapped_column(String(64), default=None)
+    # --- end #675
 
 
 class TallyPartyLedger(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
@@ -152,6 +169,9 @@ class TallyPartyLedger(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     ledger_name: Mapped[str] = mapped_column(String(200))
     created_by_sync: Mapped[bool] = mapped_column(default=True)
     synced_version: Mapped[int] = mapped_column(default=0)
+    # --- #675 tally read-back
+    tally_guid: Mapped[str | None] = mapped_column(String(64), default=None)
+    # --- end #675
 
 
 class TallyJob(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
@@ -188,7 +208,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     __table_args__ = (
         enum_check("kind", SyncKind),
         enum_check("source_type", SyncSource),
-        enum_check("status", SyncStatus),
+        enum_check("status", TallySyncStatus),
         Index("uq_tally_sync_items_key", "tenant_id", "idempotency_key", unique=True),
         Index("ix_tally_sync_items_due", "tenant_id", "status", "next_attempt_at"),
         Index("ix_tally_sync_items_source", "tenant_id", "source_type", "source_id"),
@@ -206,7 +226,7 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     party_id: Mapped[uuid.UUID | None] = mapped_column(default=None, index=True)
     revision: Mapped[int] = mapped_column(default=1)
     idempotency_key: Mapped[str] = mapped_column(String(200))
-    status: Mapped[str] = mapped_column(String(24), default=SyncStatus.PENDING)
+    status: Mapped[str] = mapped_column(String(24), default=TallySyncStatus.PENDING)
     attempts: Mapped[int] = mapped_column(default=0)
     # Raised when a person presses Retry: the bridge re-sends an in-doubt item only for a newer one.
     generation: Mapped[int] = mapped_column(default=0)
@@ -229,3 +249,63 @@ class TallySyncItem(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin
     voucher_date: Mapped[date | None] = mapped_column(Date, default=None)
     last_attempt_at: Mapped[datetime | None] = mapped_column(default=None)
     succeeded_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+# --- #675 tally read-back (ADR 0733)
+class TallyStockItemLink(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """The Tally stock item a product is matched to (one per product)."""
+
+    __tablename__ = "tally_stock_item_links"
+    __table_args__ = (
+        enum_check("matched_by", TallyMatchedBy),
+        Index("uq_tally_stock_item_links_product", "tenant_id", "product_id", unique=True),
+    )
+
+    product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
+    stock_item_name: Mapped[str] = mapped_column(String(200))
+    tally_guid: Mapped[str | None] = mapped_column(String(64), default=None)
+    matched_by: Mapped[str] = mapped_column(String(16), default=TallyMatchedBy.AUTO)
+
+
+class TallyMasterReview(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):
+    """A name read back from Tally that a person decides on: several records match it, or a linked
+    name vanished from Tally."""
+
+    __tablename__ = "tally_master_reviews"
+    __table_args__ = (
+        CheckConstraint("kind IN ('ledger', 'stock_item')", name="kind_valid"),
+        enum_check("reason", TallyReviewReason),
+        enum_check("status", TallyReviewStatus),
+        CheckConstraint("(status = 'open') = (resolved_at IS NULL)", name="resolved_when_closed"),
+        Index(
+            "uq_tally_master_reviews_open",
+            "tenant_id",
+            "kind",
+            "reason",
+            "tally_name",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
+        Index("ix_tally_master_reviews_list", "tenant_id", "status", "created_at", "id"),
+    )
+
+    kind: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(16))
+    tally_name: Mapped[str] = mapped_column(String(200))
+    tally_parent: Mapped[str | None] = mapped_column(String(200), default=None)
+    tally_guid: Mapped[str | None] = mapped_column(String(64), default=None)
+    # [{"id": ..., "name": ...}]: the records an ambiguous name could belong to.
+    candidates: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list)
+    # The linked record of a `missing` row.
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("parties.id", ondelete="RESTRICT"), default=None
+    )
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), default=None
+    )
+    status: Mapped[str] = mapped_column(String(16), default=TallyReviewStatus.OPEN)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    resolved_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+# --- end #675

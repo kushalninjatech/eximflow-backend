@@ -3,6 +3,7 @@
 Pure. A feature runs only when every switch on its path is on:
 
     AI_ENABLED (deployment) AND AI_<FEATURE>_ENABLED (deployment)
+    AND no EximFlow override for the workspace (#716, ADR 0706)
     AND the workspace's "AI" switch AND the workspace's switch for the feature
 
 A workspace can turn a feature off, never on beyond what the deployment allows. A feature that is
@@ -22,9 +23,11 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 from app.core import copy
+from app.core.ai_credits import FREE_FEATURES
+from app.core.ai_usage import Meter, features_paused_by
 from app.core.exceptions import AIFeatureDisabledError
 
 
@@ -55,6 +58,33 @@ class AIFeature(StrEnum):
     SKILLS = "skills"
     # AI column mapping for spreadsheet imports.
     IMPORT_MAPPING = "import_mapping"
+    # The four desks (ADR 0210 §4, ADR 0456): each keeps its records moving and proposes actions.
+    DOCUMENTATION_DESK = "documentation_desk"
+    LOGISTICS_DESK = "logistics_desk"
+    COLLECTIONS_DESK = "collections_desk"
+    SALES_DESK = "sales_desk"
+    # "Draft with AI" on every editor (POST /ai/drafts, ADR 0456).
+    FORM_DRAFTS = "form_drafts"
+    # Questions answered as reports (POST /reports/ask, ADR 0456).
+    REPORT_QUESTIONS = "report_questions"
+    # Voice notes and calls into records: transcripts and proposed tasks, notes and replies
+    # (ADR 0210 §7, ADR 0463).
+    VOICE_NOTES = "voice_notes"
+    # Multilingual drafts with an English back-translation (ADR 0463).
+    TRANSLATION = "translation"
+    # --- #138 AG4 wave base: the customer's own AI tools over MCP, partners' MCP servers, a
+    # party's AI system over A2A and carrier booking APIs (ADR 0268). Off for the deployment until
+    # the red-team gate passes (#158). No shadow runs: not in SHADOW_FEATURES.
+    EXTERNAL_AGENTS = "external_agents"
+    # --- #663 onboarding import (ADR 0724): reading a new customer's old documents into proposed
+    # records. Off for the deployment until the accuracy gate passes (#691). Not in
+    # SHADOW_FEATURES: proposals are never acted on without a person, so the gate is the switch.
+    ONBOARDING_IMPORT = "onboarding_import"
+    # --- #179 AI twins base (ADR 0080 amendment, ADR 0210 §6): HS/ECCN suggestions, screening hit
+    # explanations and the other compliance twins. Every output is an `ai_suggestions` row a
+    # person accepts or dismisses; nothing is ever "cleared" by AI. Joins SHADOW_FEATURES with its
+    # first twin's `ShadowJob` (app/core/shadow.py), as the desks do.
+    COMPLIANCE_ASSIST = "compliance_assist"
 
 
 class AIMode(StrEnum):
@@ -85,6 +115,10 @@ SHADOW_FEATURES: Final = frozenset(
         AIFeature.FREIGHT_QUOTES,
         AIFeature.LIVE_TRACKING,
         AIFeature.COLLECTIONS,
+        # --- #127 voice notes: transcription and reading write `voice_note_reading` shadow runs.
+        AIFeature.VOICE_NOTES,
+        # The four desks join when their shadow runs exist (desk `ShadowJob`s, ADR 0456);
+        # translation joins with its ShadowJob (#131).
     }
 )
 
@@ -111,6 +145,52 @@ class FeatureReason(StrEnum):
     # The workspace's switches are on, but a meter this feature uses has reached a `pause`
     # allowance this month (ADR 0214). Clears by itself next month or when the allowance changes.
     ALLOWANCE_EXHAUSTED = "allowance_exhausted"
+    # The workspace's AI credits are used up and its credit policy says `pause` at 0 (#709,
+    # ADR 0702, ADR 0760). Clears when credits are added.
+    CREDITS_EXHAUSTED = "credits_exhausted"
+    # This cycle's AI usage reached the runaway cap (the policy's multiple x the grant, #709,
+    # ADR 0760 §5). Always on; clears with more credits, a higher multiple or the next cycle.
+    CREDITS_CAP_REACHED = "credits_cap_reached"
+    # EximFlow turned all AI, or this feature, off for the workspace from `/ops/v1`, above the
+    # workspace's own switches (#716, ADR 0706). Stops shadow too. Clears when the override goes.
+    PLATFORM_OVERRIDE = "platform_override"
+
+
+# Reasons that pause a feature whose switches are on (usage limits, not switches).
+PAUSE_REASONS: Final = frozenset(
+    {
+        FeatureReason.ALLOWANCE_EXHAUSTED,
+        FeatureReason.CREDITS_EXHAUSTED,
+        FeatureReason.CREDITS_CAP_REACHED,
+    }
+)
+
+
+# Features AI credits can pause (#709): every feature a meter pauses, less the free ones (#706).
+# A feature with no meter, or a free one (`onboarding_import`), never pauses on credits.
+CREDIT_PAUSABLE: Final = features_paused_by(Meter) - FREE_FEATURES
+
+
+# What `/ops/v1` turned off for one workspace (#716, ADR 0706): every feature (`"all"`) or the
+# feature keys listed. Empty: no override.
+type PlatformOff = Collection[str] | Literal["all"]
+NO_PLATFORM_OVERRIDE: Final[frozenset[str]] = frozenset()
+
+
+def platform_turns_off(feature: AIFeature, platform_off: PlatformOff) -> bool:
+    """Does the platform override stop `feature`? (`"all"` is checked first: it is a `str`.)"""
+    if isinstance(platform_off, str):
+        return platform_off == MASTER_KEY
+    return feature.value in platform_off
+
+
+@dataclass(frozen=True, slots=True)
+class CreditPause:
+    """Why AI credits stop the workspace's metered features right now (#709). `exhausted` only
+    when its credit policy pauses at 0; `cap_reached` whatever the at-zero mode."""
+
+    exhausted: bool = False
+    cap_reached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,11 +242,17 @@ def decide(
     *,
     modes: Mapping[str, AIMode] | None = None,
     paused: Collection[str] = frozenset(),
+    credits_exhausted: bool = False,
+    credits_cap_reached: bool = False,
+    platform_off: PlatformOff = NO_PLATFORM_OVERRIDE,
 ) -> FeatureDecision:
     """The effective state of one feature. `workspace` maps setting keys to the stored switch and
     `modes` to the stored mode; a missing key means on (inherit the deployment). `paused` holds
     the feature keys a used-up `pause` allowance stops this month (ADR 0214); the switches'
-    reasons come first.
+    reasons come first. `credits_exhausted` / `credits_cap_reached` (#709) stop the features in
+    `CREDIT_PAUSABLE`, after the switches and shadow and before the allowance. `platform_off`
+    (#716) is what EximFlow turned off for the workspace (`"all"` or feature keys): it comes right
+    after the deployment's switches, ahead of the workspace's own, and stops shadow too.
 
     A pause stops a feature that would be `on`. It does not stop shadow: shadow work is never
     billable and records no usage (ADR 0210 §9, ADR 0212), so it consumes no allowance."""
@@ -179,6 +265,8 @@ def decide(
         reason = FeatureReason.AI_OFF_FOR_DEPLOYMENT
     elif not deployment.features.get(feature, True):
         reason = FeatureReason.FEATURE_OFF_FOR_DEPLOYMENT
+    elif platform_turns_off(feature, platform_off):
+        reason = FeatureReason.PLATFORM_OVERRIDE
     elif master_mode is AIMode.OFF:
         reason = FeatureReason.AI_OFF_FOR_WORKSPACE
     elif feature_mode is AIMode.OFF:
@@ -187,14 +275,20 @@ def decide(
         reason = FeatureReason.SHADOW_FOR_DEPLOYMENT
     elif workspace_mode is AIMode.SHADOW:
         reason = FeatureReason.SHADOW_FOR_WORKSPACE
+    elif credits_exhausted and feature.value in CREDIT_PAUSABLE:
+        reason = FeatureReason.CREDITS_EXHAUSTED
+    elif credits_cap_reached and feature.value in CREDIT_PAUSABLE:
+        reason = FeatureReason.CREDITS_CAP_REACHED
     elif feature.value in paused:
         reason = FeatureReason.ALLOWANCE_EXHAUSTED
     else:
         reason = FeatureReason.ON
     mode = stricter(deployment_mode, workspace_mode)
-    if mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
+    if reason is FeatureReason.PLATFORM_OVERRIDE:
+        mode = AIMode.OFF  # platform says off means off: no shadow either
+    elif mode is AIMode.SHADOW and feature not in SHADOW_FEATURES:
         mode, reason = AIMode.OFF, FeatureReason.SHADOW_UNSUPPORTED
-    elif reason is FeatureReason.ALLOWANCE_EXHAUSTED:
+    elif reason in PAUSE_REASONS:
         mode = AIMode.OFF
     return FeatureDecision(
         feature=feature,
@@ -208,15 +302,45 @@ def decide(
     )
 
 
+def credit_pause_reason(credits: CreditPause, paused: Collection[str]) -> FeatureReason | None:
+    """Why usage limits (credits or a meter allowance) pause AI for the workspace, or None.
+
+    Asks `decide` itself, with every switch on, about the features a limit can pause, so the answer
+    is the reason `/ai/features` shows for them (one rule, #1030). Credit reasons win over the
+    allowance, as in `decide`."""
+    deployment = DeploymentSwitches(ai_enabled=True, features={})
+    known = {f.value: f for f in AIFeature}
+    candidates = sorted(CREDIT_PAUSABLE) + sorted(set(paused) - CREDIT_PAUSABLE)
+    for key in candidates:
+        feature = known.get(key)
+        if feature is None:
+            continue
+        reason = decide(
+            feature,
+            deployment,
+            {},
+            paused=paused,
+            credits_exhausted=credits.exhausted,
+            credits_cap_reached=credits.cap_reached,
+        ).reason
+        if reason in PAUSE_REASONS:
+            return reason
+    return None
+
+
 def master_decision(
     deployment: DeploymentSwitches,
     workspace: Mapping[str, bool],
     modes: Mapping[str, AIMode] | None = None,
+    *,
+    platform_off: PlatformOff = NO_PLATFORM_OVERRIDE,
 ) -> FeatureReason:
     """The workspace-wide "AI" switch: on, which side turned it off, or which side keeps it in
-    shadow."""
+    shadow. EximFlow's override of all AI (#716) comes right after the deployment."""
     if not deployment.ai_enabled or deployment.default_mode is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_DEPLOYMENT
+    if isinstance(platform_off, str) and platform_off == MASTER_KEY:
+        return FeatureReason.PLATFORM_OVERRIDE
     master = _workspace_mode(MASTER_KEY, workspace, modes or {})
     if master is AIMode.OFF:
         return FeatureReason.AI_OFF_FOR_WORKSPACE
@@ -240,8 +364,8 @@ def master_mode(
 def disabled_error(decision: FeatureDecision) -> AIFeatureDisabledError:
     """409 `ai_feature_disabled`: names the feature, why it is off and the manual way."""
     key = decision.feature.value
-    if decision.reason is FeatureReason.ALLOWANCE_EXHAUSTED:
-        template = "allowance_exhausted"
+    if decision.reason in PAUSE_REASONS or decision.reason is FeatureReason.PLATFORM_OVERRIDE:
+        template = decision.reason.value
     elif decision.mode is AIMode.SHADOW:
         template = "disabled_shadow"
     else:

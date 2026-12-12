@@ -30,6 +30,9 @@ TASKS_FILE = Path(__file__).resolve().parent / "tasks.yaml"
 MILLION = Decimal(1_000_000)
 GLOBAL_REGION = "global"
 
+# Output schemas whose confidence rule `app.ai.router.escalation` knows.
+ESCALATION_SCHEMAS = frozenset({"form_draft.v1", "document_reading.v1", "hs_suggestions.v1"})
+
 type TaskMode = Literal["structured", "chat", "planner", "batch", "transcribe"]
 
 
@@ -92,6 +95,24 @@ class TierSpec(BaseModel):
     fallbacks: tuple[str, ...] = ()
 
 
+class EscalationSpec(BaseModel):
+    """Retry a structured task once on a dearer tier when the cheap answer is not good enough
+    (ADR 0013 Amendment 2)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # The tier tried once on escalation (frontier).
+    tier: ModelTier
+    # The escalation run's own cost ceiling.
+    cost_ceiling_usd: Decimal = Field(gt=0)
+    # Fields the model reports below this confidence are weak.
+    min_confidence: Decimal = Field(ge=0, le=1)
+    # Escalate when MORE than this many fields are weak.
+    max_weak: int = Field(ge=0)
+    # Keys that count as weak when the output does not answer them.
+    required: tuple[str, ...] = ()
+
+
 class TaskSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -122,6 +143,8 @@ class TaskSpec(BaseModel):
     cost_ceiling_usd: Decimal = Field(gt=0)
     # Bank account numbers / IBANs are redacted before a call unless the task reads them.
     allow_bank_details: bool = False
+    # Retry once on a dearer tier when the answer fails the schema, is empty or too weak.
+    escalation: EscalationSpec | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> Self:
@@ -176,6 +199,8 @@ class RouterConfig(BaseModel):
             for m in self.candidates(name):
                 if m not in table:
                     raise ValueError(f"task {name}: unknown model {m!r}")
+            if task.escalation is not None:
+                self._check_escalation(name, task, task.escalation)
             if task.second_opinion and self.second_opinion_model(name) is None:
                 raise ValueError(f"task {name}: no second-opinion model from another family")
             if task.second_opinion_model and task.second_opinion_model not in self.models:
@@ -187,6 +212,26 @@ class RouterConfig(BaseModel):
             if task.exclude_family and len({self.family_of(m) for m in self.candidates(name)}) < 2:
                 raise ValueError(f"task {name}: exclude_family needs candidates from two families")
         return self
+
+    def _check_escalation(self, name: str, task: TaskSpec, spec: EscalationSpec) -> None:
+        if task.mode != "structured":
+            raise ValueError(f"task {name}: escalation needs a structured task")
+        if spec.tier not in self.tiers:
+            raise ValueError(f"task {name}: escalation tier {spec.tier} has no defaults")
+        if task.output_schema not in ESCALATION_SCHEMAS:
+            raise ValueError(f"task {name}: escalation does not support {task.output_schema}")
+        if task.second_opinion:
+            raise ValueError(f"task {name}: escalation and second_opinion cannot be combined")
+        if set(self.escalation_candidates(name)) & set(self.candidates(name)):
+            raise ValueError(f"task {name}: escalation tier shares a model with the task")
+
+    def escalation_candidates(self, task_name: str) -> list[str]:
+        """The escalation tier's primary then fallbacks (empty without an escalation)."""
+        spec = self.task(task_name).escalation
+        if spec is None or spec.tier not in self.tiers:
+            return []
+        tier = self.tiers[spec.tier]
+        return list(dict.fromkeys((tier.primary, *tier.fallbacks)))
 
     def task(self, name: str) -> TaskSpec:
         try:
@@ -238,3 +283,10 @@ def load_router_config(path: Path = TASKS_FILE) -> RouterConfig:
 @lru_cache
 def get_router_config() -> RouterConfig:
     return load_router_config()
+
+
+# --- #683 template sample evals: `template_from_sample` may take a low-cost primary with one
+# frontier escalation (its rule: `escalation.template_draft_reason`). The route itself switches in
+# `tasks.yaml` only once a committed recording passes the `template_sample` gate.
+ESCALATION_SCHEMAS = ESCALATION_SCHEMAS | {"template_draft.v1"}
+# --- end

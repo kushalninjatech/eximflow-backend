@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import io
 import warnings
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
@@ -237,3 +237,43 @@ class PdfiumRenderer:
                     raise RenderError(_UNREADABLE) from exc
         finally:
             doc.close()
+
+    # --- #285 document sets
+    async def merge_pdfs(self, files: Sequence[bytes]) -> bytes:
+        """Every page of every file, in order, in one new PDF (ADR 0357). Pages are imported
+        whole (`FPDF_ImportPagesByIndex`), so text layers and vector content stay as they were.
+
+        Verified against pypdfium2 5.15.2 (2026-12-04): `PdfDocument.new()`,
+        `dest.import_pages(src, pages=None, index=None)` appends all of `src`'s pages and raises
+        `PdfiumError` on failure, `dest.save(buffer)`. The sources stay open until the result is
+        saved."""
+        if not files:
+            raise RenderError(_NOTHING_TO_MERGE)
+        return await asyncio.to_thread(_merge_pdfs, list(files))
+
+
+_NOTHING_TO_MERGE = "There is nothing to merge."
+
+
+def _merge_pdfs(files: list[bytes]) -> bytes:
+    merged = pdfium.PdfDocument.new()
+    sources: list[pdfium.PdfDocument] = []
+    try:
+        for data in files:
+            source = _open_pdf(data)
+            sources.append(source)
+            if len(source) == 0:
+                raise RenderError(_EMPTY)
+            merged.import_pages(source)
+        out = io.BytesIO()
+        merged.save(out)
+        return out.getvalue()
+    except pdfium.PdfiumError as exc:
+        raise RenderError(_UNREADABLE) from exc
+    finally:
+        merged.close()
+        for source in sources:
+            source.close()
+
+
+# --- end #285

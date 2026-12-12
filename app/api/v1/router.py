@@ -1,204 +1,60 @@
-"""Aggregates all v1 endpoint routers."""
+"""Aggregates every v1 endpoint router by discovery (#799): this file names no feature module.
 
-from fastapi import APIRouter, Depends
+A module in `app/api/v1/endpoints/` or `app/api/webhooks/` is included when it defines a
+module-level `router: APIRouter`, with `ROUTER_INCLUDE` as the `include_router` arguments (a dict,
+or a list of dicts to include it more than once; default `{}`), at `ROUTER_ORDER` (default
+`DEFAULT_ROUTER_ORDER`, after every module that existed at the split). A module's other routers are
+listed in `EXTRA_ROUTERS` as `(order, router)` pairs. Routers are included sorted by
+`(order, module name)`: FastAPI matches in that order, so `/x/special` needs a lower order than
+`/x/{id}`.
+"""
 
-from app.api.ratelimits import webhook_limit
-from app.api.v1.endpoints import (
-    access,
-    activity,
-    advances,
-    ai_accuracy,
-    ai_features,
-    ai_usage,
-    api_keys,
-    approvals,
-    automations,
-    bank_submissions,
-    buyer_pos,
-    buying,
-    checks,
-    comments,
-    company,
-    compose,
-    consistency,
-    country_packs,
-    credit,
-    custom_roles,
-    customs,
-    dashboards,
-    desk_cases,
-    dev,
-    document_editor,
-    document_templates,
-    documents,
-    entities,
-    exports,
-    extraction,
-    files,
-    follow_ups,
-    freight_quotes,
-    health,
-    imports,
-    inbox,
-    inbox_actions,
-    inbox_ai,
-    inspections,
-    integrations,
-    interactions,
-    lc_terms_sheets,
-    letters_of_credit,
-    locations,
-    memory,
-    messages,
-    notifications,
-    onboarding,
-    operations,
-    order_shipments,
-    orders,
-    outbox,
-    outgoing_payments,
-    parties,
-    party_banking,
-    party_document_requirements,
-    party_kyc,
-    party_merge,
-    payments,
-    price_lists,
-    product_catalog,
-    product_quality,
-    products,
-    purser,
-    reference,
-    remittances,
-    reports,
-    rule_packs,
-    sales,
-    samples,
-    screening,
-    search,
-    shipment_documents,
-    shipments,
-    skills,
-    stream,
-    tally,
-    tally_bridge,
-    tasks,
-    tracking,
-    views,
-    webhook_subscriptions,
-    workspace,
-)
-from app.api.webhooks import clerk as clerk_webhooks
-from app.api.webhooks import composio as composio_webhooks
-from app.api.webhooks import tracking as tracking_webhooks
+from __future__ import annotations
 
-api_router = APIRouter()
-api_router.include_router(health.router)
-api_router.include_router(reference.router)
-api_router.include_router(workspace.router)
-api_router.include_router(access.router)
-api_router.include_router(custom_roles.router)
-api_router.include_router(api_keys.router)
-api_router.include_router(webhook_subscriptions.router)
-api_router.include_router(company.router)
-api_router.include_router(onboarding.router)
-api_router.include_router(entities.router)
-api_router.include_router(locations.router)
-api_router.include_router(credit.router)
-api_router.include_router(party_kyc.router)
-api_router.include_router(party_merge.router)
-api_router.include_router(parties.router)
-api_router.include_router(party_banking.router)
-api_router.include_router(party_document_requirements.router)
-api_router.include_router(screening.router)
-api_router.include_router(products.router)
-api_router.include_router(product_catalog.router)
-api_router.include_router(product_quality.router)
-api_router.include_router(inspections.router)
-api_router.include_router(price_lists.router)
-api_router.include_router(activity.router)
-api_router.include_router(operations.router)
-api_router.include_router(documents.registry_router)
-# Before documents.router: `/documents/generate` must not be read as a document id.
-api_router.include_router(compose.router)
-api_router.include_router(document_templates.router)
-api_router.include_router(documents.router)
-api_router.include_router(document_editor.router)
-api_router.include_router(extraction.router)
-api_router.include_router(shipments.router)
-api_router.include_router(shipment_documents.router)
-api_router.include_router(tracking.router)
-api_router.include_router(freight_quotes.router)
-api_router.include_router(views.router)
-api_router.include_router(orders.router)
-api_router.include_router(order_shipments.router)
-api_router.include_router(sales.router)
-api_router.include_router(sales.costing_router)
-api_router.include_router(rule_packs.router)
-api_router.include_router(checks.router)
-api_router.include_router(consistency.router)
-api_router.include_router(customs.router)
-api_router.include_router(bank_submissions.router)
-api_router.include_router(letters_of_credit.router)
-api_router.include_router(approvals.router)
-api_router.include_router(automations.router)
-api_router.include_router(ai_features.router)
-api_router.include_router(ai_accuracy.router)
-api_router.include_router(ai_usage.router)
-api_router.include_router(desk_cases.router)
-api_router.include_router(outbox.router)
-api_router.include_router(follow_ups.router)
-api_router.include_router(stream.router)
-# Before integrations.router: `/integrations/tally/...` is its own resource, not a provider.
-api_router.include_router(tally.router)
-api_router.include_router(integrations.router)
-# The Windows Tally bridge's routes: its own key, no user token (ADR 0115).
-api_router.include_router(tally_bridge.router)
-api_router.include_router(inbox.router)
-api_router.include_router(inbox_actions.router)
-api_router.include_router(messages.router)
-api_router.include_router(inbox_ai.inbox_router)
-api_router.include_router(inbox_ai.orders_router)
-api_router.include_router(purser.router)
-api_router.include_router(memory.router)
-api_router.include_router(skills.router)
-api_router.include_router(imports.router)
-# The record framework: sub-resources every record page gets (ADR 0075).
-api_router.include_router(tasks.router)
-api_router.include_router(comments.router)
-api_router.include_router(files.router)
-api_router.include_router(files.links_router)
-api_router.include_router(interactions.router)
-api_router.include_router(notifications.router)
-api_router.include_router(exports.router)
-api_router.include_router(reports.router)
-api_router.include_router(search.router)
-for payments_router in payments.routers:
-    api_router.include_router(payments_router)
-for remittances_router in remittances.routers:
-    api_router.include_router(remittances_router)
-# Advances, an order's money, statements (ADR 0121); payments out (0122); owner dashboard (0123).
-for advances_router in advances.routers:
-    api_router.include_router(advances_router)
-api_router.include_router(outgoing_payments.router)
-api_router.include_router(dashboards.router)
+import importlib
+import pkgutil
+from collections.abc import Iterable, Mapping
+from types import ModuleType
+from typing import Any
 
-# Buying and stock: goods receipts, lots, stock, supplier bills (ADRs 0139-0141).
-for buying_router in buying.routers:
-    api_router.include_router(buying_router)
-api_router.include_router(country_packs.router)
-# Development and test only: 404 elsewhere (ADR 0120 §5).
-api_router.include_router(dev.router)
-# Sell extras: samples (ADR 0137).
-api_router.include_router(samples.router)
-api_router.include_router(buyer_pos.router)
-api_router.include_router(lc_terms_sheets.router)
-api_router.include_router(lc_terms_sheets.lc_router)
-# Webhooks: per-provider, per-IP request limits (ADR 0066).
-api_router.include_router(
-    composio_webhooks.router, dependencies=[Depends(webhook_limit("composio"))]
-)
-api_router.include_router(clerk_webhooks.router, dependencies=[Depends(webhook_limit("clerk"))])
-api_router.include_router(
-    tracking_webhooks.router, dependencies=[Depends(webhook_limit("tracking"))]
-)
+from fastapi import APIRouter
+
+ROUTER_PACKAGES: tuple[str, ...] = ("app.api.v1.endpoints", "app.api.webhooks")
+DEFAULT_ROUTER_ORDER = 10_000
+
+type RouterEntry = tuple[int, str, APIRouter, Mapping[str, Any]]
+
+
+def discovered_modules(packages: Iterable[str] = ROUTER_PACKAGES) -> list[ModuleType]:
+    modules: list[ModuleType] = []
+    for name in packages:
+        package = importlib.import_module(name)
+        for info in pkgutil.iter_modules(package.__path__):
+            modules.append(importlib.import_module(f"{name}.{info.name}"))
+    return modules
+
+
+def router_entries(module: ModuleType) -> list[RouterEntry]:
+    entries: list[RouterEntry] = []
+    router = getattr(module, "router", None)
+    if isinstance(router, APIRouter):
+        order = int(getattr(module, "ROUTER_ORDER", DEFAULT_ROUTER_ORDER))
+        include = getattr(module, "ROUTER_INCLUDE", {})
+        for kwargs in include if isinstance(include, list) else [include]:
+            entries.append((order, module.__name__, router, kwargs))
+    for order, extra in getattr(module, "EXTRA_ROUTERS", ()):
+        entries.append((int(order), module.__name__, extra, {}))
+    return entries
+
+
+def build_api_router(packages: Iterable[str] = ROUTER_PACKAGES) -> APIRouter:
+    entries = [e for module in discovered_modules(packages) for e in router_entries(module)]
+    # Stable sort: a module's routers with the same order keep the order they are listed in.
+    entries.sort(key=lambda e: (e[0], e[1]))
+    api_router = APIRouter()
+    for _, _, router, kwargs in entries:
+        api_router.include_router(router, **kwargs)
+    return api_router
+
+
+api_router = build_api_router()

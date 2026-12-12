@@ -1,10 +1,13 @@
 """What a report's SQL needs from outside the database (ADR 0109): the tenant's today, time zone
-and base currency, the report rate per currency (ADR 0103), and the realisation periods of the
-workspace's pack (ADR 0105). Built by the service; the SQL helpers here turn it into expressions.
+and base currency, the report rate per currency (ADR 0103), the realisation periods of the
+workspace's pack (ADR 0105) and, for a member limited to some legal entities, those entities
+(ADR 0130 §3). Built by the service (the entities by the engine, from the session); the SQL
+helpers here turn it into expressions.
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -45,6 +48,15 @@ class ReportSqlContext:
     rates: Mapping[str, BaseRate] = field(default_factory=dict)
     periods: tuple[DeadlinePeriod, ...] = ()
     default_months: int | None = None
+    # --- #299 sales report: the request's parameter filters (by key, as parsed) and, for a
+    # report whose group-by is a parameter, its key under "group". Filled by the service.
+    params: Mapping[str, object] = field(default_factory=dict)
+    # --- end #299
+    # --- #101 entity scope: the legal entities a restricted member may see (None: every one).
+    # Set by the engine from the session (`app.db.entities.entity_scope`); every entity-scoped
+    # table a source reads gets `entity_id IN (...)` through `in_scope` / `scoped_on`.
+    entity_scope: frozenset[uuid.UUID] | None = None
+    # --- end #101
 
 
 # ---------------------------------------------------------------- expressions
@@ -147,3 +159,28 @@ def local_month(ctx: ReportSqlContext, at: Any) -> ColumnElement[Any]:
 def days_between(later: Any, earlier: Any) -> ColumnElement[Any]:
     """Whole days (`date - date` is an integer in Postgres)."""
     return cast(later - earlier, Integer)
+
+
+# --- #101 entity scope (ADR 0130 §3)
+
+
+def in_scope(ctx: ReportSqlContext, *tables: Any) -> list[ColumnElement[bool]]:
+    """`t.entity_id IN (...)` for each entity-scoped table or alias `t` when the reader is limited
+    to some legal entities; nothing otherwise, so an unrestricted reader's SQL is unchanged.
+    Explicit, not left to the ORM's loader criteria: a report's SQL is subqueries and LATERAL
+    joins the ORM event isn't guaranteed to reach."""
+    if ctx.entity_scope is None:
+        return []
+    allowed = sorted(ctx.entity_scope)
+    return [t.entity_id.in_(allowed) for t in tables]
+
+
+def scoped_on(ctx: ReportSqlContext, on: ColumnElement[bool], *tables: Any) -> ColumnElement[bool]:
+    """A join condition with the scope of the joined tables: for an outer join the predicate
+    belongs in ON (a row of another entity is not joined), never in WHERE (which would drop the
+    row it hangs off)."""
+    conds = in_scope(ctx, *tables)
+    return and_(on, *conds) if conds else on
+
+
+# --- end #101

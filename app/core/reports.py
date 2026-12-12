@@ -16,11 +16,13 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Final
 
 from app.core import copy
 from app.core.access_policy import AccessPolicy, FieldClass, SensitiveResource, field_visible
+from app.core.constants import ProductCategory
+from app.core.copy.margin_freight_reports import FREIGHT_MODE_LABELS, VARIANCE_DRIVER_LABELS  # #313
 from app.core.exceptions import ValidationFailedError
 from app.core.permissions import Permission
 from app.core.report_constants import (
@@ -31,8 +33,11 @@ from app.core.report_constants import (
     RealisationProgress,
     ReportKey,
     ReportRequirement,
+    SalesCompare,
+    SalesDimension,
     Sensitivity,
 )
+from app.core.rules_constants import LCStatus
 
 # ---------------------------------------------------------------- definitions
 
@@ -86,6 +91,9 @@ class Filter:
     # A parameter of the report (the FX rate source) rather than a condition on rows.
     parameter: bool = False
     label: str = ""
+    # --- #299 sales report: a parameter enum that takes several values (a parameter takes one).
+    multiple: bool = False
+    # --- end #299
 
     @property
     def target(self) -> str:
@@ -133,6 +141,19 @@ class Report:
     title_override: str = ""
     # The record whose costs, margins and suppliers the COSTS columns show (ADR 0145).
     cost_resource: SensitiveResource = SensitiveResource.SALES_ORDER
+    # --- #295 lc report: filters applied when the request leaves them out (the LC register hides
+    # cancelled LCs unless the status filter names them). Used by `parse_request` only.
+    default_filters: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # --- end #295
+    # --- #299 sales report: the group-by picks what one row is. The service turns it into the
+    # `dimension` parameter filter (the source aggregates by it, `ReportSqlContext.params`), so
+    # the engine pages flat rows and an export keeps the choice with its filters.
+    group_as_parameter: bool = False
+    # --- end #299
+    # --- #314 licences report: only where the workspace's pack defines duty-relief (licence)
+    # programmes (`PackTerms.licence_programmes`); not a `ReportRequirement` of its own.
+    requires_licences: bool = False
+    # --- end #314
 
     @property
     def title(self) -> str:
@@ -223,6 +244,11 @@ class PackTerms:
     labels: Mapping[str, str] = field(default_factory=dict)
     # Incentive programme code -> name.
     programmes: Mapping[str, str] = field(default_factory=dict)
+    # --- #314 licences report: the pack's duty-relief programme code -> name (`pack_terms` always
+    # fills it). None: terms not built from a pack, where relief programmes follow `incentives`
+    # (a relief is a kind of incentive programme) and the catalogue's own options stay.
+    licence_programmes: Mapping[str, str] | None = None
+    # --- end #314
 
     def has(self, requirement: ReportRequirement | None) -> bool:
         match requirement:
@@ -235,6 +261,13 @@ class PackTerms:
 
 
 def available(report: Report, terms: PackTerms) -> bool:
+    # --- #314 licences report
+    if report.requires_licences:
+        if terms.licence_programmes is None:
+            return terms.incentives
+        if not terms.licence_programmes:
+            return False
+    # --- end #314
     return terms.has(report.requires)
 
 
@@ -261,6 +294,12 @@ def resolve(report: Report, terms: PackTerms) -> Report:
         if f.target not in dropped
     )
     groups = tuple(g for g in report.groups if g.label_column not in dropped)
+    # --- #314 licences report: the `type` options are the pack's licence programmes.
+    if report.requires_licences and terms.licence_programmes is not None:
+        options = dict(terms.licence_programmes)
+        columns = tuple(replace(c, options=options) if c.key == "type" else c for c in columns)
+        filters = tuple(replace(f, options=options) if f.key == "type" else f for f in filters)
+    # --- end #314
     return replace(report, columns=columns, filters=filters, groups=groups)
 
 
@@ -726,6 +765,418 @@ EXPORT_REGISTER = Report(
     default_sort=Sort("invoice_date"),
 )
 
+# --- #295 lc report (ADR 0394)
+
+_LC_STATUS: Final = {s.value: copy.LC_STATUS_LABELS[s.value] for s in LCStatus}
+
+LC_REGISTER = Report(
+    key=ReportKey.LC,
+    screen="RPT-10",
+    permissions=_MONEY_READ,
+    columns=(
+        Column("lc", ColumnType.REF, link_column="lc_id", link_type="letter_of_credit", label="LC"),
+        _text("buyer", label="Applicant"),
+        _text("bank", label="Issuing bank"),
+        _money("amount", sensitivity=_AMOUNTS, summable=True, label="Amount"),
+        _money("utilised", sensitivity=_AMOUNTS, summable=True, label="Drawn"),
+        _money("balance", sensitivity=_AMOUNTS, summable=True, label="Balance"),
+        _base("balance_base", "balance", sensitivity=_AMOUNTS, label="Balance (base)"),
+        Column("latest_shipment", ColumnType.DATE, label="Latest shipment"),
+        Column("expiry", ColumnType.DATE, label="Expiry"),
+        Column("presentation_days", ColumnType.INTEGER, label="Presentation days"),
+        _enum("status", _LC_STATUS),
+        _text("currency"),
+    ),
+    filters=(
+        Filter("status", FilterType.ENUM, options=_LC_STATUS),
+        Filter("expiry", FilterType.DATE_RANGE, label="Expiry"),
+        Filter("buyer", FilterType.PARTY, column="buyer_id", label="Applicant"),
+        Filter("currency", FilterType.CURRENCY),
+    ),
+    groups=(
+        Group("buyer", "buyer_key", "buyer", label="Applicant"),
+        Group("bank", "bank", "bank", label="Issuing bank"),
+        Group("currency", "currency_group", "currency"),
+        Group("status", "status", "status"),
+        Group("expiry_month", "expiry_month", "expiry_month", label="Expiry month"),
+    ),
+    # The contract says "expiry, then lc"; Sort holds one column, so ties fall back to row_id.
+    default_sort=Sort("expiry"),
+    default_filters={"status": tuple(s for s in _LC_STATUS if s != LCStatus.CANCELLED.value)},
+)
+
+# --- end #295
+
+# --- #299 sales report (ADR 0394)
+
+_COMPARE: Final = dict(copy.SALES_REPORT_COMPARE)
+_CATEGORIES: Final = {c.value: copy.PRODUCT_CATEGORY_LABELS[c.value] for c in ProductCategory}
+SALES_GROUP_TITLES: Final[dict[str, str]] = {
+    SalesDimension.PRODUCT: "Product",
+    SalesDimension.CATEGORY: "Category",
+    SalesDimension.COUNTRY: "Buyer country",
+    SalesDimension.BUYER: "Buyer",
+    SalesDimension.SALESPERSON: "Salesperson",
+    SalesDimension.MONTH: "Month",
+    SalesDimension.QUARTER: "Quarter",
+}
+
+
+def _sales_base(key: str, label: str) -> Column:
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.AMOUNTS,
+        base_currency=True,
+        summable=True,
+        strict_total=True,
+        exact_column=f"{key}_exact",
+        label=label,
+    )
+
+
+SALES = Report(
+    key=ReportKey.SALES,
+    screen="RPT-11",
+    permissions=_MONEY_READ,
+    columns=(
+        Column("dimension", ColumnType.TEXT, label="Name"),
+        Column("orders", ColumnType.INTEGER, label="Orders"),
+        # The latest confirmation (local date) in the period.
+        Column("last_order", ColumnType.DATE, label="Last order"),
+        Column(
+            "quantity", ColumnType.QUANTITY, unit_column="unit", summable=True, label="Quantity"
+        ),
+        Column("unit", ColumnType.TEXT, sortable=False, label="Unit"),
+        _sales_base("value_base", "Value (base)"),
+        _sales_base("previous_base", "Previous period"),
+        Column("change", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Change"),
+        Column("share", ColumnType.PERCENT, sensitivity=Sensitivity.AMOUNTS, label="Share"),
+    ),
+    filters=(
+        # The period of the rows (a parameter: `last_order` falls inside it).
+        Filter(
+            "period", FilterType.DATE_RANGE, column="last_order", parameter=True, label="Period"
+        ),
+        Filter("compare", FilterType.ENUM, options=_COMPARE, parameter=True, label="Compare with"),
+        Filter("country", FilterType.COUNTRY, parameter=True, label="Buyer country"),
+        Filter(
+            "category",
+            FilterType.ENUM,
+            options=_CATEGORIES,
+            parameter=True,
+            multiple=True,
+            label="Product category",
+        ),
+        Filter("salesperson", FilterType.USER, parameter=True, label="Salesperson"),
+        # What one row is: set from `group_by` by the service (`group_as_parameter`).
+        Filter(
+            "dimension",
+            FilterType.ENUM,
+            options={str(d): t for d, t in SALES_GROUP_TITLES.items()},
+            parameter=True,
+            label="Show by",
+        ),
+    ),
+    groups=tuple(
+        Group(d.value, "dimension_key", "dimension", label=SALES_GROUP_TITLES[d])
+        for d in SalesDimension
+    ),
+    default_sort=Sort("value_base", descending=True),
+    group_as_parameter=True,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SalesWindows:
+    """The period the sales report shows and the one it compares with (both inclusive)."""
+
+    start: date
+    end: date
+    compare: SalesCompare
+    previous_start: date | None = None
+    previous_end: date | None = None
+
+
+def quarter_start(on: date) -> date:
+    return date(on.year, 3 * ((on.month - 1) // 3) + 1, 1)
+
+
+def year_earlier(on: date) -> date:
+    """The same date a year earlier; 29 February becomes the 28th (as Postgres' `- 1 year`)."""
+    try:
+        return on.replace(year=on.year - 1)
+    except ValueError:
+        return date(on.year - 1, 2, 28)
+
+
+def sales_windows(
+    today: date, period: DateRange | None, compare: SalesCompare = SalesCompare.PREVIOUS_PERIOD
+) -> SalesWindows:
+    """The current window (default: this quarter to date) and the previous one: as many days
+    just before (`previous_period`), the same dates a year earlier (`previous_year`), or none.
+    A period without an end runs to today (or its start, when that is later); without a start
+    it begins on the first day of its end's quarter."""
+    end = period.end if period is not None and period.end is not None else None
+    start = period.start if period is not None and period.start is not None else None
+    if end is None:
+        end = max(today, start) if start is not None else today
+    if start is None:
+        start = quarter_start(end)
+    match compare:
+        case SalesCompare.PREVIOUS_PERIOD:
+            days = (end - start).days + 1
+            prev_end = start - timedelta(days=1)
+            return SalesWindows(start, end, compare, prev_end - timedelta(days=days - 1), prev_end)
+        case SalesCompare.PREVIOUS_YEAR:
+            return SalesWindows(start, end, compare, year_earlier(start), year_earlier(end))
+        case SalesCompare.NONE:
+            return SalesWindows(start, end, compare)
+
+
+def sales_month_shift(w: SalesWindows) -> int | None:
+    """How many whole months to move a previous-window date so that month and quarter rows show
+    it beside the matching month of the current window, or None when months can't line up:
+    - `previous_year`: 12, unless the windows overlap (a period longer than a year), where one
+      line would belong to two months;
+    - `previous_period`: the months between the two starts when both fall on the 1st of a month
+      (a whole month or quarter against the one before), otherwise None: day-shifted windows
+      cut months unevenly (31 August + 92 days is 1 December);
+    - `none`: None."""
+    if w.previous_start is None or w.previous_end is None:
+        return None
+    match w.compare:
+        case SalesCompare.PREVIOUS_YEAR:
+            return 12 if w.previous_end < w.start else None
+        case SalesCompare.PREVIOUS_PERIOD:
+            if w.start.day != 1 or w.previous_start.day != 1:
+                return None
+            return (w.start.year - w.previous_start.year) * 12 + (
+                w.start.month - w.previous_start.month
+            )
+        case SalesCompare.NONE:
+            return None
+
+
+# --- end #299
+
+# --- #313 margin and freight reports (ADR 0394)
+
+# The cost columns follow the caller's cost field policy, margins the margin policy (ADR 0145);
+# revenue is an amount (`finance:read`). The figures come from the shipment-costs and margin
+# services, so the reports agree with `GET /shipments/{id}/costs` and `/margin`.
+
+
+def _cost_base(key: str, label: str, *, summable: bool = True) -> Column:
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.COSTS,
+        field_class=FieldClass.COST,
+        base_currency=True,
+        summable=summable,
+        label=label,
+    )
+
+
+def _percent(key: str, label: str, field_class: FieldClass) -> Column:
+    return Column(
+        key, ColumnType.PERCENT, sensitivity=Sensitivity.COSTS, field_class=field_class, label=label
+    )
+
+
+_COSTS: Final = Sensitivity.COSTS
+
+MARGIN = Report(
+    key=ReportKey.MARGIN,
+    screen="RPT-12",
+    permissions=_MONEY_READ,
+    columns=(
+        Column(
+            "shipment",
+            ColumnType.REF,
+            link_column="shipment_id",
+            link_type="shipment",
+            label="Shipment",
+        ),
+        Column("buyer", ColumnType.TEXT, label="Buyer"),
+        Column(
+            "revenue_base",
+            ColumnType.MONEY,
+            sensitivity=Sensitivity.AMOUNTS,
+            base_currency=True,
+            summable=True,
+            label="Revenue (base)",
+        ),
+        _cost_base("costed_cost_base", "Costed cost (base)"),
+        _percent("costed_margin", "Costed margin %", FieldClass.MARGIN),
+        _cost_base("actual_cost_base", "Actual cost (base)"),
+        Column(
+            "actual_margin",
+            ColumnType.PERCENT,
+            sensitivity=_COSTS,
+            field_class=FieldClass.MARGIN,
+            label="Actual margin %",
+        ),
+        _cost_base("variance_base", "Variance (base)"),
+        Column(
+            "variance_driver",
+            ColumnType.ENUM,
+            options=VARIANCE_DRIVER_LABELS,
+            sensitivity=_COSTS,
+            field_class=FieldClass.COST,
+            label="Main driver",
+        ),
+        Column("etd", ColumnType.DATE, label="ETD"),
+    ),
+    filters=(
+        Filter("etd", FilterType.DATE_RANGE, label="ETD"),
+        # One buyer: a party filter takes one id (the engine's party filters do).
+        Filter("buyer", FilterType.PARTY, column="buyer_id", label="Buyer"),
+        Filter(
+            "below_costed",
+            FilterType.FLAG,
+            column="below_costed",
+            sensitivity=_COSTS,
+            field_class=FieldClass.MARGIN,
+            label="Below costed margin",
+        ),
+    ),
+    groups=(
+        Group("buyer", "buyer_id", "buyer", label="Buyer"),
+        Group("etd_month", "etd_month", "etd_month", label="ETD month"),
+        Group(
+            "variance_driver",
+            "variance_driver",
+            "variance_driver",
+            sensitivity=_COSTS,
+            field_class=FieldClass.COST,
+            label="Main driver",
+        ),
+    ),
+    default_sort=Sort("etd", descending=True),
+)
+
+FREIGHT = Report(
+    key=ReportKey.FREIGHT,
+    screen="RPT-13",
+    permissions=_MONEY_READ,
+    columns=(
+        Column(
+            "shipment",
+            ColumnType.REF,
+            link_column="shipment_id",
+            link_type="shipment",
+            label="Shipment",
+        ),
+        Column("lane", ColumnType.TEXT, label="Lane"),
+        Column("carrier", ColumnType.TEXT, label="Carrier"),
+        Column("forwarder", ColumnType.TEXT, label="Forwarder"),
+        Column("teu", ColumnType.INTEGER, summable=True, label="TEU"),
+        _cost_base("freight_base", "Freight (base)"),
+        _cost_base("local_base", "Local charges (base)"),
+        _cost_base("per_teu_base", "Cost per TEU (base)", summable=False),
+        Column("transit_days", ColumnType.INTEGER, label="Transit days"),
+        Column("on_time", ColumnType.BOOLEAN, label="On time"),
+        Column("etd", ColumnType.DATE, label="ETD"),
+    ),
+    filters=(
+        Filter("etd", FilterType.DATE_RANGE, label="ETD"),
+        Filter("carrier", FilterType.TEXT, columns=("carrier",), label="Carrier"),
+        Filter("forwarder", FilterType.TEXT, columns=("forwarder",), label="Forwarder"),
+        Filter(
+            "mode",
+            FilterType.ENUM,
+            column="freight_mode",
+            options=FREIGHT_MODE_LABELS,
+            label="Mode",
+        ),
+    ),
+    groups=(
+        Group("lane", "lane", "lane", label="Lane"),
+        Group("carrier", "carrier_id", "carrier", label="Carrier"),
+        Group("forwarder", "forwarder_id", "forwarder", label="Forwarder"),
+        Group("etd_month", "etd_month", "etd_month", label="ETD month"),
+    ),
+    default_sort=Sort("etd", descending=True),
+)
+
+# --- end #313
+
+# --- #314 licences report (ADR 0394)
+
+_LICENCE_STATUS: Final = dict(copy.LICENCE_STATUS_LABELS)
+
+
+def _licence_programmes() -> dict[str, str]:
+    """Every pack's duty-relief programmes: the catalogue's own `type` options. `resolve`
+    narrows them to the workspace's pack (hard rule 9: the core names none of them)."""
+    from app.packs.base import ProgrammeKind
+    from app.packs.registry import list_packs
+
+    return {
+        p.code: p.name
+        for pack in list_packs()
+        for p in pack.incentive_programs
+        if p.kind is ProgrammeKind.RELIEF
+    }
+
+
+_LICENCE_TYPES: Final = _licence_programmes()
+
+
+def _eo_base(key: str, label: str) -> Column:
+    """An obligation figure in the base currency (licences are kept in their own currency;
+    converted at the report rate, totals blank while a rate is missing)."""
+    return Column(
+        key,
+        ColumnType.MONEY,
+        sensitivity=Sensitivity.AMOUNTS,
+        base_currency=True,
+        summable=True,
+        strict_total=True,
+        exact_column=f"{key}_exact",
+        label=label,
+    )
+
+
+LICENCES = Report(
+    key=ReportKey.LICENCES,
+    screen="RPT-14",
+    permissions=_MONEY_READ,
+    requires_licences=True,
+    columns=(
+        Column(
+            "licence",
+            ColumnType.REF,
+            link_column="licence_id",
+            link_type="licence",
+            label="Licence",
+        ),
+        _enum("type", _LICENCE_TYPES, label="Type"),
+        Column("issued", ColumnType.DATE, label="Issued"),
+        _eo_base("eo_required_base", "Obligation required (base)"),
+        _eo_base("eo_fulfilled_base", "Obligation fulfilled (base)"),
+        _eo_base("eo_balance_base", "Obligation left (base)"),
+        Column("fulfilled", ColumnType.PERCENT, label="Fulfilled"),
+        Column("eo_deadline", ColumnType.DATE, label="Obligation deadline"),
+        _enum("status", _LICENCE_STATUS, label="Status"),
+    ),
+    filters=(
+        Filter("type", FilterType.ENUM, options=_LICENCE_TYPES, label="Type"),
+        Filter("status", FilterType.ENUM, options=_LICENCE_STATUS, label="Status"),
+        Filter("eo_deadline", FilterType.DATE_RANGE, label="Obligation deadline"),
+    ),
+    groups=(
+        Group("type", "type", "type", label="Type"),
+        Group("status", "status", "status", label="Status"),
+    ),
+    default_sort=Sort("eo_deadline"),
+)
+
+# --- end #314
+
+
 CATALOGUE: Final[dict[ReportKey, Report]] = {
     r.key: r
     for r in (
@@ -736,6 +1187,19 @@ CATALOGUE: Final[dict[ReportKey, Report]] = {
         REALISATION_PENDING,
         INCENTIVES_PENDING,
         EXPORT_REGISTER,
+        # --- #295 lc report
+        LC_REGISTER,
+        # --- end #295
+        # --- #299 sales report
+        SALES,
+        # --- end #299
+        # --- #313 margin and freight reports
+        MARGIN,
+        FREIGHT,
+        # --- end #313
+        # --- #314 licences report
+        LICENCES,
+        # --- end #314
     )
 }
 
@@ -818,8 +1282,8 @@ def _one(spec: Filter, raw: object) -> FilterValue:
         case FilterType.ENUM:
             values = raw if isinstance(raw, list) else [raw]
             options = spec.options or {}
-            # A parameter (the FX rate source) takes one value.
-            most = 1 if spec.parameter else _MAX_OPTIONS
+            # A parameter (the FX rate source) takes one value, unless it says `multiple`.
+            most = 1 if spec.parameter and not spec.multiple else _MAX_OPTIONS
             if not values or len(values) > most:
                 raise _invalid(key, copy.REPORTS["filter_option"].format(filter=spec.title))
             for v in values:
@@ -934,9 +1398,15 @@ def parse_request(
     report: Report, filters: Mapping[str, object], group_by: str | None, sort: str | None
 ) -> ReportRequest:
     """`report` must already be resolved for the pack and narrowed to what the caller sees."""
+    parsed = parse_filters(report, filters)
+    # --- #295 lc report: a report's default filters fill what the request leaves out
+    for key, default in report.default_filters.items():
+        if key not in parsed and report.filter(key) is not None:
+            parsed[key] = default
+    # --- end #295
     return ReportRequest(
         report=report,
-        filters=parse_filters(report, filters),
+        filters=parsed,
         group=parse_group(report, group_by),
         sort=parse_sort(report, sort),
     )

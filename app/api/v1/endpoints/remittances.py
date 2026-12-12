@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile, status
 
@@ -189,3 +189,10 @@ async def list_ebrcs(
 
 
 routers = (irms_router, ebrcs_router)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = (
+    (830, irms_router),
+    (840, ebrcs_router),
+)

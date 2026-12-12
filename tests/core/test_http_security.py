@@ -25,6 +25,7 @@ from app.core.http_security import (
     security_headers,
 )
 from app.main import body_limits, create_app, upload_paths
+from tests.openapi_spec import openapi_spec
 
 
 def _echo_app() -> FastAPI:
@@ -198,7 +199,7 @@ def test_app_limits_cover_every_upload_route() -> None:
 
 def test_every_multipart_endpoint_is_an_upload_route() -> None:
     """A new File()/Form() endpoint must be added to the upload routes (body limit + type)."""
-    spec = create_app().openapi()
+    spec = openapi_spec()
     uploads = upload_paths(Settings(_env_file=None))  # type: ignore[call-arg]
     form_routes = [
         path
@@ -297,6 +298,19 @@ def test_production_app_refuses_a_wildcard_origin(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("app.main.get_settings", lambda: prod)
     with pytest.raises(ConfigError):
         create_app()
+
+
+async def test_cors_preflight_allows_portal_workspace_header(client: httpx.AsyncClient) -> None:
+    resp = await client.options(
+        "/api/v1/portal/me",
+        headers={
+            "origin": "http://localhost:3000",
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "authorization,x-portal-workspace",
+        },
+    )
+    assert resp.status_code == 200
+    assert "x-portal-workspace" in resp.headers["access-control-allow-headers"].lower()
 
 
 async def test_cors_preflight_allows_only_listed_headers(client: httpx.AsyncClient) -> None:

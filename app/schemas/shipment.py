@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 from app.core import copy
-from app.core.constants import ActorType, ProductCategory, TradeDirection
+from app.core.constants import ActorType, ProductCategory, TradeDirection, TradeFlow
 from app.core.copy import MILESTONE_LABELS
 from app.core.execution_constants import FreightTerms, InsuranceResponsibility, VgmMassUnit
 from app.core.shipment_constants import (
@@ -65,7 +65,12 @@ from app.schemas.common import (
     StrictModel,
     UnitCode,
 )
+from app.schemas.orders import (
+    Percent,  # --- #640 line tax rate
+    TradeFlowRead,  # --- #38 trade flow
+)
 from app.schemas.tracking import TrackingMapEvent, TrackingMapPosition
+from app.schemas.trade_return import ReimportOfRead  # --- #294 returns
 from app.validators.container import validate_container_number, validate_container_type
 from app.validators.incoterms import TransportMode as IncotermMode
 from app.validators.incoterms import validate_incoterm
@@ -104,7 +109,9 @@ HsCode = Annotated[
     BeforeValidator(lambda v: v.replace(".", "").strip() if isinstance(v, str) else v),
     StringConstraints(pattern=r"^[0-9]{4,12}$"),
 ]
-PackageCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9]{2}$")]
+PackageCode = Annotated[
+    str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_-]{1,7}$")
+]
 ContainerNumber = Annotated[str, AfterValidator(_container_number)]
 SizeType = Annotated[str, AfterValidator(_size_type)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -133,6 +140,8 @@ def _eta_after_etd(etd: datetime | None, eta: datetime | None) -> None:
 
 class ShipmentCreate(StrictModel):
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     customer_id: uuid.UUID
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -179,6 +188,9 @@ _REQUIRED_ON_UPDATE = ("customer_id", "destination_country", "incoterm", "paymen
 class ShipmentUpdate(StrictModel):
     """Everything but the status tracks (use transitions), the reference and the direction."""
 
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied; locked
+    # once a customs declaration exists (409 trade_flow_locked).
+    trade_flow: TradeFlow | None = None
     customer_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None = None
     consignee_id: uuid.UUID | None = None
@@ -211,7 +223,7 @@ class ShipmentUpdate(StrictModel):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> ShipmentUpdate:
-        for name in (*_REQUIRED_ON_UPDATE, "is_fcl"):
+        for name in (*_REQUIRED_ON_UPDATE, "is_fcl", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         _eta_after_etd(self.etd, self.eta)
@@ -300,7 +312,11 @@ class ShipmentRead(BaseModel):
     id: uuid.UUID
     ref: str
     trade_direction: TradeDirection
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     customer_id: uuid.UUID
+    # Read-only (#1009): the legal entity the shipment belongs to; set by the database, never by PATCH.
+    entity_id: uuid.UUID | None = None
     shipper_id: uuid.UUID | None
     consignee_id: uuid.UUID | None
     consignee_text: str | None
@@ -346,6 +362,14 @@ class ShipmentRead(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+    # --- #294 returns: what a re-import shipment brings back (ADR 0413); null on others.
+    reimport_of: ReimportOfRead | None = None
+    # --- end #294
+
+    # --- #199 split merge (ADR 0351): lineage.
+    split_from_shipment_id: uuid.UUID | None = None
+    merged_into_shipment_id: uuid.UUID | None = None
+    # --- end #199
 
     @model_validator(mode="before")
     @classmethod
@@ -447,6 +471,7 @@ class ShipmentLineCreate(StrictModel):
     value_currency: CurrencyCode | None = None
     origin_country: CountryCode | None = None
     marks_and_numbers: LongText | None = None
+    tax_rate_pct: Percent | None = None  # --- #640 line tax rate (ADR 0745)
 
     @model_validator(mode="after")
     def _units(self) -> ShipmentLineCreate:
@@ -476,6 +501,7 @@ class ShipmentLineUpdate(StrictModel):
     value_currency: CurrencyCode | None = None
     origin_country: CountryCode | None = None
     marks_and_numbers: LongText | None = None
+    tax_rate_pct: Percent | None = None  # --- #640 line tax rate (ADR 0745)
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> ShipmentLineUpdate:
@@ -509,6 +535,7 @@ class ShipmentLineRead(BaseModel):
     value_currency: str | None
     origin_country: str | None
     marks_and_numbers: str | None
+    tax_rate_pct: Decimal4 | None = None  # --- #640 line tax rate (ADR 0745)
 
 
 # ---------------------------------------------------------------- bookings and cut-offs
@@ -1023,7 +1050,9 @@ class ShipmentRow(BaseModel):
     risk_level: RiskLevel
     risk_reasons: list[RiskReasonRead]
     customer_id: uuid.UUID
+    entity_id: uuid.UUID | None = None
     customer_name: str | None
+    origin_country: str | None = None
     destination_country: str
     pol: str | None
     pod: str | None

@@ -20,6 +20,7 @@ from app.schemas.auth import CurrentUser
 from app.schemas.imports import ImportRead, ImportRowRead, ImportSummary
 from app.schemas.pagination import Page
 from app.services.import_service import ImportService
+from tests.openapi_spec import openapi_spec
 
 URL = "/api/v1/imports"
 IMPORT_ID = uuid.uuid4()
@@ -233,7 +234,7 @@ async def test_roles_without_any_import_permission_are_refused(
 
 
 def test_contract(app: FastAPI) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     template = spec["paths"]["/api/v1/imports/templates/{kind}"]["get"]
     content = template["responses"]["200"]["content"]
     assert set(content) == {

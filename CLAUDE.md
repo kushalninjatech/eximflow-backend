@@ -2,7 +2,7 @@
 
 EximFlow (eximflow.online) is a multi-tenant SaaS that runs the trade back office of small and mid-size exporters, importers and trading companies worldwide with AI: it reads email and WhatsApp, extracts and checks documents, drafts the next message or document, tracks containers and cut-offs, and chases payments, with a person approving anything that leaves the company.
 
-The full build brief is `docs/BUILD_PROMPT.md`. Read it before starting any milestone. **ADRs in `docs/adr/` override the brief where they conflict** (read them all first). The starting database schema is `docs/reference/schema_v0.sql`.
+The full build brief is `docs/BUILD_PROMPT.md` (historical; its Amendments box lists what is superseded). Current state: `docs/HANDOFF.md`. Tickets follow `docs/agents/TICKET_STANDARD.md`; agent rules are in `docs/AGENT_BRIEF.md`. **ADRs in `docs/adr/` override the brief where they conflict** (read them all first). The starting database schema is `docs/reference/schema_v0.sql`.
 
 Key decisions already made (see ADRs):
 - 0001: four repos (backend, frontend, landing, app); backend publishes `openapi.json`, clients generate their types.
@@ -12,17 +12,18 @@ Key decisions already made (see ADRs):
 - 0005: Qdrant, one collection per data kind, `tenant_id` partitioned, only via `VectorRepository`.
 - 0006: no Postgres enums, `FORCE ROW LEVEL SECURITY`, app role is not the table owner, UUIDv7, monthly partitions for large append-only tables, one Alembic head.
 - 0007: RustFS for local S3 (MinIO no longer publishes images).
-- 0008: layout and conventions follow `apollo-backend`: endpoint (thin) → service (returns schemas) → repository (only DB layer) → model; `api/deps.py` assembles; `clients/<x>/{base,<vendor>,fake,factory}.py`.
+- 0008: layout and conventions follow `apollo-backend`: endpoint (thin) → service (returns schemas) → repository (only DB layer) → model; `api/deps/` assembles; `clients/<x>/{base,<vendor>,fake,factory}.py`.
+- 0250: owner decisions, December 2026 (`docs/adr/0250-owner-decisions-2026-12.md`).
 
 ## Layout (ADR 0008)
 
 ```
-app/main.py  api/{deps.py, v1/router.py, v1/endpoints/, webhooks/}  services/  repositories/  models/
+app/main.py  api/{deps/, v1/router.py, v1/endpoints/, webhooks/}  services/  repositories/  models/
 schemas/  clients/<service>/  core/  db/  workers/  ai/  packs/<iso2>/
 alembic/  tests/ (mirrors app/; tests/integration/ needs Docker)  scripts/  Makefile
 ```
 
-Adding a resource: `models/x.py` (mixins from `db/base.py`, `TenantMixin` for tenant data) → Alembic migration that also runs `tenant_rls_sql("x")` → `repositories/x.py` (`BaseRepository[X]`) → `schemas/x.py` (`XCreate`/`XUpdate`/`XRead`) → `services/x_service.py` → `get_x_service` in `api/deps.py` → `api/v1/endpoints/x.py` → include in `api/v1/router.py` → tests at each layer + a row in the cross-tenant isolation test.
+Adding a resource: `models/x.py` (mixins from `db/base.py`, `TenantMixin` for tenant data) → Alembic migration that also runs `tenant_rls_sql("x")` → `repositories/x.py` (`BaseRepository[X]`) → `schemas/x.py` (`XCreate`/`XUpdate`/`XRead`) → `services/x_service.py` → `get_x_service` in `api/deps/x.py` → `api/v1/endpoints/x.py` with `router` + `ROUTER_ORDER` (discovered; `router.py`, `models/__init__.py`, `core/copy/__init__.py` and `api/deps/__init__.py` are never edited, #799; strings go in `core/copy/x.py`) → tests at each layer + a row in the cross-tenant isolation test.
 
 ## Stack (do not swap without an ADR)
 
@@ -69,7 +70,7 @@ uv run pytest evals -m eval   # LLM evals against golden sets (costs money; from
 
 ## Working agreement
 
-- Work milestone by milestone (`docs/BUILD_PROMPT.md` §16). Start each with a short plan in `docs/plans/Mxx.md`, then build, then show the acceptance checklist with evidence (test output, curl, screenshots of traces).
+- Work is dispatched as tickets (`docs/agents/TICKET_STANDARD.md`, `docs/AGENT_BRIEF.md`). One ticket = one branch = one PR to `dev`. Run the scoped verification the ticket lists; the full gate runs on `dev`. Git flow: ticket branch, PR, `dev`, `stage`, `main`; agents do not push or merge.
 - Small, reviewable commits. Tests in the same commit as the code. Validators and parsers are test-first.
 - Record any architecture decision or deviation as an ADR in `docs/adr/NNNN-title.md`.
 - Ask before adding a new infrastructure dependency or a paid service.

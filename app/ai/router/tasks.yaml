@@ -16,6 +16,8 @@
 #     endpoint, so every model is `global`. Anthropic offers `inference_geo: us` (1.1x price) and
 #     OpenAI US/EU data-residency projects; neither is wired yet. A cell whose AI_ALLOWED_REGIONS
 #     does not list `global` therefore admits no model until an in-region entry is added.
+# Low-cost routing with one frontier escalation (form_draft_vision, document_fields_vision,
+# hs_suggest): ADR 0013 Amendment 2 (#615).
 # Unverifiable prices carry `price_verified: false`; the cost of their calls is recorded as an
 # estimate and they are never chosen to save money.
 
@@ -138,20 +140,6 @@ tiers:
     fallbacks: [gpt-6.2-astra, gemini-4-carbon]
 
 tasks:
-  message_intent:
-    tier: decide
-    # AI switch (ADR 0080): the router refuses the task while this feature is off.
-    feature: smart_inbox
-    mode: structured
-    prompt_version: v1
-    output_schema: message_intent.v1
-    temperature: 0
-    effort: low
-    max_tokens: 1024
-    timeout_s: 30
-    second_opinion: false
-    cost_ceiling_usd: "0.02"
-    allow_bank_details: false
   # Smart inbox (ADR 0049): only run when the deterministic detector isn't sure it is English.
   message_translate:
     tier: fast
@@ -297,6 +285,8 @@ tasks:
     allow_bank_details: true
   document_fields_vision:
     # Scans with no usable text (no OCR): a vision model reads the page images.
+    # Not switched to the low-cost tier yet: document_reading.v1 is larger than the form_draft.v1
+    # schema Gemini already rejects (#615, ADR 0013 Amendment 2).
     tier: frontier
     feature: document_reading
     mode: structured
@@ -412,7 +402,7 @@ tasks:
     tier: frontier
     feature: purser
     mode: planner
-    prompt_version: v1
+    prompt_version: v2
     output_schema: null
     primary: claude-opus-5-5
     fallbacks: [claude-sonnet-5-5]
@@ -422,3 +412,312 @@ tasks:
     second_opinion: false
     cost_ceiling_usd: "1.00"
     allow_bank_details: false
+  lc_swift_read:
+    # An LC (MT700) or amendment (MT707) sent as a PDF or scan: SWIFT tags with value + quote;
+    # code assembles and parses the text (#56).
+    tier: fast
+    feature: document_reading
+    mode: structured
+    prompt_version: v1
+    output_schema: swift_text.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.40"
+    allow_bank_details: false
+
+  # --- #588 AG2 tasks (plan §4)
+  desk_plan_documentation:
+    tier: fast
+    feature: documentation_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_logistics:
+    tier: fast
+    feature: logistics_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_collections:
+    tier: fast
+    feature: collections_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  desk_plan_sales:
+    tier: fast
+    feature: sales_desk
+    mode: structured
+    prompt_version: v1
+    output_schema: desk_selection.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  form_draft_text:
+    tier: fast
+    feature: form_drafts
+    mode: structured
+    prompt_version: v3
+    output_schema: form_draft.v1
+    primary: claude-sonnet-5-5
+    fallbacks: [gpt-6.1-terra, gemini-3.8-flash]
+    effort: low
+    max_tokens: 8192
+    timeout_s: 90
+    second_opinion: false
+    cost_ceiling_usd: "0.20"
+    allow_bank_details: false
+  form_draft_vision:
+    # Low-cost primary since #625: the recorded gate (evals/suites/low_cost/recorded) passes the
+    # form_drafts bars on gemini-3.5-flash-lite; one frontier escalation per ADR 0013 Amendment 2.
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: form_drafts
+    mode: structured
+    prompt_version: v2
+    output_schema: form_draft.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "0.15"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "1.00", min_confidence: "0.7", max_weak: 2, required: []}
+  hs_suggest:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: hs_suggestions.v1
+    effort: medium
+    max_tokens: 2048
+    timeout_s: 90
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "0.30", min_confidence: "0.6", max_weak: 0, required: [suggestion]}
+  report_query_plan:
+    tier: decide
+    feature: report_questions
+    mode: structured
+    prompt_version: v1
+    output_schema: report_query.v1
+    effort: low
+    max_tokens: 2048
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- #107 AI highlights on a report
+  report_summary:
+    tier: fast
+    feature: report_questions
+    mode: structured
+    prompt_version: v1
+    output_schema: report_summary.v1
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- end #107
+
+  onboarding_read:
+    # Old documents into proposed masters (#663, ADR 0724). Low-cost first, frontier on escalation;
+    # Gemini Flash-Lite after #625 with its own recorded gate.
+    tier: fast
+    primary: gpt-6-luna
+    fallbacks: [claude-haiku-5-5]
+    feature: onboarding_import
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.10"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "1.00", min_confidence: "0.7", max_weak: 3, required: []}
+  onboarding_read_vision:
+    # Scans with no text layer and no OCR: the page images (≤ 10).
+    tier: fast
+    primary: gpt-6-luna
+    fallbacks: [claude-haiku-5-5]
+    feature: onboarding_import
+    mode: structured
+    prompt_version: v1
+    output_schema: form_draft.v1
+    effort: low
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "0.20"
+    allow_bank_details: false
+    escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.7", max_weak: 3, required: []}
+  # --- #671 money at risk: rank + one sentence at snapshot time, and a drafted next step that
+  # waits in Approvals. Low-cost tier (#615); no escalation (ESCALATION_SCHEMAS does not cover these
+  # schemas): a refused or failed answer keeps the deterministic list and the template draft.
+  money_at_risk_rank:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: collections
+    mode: structured
+    prompt_version: v2
+    output_schema: money_at_risk_rank.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  money_at_risk_draft:
+    tier: fast
+    primary: gemini-3.5-flash-lite
+    fallbacks: [gpt-6-luna, claude-haiku-5-5]
+    feature: collections
+    mode: structured
+    prompt_version: v1
+    output_schema: money_at_risk_draft.v1
+    temperature: 0
+    effort: low
+    max_tokens: 2048
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.03"
+    allow_bank_details: false
+  # --- #200 AI twins for customs and LCs: clause-by-clause review of an LC's 46A/47A against the
+  # order and shipment. Frontier: a missed risky clause costs a refused presentation. Quotes are
+  # checked verbatim against the stored clauses by code; findings become `ai_suggestions`.
+  lc_clause_review:
+    tier: frontier
+    feature: document_check
+    mode: structured
+    prompt_version: v1
+    output_schema: lc_clause_review.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "1.00"
+    allow_bank_details: false
+  # --- end #200
+  # --- #662 template from a sample (ADR 0712): starts on the frontier tier as the AI plan says;
+  # the cheapest model that passes its eval gate (low-cost primary + frontier escalation, ADR
+  # 0013 Amendment 2) is chosen by #683 once the eval set exists.
+  template_from_sample:
+    tier: frontier
+    feature: form_drafts
+    mode: structured
+    prompt_version: v1
+    output_schema: template_draft.v1
+    effort: medium
+    max_tokens: 8192
+    timeout_s: 180
+    second_opinion: false
+    cost_ceiling_usd: "2.00"
+    allow_bank_details: false
+  # --- end #662
+  # --- #683 template sample evals (ADR 0712 "Eval gate and routing"; ADR 0013 Amendment 2).
+  # Ready but OFF: template_from_sample stays on #662's frontier entry above until a committed
+  # recording of the primary below passes the `template_sample` gate
+  # (evals/suites/template_sample/test_template_sample_record.py, then the replay test). To switch
+  # on, replace #662's entry with this one (uncommented). It must equal
+  # evals/suites/template_sample/route.py::LOW_COST_ROUTE (tests/evals/test_template_sample_replay.py).
+  # template_from_sample:
+  #   tier: fast
+  #   primary: gemini-3.5-flash-lite
+  #   fallbacks: [gpt-6-luna, claude-haiku-5-5]
+  #   feature: form_drafts
+  #   mode: structured
+  #   prompt_version: v1
+  #   output_schema: template_draft.v1
+  #   effort: medium
+  #   max_tokens: 8192
+  #   timeout_s: 180
+  #   second_opinion: false
+  #   cost_ceiling_usd: "0.10"
+  #   allow_bank_details: false
+  #   escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.6", max_weak: 0, required: []}
+  # --- end #683
+  # --- #127 voice notes (AG3.3, ADR 0210 §7, ADR 0463): a person's voice note or a call
+  # recording, read into suggestions with a quoted span each. Transcripts are untrusted: readers.
+  voice_note_read:
+    tier: fast
+    feature: voice_notes
+    mode: structured
+    prompt_version: v1
+    output_schema: voice_note_facts.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  meeting_notes:
+    tier: fast
+    feature: voice_notes
+    mode: structured
+    prompt_version: v1
+    output_schema: voice_note_facts.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.10"
+    allow_bank_details: false
+  # Ready but OFF until the speech vendor is chosen (owner decision 3, #118): a transcribe task
+  # names a speech model and `speech_models` stays empty until then
+  # (tests/ai/test_router_ext_config.py). Without it, `voice_transcribe` is not configured and a
+  # voice note stays `stored` for a person to type (the manual twin). To switch on, add the
+  # vendor's entry under `speech_models` and uncomment:
+  # voice_transcribe:
+  #   feature: voice_notes
+  #   mode: transcribe
+  #   prompt_version: v1
+  #   output_schema: transcript.v1
+  #   primary: <speech model id>
+  #   timeout_s: 120
+  #   second_opinion: false
+  #   cost_ceiling_usd: "0.30"
+  # --- end #127

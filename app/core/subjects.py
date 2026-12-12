@@ -60,6 +60,30 @@ class SubjectType(StrEnum):
     # reports, photos and comments.
     PRODUCT_CERTIFICATE = "product_certificate"
     INSPECTION = "inspection"
+    # --- #236 fx contracts: a forward contract booked with a bank (ADR 0373), finance only.
+    FX_CONTRACT = "fx_contract"
+    # --- #315 scrips: a duty-credit scrip (ADR 0377): its expiry tasks and notes, finance only.
+    SCRIP = "scrip"
+    # --- #255 commissions: a commission agreement with a sales representative (ADR 0411).
+    COMMISSION_AGREEMENT = "commission_agreement"
+
+    # --- #318 claims: a claim received from a buyer or filed by us (ADR 0378).
+    CLAIM = "claim"
+
+    # --- #235 supplier rfqs: a request for quotation sent to suppliers.
+    SUPPLIER_RFQ = "supplier_rfq"
+
+    # --- #294 returns: goods the buyer rejected, their credit note and re-import (ADR 0413).
+    RETURN = "return"
+
+    # --- #308 cases: a complaint or request from a buyer or supplier.
+    CASE = "case"
+
+    # --- #284 guarantees: a bank guarantee or standby LC, issued or received (finance only).
+    BANK_GUARANTEE = "bank_guarantee"
+
+    # --- #301 job work: material sent to a job worker and what came back (ADR 0414).
+    JOB_WORK_ORDER = "job_work_order"
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +139,52 @@ SUBJECTS: dict[SubjectType, SubjectSpec] = {
         SubjectSpec(SubjectType.INSPECTION, Permission.TRADE_READ, Permission.TRADE_WRITE),
     )
 }
+
+# --- #236 fx contracts
+SUBJECTS[SubjectType.FX_CONTRACT] = SubjectSpec(
+    SubjectType.FX_CONTRACT, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
+# --- #315 scrips
+SUBJECTS[SubjectType.SCRIP] = SubjectSpec(
+    SubjectType.SCRIP, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
+# --- #255 commissions: master data (ADR 0411)
+SUBJECTS[SubjectType.COMMISSION_AGREEMENT] = SubjectSpec(
+    SubjectType.COMMISSION_AGREEMENT, Permission.MASTER_READ, Permission.MASTER_WRITE
+)
+
+# --- #318 claims (ADR 0378): trade records; received-claim amounts follow the margin rule.
+SUBJECTS[SubjectType.CLAIM] = SubjectSpec(
+    SubjectType.CLAIM, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+
+# --- #235 supplier rfqs: trade records.
+SUBJECTS[SubjectType.SUPPLIER_RFQ] = SubjectSpec(
+    SubjectType.SUPPLIER_RFQ, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+
+# --- #294 returns: trade records (agreeing a credit note also needs finance:write).
+SUBJECTS[SubjectType.RETURN] = SubjectSpec(
+    SubjectType.RETURN, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+# --- end #294
+
+
+# --- #308 cases: trade records.
+SUBJECTS[SubjectType.CASE] = SubjectSpec(
+    SubjectType.CASE, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+
+# --- #284 guarantees: finance records.
+SUBJECTS[SubjectType.BANK_GUARANTEE] = SubjectSpec(
+    SubjectType.BANK_GUARANTEE, Permission.FINANCE_READ, Permission.FINANCE_WRITE
+)
+
+# --- #301 job work: trade records.
+SUBJECTS[SubjectType.JOB_WORK_ORDER] = SubjectSpec(
+    SubjectType.JOB_WORK_ORDER, Permission.TRADE_READ, Permission.TRADE_WRITE
+)
+# --- end #301
 
 # Records a task can be about (a task on a task is not a thing).
 TASK_SUBJECTS = frozenset(SubjectType) - {SubjectType.TASK}

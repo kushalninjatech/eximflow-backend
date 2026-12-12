@@ -1,0 +1,121 @@
+# Arabic labels of generated documents (ADR 0124): the keys the commercial invoice, proforma
+# invoice and packing list print. Other keys fall back to English, key by key.
+# TODO(verify): Arabic labels are not yet reviewed by a native speaker (register entry
+# COMPOSE-AR-LABELS in docs/reference/verify_register.yaml). Values are always quoted.
+
+common:
+  page: "صفحة"
+  page_of: "من"
+  date: "التاريخ"
+  our_reference: "مرجعنا"
+
+parties:
+  seller: "البائع"
+  seller_exporter: "البائع / المصدّر"
+  buyer: "المشتري"
+  consignee: "المرسل إليه"
+  notify: "جهة الإشعار"
+  shipper: "الشاحن"
+
+refs:
+  proforma_invoice: "الفاتورة المبدئية"
+  pi_date: "تاريخ الفاتورة المبدئية"
+  buyers_order: "أمر شراء المشتري"
+  order_date: "تاريخ الطلب"
+  credit_no: "رقم الاعتماد المستندي"
+  issued: "تاريخ الإصدار"
+
+terms:
+  delivery_terms: "شروط التسليم"
+  payment_terms: "شروط الدفع"
+  currency: "العملة"
+  latest_shipment: "آخر موعد للشحن"
+  partial_shipment: "الشحن الجزئي"
+  transhipment: "إعادة الشحن"
+
+transport:
+  vessel_voyage: "السفينة / الرحلة"
+  pol: "ميناء الشحن"
+  pod: "ميناء التفريغ"
+  origin_country: "بلد المنشأ"
+  final_destination: "الوجهة النهائية"
+
+goods:
+  description_of_goods: "وصف البضائع"
+  description_label: "وصف البضائع:"
+  description: "الوصف"
+  marks: "العلامات"
+  hs_code: "رمز النظام المنسق"
+  quantity: "الكمية"
+  qty: "الكمية"
+  unit: "الوحدة"
+  unit_price: "سعر الوحدة"
+  amount: "المبلغ"
+  packages: "الطرود"
+  type: "النوع"
+  net: "الصافي"
+  gross: "الإجمالي"
+  wt_unit: "وحدة الوزن"
+  container: "الحاوية"
+  size_type: "الحجم / النوع"
+  seals: "الأختام"
+
+totals:
+  subtotal: "المجموع الفرعي"
+  discount: "الخصم"
+  freight: "الشحن"
+  insurance: "التأمين"
+  total_currency: "الإجمالي {currency}"
+  advance_due: "الدفعة المقدمة المستحقة"
+  net_weight_kg: "الوزن الصافي (كغ)"
+  gross_weight_kg: "الوزن الإجمالي (كغ)"
+  packages: "الطرود"
+  total_packages: "إجمالي الطرود"
+  total_net_weight_kg: "إجمالي الوزن الصافي (كغ)"
+  total_gross_weight_kg: "إجمالي الوزن الإجمالي (كغ)"
+  total_volume_m3: "إجمالي الحجم (م³)"
+
+bank:
+  heading: "البيانات المصرفية للدفع"
+  beneficiary: "المستفيد"
+  bank: "البنك"
+  account_no: "رقم الحساب"
+  iban: "رقم الآيبان (IBAN)"
+  swift_bic: "سويفت / BIC"
+  routing_code: "رمز التوجيه"
+  ad_code: "رمز AD"
+  intermediary: "البنك الوسيط"
+
+signature:
+  for_company: "عن"
+  authorised_signatory: "المفوّض بالتوقيع"
+
+pi:
+  heading: "فاتورة مبدئية"
+  number: "رقم الفاتورة المبدئية"
+
+ci:
+  heading: "فاتورة تجارية"
+  number: "رقم الفاتورة"
+  total_value: "إجمالي القيمة {incoterm} {currency}"
+  less_advance: "ناقصاً: الدفعة المقدمة المستلمة {currency}"
+  balance_due: "الرصيد المستحق {currency}"
+
+pl:
+  heading: "قائمة التعبئة"
+  number: "رقم قائمة التعبئة"
+  packages_heading: "الطرود"
+  shipping_marks: "علامات الشحن:"
+  package_nos: "أرقام الطرود"
+  line: "البند"
+  batch: "الدفعة"
+  pallet: "المنصة"
+  contents: "المحتويات"
+  net_kg: "الصافي (كغ)"
+  gross_kg: "الإجمالي (كغ)"
+  dimensions: "الأبعاد"
+  cbm: "م³"
+  containers_heading: "الحاويات"
+
+declarations:
+  ci_true_and_correct: "نقر بأن هذه الفاتورة تبين السعر الفعلي للبضائع الموصوفة وأن جميع البيانات صحيحة ومطابقة للواقع."

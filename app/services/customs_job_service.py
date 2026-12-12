@@ -19,7 +19,7 @@ from app.core.customs_constants import (
     CHECKLIST_DOCUMENT_TYPE,
     ChecklistDecision,
     ChecklistStatus,
-    DeclarationStatus,
+    CustomsDeclarationStatus,
 )
 from app.core.diff import changes_between
 from app.core.exceptions import (
@@ -192,6 +192,7 @@ class CustomsJobService:
                     document_type_code=CHECKLIST_DOCUMENT_TYPE, shipment_id=shipment.id
                 ),
                 file,
+                renderable_only=True,
             )
             doc_id = stored.document.id
         else:
@@ -266,6 +267,18 @@ class CustomsJobService:
                 },
             )
         approve = data.decision is ChecklistDecision.APPROVE
+        if approve:
+            # --- #647 a compared checklist waits for every blocking difference to be settled.
+            open_ids = await self._checklists.open_blocking_findings(checklist.id)
+            if open_ids:
+                raise ConflictError(
+                    copy.CUSTOMS["checklist_blocking_differences"].format(count=len(open_ids)),
+                    details={
+                        "code": "checklist_blocking_differences",
+                        "count": len(open_ids),
+                        "finding_ids": [str(i) for i in open_ids],
+                    },
+                )
         checklist.status = (ChecklistStatus.APPROVED if approve else ChecklistStatus.RETURNED).value
         checklist.corrections = [c.model_dump(mode="json") for c in data.corrections]
         checklist.decided_by = self._ctx.actor_id
@@ -362,7 +375,7 @@ class CustomsJobService:
                 type_name=_type_name(d.country, d.type_code),
                 number=d.number,
                 declaration_date=d.declaration_date,
-                status=DeclarationStatus(d.status),
+                status=CustomsDeclarationStatus(d.status),
                 cleared_on=d.cleared_on,
                 exited_on=d.exited_on,
             )

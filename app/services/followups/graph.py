@@ -37,6 +37,7 @@ from app.core.delivery import recipient_time_zone
 from app.core.exceptions import AppError
 from app.core.intake_constants import CommitmentStatus
 from app.core.logging import get_logger
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shipment_constants import (
     CUTOFF_DONE_MILESTONE,
     TERMINAL_STATUSES,
@@ -272,6 +273,9 @@ class FollowUpGraph:
                 risk_flags=risk_flags,
                 expires_at=expires,
                 dedupe_key=f"follow_up:{fu.id}:step:{fu.steps_taken + 1}",
+                trigger_provenance=follow_up_trigger(FollowUpKind(fu.kind)),
+                # Every reminder is our own template, filled from records (ADR 0210 §5.2).
+                content_provenance=ContentProvenance.TEMPLATE,
             )
         )
         # In shadow mode (ADR 0212) the proposal is a shadow run, not an approval: no id to keep.
@@ -464,3 +468,11 @@ def local_time(at: datetime | None, zone: str) -> str:
     except (KeyError, ValueError):
         tz = ZoneInfo("UTC")
     return f"{at.astimezone(tz):%Y-%m-%d %H:%M} ({zone})"
+
+
+def follow_up_trigger(kind: FollowUpKind) -> Provenance:
+    """Where a follow-up's trigger came from (ADR 0213): a promise read from a message by intake
+    is untrusted input; cut-offs and the rule pack's missing documents are deterministic."""
+    if kind is FollowUpKind.COMMITMENT:
+        return Provenance.AI_UNTRUSTED_INPUT
+    return Provenance.DETERMINISTIC

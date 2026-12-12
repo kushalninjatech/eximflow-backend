@@ -3,7 +3,8 @@
 A case is the durable state of one desk on one record: its open items as last planned, when it
 next wakes and its budget. A turn is one short run of the desk, appended to `desk_turns` (monthly
 partitions) and never changed afterwards. No model context lives anywhere: every turn re-plans
-from Postgres.
+from Postgres. A case belongs to the legal entity of its record (ADR 0130), so members limited to
+some entities see only those entities' cases.
 """
 
 from __future__ import annotations
@@ -45,13 +46,16 @@ from app.db.base import (
     VersionMixin,
     enum_check,
 )
+from app.db.entities import EntityScopedMixin
 
 COST = Numeric(18, 8)
 # Subject types of linked records: any record kind that writes domain events.
 SUBJECT_TYPE_FORMAT = "subject_type ~ '^[a-z][a-z_]{1,39}$'"
 
 
-class DeskCase(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base):
+class DeskCase(
+    EntityScopedMixin, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, Base
+):
     __tablename__ = "desk_cases"
     __table_args__ = (
         # One case per desk and record.
@@ -73,6 +77,11 @@ class DeskCase(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, VersionMixin, B
     status: Mapped[str] = mapped_column(String(16), default=DeskCaseStatus.ACTIVE)
     # The open items of the last turn that planned (the "Next steps" a person sees).
     open_items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # Steps a turn's plan no longer contains, newest first (`done_at`, `done_turn_id` added;
+    # at most MAX_DONE_ITEMS; written only by the runtime, ADR 0451).
+    done_items: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     # The earliest deadline or deferral: a `desk.wake` timer is pending for it.
     next_wake_at: Mapped[datetime | None] = mapped_column(default=None)
     last_turn_id: Mapped[uuid.UUID | None] = mapped_column(default=None)

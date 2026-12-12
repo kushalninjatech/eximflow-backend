@@ -107,6 +107,7 @@ class ApiKeyOutcome(StrEnum):
     SCOPE_MISSING = "scope_missing"
     IP_DENIED = "ip_denied"
     RATE_LIMITED = "rate_limited"
+    ENTITY_FORBIDDEN = "entity_forbidden"  # #617: `X-Entity-Id` outside the member's entities
 
 
 # ---------------------------------------------------------------- webhooks (ADR 0147)

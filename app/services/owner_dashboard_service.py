@@ -4,59 +4,77 @@ deadlines at risk, shipments at risk, approvals waiting and a ranked list of ale
 Every figure is per currency first, then in the base currency at one listed rate per currency as of
 today (ADR 0103 rule); a figure whose currencies lack a rate has no base value. Dates are the
 tenant's. A fixed number of queries, whatever the size of the workspace.
+
+A member limited to some legal entities (ADR 0130 §3) sees figures, lists and alerts from those
+entities only (the repositories filter every entity-scoped read). Approvals waiting carry no
+entity, so they are a workspace-wide figure: left out for such a member (#101).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+import uuid
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING
 
 from app.core import clock, copy
-from app.core.constants import TradeDirection
 from app.core.money_constants import (
     ALERT_SEVERITY_ORDER,
     AlertCode,
     AlertSeverity,
     DashboardPeriod,
-    ProceedsSource,
+    PipelineStageKey,
 )
-from app.core.payment_constants import BUCKET_ORDER, AgeingBucket, FxRateSource
+from app.core.payment_constants import BUCKET_ORDER, AgeingBucket
 from app.core.shipment_constants import RiskLevel
 from app.core.tenancy import TenantContext
 from app.models.shipment import Shipment
-from app.models.tenant import Tenant
-from app.repositories.dashboard import DashboardRepository, ProceedsInvoice, ProceedsRecord
+from app.packs.registry import get_pack
+from app.repositories.dashboard import (
+    ApprovalStats,
+    CustomerSumRow,
+    DashboardRepository,
+    ProgrammeSumRow,
+)
 from app.repositories.payments import AgeingRow, PaymentLookups, PaymentRepositories
 from app.schemas.dashboard import (
     Alert,
     AlertLink,
     ApprovalsBlock,
+    AttentionBlock,
     CashBlock,
+    DashboardPipelineStage,
+    IncentiveProgrammeRow,
+    IncentivesPendingBlock,
     OrderBook,
     OverdueBlock,
     OverdueBucket,
     OwnerDashboard,
     ProceedsBlock,
-    ProceedsItem,
     ShipmentsAtRisk,
+    TopBuyer,
+    TurnoverBlock,
 )
-from app.schemas.money import CurrencyFigure, MoneyFigure
+from app.schemas.money import MoneyFigure
 from app.schemas.operations import AtRiskShipment
 from app.schemas.shipment import tracks_of
+from app.services.alerts.feed import AlertFeedService
+from app.services.money_figures import Amount, listed_rates
+from app.services.money_figures import Figures as _Figures
 from app.services.money_support import rate_used
-from app.services.payments.ageing import REPORT_RATE_MAX_AGE_DAYS, RateRow
-from app.services.payments.realised_fx import BaseRate, table_rate, to_base
-from app.services.payments_support import add_months, pack_for, tenant_today
+from app.services.payments_support import pack_for, tenant_today
+from app.services.proceeds_deadlines import PROCEEDS_WINDOW_DAYS, proceeds_at_risk
+
+if TYPE_CHECKING:  # --- #661 (the money-at-risk service imports `period_start` from here)
+    from app.schemas.money_at_risk import MoneyAtRiskLine  # --- #866
+    from app.services.money_at_risk import MoneyAtRiskParts, MoneyAtRiskService
+    from app.services.money_at_risk.government import GovernmentOwedService  # --- #866
 
 EXPECTED_DAYS = 30
-PROCEEDS_WINDOW_DAYS = 30
 TOP = 10
 BLOCKING_ALERTS = 5
-# Upper bound on old open export invoices read to find proceeds deadlines (oldest first).
-PROCEEDS_SCAN = 2000
-PROCEEDS_RECORDS = 500
+TOP_BUYERS = 5
 
 
 def period_start(today: date, period: DashboardPeriod, fiscal_start_month: int) -> date:
@@ -71,13 +89,6 @@ def period_start(today: date, period: DashboardPeriod, fiscal_start_month: int) 
     return date(year, month, 1)
 
 
-@dataclass(frozen=True)
-class Amount:
-    currency: str
-    amount: Decimal
-    count: int
-
-
 class OwnerDashboardService:
     def __init__(
         self,
@@ -87,12 +98,18 @@ class OwnerDashboardService:
         lookups: PaymentLookups,
         *,
         amounts_visible: bool,
+        alerts: AlertFeedService,
+        money_at_risk: MoneyAtRiskService | None = None,
+        government: GovernmentOwedService | None = None,  # --- #866
     ) -> None:
         self._ctx = ctx
         self._repo = repo
         self._r = repos
         self._l = lookups
         self._visible = amounts_visible
+        self._alerts = alerts
+        self._money_at_risk = money_at_risk  # --- #661
+        self._government = government  # --- #866
 
     async def dashboard(self, period: DashboardPeriod) -> OwnerDashboard:
         now = clock.now()
@@ -100,9 +117,8 @@ class OwnerDashboardService:
         today = tenant_today(tenant)
         base = tenant.base_currency if tenant is not None else "USD"
         zone = tenant.timezone if tenant is not None else "UTC"
-        start = period_start(
-            today, period, tenant.fiscal_year_start_month if tenant is not None else 1
-        )
+        fiscal_month = tenant.fiscal_year_start_month if tenant is not None else 1
+        start = period_start(today, period, fiscal_month)
 
         book = await self._repo.order_book(today)
         received = await self._repo.received(start, today)
@@ -113,8 +129,37 @@ class OwnerDashboardService:
         closed_count, _ = await self._r.advances.on_closed_orders()
         risk_counts = await self._repo.risk_counts()
         at_risk = await self._repo.at_risk(limit=TOP)
-        approvals = await self._repo.approvals(now)
-        proceeds, proceeds_applies = await self._proceeds(tenant, today)
+        # --- #101 entity scope: approvals belong to no entity; a restricted member gets none, also
+        # those whose subject is a record of their own entity. A deliberate limit until approvals
+        # can be told apart by their subject's entity (follow-up noted on #101).
+        approvals = (
+            await self._repo.approvals(now)
+            if self._ctx.entity_scope is None
+            else ApprovalStats(count=0, oldest_at=None, over_a_day=0)
+        )
+        # --- end #101
+        proceeds, proceeds_applies = await proceeds_at_risk(
+            self._repo, tenant, today, visible=self._visible
+        )
+
+        # --- #652 owner dashboard figures
+        fiscal_start = period_start(today, DashboardPeriod.YEAR, fiscal_month)
+        turnover_period = await self._repo.turnover(start, today)
+        turnover_year = await self._repo.turnover(fiscal_start, today)
+        buyer_rows = await self._repo.turnover_by_customer(fiscal_start, today)
+        pack = pack_for(tenant)
+        incentives_apply = bool(pack.incentive_programs)
+        incentive_rows = await self._repo.incentives_pending() if incentives_apply else []
+        pipeline = await self._repo.pipeline_counts()
+        attention = await self._alerts.count()
+        # --- end #652
+        # --- #661 money at risk: its figures use the dashboard's listed rates.
+        risk = (
+            await self._money_at_risk.parts(tenant=tenant)
+            if self._money_at_risk is not None and self._visible
+            else None
+        )
+        # --- end #661
 
         overdue_rows = [r for r in ageing if r.bucket != AgeingBucket.CURRENT.value]
         money_currencies = {
@@ -123,9 +168,14 @@ class OwnerDashboardService:
             *(r.currency for r in overdue_rows),
             *(h.currency for h in held),
             *(r.currency for r in unmatched),
+            *(r.currency for r in turnover_period),
+            *(r.currency for r in turnover_year),
+            *(r.currency for r in buyer_rows),
+            *(r.currency for r in incentive_rows),
+            *(risk.currencies if risk is not None else ()),  # --- #661
         }
         currencies = {r.currency for r in book} | (money_currencies if self._visible else set())
-        rates = await self._rates(currencies - {base}, base, today)
+        rates = await listed_rates(self._r, currencies - {base}, base, today)
         missing = sorted(c for c in currencies - {base} if c not in rates)
         fig = _Figures(base, rates)
 
@@ -212,129 +262,150 @@ class OwnerDashboardService:
             shipments_at_risk=shipments,
             approvals=approvals_block,
             alerts=alerts,
-        )
-
-    async def _rates(self, currencies: set[str], base: str, today: date) -> dict[str, BaseRate]:
-        if not currencies:
-            return {}
-        rows = [
-            RateRow(r.id, r.base, r.quote, r.rate_date, r.rate, FxRateSource(r.source))
-            for r in await self._r.fx_rates.around(
-                [*sorted(currencies), base], on=today, max_age_days=REPORT_RATE_MAX_AGE_DAYS
-            )
-        ]
-        out: dict[str, BaseRate] = {}
-        for code in currencies:
-            found = table_rate(rows, code, base, today)
-            if found is not None:
-                out[code] = found
-        return out
-
-    async def _proceeds(
-        self, tenant: Tenant | None, today: date
-    ) -> tuple[list[ProceedsItem], bool]:
-        """Export proceeds whose deadline passed or falls within the window, most urgent first."""
-        scheme = pack_for(tenant).realisation_for(TradeDirection.EXPORT)
-        months = (
-            [p.months for p in scheme.periods]
-            + ([scheme.deadline_months] if scheme.deadline_months else [])
-            if scheme is not None
-            else []
-        )
-        if scheme is None or not months:
-            return [], False
-        horizon = today + timedelta(days=PROCEEDS_WINDOW_DAYS)
-        # No invoice issued after this can have a deadline inside the window (3 days of slack for
-        # month ends).
-        cutoff = add_months(horizon, -min(months)) + timedelta(days=3)
-        items: list[ProceedsItem] = []
-        for inv in await self._repo.proceeds_invoices(cutoff, limit=PROCEEDS_SCAN):
-            period = scheme.deadline_months_for(inv.issue_date, inv.currency)
-            if period is None:
-                continue
-            deadline = add_months(inv.issue_date, period)
-            if deadline <= horizon:
-                items.append(self._invoice_item(inv, deadline, today))
-        for rec in await self._repo.proceeds_records(horizon, limit=PROCEEDS_RECORDS):
-            items.append(self._record_item(rec, today))
-        items.sort(key=lambda i: (i.deadline, i.invoice_ref or "", i.source.value))
-        return items, True
-
-    def _invoice_item(self, inv: ProceedsInvoice, deadline: date, today: date) -> ProceedsItem:
-        return ProceedsItem(
-            source=ProceedsSource.INVOICE,
-            source_label=copy.PROCEEDS_SOURCE_LABELS[ProceedsSource.INVOICE.value],
-            invoice_id=inv.id,
-            invoice_ref=inv.ref,
-            realisation_id=None,
-            customer_name=inv.customer_name,
-            shipment_id=inv.shipment_id,
-            currency=inv.currency,
-            amount=inv.outstanding if self._visible else None,
-            deadline=deadline,
-            days_left=(deadline - today).days,
-            href=f"/payments/invoices/{inv.id}",
-        )
-
-    def _record_item(self, rec: ProceedsRecord, today: date) -> ProceedsItem:
-        return ProceedsItem(
-            source=ProceedsSource.REALISATION,
-            source_label=copy.PROCEEDS_SOURCE_LABELS[ProceedsSource.REALISATION.value],
-            invoice_id=rec.invoice_id,
-            invoice_ref=rec.invoice_ref,
-            realisation_id=rec.id,
-            customer_name=rec.customer_name,
-            shipment_id=rec.shipment_id,
-            currency=rec.currency,
-            amount=rec.amount if self._visible else None,
-            deadline=rec.deadline,
-            days_left=(rec.deadline - today).days,
-            href="/payments/realisation",
-        )
-
-
-class _Figures:
-    """Builds money figures per currency and in the base currency at the listed rates."""
-
-    def __init__(self, base: str, rates: dict[str, BaseRate]) -> None:
-        self._base = base
-        self._rates = rates
-
-    def make(self, amounts: Iterable[Amount]) -> MoneyFigure:
-        rows = _merge(amounts)
-        total = Decimal(0)
-        missing: list[str] = []
-        for row in rows:
-            if row.currency == self._base:
-                total += row.amount
-                continue
-            rate = self._rates.get(row.currency)
-            if rate is None:
-                missing.append(row.currency)
-                continue
-            total += to_base(row.amount, row.currency, self._base, rate)
-        return MoneyFigure(
-            amounts=[
-                CurrencyFigure(currency=r.currency, amount=r.amount, count=r.count) for r in rows
+            # --- #652
+            turnover=TurnoverBlock(
+                period=money(Amount(r.currency, r.amount, r.count) for r in turnover_period),
+                fiscal_year=money(Amount(r.currency, r.amount, r.count) for r in turnover_year),
+                fiscal_year_from=fiscal_start,
+            ),
+            top_buyers=_top_buyers(
+                buyer_rows,
+                fig,
+                money,
+                total=fig.make(Amount(r.currency, r.amount, r.count) for r in turnover_year).base
+                if self._visible
+                else None,
+                visible=self._visible,
+            ),
+            incentives_pending=_incentives(incentive_rows, money, applies=incentives_apply),
+            pipeline=[
+                DashboardPipelineStage(
+                    stage=key,
+                    label=copy.PIPELINE_STAGE_LABELS[key.value],
+                    count=count,
+                    href=href,
+                )
+                for key, count, href in (
+                    (PipelineStageKey.QUOTED, pipeline.quoted, "/sales/quotations?status=sent"),
+                    (PipelineStageKey.ORDERED, pipeline.ordered, "/sales/orders"),
+                    (PipelineStageKey.IN_PRODUCTION, pipeline.in_production, "/sales/orders"),
+                    (
+                        PipelineStageKey.READY_TO_SHIP,
+                        pipeline.ready_to_ship,
+                        "/shipments?phase=pre_shipment",
+                    ),
+                    (
+                        PipelineStageKey.ON_THE_WATER,
+                        pipeline.on_the_water,
+                        "/shipments?phase=in_transit",
+                    ),
+                )
             ],
-            base=None if missing else total,
-            missing_rates=missing,
+            attention=AttentionBlock(**attention.model_dump(), href="/alerts"),
+            # --- end #652
+            # --- #661
+            money_at_risk=(
+                self._money_at_risk.block(risk, fig)
+                if self._money_at_risk is not None and risk is not None
+                else None
+            ),
+            # --- #866 owed by the government: over the lines the block above already collected.
+            owed_by_government=(
+                await self._government.block(_risk_lines(risk, fig), fig, today)
+                if self._government is not None and risk is not None
+                else None
+            ),
+            # --- end #866
         )
 
-    def hidden(self, amounts: Iterable[Amount]) -> MoneyFigure:
-        rows = _merge(amounts)
-        return MoneyFigure(
-            amounts=[CurrencyFigure(currency=r.currency, amount=None, count=r.count) for r in rows],
-            base=None,
+
+# --- #866 owed by the government
+def _risk_lines(parts: MoneyAtRiskParts, fig: _Figures) -> list[MoneyAtRiskLine]:
+    from app.services.money_at_risk.service import lines_of  # (that module imports this one)
+
+    return lines_of(parts, fig)
+
+
+# --- end #866
+
+
+# --- #652 owner dashboard figures
+def _top_buyers(
+    rows: Sequence[CustomerSumRow],
+    fig: _Figures,
+    money: Callable[[Iterable[Amount]], MoneyFigure],
+    *,
+    total: Decimal | None,
+    visible: bool,
+) -> list[TopBuyer]:
+    """The five customers with the most fiscal-year turnover in the base currency; those whose
+    currencies lack a rate come last. Without `finance:read` there are no rates, so buyers are
+    ranked by their invoice count (no amount leaks through the order)."""
+    by_party: dict[uuid.UUID, tuple[str, list[Amount]]] = {}
+    for r in rows:
+        by_party.setdefault(r.party_id, (r.name, []))[1].append(
+            Amount(r.currency, r.amount, r.count)
         )
+    ranked = []
+    for party_id, (name, amounts) in by_party.items():
+        figure = fig.make(amounts)
+        ranked.append((party_id, name, amounts, figure))
+
+    def order(item: tuple[uuid.UUID, str, list[Amount], MoneyFigure]) -> tuple[int, Decimal, str]:
+        _, name, amounts, figure = item
+        if not visible:
+            return (0, Decimal(-sum(a.count for a in amounts)), name)
+        if figure.base is None:
+            return (1, Decimal(0), name)
+        return (0, -figure.base, name)
+
+    out: list[TopBuyer] = []
+    for party_id, name, amounts, figure in sorted(ranked, key=order)[:TOP_BUYERS]:
+        share = None
+        if total is not None and figure.base is not None and total != 0:
+            share = (figure.base * 100 / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        out.append(
+            TopBuyer(
+                party_id=party_id,
+                name=name,
+                turnover=money(amounts),
+                share_pct=share,
+                href=f"/parties/{party_id}",
+            )
+        )
+    return out
 
 
-def _merge(amounts: Iterable[Amount]) -> list[Amount]:
-    sums: dict[str, tuple[Decimal, int]] = {}
-    for a in amounts:
-        total, count = sums.get(a.currency, (Decimal(0), 0))
-        sums[a.currency] = (total + a.amount, count + a.count)
-    return [Amount(c, v, n) for c, (v, n) in sorted(sums.items())]
+def _incentives(
+    rows: Sequence[ProgrammeSumRow],
+    money: Callable[[Iterable[Amount]], MoneyFigure],
+    *,
+    applies: bool,
+) -> IncentivesPendingBlock:
+    """Pending incentive money per programme (names from each claim's own pack)."""
+    names: dict[str, str] = {}
+    amounts: dict[str, list[Amount]] = {}
+    for r in rows:
+        program = get_pack(r.pack_code).incentive_program(r.programme_code)
+        names.setdefault(r.programme_code, program.name if program else r.programme_code)
+        amounts.setdefault(r.programme_code, []).append(Amount(r.currency, r.amount, r.count))
+    return IncentivesPendingBlock(
+        applies=applies,
+        total=money(a for rows_ in amounts.values() for a in rows_),
+        programmes=[
+            IncentiveProgrammeRow(
+                programme_code=code,
+                programme_name=names[code],
+                count=sum(a.count for a in amounts[code]),
+                pending=money(amounts[code]),
+            )
+            for code in sorted(amounts)
+        ],
+        href="/payments/incentives",
+    )
+
+
+# --- end #652
 
 
 def _by_currency(rows: Sequence[AgeingRow]) -> list[Amount]:

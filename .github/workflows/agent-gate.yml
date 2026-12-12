@@ -1,0 +1,58 @@
+name: agent-gate
+
+# A ticket's verification gate on GitHub's Linux runners (Docker included) instead of the orchestrator's Mac,
+# which allows only ~3 Docker test runs at once (#664). `scripts/agents/cloud-gate.sh` pushes the ticket's
+# committed HEAD plus one empty commit whose message is `gate: <pytest args>` to a throwaway `gate/...` branch;
+# this workflow runs the standard checks (TICKET_STANDARD §6) and those tests, and the script deletes the branch.
+# One job per gate, so it stays cheap next to PR CI. Both pytest steps use 4 pytest-xdist workers (one per
+# vCPU; whole files per worker, each worker with its own containers, #719).
+
+on:
+  push:
+    branches: ["gate/**"]
+
+concurrency:
+  group: agent-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXIMFLOW_REQUIRE_DOCKER: "1"
+      GATE_MESSAGE: ${{ github.event.head_commit.message }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # Every step runs even when an earlier one failed, so one gate run reports every problem.
+      - name: Lint
+        run: make lint
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: uv run mypy
+      - name: Import boundaries
+        if: ${{ !cancelled() }}
+        run: uv run lint-imports
+      - name: Generated files in sync (OpenAPI, API plan coverage, verify report)
+        if: ${{ !cancelled() }}
+        run: make api-coverage-check verify-report-check
+      # Run on every ticket (TICKET_STANDARD §6), separately so a ticket's -k never deselects them.
+      - name: Standard tests (plan checks, RLS on every table, migrations)
+        if: ${{ !cancelled() }}
+        run: >
+          uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile
+          tests/scripts tests/integration/test_rls_all_tables.py tests/integration/test_migrations.py
+      - name: Ticket tests
+        if: ${{ !cancelled() }}
+        # The first line of the commit message after "gate: " holds the pytest arguments (quoted as for a shell;
+        # xargs splits them, honouring quotes and backslashes). No arguments: nothing more to run.
+        run: |
+          args="${GATE_MESSAGE#gate: }"
+          args="${args%%$'\n'*}"
+          echo "pytest args: ${args}"
+          if [ -z "${args// }" ]; then echo "no ticket tests given"; exit 0; fi
+          printf '%s' "$args" | xargs uv run pytest -q -p no:cacheprovider -n 4 --dist loadfile --durations=10

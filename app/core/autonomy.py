@@ -4,15 +4,28 @@
 It fails closed: anything it does not positively recognise as allowed goes to Approvals.
 
 Order of checks (first match wins):
-1. the action type is NEVER_AUTOMATIC or person-only       -> require approval
-2. first contact with this recipient                       -> require approval
-3. a sensitive recipient class (government, new recipient) -> require approval
-4. any risk flag (scanner findings, intake fraud signals)   -> require approval
-5. no policy, or a policy for a different action/class     -> require approval
-6. the policy says always_ask                              -> require approval
-7. the policy's conditions don't match this action         -> require approval
-8. ask_if_unsure and confidence is missing or too low      -> require approval
-9. otherwise                                               -> automatic, with an undo window
+1. the action type is NEVER_AUTOMATIC or person-only          -> require approval
+2. first contact with this recipient                          -> require approval
+3. a sensitive recipient class (government, new recipient)    -> require approval
+4. any risk flag (scanner findings, intake fraud signals)      -> require approval
+5. no policy, or a policy for a different action/class        -> require approval
+6. the policy says always_ask                                 -> require approval
+7. no autonomy gate for this action and recipient class, or
+   none that allows the policy's level (ADR 0210 §5.1)        -> require approval
+8. an untrusted (or unknown) trigger the action doesn't allow -> require approval (ADR 0213)
+9. words not from our own template (or unknown)               -> require approval (ADR 0213)
+10. the policy's conditions don't match this action           -> require approval
+11. ask_if_unsure and confidence is missing or too low        -> require approval
+12. otherwise                                                 -> automatic, with an undo window
+
+The risk flags `provenance_flags` derives from stated provenance are answered by checks 8 and 9
+with their own reasons, so a caller passes `decide_route` the flags it had before adding those
+(a flag a caller raised itself, whatever its name, still routes to a person by check 4).
+
+Provenance a caller doesn't state is unknown, and unknown is treated as untrusted: a proposal
+that says nothing about where it came from or who worded it never gets an automatic route.
+Whether a gate's *evidence* is met is checked when a person raises a level
+(`PUT /automations/{key}/policy`, "allow similar"), not here.
 """
 
 from __future__ import annotations
@@ -34,9 +47,13 @@ from app.core.approval_constants import (
     AutonomyLevel,
     FeedbackKind,
     RecipientClass,
+    RiskFlag,
     RouteReason,
+    action_spec,
 )
+from app.core.autonomy_gates import gate_allows
 from app.core.constants import PartyRole
+from app.core.provenance import AUTOMATIC_CONTENT, ContentProvenance, Provenance
 
 # Used by ask_if_unsure when a policy sets no threshold of its own.
 DEFAULT_CONFIDENCE_THRESHOLD = Decimal("0.90")
@@ -57,6 +74,9 @@ class ActionView:
     party_id: uuid.UUID | None = None
     money_amount: Decimal | None = None
     money_currency: str | None = None
+    # Where it came from (ADR 0213). None: not stated, so treated as untrusted (fail closed).
+    trigger_provenance: Provenance | None = None
+    content_provenance: ContentProvenance | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +111,36 @@ def _ask(reason: RouteReason) -> RouteDecision:
     return RouteDecision(ApprovalRoute.REQUIRE_APPROVAL, reason)
 
 
+def untrusted_trigger(action: ActionType, trigger: Provenance | None) -> bool:
+    """A trigger this action may not act on without a person (ADR 0210 §5.2). An unstated trigger
+    always is (fail closed, whatever the action); one read from outside the company is, unless
+    the action allows an untrusted trigger."""
+    if trigger is None:
+        return True
+    if trigger is not Provenance.AI_UNTRUSTED_INPUT:
+        return False
+    return not action_spec(action).tainted_trigger_allowed
+
+
+def automatic_content(content: ContentProvenance | None) -> bool:
+    """Whether these words may go out without a person in v1: only our own templates."""
+    return content is not None and content in AUTOMATIC_CONTENT
+
+
+def provenance_flags(
+    action: ActionType, trigger: Provenance | None, content: ContentProvenance | None
+) -> list[str]:
+    """The risk flags an approval shows for where it came from, whatever its route. Only stated
+    provenance raises a flag (unknown provenance still routes to a person, by its reason); a
+    person's own words are not AI text."""
+    flags: list[str] = []
+    if trigger is Provenance.AI_UNTRUSTED_INPUT and untrusted_trigger(action, trigger):
+        flags.append(RiskFlag.UNTRUSTED_TRIGGER.value)
+    if content in (ContentProvenance.AI_TEXT, ContentProvenance.AI_TEXT_UNTRUSTED_CONTEXT):
+        flags.append(RiskFlag.AI_FREE_TEXT.value)
+    return flags
+
+
 def decide_route(
     action: ActionView,
     policy: PolicyView | None,
@@ -116,6 +166,13 @@ def decide_route(
         return _ask(RouteReason.POLICY_MISMATCH)
     if policy.level is AutonomyLevel.ALWAYS_ASK:
         return _ask(RouteReason.ALWAYS_ASK)
+    # Here the level is above always_ask: `gate_allows` is False when the pair has no gate.
+    if not gate_allows(action.action_type, recipient.recipient_class, policy.level):
+        return _ask(RouteReason.NO_GATE)
+    if untrusted_trigger(action.action_type, action.trigger_provenance):
+        return _ask(RouteReason.UNTRUSTED_TRIGGER)
+    if not automatic_content(action.content_provenance):
+        return _ask(RouteReason.AI_FREE_TEXT)
     if not conditions_match(policy.conditions, action):
         return _ask(RouteReason.CONDITIONS_NOT_MET)
     threshold = policy.confidence_threshold
@@ -291,6 +348,7 @@ def suggest_level(
         return LevelSuggestion("lower", LEVEL_LADDER[index - 1])
     if stats.consecutive_approved_as_is >= raise_after and index < len(LEVEL_LADDER) - 1:
         target = LEVEL_LADDER[index + 1]
+        # The autonomy gate (ADR 0213) is checked when a person accepts the suggestion.
         if policy_violation(action_type, recipient_class, target) is None:
             return LevelSuggestion("raise", target)
     return None

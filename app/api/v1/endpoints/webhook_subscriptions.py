@@ -1,10 +1,10 @@
-"""Outbound webhooks for customers (SET-19, ADR 0147): subscriptions, the event catalogue, the
+"""Outbound webhooks for customers (SET-20, ADR 0147): subscriptions, the event catalogue, the
 delivery log, redelivery and a test event. (Inbound provider webhooks are `/webhooks/*`.)"""
 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 
@@ -29,7 +29,7 @@ from app.schemas.platform_access import (
 from app.services.webhooks.service import WebhookService, event_catalogue
 
 router = APIRouter(tags=["webhook-subscriptions"])
-HOOKS = screens("SET-19")
+HOOKS = screens("SET-20")
 manager = require(Permission.INTEGRATIONS_MANAGE)
 READ = [Depends(manager)]
 WRITE = [Depends(sensitive_action_limit("webhooks"))]
@@ -245,3 +245,7 @@ async def redeliver_webhook(
 ) -> WebhookDeliveryRead:
     """Sends the same event again (same `webhook-id`) as a new delivery."""
     return await service.redeliver(webhook_delivery_id)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 70

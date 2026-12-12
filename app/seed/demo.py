@@ -111,6 +111,8 @@ class DemoReport:
     slug: str
     already_seeded: bool
     counts: dict[str, int] = field(default_factory=dict)
+    # --- #237 seed modules: records each module created here (-1: it was already seeded)
+    modules: dict[str, int] = field(default_factory=dict)
 
     def bump(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n
@@ -122,6 +124,15 @@ def _iso(at: datetime) -> str:
 
 def _at(day: date, hour: int = 9) -> datetime:
     return datetime.combine(day, time(hour, 0), tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class DemoResponse:
+    """One API response as `DemoClient.call_full` returns it: status, headers and parsed body."""
+
+    status: int
+    headers: httpx.Headers
+    body: Any
 
 
 @dataclass
@@ -136,6 +147,32 @@ class DemoClient:
     def headers(self, user: str = "owner") -> dict[str, str]:
         return {"Authorization": f"Bearer fake:{self.org}:{self.prefix}{user}"}
 
+    async def call_full(
+        self,
+        method: str,
+        url: str,
+        body: Mapping[str, Any] | None = None,
+        *,
+        user: str = "owner",
+        expect: tuple[int, ...] = (200, 201),
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        files: Any = None,
+        data: Mapping[str, str] | None = None,
+    ) -> DemoResponse:
+        r = await self.http.request(
+            method,
+            url if url.startswith("/") else f"{API}/{url}",
+            json=dict(body) if body is not None else None,
+            params=dict(params) if params else None,
+            headers={**self.headers(user), **(headers or {})},
+            files=files,
+            data=dict(data) if data else None,
+        )
+        if r.status_code not in expect:
+            raise DemoSeedError(f"{method} {url}: {r.status_code} {r.text[:600]}")
+        return DemoResponse(r.status_code, r.headers, r.json() if r.content else None)
+
     async def call(
         self,
         method: str,
@@ -149,18 +186,19 @@ class DemoClient:
         files: Any = None,
         data: Mapping[str, str] | None = None,
     ) -> Any:
-        r = await self.http.request(
-            method,
-            url if url.startswith("/") else f"{API}/{url}",
-            json=dict(body) if body is not None else None,
-            params=dict(params) if params else None,
-            headers={**self.headers(user), **(headers or {})},
-            files=files,
-            data=dict(data) if data else None,
-        )
-        if r.status_code not in expect:
-            raise DemoSeedError(f"{method} {url}: {r.status_code} {r.text[:600]}")
-        return r.json() if r.content else None
+        return (
+            await self.call_full(
+                method,
+                url,
+                body,
+                user=user,
+                expect=expect,
+                params=params,
+                headers=headers,
+                files=files,
+                data=data,
+            )
+        ).body
 
     async def get(self, url: str, *, user: str = "owner", **params: Any) -> Any:
         return await self.call("GET", url, user=user, params=params or None)
@@ -294,12 +332,14 @@ class MeridianSeeder:
             await self._numbering_defaults()
             await self._orders()
             await self._shipments()
+            await self._lut()
             await self._invoices_and_payments()
 
             from app.seed.demo_flows import DemoFlows
 
             flows = DemoFlows(self)
             await flows.run()
+            await self._margin_floor()
             await self._mark_seeded()
         finally:
             await self.api.http.aclose()
@@ -328,6 +368,22 @@ class MeridianSeeder:
     async def _seeded(self) -> bool:
         async with tenant_session(self.ctx, self.w.sessions) as s:
             return await EventRepository(s).exists_of_type(SEEDED_EVENT)
+
+    async def _margin_floor(self) -> None:
+        """A 10% quotation margin floor, written last so no seeded quotation is blocked by it
+        (QUO-07): below-cost quotes then really need a margin approval. The PUT replaces the whole
+        object, so the other limits are passed back as read."""
+        current = await self.api.get("settings/approval-limits")
+        await self.api.call(
+            "PUT",
+            "settings/approval-limits",
+            {
+                "margin_floor_pct": "10",
+                "role_limits": current["role_limits"],
+                "payment_threshold": current["payment_threshold"],
+            },
+            headers={"If-Match": f'W/"{current["version"]}"'},
+        )
 
     async def _mark_seeded(self) -> None:
         assert self.report is not None
@@ -758,6 +814,19 @@ class MeridianSeeder:
         await self.milestone(sid, "DELIVERED", eta + timedelta(days=3))
         # Closing waits for the money and the e-BRC (DemoFlows.closing).
 
+    # ---------------------------------------------------------------- #60 LUT for the invoices
+    async def _lut(self) -> None:
+        """The demo exports under LUT (the IN pack's default export treatment), so the company holds
+        a live LUT for this financial year (1 Apr - 31 Mar) before it issues invoices (#60's
+        finalise checks). Synthetic ARN; filed once."""
+        if (await self.api.get("registrations", type_code="LUT"))["items"]:
+            return
+        fy_end = date(self.today.year + (1 if self.today.month >= 4 else 0), 3, 31)
+        await self.api.post(
+            "registrations",
+            {"type_code": "LUT", "number": "AD2703260000301", "valid_to": fy_end.isoformat()},
+        )
+
     # ---------------------------------------------------------------- invoices and payments
 
     async def _invoices_and_payments(self) -> None:
@@ -864,6 +933,7 @@ async def seed_demo(
     storage: ObjectStorage | None = None,
     now: datetime | None = None,
     world: DemoWorld | None = None,
+    only: set[str] | None = None,  # --- #237 seed modules: run just these modules
 ) -> list[DemoReport]:
     """Seed both demo workspaces; returns one report per workspace."""
     from app.seed.demo_eu import NordhafenSeeder
@@ -871,6 +941,26 @@ async def seed_demo(
     w = world or DemoWorld(sessions, storage=storage)
     reports = [await MeridianSeeder(w, now=now).run()]
     reports.append(await NordhafenSeeder(w, now=now).run())
+    # --- #242 more workspaces: Harbourline (HK), Lakeshore (US), Gulfgate (AE)
+    from app.seed.demo_ae import GulfgateSeeder
+    from app.seed.demo_hk import HarbourlineSeeder
+    from app.seed.demo_us import LakeshoreSeeder
+
+    for seeder in (HarbourlineSeeder, LakeshoreSeeder, GulfgateSeeder):
+        reports.append(await seeder(w, now=now).run())
+    # --- end #242
+    # --- #237 seed modules: after the core seeders, in registry order
+    from app.seed.modules.runner import run_modules
+    from app.seed.modules.workspaces import resolve_workspaces
+
+    workspaces = await resolve_workspaces(w.sessions)
+    by_tenant = {ws.tenant_id: ws.key for ws in workspaces}
+    done = await run_modules(w, workspaces, only=only, now=now)
+    for report in reports:
+        key = by_tenant.get(report.tenant_id)
+        for module, per_ws in done.items():
+            if key in per_ws:
+                report.modules[module] = per_ws[key]
     return reports
 
 

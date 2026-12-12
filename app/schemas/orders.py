@@ -26,7 +26,7 @@ from pydantic import (
 from app.core import copy
 from app.core.access_policy import FieldClass
 from app.core.buying_constants import DutySource, ReceiptStatus
-from app.core.constants import TradeDirection
+from app.core.constants import TradeDirection, TradeFlow
 from app.core.order_constants import (
     CostSource,
     EvidenceSource,
@@ -54,6 +54,7 @@ from app.schemas.common import (
 )
 from app.schemas.company import PaymentTermSnapshot
 from app.schemas.credit import CreditHoldRead
+from app.schemas.lead_source import LeadBlock  # --- #316 leads
 from app.schemas.sales import GeneratedDocumentRef, MarginApprovalRead, QuotationResponseRead
 from app.validators.iso import validate_currency
 
@@ -88,6 +89,13 @@ Terms = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Notes = Annotated[str, Field(max_length=5000)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 PoNumber = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+# --- #38 trade flow (ADR 0301): a row read before its first flush has no flow yet: `direct`.
+# Shared with the shipment schemas (`app/schemas/shipment.py`).
+TradeFlowRead = Annotated[
+    TradeFlow, BeforeValidator(lambda v: TradeFlow.DIRECT if v is None else v)
+]
 
 
 class _ReadModel(BaseModel):
@@ -173,6 +181,8 @@ class RequirementCreate(_DeliveryWindow):
     notes: Notes | None = None
     analysis: Analysis = Field(default_factory=dict)
     lines: Annotated[list[RequirementLineIn], Field(max_length=100)] = Field(default_factory=list)
+    # --- #653 enquiry owner: not sent = the creating member (a person); `null` = unassigned.
+    owner_user_id: uuid.UUID | None = None
 
 
 class RequirementUpdate(_DeliveryWindow):
@@ -191,6 +201,8 @@ class RequirementUpdate(_DeliveryWindow):
     analysis: Analysis | None = None
     # When given, replaces every line.
     lines: Annotated[list[RequirementLineIn], Field(max_length=100)] | None = None
+    # --- #653 enquiry owner: sent `null` clears it.
+    owner_user_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> RequirementUpdate:
@@ -240,6 +252,21 @@ class RequirementRead(_ReadModel):
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    # --- #316 leads: the source and what the lead said (untrusted: "not verified"); how many
+    # times the same lead arrived again. `lead_source_name` is the name when the lead arrived.
+    lead_source_id: uuid.UUID | None = None
+    lead_source_name: str | None = None
+    lead: LeadBlock | None = None
+    lead_duplicates: int = 0
+    # --- #653 enquiry owner (`owner_name` is empty once the owner left the workspace).
+    owner_user_id: uuid.UUID | None = None
+    owner_name: str | None = None
+
+    @model_validator(mode="after")
+    def _lead_source_name(self) -> RequirementRead:
+        if self.lead_source_name is None and self.lead is not None:
+            self.lead_source_name = self.lead.source_name
+        return self
 
 
 # ---------------------------------------------------------------- shared priced documents
@@ -435,6 +462,8 @@ class QuotationRead(_PricedRead):
     revision_reason: str | None = None
     # Sign-off of a margin below the floor (QUO-07): requested, approved or rejected.
     margin_approval_status: str | None = None
+    # The approval this quotation was created from (Purser's drafted quotation, #632).
+    source_approval_id: uuid.UUID | None = None
 
 
 class QuotationRevision(_ReadModel):
@@ -490,6 +519,8 @@ class QuotationAccept(StrictModel):
 
 class SalesOrderLineIn(_CostedLineIn):
     product_id: uuid.UUID
+    # --- #640 line tax rate (ADR 0745): seller-country indirect-tax rate, percent; not a cost.
+    tax_rate_pct: Percent | None = None
 
 
 class _SalesOrderTerms(StrictModel):
@@ -517,6 +548,8 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency
     incoterm: IncotermCode
     incoterm_place: ShortText | None = None
@@ -526,9 +559,14 @@ class SalesOrderCreate(_Charges, _SalesOrderTerms):
     payment_term_id: uuid.UUID | None = None
     notes: Notes | None = None
     lines: Annotated[list[SalesOrderLineIn], Field(min_length=1, max_length=200)]
+    # --- #299 salesperson: left out = the buyer's salesperson (or the creator when they are in
+    # sales); an active member of the workspace (422 `salesperson_not_member`).
+    salesperson_user_id: uuid.UUID | None = None
 
 
 class SalesOrderUpdate(_Charges, _SalesOrderTerms):
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied.
+    trade_flow: TradeFlow | None = None
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -541,10 +579,12 @@ class SalesOrderUpdate(_Charges, _SalesOrderTerms):
     # Live locations of the order's entity (ADR 0130 §6).
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
+    # --- #299 salesperson: an active member of the workspace, or null to clear it.
+    salesperson_user_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> SalesOrderUpdate:
-        for name in ("currency", "incoterm", "insurance_cover_pct"):
+        for name in ("currency", "incoterm", "insurance_cover_pct", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         return self
@@ -557,6 +597,8 @@ class SalesOrderLineRead(_CostedLineRead):
     cancelled_qty: Decimal4 = Decimal(0)
     # Shipped before the workspace started (an imported open order, ADR 0114).
     opening_shipped_qty: Decimal4 = Decimal(0)
+    # --- #640 line tax rate (ADR 0745)
+    tax_rate_pct: Decimal4 | None = None
 
 
 OpeningQty = Annotated[DecimalIn, Field(ge=0, max_digits=18, decimal_places=4)]
@@ -583,6 +625,8 @@ class SalesOrderOpening(StrictModel):
 
 
 class SalesOrderRead(_PricedRead):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     ship_from_location_id: uuid.UUID | None = None
     bill_from_location_id: uuid.UUID | None = None
     payment_term_id: uuid.UUID | None = None
@@ -607,6 +651,14 @@ class SalesOrderRead(_PricedRead):
     status_reason: str | None
     # Amendments since the order was first agreed (SO-04).
     amendment_no: int = 0
+    # --- #255 commissions: the sales representative and the agreement that applies (ADR 0411);
+    # the agreement's terms are never on the order.
+    agent_id: uuid.UUID | None = None
+    agent_name: str | None = None
+    commission_agreement_id: uuid.UUID | None = None
+    # --- #299 salesperson: the member credited with the sale, and their name.
+    salesperson_user_id: uuid.UUID | None = None
+    salesperson_name: str | None = None
 
 
 class PurchaseOrderRef(_ReadModel):
@@ -631,6 +683,8 @@ class SalesOrderAmendLine(_CostedLineIn):
 
     id: uuid.UUID | None = None
     product_id: uuid.UUID
+    # --- #640 line tax rate (ADR 0745)
+    tax_rate_pct: Percent | None = None
 
 
 class SalesOrderAmendChanges(_Charges, _SalesOrderTerms):
@@ -710,6 +764,8 @@ class PurchaseOrderCreate(_Charges, _ImportFields):
     entity_id: uuid.UUID | None = None
     ship_to_location_id: uuid.UUID | None = None
     trade_direction: TradeDirection = TradeDirection.EXPORT
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlow = TradeFlow.DIRECT
     currency: Currency
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -722,6 +778,8 @@ class PurchaseOrderCreate(_Charges, _ImportFields):
 
 
 class PurchaseOrderUpdate(_Charges, _ImportFields):
+    # --- #38 trade flow (ADR 0301): only a sent value changes it; it can't be emptied.
+    trade_flow: TradeFlow | None = None
     currency: Currency | None = None
     incoterm: IncotermCode | None = None
     incoterm_place: ShortText | None = None
@@ -737,7 +795,7 @@ class PurchaseOrderUpdate(_Charges, _ImportFields):
 
     @model_validator(mode="after")
     def _required_stay_set(self) -> PurchaseOrderUpdate:
-        for name in ("currency", "insurance_cover_pct", "order_date"):
+        for name in ("currency", "insurance_cover_pct", "order_date", "trade_flow"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} can't be empty.")
         return self
@@ -754,6 +812,8 @@ class PurchaseOrderLineRead(_PricedLineRead):
 
 
 class PurchaseOrderRead(_PricedRead):
+    # --- #38 trade flow (ADR 0301)
+    trade_flow: TradeFlowRead = TradeFlow.DIRECT
     status: PurchaseOrderStatus
     ship_to_location_id: uuid.UUID | None = None
     # Null when the caller's role hides suppliers (ADR 0145).

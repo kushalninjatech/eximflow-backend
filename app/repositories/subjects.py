@@ -40,6 +40,7 @@ from app.models.buying import GoodsReceipt, Lot, VendorBill
 from app.models.company import CompanyRegistration
 from app.models.customs import CustomsDeclaration
 from app.models.document import Document
+from app.models.fx_contract import FxContract
 from app.models.letter_of_credit import LetterOfCredit
 from app.models.message import MessageThread
 from app.models.money import OutgoingPayment
@@ -204,6 +205,52 @@ def _kinds() -> dict[SubjectType, _Kind]:
 
 
 KINDS = _kinds()
+# --- #236 fx contracts (ADR 0373)
+KINDS[SubjectType.FX_CONTRACT] = _Kind(
+    FxContract, FxContract.id, FxContract.ref, FxContract.bank_name, FxContract.archived_at
+)
+# --- #315 scrips (ADR 0377)
+from app.models.scrip import Scrip  # noqa: E402
+
+KINDS[SubjectType.SCRIP] = _Kind(
+    Scrip, Scrip.id, Scrip.number, Scrip.programme_code, Scrip.archived_at
+)
+# --- #255 commissions (ADR 0411): an agreement is named, it has no reference number.
+from app.models.commission import CommissionAgreement  # noqa: E402
+
+KINDS[SubjectType.COMMISSION_AGREEMENT] = _Kind(
+    CommissionAgreement,
+    CommissionAgreement.id,
+    None,
+    CommissionAgreement.name,
+    CommissionAgreement.archived_at,
+)
+
+
+# --- #318 claims (ADR 0378)
+from app.models.claim import Claim  # noqa: E402
+
+KINDS[SubjectType.CLAIM] = _Kind(Claim, Claim.id, Claim.ref, Claim.title, Claim.archived_at)
+
+# --- #235 supplier rfqs
+from app.models.supplier_rfq import SupplierRfq  # noqa: E402
+
+KINDS[SubjectType.SUPPLIER_RFQ] = _Kind(
+    SupplierRfq, SupplierRfq.id, SupplierRfq.ref, None, SupplierRfq.archived_at
+)
+
+# --- #308 cases
+from app.models.case import Case  # noqa: E402
+
+KINDS[SubjectType.CASE] = _Kind(Case, Case.id, Case.ref, Case.subject, Case.archived_at)
+
+
+# --- #284 guarantees
+from app.models.bank_guarantee import BankGuarantee  # noqa: E402
+
+KINDS[SubjectType.BANK_GUARANTEE] = _Kind(
+    BankGuarantee, BankGuarantee.id, None, BankGuarantee.our_ref, BankGuarantee.archived_at
+)
 
 
 def _null_text() -> ColumnElement[str]:
@@ -486,6 +533,35 @@ def _all_sources() -> dict[SubjectType, list[_Source]]:
 
 
 _SOURCES = _all_sources()
+# --- #236 fx contracts (ADR 0373)
+_SOURCES[SubjectType.FX_CONTRACT] = [
+    _own(SubjectType.FX_CONTRACT, "ref", FxContract.ref),
+    _own(SubjectType.FX_CONTRACT, "bank_reference", FxContract.bank_ref),
+]
+# --- #315 scrips (ADR 0377)
+_SOURCES[SubjectType.SCRIP] = [_own(SubjectType.SCRIP, "ref", Scrip.number)]
+
+
+# --- #318 claims (ADR 0378)
+_SOURCES[SubjectType.CLAIM] = [
+    _own(SubjectType.CLAIM, "ref", Claim.ref),
+    _own(SubjectType.CLAIM, "title", Claim.title),
+]
+
+# --- #235 supplier rfqs
+_SOURCES[SubjectType.SUPPLIER_RFQ] = [_own(SubjectType.SUPPLIER_RFQ, "ref", SupplierRfq.ref)]
+
+# --- #308 cases
+_SOURCES[SubjectType.CASE] = [
+    _own(SubjectType.CASE, "ref", Case.ref),
+    _own(SubjectType.CASE, "subject", Case.subject),
+]
+
+# --- #284 guarantees
+_SOURCES[SubjectType.BANK_GUARANTEE] = [
+    _own(SubjectType.BANK_GUARANTEE, "our_ref", BankGuarantee.our_ref),
+    _own(SubjectType.BANK_GUARANTEE, "bank_reference", BankGuarantee.bank_ref),
+]
 
 
 def _sources(types: Sequence[SubjectType]) -> list[_Source]:
@@ -494,3 +570,80 @@ def _sources(types: Sequence[SubjectType]) -> list[_Source]:
 
 def searchable_types() -> frozenset[SubjectType]:
     return frozenset(_SOURCES)
+
+
+# --- #294 returns (ADR 0413): a return is found by its reference.
+from app.models.trade_return import TradeReturn  # noqa: E402
+
+KINDS[SubjectType.RETURN] = _Kind(
+    TradeReturn, TradeReturn.id, TradeReturn.ref, None, TradeReturn.archived_at
+)
+_SOURCES[SubjectType.RETURN] = [_own(SubjectType.RETURN, "ref", TradeReturn.ref)]
+# --- end #294
+
+
+# --- #301 job work (ADR 0414): a job work order is found by its reference.
+from app.models.job_work import JobWorkOrder  # noqa: E402
+
+KINDS[SubjectType.JOB_WORK_ORDER] = _Kind(
+    JobWorkOrder, JobWorkOrder.id, JobWorkOrder.ref, JobWorkOrder.process, JobWorkOrder.archived_at
+)
+_SOURCES[SubjectType.JOB_WORK_ORDER] = [_own(SubjectType.JOB_WORK_ORDER, "ref", JobWorkOrder.ref)]
+# --- end #301
+
+
+# --- #631 subject entity: the legal entity of the record an approval or a desk case is about.
+from app.db.entities import EntityScopedMixin  # noqa: E402
+from app.models.check import Discrepancy  # noqa: E402
+
+
+def _entity_of(model: Any, column: _Col) -> Any:
+    return select(model.entity_id).where(model.id == column).scalar_subquery()
+
+
+async def subject_entity(
+    db: AsyncSession, subject_type: str | None, subject_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The legal entity of a record (ADR 0130), whatever the caller's entity scope: its own
+    `entity_id`; a document's shipment, else sales order, else purchase order, else quotation; a
+    discrepancy's shipment; a message thread's shipment, else order. None for a kind without
+    entities, an unlinked document or thread, or a missing record."""
+    if subject_type is None or subject_id is None:
+        return None
+    stmt: Select[Any]
+    if subject_type == SubjectType.DOCUMENT.value:
+        stmt = select(
+            func.coalesce(
+                _entity_of(Shipment, Document.shipment_id),
+                _entity_of(SalesOrder, Document.sales_order_id),
+                _entity_of(PurchaseOrder, Document.purchase_order_id),
+                _entity_of(Quotation, Document.quotation_id),
+            )
+        ).where(Document.id == subject_id)
+    elif subject_type == "discrepancy":
+        stmt = select(_entity_of(Shipment, Discrepancy.shipment_id)).where(
+            Discrepancy.id == subject_id
+        )
+    elif subject_type == SubjectType.MESSAGE_THREAD.value:
+        stmt = select(
+            func.coalesce(
+                _entity_of(Shipment, MessageThread.shipment_id),
+                _entity_of(SalesOrder, MessageThread.order_id),
+            )
+        ).where(MessageThread.id == subject_id)
+    else:
+        try:
+            kind = KINDS[SubjectType(subject_type)]
+        except (ValueError, KeyError):
+            return None
+        model: Any = kind.model
+        if not issubclass(model, EntityScopedMixin):
+            return None
+        stmt = select(model.entity_id).where(kind.id == subject_id)
+    found: uuid.UUID | None = (
+        await db.execute(stmt.execution_options(entity_scope=False))
+    ).scalar_one_or_none()
+    return found
+
+
+# --- end #631

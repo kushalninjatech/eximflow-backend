@@ -55,7 +55,12 @@ from app.services import ai_usage_emitters as emit
 from app.services.ai_usage_service import UsageMeter
 from app.services.approval_service import contact_address, link_domains
 from app.services.notification_delivery import is_member_email, recipient_problem
-from app.services.outbox_handlers import ActionHandlerRegistry, action_registry
+from app.services.outbox_handlers import (
+    ActionHandlerRegistry,
+    SentHookRegistry,
+    action_registry,
+)
+from app.services.outbox_handlers import sent_hooks as registered_sent_hooks
 
 log = get_logger("outbox")
 
@@ -164,6 +169,7 @@ class OutboxDispatcher:
         rand: Callable[[], float] | None = None,
         actions: Mapping[str, ActionSender] | None = None,
         internal_actions: ActionHandlerRegistry | None = None,
+        sent_hooks: SentHookRegistry | None = None,
     ) -> None:
         self._scope = scope
         self._sender = sender
@@ -175,6 +181,8 @@ class OutboxDispatcher:
         # Internal effects of approved decisions (ADR 0053: finalize a document), run in the claim
         # transaction; kinds in `_actions` above are external sends instead.
         self._internal = internal_actions if internal_actions is not None else action_registry
+        # Post-send hooks by approval subject type (ADR 0750), run after a message is delivered.
+        self._sent_hooks = sent_hooks if sent_hooks is not None else registered_sent_hooks
 
     @classmethod
     def on_sessions(
@@ -187,6 +195,7 @@ class OutboxDispatcher:
         rand: Callable[[], float] | None = None,
         actions: Mapping[str, ActionSender] | None = None,
         internal_actions: ActionHandlerRegistry | None = None,
+        sent_hooks: SentHookRegistry | None = None,
     ) -> OutboxDispatcher:
         def scope(ctx: TenantContext) -> AbstractAsyncContextManager[ApprovalRepositories]:
             return approval_repositories(ctx, sessions)
@@ -199,6 +208,7 @@ class OutboxDispatcher:
             rand=rand,
             actions=actions,
             internal_actions=internal_actions,
+            sent_hooks=sent_hooks,
         )
 
     async def dispatch_tenant(self, tenant_id: uuid.UUID) -> DispatchReport:
@@ -364,6 +374,8 @@ class OutboxDispatcher:
             ),
         )
         if scan.blocked:
+            # --- #30 autonomy demotion: an automatic item blocked here lowers its policy.
+            await self._demote_blocked(ctx, repos, item)
             await self._fail(ctx, repos, item, "blocked", report)
             return None
         if envelope.message.attachments and await self._attachments_hidden(repos, envelope):
@@ -453,8 +465,11 @@ class OutboxDispatcher:
         try:
             async with repos.session.begin_nested():
                 await handler(ctx, repos, item)
-        except ConflictError:
-            await self._fail(ctx, repos, item, "refused", report)
+        except ConflictError as exc:
+            # A handler may name its refusal with a known code (#632), else it is `refused`.
+            code = (exc.details or {}).get("code")
+            known = code if isinstance(code, str) and code in copy.OUTBOX_ERRORS else None
+            await self._fail(ctx, repos, item, known or "refused", report)
             return
         except Exception:
             log.exception("outbox_action_failed", kind=item.kind, item_id=str(item.id))
@@ -527,6 +542,47 @@ class OutboxDispatcher:
                 subject_type=SUBJECT,
                 subject_id=item.id,
                 payload=self._event_payload(item, ready.envelope.approval_id, line),
+            )
+            if ready.envelope.approval_id is not None:
+                await self._run_sent_hook(ctx, repos, item, ready.envelope.approval_id)
+
+    async def _run_sent_hook(
+        self,
+        ctx: TenantContext,
+        repos: ApprovalRepositories,
+        item: OutboxItem,
+        approval_id: uuid.UUID,
+    ) -> None:
+        """The post-send hook for the approval's subject type (ADR 0750), in a savepoint of the
+        `mark_sent` transaction. The message has left: a failing hook rolls back only its own
+        writes, is logged and recorded as an event, and never un-sends the delivery."""
+        approval = await repos.approvals.get(approval_id)
+        if approval is None or approval.subject_type is None:
+            return
+        subject_type = approval.subject_type
+        hook = self._sent_hooks.get(subject_type)
+        if hook is None:
+            return
+        # Read before the hook runs: a rolled-back savepoint expires what the hook touched.
+        item_id = item.id
+        try:
+            async with repos.session.begin_nested():
+                await hook(ctx, repos, approval, item)
+        except Exception as exc:  # noqa: BLE001 - a hook bug must not undo a delivered message
+            fields = {
+                "item_id": str(item_id),
+                "approval_id": str(approval_id),
+                "subject_type": subject_type,
+                "error": type(exc).__name__,
+            }
+            # The type only: an exception message can carry SQL parameters (payload, PII).
+            log.error("outbox.sent_hook_failed", **fields)
+            await repos.events.append(
+                ctx,
+                type="outbox.sent_hook_failed",
+                subject_type=SUBJECT,
+                subject_id=item_id,
+                payload=fields,
             )
 
     async def _after_error(
@@ -624,6 +680,29 @@ class OutboxDispatcher:
         report.outcomes[item_id] = outcome
         setattr(report, outcome, getattr(report, outcome) + 1)
 
+    # --- #30 autonomy demotion (ADR 0210 §5.3, ADR 0459)
+    @staticmethod
+    async def _demote_blocked(
+        ctx: TenantContext, repos: ApprovalRepositories, item: OutboxItem
+    ) -> None:
+        """The re-scan blocked an item a policy sent on its own: that policy goes back to
+        "always ask", in the claim transaction that fails the item. A person's send demotes
+        nothing."""
+        payload = item.payload if isinstance(item.payload, dict) else {}
+        if payload.get("automatic") is not True or item.approval_id is None:
+            return
+        approval = await repos.approvals.get(item.approval_id)
+        if approval is None or approval.autonomy_policy_id is None:
+            return
+        await AutonomyDemotion(ctx, repos).demote(
+            approval.autonomy_policy_id,
+            reason=DemotionReason.SCAN_BLOCKED,
+            reason_code=None,
+            approval_id=approval.id,
+        )
+
+    # --- end #30
+
 
 async def tenants_with_due_outbox(
     sessions: SessionMaker, *, now: datetime, max_tenants: int
@@ -631,3 +710,8 @@ async def tenants_with_due_outbox(
     """Cross-tenant lookup through the SECURITY DEFINER function (tenant ids only)."""
     async with system_session(sessions) as session:
         return await OutboxRepository(session).tenants_with_due(now=now, max_tenants=max_tenants)
+
+
+# --- #30 autonomy demotion (ADR 0459)
+from app.core.approval_constants import DemotionReason  # noqa: E402
+from app.services.autonomy_demotion import AutonomyDemotion  # noqa: E402

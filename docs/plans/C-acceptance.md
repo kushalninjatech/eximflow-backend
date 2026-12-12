@@ -53,8 +53,9 @@ what became of them: [C-acceptance-gaps.md](C-acceptance-gaps.md).
 ```bash
 EXIMFLOW_REQUIRE_DOCKER=1 DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib \
   uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py      # macOS, real PDFs
-uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py -k IN   # one exporter
+ACCEPTANCE_CASES=IN uv run pytest -q tests/integration/e2e/test_core_v1_acceptance.py   # one home country (or -k "[IN]")
 ```
 
-`make test` (the gate) runs it with everything else. Expected: 32 passed (16 steps × 2
-exporters), no xfail.
+`make test` (the gate) runs it with everything else. Expected: 32 passed + 2 xfailed (16 steps × 2
+exporters, plus step 10c per case, a strict xfail until invoice tax E06 #53/#60/#69 lands).
+Cases live in `tests/integration/e2e/acceptance/cases/` (one file per home country, #155).

@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
-from app.core.ai_usage import AllowanceBehaviour, AllowanceStatus, Meter, MeterUnit
+from app.core.ai_usage import ZERO, AllowanceBehaviour, AllowanceStatus, Meter, MeterUnit
 from app.schemas.common import StrictModel
 
 
@@ -36,6 +36,9 @@ class AIUsageMeterRead(BaseModel):
     # Feature keys a used-up `pause` allowance on this meter stops (ADR 0080 keys).
     pauses: list[str]
     events: int
+    # EximFlow set this cap (an operator override or the platform default): the workspace cannot
+    # change what happens at the cap (`PUT /ai/usage/allowances/{meter}` answers 409).
+    locked: bool = False
 
 
 class AIUsageRead(BaseModel):
@@ -78,6 +81,9 @@ class UsageRecorded:
     # Shadow work is never billable (ADR 0210 §9, ADR 0212): nothing was recorded.
     shadow: bool = False
     exhausted: bool = False
+    # AI credits charged for this record (ADR 0702): 0 when duplicate, shadow, not on credits or
+    # a free feature.
+    credits: Decimal = ZERO
 
 
 @dataclass(frozen=True, slots=True)

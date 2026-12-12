@@ -8,7 +8,7 @@ task's ETag); a shipment task is still written through the shipment coordinator 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from pydantic import AwareDatetime
@@ -188,3 +188,7 @@ async def remove_checklist_item(
         task_id, checklist_item_id, expected_version=parse_if_match(if_match)
     )
     return _etag(response, task)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 680

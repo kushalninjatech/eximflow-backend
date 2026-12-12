@@ -33,9 +33,11 @@ READS = {
     "list_cutoffs",
     "get_party",
     "query_metrics",
+    "run_report",
     "get_tracking",
     "search_documents",
     "search_messages",
+    "list_alerts",
 }
 DRAFTS = {"draft_message", "draft_document", "draft_quotation"}
 

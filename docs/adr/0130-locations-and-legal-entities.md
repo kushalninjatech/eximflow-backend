@@ -145,3 +145,22 @@ one). A location must be live and belong to the record's entity
   registrations and its default bank account of the document's currency, and they are numbered in
   its series. Printing a bill-from location's address and registrations (a GSTIN per state) is
   the documents team's next step (`ship_from_location_id`/`bill_from_location_id` are in place).
+- **Purser (#613).** `human_ctx` carries the member's `entity_id` and `entity_scope`, and the
+  toolbox opens every tool session and module-source call with the acting member's entities, so a
+  hand-built tool context can't widen access. Purser's reads of tables without an entity
+  (documents, message threads, discrepancies) keep a row only when every record it links to is in
+  scope; an unlinked row (or one linked only to a party) stays visible. Pending approvals have no
+  entity, so that metric is not available to a restricted member (as on the owner dashboard, #101),
+  while parties, rule packs, memory items and freight quotes stay workspace-wide.
+- **Linked records (#618).** The ADR 0130 listener applies #613's rule to documents, message
+  threads (and their messages, read through their thread) and freight quotes: a restricted member
+  sees a row only when every shipment or order it links to is in scope, and another entity's row is
+  404. Unlinked rows (or rows linked only to a party) stay visible to every member. Freight quotes
+  linked to another entity's shipment are no longer workspace-wide (amends the #613 bullet's last
+  clause).
+- **Approvals (#631).** `approvals.entity_id` (nullable, no trigger) is set when an approval is
+  proposed: the proposer's entity, else its desk case's, else the entity of the record it is about
+  (a document, discrepancy or conversation through its shipment or order); NULL means it belongs to
+  no entity and every member sees it (migration 0611 backfills in the same order), and a restricted
+  member gets 404 on another entity's. Purser's drafted quotation belongs to the drafter's chosen
+  entity (a restricted member's home), else the workspace default.

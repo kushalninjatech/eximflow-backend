@@ -16,15 +16,20 @@ from app.packs.base import (
     TaxIdType,
     check_tax_id,
 )
+from app.packs.us import customs, export_controls
 from app.packs.us.drawback import DRAWBACK, PARAMETERS
 from app.packs.us.facts import (
     ADVANCE_FILINGS,
     CALENDAR,
     CUSTOMS_VALUE_RULES,
+    DE_MINIMIS_PARAMETERS,
+    DOCUMENT_LANGUAGES,
+    NOTES,
     RESIDENCY,
     RETENTION,
     TAX_TREATMENTS,
 )
+from app.packs.us.registrations import REGISTRATIONS
 from app.validators.result import Result
 
 EXPORT, IMPORT = TradeDirection.EXPORT, TradeDirection.IMPORT
@@ -75,10 +80,26 @@ PACK = CountryPack(
         ),
     ),
     declarations=(
-        DeclarationType("EEI", "Electronic Export Information (AESDirect)", EXPORT, "ACE"),
-        DeclarationType("CBP_3461", "Entry / immediate delivery (CBP Form 3461)", IMPORT, "ACE"),
-        DeclarationType("CBP_7501", "Entry summary (CBP Form 7501)", IMPORT, "ACE"),
-        DeclarationType("ISF", "Importer Security Filing (10+2)", IMPORT, "ACE"),
+        DeclarationType(
+            "EEI", "Electronic Export Information (AESDirect)", EXPORT, "ACE", schema=customs.EEI
+        ),
+        DeclarationType(
+            "CBP_3461",
+            "Entry / immediate delivery (CBP Form 3461)",
+            IMPORT,
+            "ACE",
+            schema=customs.ENTRY,
+        ),
+        DeclarationType(
+            "CBP_7501",
+            "Entry summary (CBP Form 7501)",
+            IMPORT,
+            "ACE",
+            schema=customs.ENTRY_SUMMARY,
+        ),
+        DeclarationType(
+            "ISF", "Importer Security Filing (10+2)", IMPORT, "ACE", schema=customs.ISF
+        ),
     ),
     incentive_programs=(
         DRAWBACK,
@@ -90,11 +111,12 @@ PACK = CountryPack(
             "TIB", "Temporary importation under bond", IMPORT, kind=ProgrammeKind.RELIEF
         ),
     ),
-    parameters=PARAMETERS,
+    parameters=(*PARAMETERS, *DE_MINIMIS_PARAMETERS),
     customs_systems=("CBP ACE", "AESDirect"),
     notes=(
         "Corporations may choose their tax year; calendar year is the default. "
         "The federal government's fiscal year starts 1 October.",
+        *NOTES,
     ),
     sources=(
         "https://www.irs.gov/businesses/small-businesses-self-employed/how-eins-are-assigned-and-valid-ein-prefixes",
@@ -107,4 +129,7 @@ PACK = CountryPack(
     advance_filings=ADVANCE_FILINGS,
     calendar=CALENDAR,
     residency=RESIDENCY,
+    registrations=REGISTRATIONS,
+    document_languages=DOCUMENT_LANGUAGES,
+    export_control_regimes=export_controls.REGIMES,
 )

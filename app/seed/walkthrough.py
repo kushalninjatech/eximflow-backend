@@ -99,6 +99,11 @@ class Walkthrough:
             self.payments,
             self.purser,
             self.automations,
+            self.trade_finance,
+            self.customs,
+            self.buying_and_stock,
+            self.masters,
+            self.work,
         ):
             await step()
         self.t.section("Done")
@@ -263,10 +268,12 @@ class Walkthrough:
         edited = po_ack["payload"]["body"] + "\n\nWe will send the proforma invoice tomorrow."
         done = await api.post(
             f"approvals/{po_ack['id']}/approve",
-            {"edits": {"body": edited}, "allow_similar": True},
+            {"edits": {"body": edited}},
             expect=(200,),
         )
-        t.say(f"Approved with edits: {done['status']}; similar messages may now run on their own")
+        # No "allow similar": a message to a customer has no autonomy gate, so it always waits
+        # for a person (ADR 0213, ADR 0210 §5.1).
+        t.say(f"Approved with edits: {done['status']}; similar messages still wait for a person")
         t.facts["approved_status"] = done["status"]
 
     # ---------------------------------------------------------------- 6. shipments
@@ -496,3 +503,73 @@ class Walkthrough:
         for m in memory:
             t.say(f"  - {m['text']}")
         t.facts["proposed_memory"] = len(memory)
+
+    # ---------------------------------------------------------------- 12-16. seed module screens
+
+    async def _visit(self, key: str, label: str, url: str, **params: Any) -> list[dict[str, Any]]:
+        """List a screen, say how many rows it has and record the count."""
+        body = await self.api.get(url, limit=50, **params)
+        rows: list[dict[str, Any]] = body if isinstance(body, list) else body["items"]
+        self.t.say(f"{label}: {len(rows)}")
+        self.t.facts[key] = len(rows)
+        return rows
+
+    async def _open(self, url: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Open the first row's detail, as the screen does when a row is clicked."""
+        if not rows:
+            return None
+        detail: dict[str, Any] = await self.api.get(f"{url}/{rows[0]['id']}")
+        return detail
+
+    async def trade_finance(self) -> None:
+        t = self.t
+        t.section("12. Trade finance — letters of credit, bank submissions")
+        lcs = await self._visit("letters_of_credit", "Letters of credit", "letters-of-credit")
+        for lc in lcs[:4]:
+            t.say(f"  - {lc.get('lc_number')} {lc.get('status')}")
+        await self._open("letters-of-credit", lcs)
+        subs = await self._visit("bank_submissions", "Bank submissions", "bank-submissions")
+        await self._open("bank-submissions", subs)
+
+    async def customs(self) -> None:
+        t = self.t
+        t.section("13. Customs — declarations")
+        rows = await self._visit("customs_declarations", "Declarations", "customs-declarations")
+        for d in rows[:4]:
+            t.say(f"  - {d.get('reference') or d['id']} {d.get('status')}")
+        await self._open("customs-declarations", rows)
+
+    async def buying_and_stock(self) -> None:
+        t = self.t
+        t.section("14. Buying and stock — goods receipts, lots, inspections, vendor bills")
+        receipts = await self._visit("goods_receipts", "Goods receipts", "goods-receipts")
+        await self._open("goods-receipts", receipts)
+        lots = await self._visit("lots", "Lots", "lots")
+        await self._open("lots", lots)
+        inspections = await self._visit("inspections", "Inspections", "inspections")
+        await self._open("inspections", inspections)
+        bills = await self._visit("vendor_bills", "Vendor bills", "vendor-bills")
+        await self._open("vendor-bills", bills)
+        await self._visit("outgoing_payments", "Outgoing payments", "outgoing-payments")
+
+    async def masters(self) -> None:
+        t = self.t
+        t.section("15. Masters — price lists, registrations")
+        lists = await self._visit("price_lists", "Price lists", "price-lists")
+        for p in lists[:4]:
+            t.say(f"  - {p.get('name')}")
+        await self._open("price-lists", lists)
+        regs = await self._visit("registrations", "Registrations", "registrations")
+        await self._open("registrations", regs)
+
+    async def work(self) -> None:
+        t = self.t
+        t.section("16. Work — tasks, screenings, skills, samples")
+        tasks = await self._visit("tasks", "Tasks", "tasks")
+        await self._open("tasks", tasks)
+        screenings = await self._visit("screenings", "Screenings", "screenings")
+        await self._open("screenings", screenings)
+        skills = await self._visit("skills", "Skills", "skills")
+        await self._open("skills", skills)
+        samples = await self._visit("samples", "Samples", "samples")
+        await self._open("samples", samples)

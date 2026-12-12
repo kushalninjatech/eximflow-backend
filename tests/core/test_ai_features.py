@@ -119,7 +119,12 @@ def test_settings_defaults_everything_on_but_drafting_assist() -> None:
     s = Settings(_env_file=None)  # type: ignore[call-arg]
     sw = s.ai_switches
     assert sw.ai_enabled is True
-    assert {f for f in AIFeature if not sw.features[f]} == {AIFeature.DOCUMENT_DRAFTING}
+    # Connected AI systems stay off until the red-team gate passes (ADR 0268, #138).
+    assert {f for f in AIFeature if not sw.features[f]} == {
+        AIFeature.DOCUMENT_DRAFTING,
+        AIFeature.EXTERNAL_AGENTS,
+        AIFeature.ONBOARDING_IMPORT,
+    }
 
 
 def test_settings_read_the_switches_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

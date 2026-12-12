@@ -35,7 +35,7 @@ from app.packs.facts import (
 from app.packs.registry import EU_MEMBER_STATES
 from app.validators.iso import validate_currency
 
-# Document type codes seeded by migrations 0013, 0024, 0051 and 0054; the integration test
+# Document type codes seeded by migrations 0013, 0024, 0051, 0054 and 0585; the integration test
 # `test_pack_document_types_exist` checks the database holds every code a pack names.
 KNOWN_DOCUMENT_TYPES = frozenset(
     {
@@ -44,6 +44,7 @@ KNOWN_DOCUMENT_TYPES = frozenset(
         "NWPD", "NONRAD", "DGD", "MSDS", "COA", "INSP", "INS", "LC", "LC_AMD", "DRAFT", "BC",
         "PAYMENT_ADVICE", "ECTN", "CUSTOMS_DEC", "LC_COVER", "QUOTATION", "SUPPLIER_PO",
         "CUSTOMS_CHECKLIST",
+        "EXIT_CONFIRMATION",
     }
 )  # fmt: skip
 AGENT_WORD = re.compile(r"\bagents?\b", re.IGNORECASE)
@@ -54,7 +55,7 @@ def document_types(pack: CountryPack) -> Iterator[str]:
     """Every document type code the pack's facts name."""
     for t in pack.tax_treatments:
         if t.evidence is not None:
-            yield from t.evidence.documents
+            yield from t.evidence.codes
     for r in pack.retention:
         yield from r.document_types
     for d in pack.document_languages:
@@ -222,4 +223,98 @@ def problems(pack: CountryPack) -> list[str]:
             out.append(f"{where}: copy says 'agent' or 'TODO': {text[:60]!r}")
         if text != text.strip() or not text:
             out.append(f"{where}: untrimmed or empty text {text[:60]!r}")
+    out.extend(no_rule_problems(pack))  # --- #21 pack tiers
+    out.extend(export_control_problems(pack))  # --- #109 export-control contracts
+    return out
+
+
+# --- #21 pack tiers
+def no_rule_problems(pack: CountryPack) -> list[str]:
+    """`NoRule` facts (ADR 0300): a code listed once per member state, a provenance with its
+    sources, a topic a tier row reads, no pack data of the kind it says doesn't exist, and a
+    statement that reads well."""
+    from app.packs.coverage import NO_RULE_ROWS, no_rule_contradicts
+    from app.packs.facts import NO_RULE_TOPICS
+
+    out: list[str] = []
+    where = pack.code + (f"/{pack.member_state}" if pack.member_state else "")
+    seen: set[tuple[str, str | None]] = set()
+    for n in pack.no_rules:
+        label = f"{where} no_rule {n.code}"
+        if (n.code, n.member_state) in seen:
+            out.append(f"{label}: code listed twice")
+        seen.add((n.code, n.member_state))
+        if not CODE.fullmatch(n.code):
+            out.append(f"{label}: code is not UPPER_SNAKE")
+        p = n.provenance
+        if not p.sources or not all(s.strip() for s in p.sources):
+            out.append(f"{label}: no source")
+        if p.status is FactStatus.VERIFIED and not any(s.startswith("https://") for s in p.sources):
+            out.append(f"{label}: verified without a primary-source URL")
+        if p.status is FactStatus.TO_VERIFY and not (p.verify and p.verify.strip()):
+            out.append(f"{label}: to verify without saying what")
+        if n.topic not in NO_RULE_TOPICS:
+            out.append(f"{label}: unknown topic {n.topic!r}")
+        elif n.topic not in NO_RULE_ROWS:
+            out.append(f"{label}: no tier row reads a NoRule on {n.topic}")
+        elif no_rule_contradicts(pack, n):
+            out.append(f"{label}: NoRule contradicts the pack's data on {n.topic}")
+        text = n.statement
+        if not text or text != text.strip() or AGENT_WORD.search(text) or "TODO" in text:
+            out.append(f"{label}: statement is empty, untrimmed or says 'agent' or 'TODO'")
+    return out
+
+
+# --- #109 export-control contracts
+def export_control_problems(pack: CountryPack) -> list[str]:
+    """Export-control regimes (ADR 0284): a code listed once per member state at a time, a code
+    pattern that compiles and accepts no empty code, a not-listed code the pattern doesn't take, a
+    legend treatment that exists in the pack as an export-control treatment, and copy that reads
+    well."""
+    from app.packs.facts import EXPORT_CONTROL_LIST_VERSION_MAX, ExportControlRegime
+
+    out: list[str] = []
+    where = pack.code + (f"/{pack.member_state}" if pack.member_state else "")
+    regimes = pack.export_control_regimes
+    for i, a in enumerate(regimes):
+        for b in regimes[i + 1 :]:
+            if (a.code, a.member_state) == (b.code, b.member_state) and overlapping(a, b):
+                out.append(f"{where} export_control_regime {a.code}: listed twice")
+    for r in regimes:
+        label = f"{where} export_control_regime {r.code}"
+        if not isinstance(r, ExportControlRegime):
+            out.append(f"{label}: not an ExportControlRegime")
+            continue
+        if not CODE.fullmatch(r.code):
+            out.append(f"{label}: code is not UPPER_SNAKE")
+        pattern = r.code_pattern
+        try:
+            compiled = re.compile(pattern.pattern if isinstance(pattern, re.Pattern) else pattern)
+        except (re.error, TypeError):
+            out.append(f"{label}: code pattern doesn't compile")
+        else:
+            if not compiled.pattern or compiled.match("") is not None:
+                out.append(f"{label}: code pattern accepts an empty code")
+            elif r.not_listed_code is not None and compiled.match(r.not_listed_code):
+                out.append(f"{label}: code pattern accepts the not-listed code")
+        if len(r.list_version) > EXPORT_CONTROL_LIST_VERSION_MAX:
+            out.append(f"{label}: list version longer than {EXPORT_CONTROL_LIST_VERSION_MAX}")
+        if len(set(r.general_licences)) != len(r.general_licences):
+            out.append(f"{label}: a general licence is listed twice")
+        if r.legend_treatment is not None:
+            treatments = [
+                t
+                for t in pack.tax_treatments
+                if t.code == r.legend_treatment and t.member_state in (None, r.member_state)
+            ]
+            if not treatments:
+                out.append(f"{label}: unknown legend treatment {r.legend_treatment}")
+            elif any(t.kind is not TreatmentKind.EXPORT_CONTROL for t in treatments):
+                out.append(
+                    f"{label}: legend treatment {r.legend_treatment} is not an export-control"
+                    " treatment"
+                )
+        for text in (r.name, r.authority, r.list_name, r.list_version, *r.notes):
+            if not text or text != text.strip() or AGENT_WORD.search(text) or "TODO" in text:
+                out.append(f"{label}: copy is empty, untrimmed or says 'agent' or 'TODO'")
     return out

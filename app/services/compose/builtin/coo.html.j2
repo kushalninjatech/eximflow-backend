@@ -2,6 +2,32 @@
 {% import "_macros.html" as m %}
 {% block heading %}{{ t.coo.heading }}{% endblock %}
 {% block body %}
+{# --- #686 the preferential certificate in its form's own layout #}
+{% if origin_certificate and origin_certificate.boxes %}
+{% set c = origin_certificate %}
+<p class="draft">{{ t.coo_form.draft_notice }}</p>
+<table class="meta">
+  <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
+</table>
+{% for part in c.layout %}
+{% if part.kind == "box" %}
+{% set b = part.box %}
+<table class="meta">
+  <tr><th>{{ b.no }} {{ b.label }}</th><td>{% if b.key == "exporter" %}{{ m.block("shipper.text", b.value) }}{% elif b.key == "consignee" %}{{ m.block("consignee.text", b.value) }}{% else %}{% for l in b.value %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% endif %}</td></tr>
+</table>
+{% else %}
+<table class="grid">
+  <tr>{% for col in c.columns %}<th>{{ col.no }} {{ col.label }}</th>{% endfor %}</tr>
+  {% for row in c.rows %}
+  <tr>{% for cell in row.cells %}<td>{% if cell.field %}{{ m.f(cell.field, cell.text) }}{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endfor %}
+{% if c.declaration and not c.declaration_in_box %}
+<p>{{ c.declaration }}</p>
+{% endif %}
+{% else %}
 <p>{{ t.coo.intro }}</p>
 <table class="meta">
   <tr><th>{{ t.common.reference }}</th><td>{{ m.f("doc.number", doc.number) }}</td><th>{{ t.common.date }}</th><td>{{ m.f("doc.date", doc.date) }}</td></tr>
@@ -25,4 +51,23 @@
 <table class="totals grid">
   {% if totals.gross_weight_kg %}<tr><th>{{ t.totals.gross_weight_kg }}</th><td class="num">{{ m.f("totals.gross_weight_kg", totals.gross_weight_kg) }}</td></tr>{% endif %}
 </table>
+{% if origin_certificate %}
+{% set c = origin_certificate %}
+<h3>{{ t.coo_certificate.heading }}</h3>
+<table class="meta">
+  <tr><th>{{ t.coo_certificate.kind }}</th><td>{{ c.kind }}</td><th>{{ t.coo_certificate.status }}</th><td>{{ c.status }}</td></tr>
+  <tr><th>{{ t.coo_certificate.form }}</th><td>{{ c.form }}</td><th>{{ t.coo_certificate.agreement }}</th><td>{{ c.agreement }}</td></tr>
+  <tr><th>{{ t.coo_certificate.issuing_body }}</th><td>{{ c.issuing_body }}</td><th>{{ t.coo_certificate.countries }}</th><td>{{ c.countries }}</td></tr>
+  <tr><th>{{ t.coo_certificate.application_ref }}</th><td>{{ c.application_ref }}</td><th>{{ t.coo_certificate.applied_on }}</th><td>{{ c.applied_on }}</td></tr>
+  <tr><th>{{ t.coo_certificate.certificate_no }}</th><td>{{ c.certificate_no }}</td><th>{{ t.coo_certificate.issued_on }}</th><td>{{ c.issued_on }}</td></tr>
+</table>
+<table class="grid">
+  <tr><th>{{ t.coo_certificate.line_no }}</th><th>{{ t.goods.description_of_goods }}</th><th>{{ t.goods.hs_code }}</th><th>{{ t.coo_certificate.origin }}</th>{% if c.preferential %}<th>{{ t.coo_certificate.criterion }}</th>{% endif %}</tr>
+  {% for x in c.lines %}
+  <tr><td>{{ x.line_no }}</td><td>{{ x.description }}</td><td>{{ x.hs_code }}</td><td>{{ x.origin }}</td>{% if c.preferential %}<td>{{ x.criterion }}</td>{% endif %}</tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+{# --- end #686 #}
 {% endblock %}

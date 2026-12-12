@@ -418,6 +418,90 @@ def payment_advice(m: ShipmentMaster, rng: random.Random) -> SynthDocument:
     return d
 
 
+def lakh(value: Decimal) -> str:
+    """Indian digit grouping (10,34,780.00), as customs documents in India print money."""
+    whole, _, frac = f"{value:.2f}".partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        groups: list[str] = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join([*groups, tail])
+    return f"{whole}.{frac}"
+
+
+def _customs_reading(
+    m: ShipmentMaster, rng: random.Random, doc_type: str, title: str
+) -> SynthDocument:
+    """What an Indian broker's checklist and the filed shipping bill both print."""
+    c = m.customs
+    assert c is not None, "customs documents are for IN-origin masters"
+    d = SynthDocument(doc_type, title)
+    if doc_type == "EXPORT_DECL":
+        d.add("Shipping bill No", "customs.declaration_number", c.shipping_bill_number)
+        d.add("Shipping bill date", "customs.declaration_date", day(m.invoice_date, rng))
+        d.add("Port code", "customs.office", f"{m.pol.locode}1")
+    d.add("Invoice No", "invoice.number", m.invoice_number)
+    d.add("Invoice date", "invoice.date", day(m.invoice_date, rng))
+    d.add("Currency", "invoice.currency", m.currency)
+    d.add("Invoice total", "invoice.amount", f"{m.currency} {money(m.total_amount)}")
+    d.add("Terms of delivery", "incoterm", m.incoterm)
+    d.add("Invoice value", "customs.value", f"{m.currency} {money(m.total_amount)}")
+    d.add("Invoice value (INR)", "customs.value_local", lakh(m.total_amount * c.exchange_rate))
+    d.add("Exchange rate", "customs.exchange_rate", str(c.exchange_rate))
+    d.add("Exporter", "shipper.name", m.shipper.name)
+    d.add("IEC", "shipper.customs_id", c.iec)
+    d.add("GSTIN", "shipper.tax_id", c.gstin)
+    d.add("AD Code", "shipper.bank_code", c.ad_code)
+    d.add("Buyer", "buyer.name", name_variant(m.consignee.name, rng))
+    d.add("Consignee", "consignee.text", name_variant(m.consignee.name, rng))
+    d.add("Port of loading", "transport.pol", m.pol.printed)
+    d.add("Port of discharge", "transport.pod", m.pod.printed)
+    d.add("Country of destination", "goods.destination_country", m.pod.country)
+    d.add("HS code", "goods.hs_code", hs(m.hs_code, rng))
+    d.add("Packages", "goods.packages_count", f"{m.packages} {m.lines[0].product.package_type}")
+    d.add("Net weight", "goods.net_weight_kg", kg(m.net_kg, rng))
+    d.add("Gross weight", "goods.gross_weight_kg", kg(m.gross_kg, rng))
+    d.add("IGST basis", "customs.export_tax_basis", c.export_tax_basis)
+    if c.export_tax_basis == "IGST PAID":
+        igst = (m.total_amount * c.exchange_rate * Decimal("0.18")).quantize(Decimal("0.01"))
+        d.add("IGST amount (INR)", "customs.export_tax_amount", lakh(igst))
+    d.add("RoDTEP declaration", "customs.duty_remission_claimed", "Y")
+    d.add("Exporter's declaration", "customs.exporter_declaration", "Y")
+    cols = [
+        ("Description", "line.description"), ("RITC", "line.hs_code"), ("Qty", "line.quantity"),
+        ("Value", "line.amount"), ("Scheme", "line.scheme_code"),
+        ("RoDTEP (INR)", "line.duty_remission_amount"), ("DBK (INR)", "line.drawback_amount"),
+        ("DBK Sr", "line.drawback_serial_no"),
+    ]  # fmt: skip
+    rows = [
+        [
+            ln.product.description,
+            hs(ln.product.hs_code, rng),
+            f"{ln.quantity:,.2f} {ln.product.unit}",
+            money(ln.amount),
+            claim.scheme_code,
+            lakh(claim.duty_remission_amount),
+            lakh(claim.drawback_amount) if claim.scheme_code == "19" else "",
+            claim.drawback_serial_no,
+        ]
+        for ln, claim in zip(m.lines, c.claims, strict=True)
+    ]
+    d.tables.append(Table("line", cols, rows))
+    return d
+
+
+def customs_checklist(m: ShipmentMaster, rng: random.Random) -> SynthDocument:
+    return _customs_reading(m, rng, "CUSTOMS_CHECKLIST", "CHECKLIST FOR SHIPPING BILL")
+
+
+def shipping_bill(m: ShipmentMaster, rng: random.Random) -> SynthDocument:
+    return _customs_reading(m, rng, "EXPORT_DECL", "SHIPPING BILL FOR EXPORT")
+
+
 BUILDERS = {
     "PI": proforma,
     "CI": commercial_invoice,
@@ -430,6 +514,8 @@ BUILDERS = {
     "LC": mt700,
     "DGD": dg_declaration,
     "PAYMENT_ADVICE": payment_advice,
+    "CUSTOMS_CHECKLIST": customs_checklist,
+    "EXPORT_DECL": shipping_bill,
 }
 
 
@@ -444,6 +530,8 @@ def document_set(m: ShipmentMaster) -> list[str]:
         kinds.append("DGD")
     if m.lc is not None:
         kinds.append("LC")
+    if m.pol.country == "IN":
+        kinds += ["CUSTOMS_CHECKLIST", "EXPORT_DECL"]
     return kinds
 
 

@@ -30,6 +30,8 @@ class ConversationCreate(StrictModel):
 
 class AskRequest(StrictModel):
     content: Question
+    # BCP-47 tag (a region is reduced to its base); None = the person's own language (#700).
+    answer_language: Annotated[str, StringConstraints(min_length=2, max_length=16)] | None = None
 
 
 class CitationRead(BaseModel):

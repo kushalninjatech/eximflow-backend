@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from app.core.constants import TradeDirection
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.payment_constants import (
     AgeingBucket,
     AllocationMethod,
@@ -47,6 +48,7 @@ from app.core.payment_constants import (
 )
 from app.packs.base import BlockerAction, StageRecorder
 from app.schemas.common import CurrencyCode, Decimal4, DecimalIn, StrictModel
+from app.schemas.invoice_tax import TaxTreatmentSnapshot, TreatmentCode  # --- #53 (field types)
 from app.schemas.money import AdvanceRead, FxRateUsed, RealisedFx
 from app.schemas.pagination import Page
 
@@ -113,6 +115,8 @@ class InvoiceCreate(StrictModel):
     notes: Notes | None = None
     # A draft has no number and isn't a receivable until finalised (ADR 0102).
     draft: bool = False
+    # --- #53 invoice tax treatment (ADR 0281): a code of the seller pack; absent = the default.
+    tax_treatment_code: TreatmentCode | None = None
 
     @model_validator(mode="after")
     def _dates(self) -> InvoiceCreate:
@@ -166,6 +170,10 @@ class InvoiceUpdate(StrictModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None
     ) = None
     notes: Notes | None = None
+    # --- #53 invoice tax treatment (ADR 0281): drafts only; null clears it.
+    tax_treatment_code: TreatmentCode | None = None
+    # --- #650: the declaration amendment that allows editing a declaration-locked draft.
+    declaration_amendment_event_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _terms(self) -> InvoiceUpdate:
@@ -179,6 +187,8 @@ class InvoiceFinalize(StrictModel):
     when it was computed from payment terms)."""
 
     issue_date: date | None = None
+    # --- #650: needed only when a declaration-locked draft gets a new issue date.
+    declaration_amendment_event_id: uuid.UUID | None = None
 
 
 class InvoiceTransitionRequest(StrictModel):
@@ -282,6 +292,13 @@ class InvoiceRead(BaseModel):
     adjusted_total: Decimal4 | None = None
     finalized_at: datetime | None = None
     cancel_reason: str | None = None
+    # --- #53 invoice tax treatment and e-invoice reference (ADR 0281)
+    tax_treatment_code: str | None = None
+    tax_treatment: TaxTreatmentSnapshot | None = None
+    e_invoice_scheme: str | None = None
+    e_invoice_reference: str | None = None
+    e_invoice_qr: str | None = None
+    e_invoice_recorded_at: datetime | None = None
 
 
 class AllocationRead(BaseModel):
@@ -317,6 +334,16 @@ class ReminderRead(BaseModel):
     approval_status: str | None
 
 
+class DeclarationLockRead(BaseModel):
+    """The filed export declaration that locks this invoice (#650, ADR 0102)."""
+
+    declaration_id: uuid.UUID
+    number: str | None
+    type_code: str
+    status: CustomsDeclarationStatus
+    href: str  # the shipment's customs screen
+
+
 class InvoiceDetail(InvoiceRead):
     allocations: list[AllocationRead]
     reminders: list[ReminderRead]
@@ -329,6 +356,8 @@ class InvoiceDetail(InvoiceRead):
     # realised (ADR 0123); null without finance access.
     booked_rate: FxRateUsed | None = None
     realised_fx: RealisedFx | None = None
+    # --- #650: set while a filed export declaration locks this export commercial invoice.
+    declaration_lock: DeclarationLockRead | None = None
 
 
 class InvoiceGroup(BaseModel):
@@ -417,6 +446,50 @@ class PaymentRead(BaseModel):
     bank_account_id: uuid.UUID | None = None
 
 
+# --- #240 forward utilisation
+def _rate6(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.000001")), "f")
+
+
+class ForwardUtilisationRead(BaseModel):
+    """Part of a forward contract used by this receipt (ADR 0373)."""
+
+    fx_contract_id: uuid.UUID
+    # The contract's reference (FWD/...).
+    ref: str
+    # In the receipt's currency (the contract's base).
+    amount: Decimal4
+    # The spot rate recorded for the utilisation (quote per 1 unit of the receipt's currency).
+    rate: Annotated[Decimal, PlainSerializer(_rate6, return_type=str, when_used="json")]
+    # The contract's quote currency (ISO 4217); `gain_loss` is in it.
+    quote: str
+    # In the contract's quote currency; positive is a gain.
+    gain_loss: Decimal4
+
+
+# --- #910 scrip-sale uses
+class ScripSaleUseRead(BaseModel):
+    """Money from this receipt recorded against a scrip sale (#868)."""
+
+    # scrip_sale_receipts.id
+    receipt_id: uuid.UUID
+    scrip_id: uuid.UUID
+    scrip_number: str
+    programme_code: str
+    scrip_archived: bool
+    # The sale (a transfer movement).
+    movement_id: uuid.UUID
+    # The buyer's name on the sale.
+    counterparty: str
+    buyer_party_id: uuid.UUID | None
+    # In the receipt's currency.
+    amount: Decimal4
+    received_on: date
+    reference: str | None
+    reversed_at: datetime | None
+    reversal_reason: str | None
+
+
 class PaymentDetail(PaymentRead):
     allocations: list[AllocationRead]
     reversed_allocations: list[AllocationRead] = Field(default_factory=list)
@@ -424,6 +497,12 @@ class PaymentDetail(PaymentRead):
     advances: list[AdvanceRead] = Field(default_factory=list)
     # Gain or loss on its allocations, applications of its advances included (ADR 0123).
     realised_fx: RealisedFx | None = None
+    # Forward contracts used for this receipt (#240); the realised-FX figures above are unchanged.
+    forward_utilisations: list[ForwardUtilisationRead] = Field(default_factory=list)
+    # --- #910 scrip-sale receipts that use this receipt, reversed ones included; and the sum of
+    # the live ones
+    scrip_sale_uses: list[ScripSaleUseRead] = Field(default_factory=list)
+    scrip_sales_amount: Decimal4 = Decimal(0)
 
 
 class SuggestionLineRead(BaseModel):
@@ -499,6 +578,10 @@ class StatementImportResult(BaseModel):
     skipped_duplicates: int
     skipped_debits: int
     issues: list[StatementIssueRead]
+    # --- #258 bank statements: the statement kept for this file (null when it holds no line)
+    statement_id: uuid.UUID | None = None
+    # True when this file (same bytes) was uploaded before: nothing new was kept.
+    already_imported: bool = False
 
 
 class PaymentSettingsRead(BaseModel):
@@ -850,6 +933,8 @@ class IncentiveRead(BaseModel):
     amounts_visible: bool
     expected_amount: Decimal4 | None
     claimed_amount: Decimal4 | None
+    # `person` (entered) or `declaration` (from the filed shipping bill, kept in step) (#703).
+    claimed_amount_source: Literal["person", "declaration"] | None = None
     received_amount: Decimal4 | None
     status: IncentiveStatus
     status_label: str

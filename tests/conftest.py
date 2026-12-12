@@ -13,8 +13,10 @@ Strategy:
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 os.environ.update(
     {
@@ -47,6 +49,7 @@ from app.api.deps import get_ai_feature_service
 from app.core.constants import ActorType
 from app.core.tenancy import TenantContext
 from app.main import create_app
+from tests import sharding
 from tests.ai_switches import StubFeatures
 
 
@@ -74,3 +77,65 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+_DURATIONS_OUT = os.environ.get("PYTEST_DURATIONS_OUT")
+
+
+# --- CI sharding: PYTEST_SHARD_TOTAL=N PYTEST_SHARD_INDEX=k runs only the test files packed onto
+# shard k (whole files, so module fixtures stay together; packing by measured duration in
+# tests/sharding.py). Unset = run everything.
+# The variables are removed once read: tests that run pytest in a subprocess must see all their tests.
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    total = int(os.environ.pop("PYTEST_SHARD_TOTAL", "1"))
+    index = int(os.environ.pop("PYTEST_SHARD_INDEX", "0"))
+    if total <= 1:
+        return
+    shard_of = sharding.assign_shards(
+        (item.nodeid.split("::", 1)[0] for item in items), sharding.load_durations(), total
+    )
+    keep: list[pytest.Item] = []
+    drop: list[pytest.Item] = []
+    for item in items:
+        (keep if shard_of[item.nodeid.split("::", 1)[0]] == index else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
+# pytest-xdist needs every worker to collect the same test ids, and a test id shows its parameter
+# values: a random UUID built at import (`ID = uuid.uuid4()` in a parametrised path) differs per
+# worker. Such ids show `<uuid>` instead; the values the tests receive are unchanged.
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def pytest_make_parametrize_id(config: pytest.Config, val: object, argname: str) -> str | None:
+    if isinstance(val, uuid.UUID):
+        return "<uuid>"
+    text = val.decode("ascii", "replace") if isinstance(val, bytes) else val
+    if isinstance(text, str) and _UUID.search(text):
+        return _UUID.sub("<uuid>", text)
+    return None
+
+
+# PYTEST_DURATIONS_OUT=path records seconds per test file (setup+call+teardown) for refreshing
+# tests/shard_durations.json (the test-durations workflow).
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if _DURATIONS_OUT:
+        sharding.record_file_duration(report.nodeid, report.duration)
+
+
+# Under pytest-xdist the controller receives every worker's reports and writes the file once.
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if _DURATIONS_OUT and not hasattr(session.config, "workerinput"):
+        sharding.write_durations(Path(_DURATIONS_OUT))
+
+
+# `-n 4 --dist loadfile` (CI): whole files per worker, heaviest first, the acceptance journey
+# split by country case (tests/sharding.py). Each worker is its own pytest session: the
+# integration stack (containers, migrated database) is per worker.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: object) -> object | None:
+    if config.getvalue("dist") != "loadfile":
+        return None
+    return sharding.xdist_scheduler(config, log)

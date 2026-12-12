@@ -15,11 +15,16 @@ from typing import TYPE_CHECKING
 from app.clients.channels.base import INTEGRATION_DISCONNECT
 from app.clients.channels.base import MessagingSender as ChannelSender
 from app.clients.mailer.factory import build_mailer
-from app.clients.mailer.sender import NotificationEmailSender
+from app.clients.mailer.sender import (
+    NotificationEmailSender,
+    OperatorEmailSender,
+    SupportEmailSender,
+)
 from app.clients.messaging.base import MessagingSender
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConfigError
-from app.core.record_constants import NOTIFICATION_EMAIL_KIND
+from app.core.platform_ops_constants import OPERATOR_EMAIL_KIND
+from app.core.record_constants import NOTIFICATION_EMAIL_KIND, SUPPORT_EMAIL_KIND
 
 if TYPE_CHECKING:
     from app.db.session import SessionMaker
@@ -78,7 +83,15 @@ def build_action_senders(
     senders: dict[str, ChannelSender] = {}
     mailer = build_mailer(settings)
     if mailer is not None:
-        senders[NOTIFICATION_EMAIL_KIND] = NotificationEmailSender(mailer)
+        from app.clients.storage.factory import get_storage
+
+        senders[NOTIFICATION_EMAIL_KIND] = NotificationEmailSender(mailer, storage=get_storage)
+        # --- #55 support requests: the support inbox only, never an address from a request.
+        senders[SUPPORT_EMAIL_KIND] = SupportEmailSender(mailer, settings.support_inbox_address)
+        # --- end #55
+        # --- #713 sign-up approval: the decline notice from the platform workspace's outbox.
+        senders[OPERATOR_EMAIL_KIND] = OperatorEmailSender(mailer)
+        # --- end #713
     if settings.messaging_provider == "composio":
         senders[INTEGRATION_DISCONNECT] = _channel_sender(_sessions(sessions))
     from app.clients.auth.factory import build_organization_directory
@@ -106,6 +119,70 @@ def build_action_senders(
     )
     for kind in webhook_sender.kinds:
         senders[kind] = webhook_sender
+    # --- #98 web push (ADR 0432): wired only with VAPID keys; without them nothing is enqueued.
+    from app.clients.push.factory import build_push_client
+
+    push_client = build_push_client(settings)
+    if push_client is not None:
+        from app.services.push_sender import PushDeliverySender
+
+        push_sender = PushDeliverySender(_sessions(sessions), push_client)
+        for kind in push_sender.kinds:
+            senders[kind] = push_sender
+    # --- end #98
+    # --- #332 drives: approved saves to the workspace's drive (ADR 0418), wired only with a real
+    # Composio account; without one an approved save fails visibly (`no_handler`): the in-memory
+    # drive lives in each process, so a worker's upload would never show in the API's drive.
+    if settings.composio_provider == "composio" and settings.composio_api_key is not None:
+        from app.clients.drives.factory import build_drive_clients
+
+        drive_clients = build_drive_clients(settings)
+        from app.clients.storage.factory import get_storage
+        from app.services.delivery_service import DocumentAttachments
+        from app.services.drive_service import DriveSaveSender
+
+        drive_sessions = _sessions(sessions)
+        drive_sender = DriveSaveSender(
+            drive_sessions, drive_clients, DocumentAttachments(drive_sessions, get_storage())
+        )
+        for kind in drive_sender.kinds:
+            senders[kind] = drive_sender
+    # --- end #332
+    # --- #329 accounting: pushes to the workspace's books (ADR 0395), wired once the provider
+    # adapters can be built (the fake in development and test; the vendor adapters when they
+    # exist). Without them no books can be connected, so nothing is queued.
+    from app.clients.accounting.factory import build_accounting_provider
+    from app.core.accounting_constants import AccountingProviderKey
+
+    try:
+        for provider_key in AccountingProviderKey:
+            build_accounting_provider(settings, provider_key)
+    except ConfigError:
+        pass
+    else:
+        from app.services.accounting.sender import AccountingPushSender
+
+        accounting_sender = AccountingPushSender(
+            _sessions(sessions),
+            lambda key: build_accounting_provider(settings, key),
+            max_attempts=settings.outbox_max_attempts,
+        )
+        for kind in accounting_sender.kinds:
+            senders[kind] = accounting_sender
+    # --- end #329
+    # --- #124 owner WhatsApp: messages to a member's own phone, wired only with the channel on.
+    from app.clients.owner_whatsapp.factory import build_owner_whatsapp
+
+    owner_port = build_owner_whatsapp(settings)
+    if owner_port is not None:
+        from app.services.owner_channel_delivery import OwnerWhatsAppSender
+
+        owner_sender = OwnerWhatsAppSender(
+            _sessions(sessions), owner_port, language=settings.owner_whatsapp_template_language
+        )
+        for kind in owner_sender.kinds:
+            senders[kind] = owner_sender
+    # --- end #124
     return senders
 
 

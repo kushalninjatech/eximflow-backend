@@ -22,6 +22,7 @@ from app.core import copy
 from app.core.access_policy import cost_documents_visible
 from app.core.config import get_settings
 from app.core.constants import ActorType
+from app.core.localization import copy_language
 from app.core.permissions import Permission
 from app.core.record_constants import (
     NOTIFICATION_EMAIL_KIND,
@@ -37,6 +38,7 @@ from app.repositories.activity import EventRepository
 from app.repositories.cost_documents import CostDocumentRepository
 from app.repositories.event_hooks import HookScope
 from app.repositories.notification import NotificationPreferenceRepository, NotificationRepository
+from app.repositories.push_subscription import PushSubscriptionRepository
 from app.repositories.records import (
     CommentRepository,
     Member,
@@ -46,7 +48,8 @@ from app.repositories.records import (
 from app.repositories.reliability import OutboxRepository
 from app.repositories.subjects import SubjectRepository
 from app.services.comment_service import excerpt
-from app.services.notification_prefs import channels_for
+from app.services.notification_prefs import channels_for, push_enabled
+from app.services.push_service import enqueue_pushes
 
 HOOK_NAME = "notifications"
 
@@ -531,12 +534,19 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
     outbox = scope.repo(OutboxRepository)
     events = scope.repo(EventRepository)
     email_on = get_settings().mailer_provider != "none"
+    # --- #98 web push: devices of the recipients, only when push is configured (ADR 0432).
+    push_on = get_settings().web_push_enabled
+    devices = (
+        await scope.repo(PushSubscriptionRepository).active_for_users(list(wanted))
+        if push_on
+        else {}
+    )
+    # --- end #98
     actor = members.get(event.actor_id) if event.actor_id else None
     created = 0
     costly = await _cost_bearing(scope, drafts)
     for draft in drafts:
         params = {**draft.params, "actor": _actor_name(actor, event)}
-        title, body = render(draft.kind, params)
         for recipient in dict.fromkeys(draft.recipients):
             member = members.get(recipient)
             if member is None or recipient == event.actor_id or not _may_read(member, draft):
@@ -546,8 +556,15 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
                 continue
             in_app, email = channels_for(prefs.get(recipient), draft.kind)
             email = email and email_on
-            if not (in_app or email):
+            subscriptions = (
+                devices.get(recipient, []) if push_enabled(prefs.get(recipient), draft.kind) else []
+            )
+            if not (in_app or email or subscriptions):
                 continue
+            # --- #338 languages: in the recipient's language, never the actor's (ADR 0419).
+            with copy_language(member.language):
+                title, body = render(draft.kind, params)
+                footer = copy.NOTIFICATIONS["email_footer"]
             row = await notifications.add_once(
                 Notification(
                     tenant_id=ctx.tenant_id,
@@ -567,6 +584,14 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
             if row is None:
                 continue
             created += 1
+            await enqueue_pushes(
+                outbox,
+                tenant_id=ctx.tenant_id,
+                kind=draft.kind,
+                notification_id=row.id,
+                subscriptions=subscriptions,
+                now=row.created_at,
+            )
             if email:
                 await outbox.enqueue(
                     tenant_id=ctx.tenant_id,
@@ -574,9 +599,7 @@ async def produce(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> i
                     payload={
                         "to": member.email,
                         "subject": title,
-                        "body_text": "\n\n".join(
-                            p for p in (title, body, copy.NOTIFICATIONS["email_footer"]) if p
-                        ),
+                        "body_text": "\n\n".join(p for p in (title, body, footer) if p),
                         "summary": title,
                         "notification_id": str(row.id),
                     },
@@ -610,3 +633,365 @@ async def _hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> Non
 def install() -> None:
     """Called at app and worker start-up (idempotent)."""
     event_hooks.register(HOOK_NAME, frozenset(RULES), _hook)
+
+
+# --- #36 access requests
+from app.core.constants import Role  # noqa: E402
+
+
+async def access_requested(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A member asked for access to a page (ST-03): every active owner and admin is told; the
+    requester is dropped like every actor. Not a role change; they decide in Settings → Users."""
+    payload = event.payload
+    path = str(payload.get("path") or "")
+    if event.subject_id is None or not path:
+        return []
+    deciders = await rc.members.with_roles([Role.OWNER, Role.ADMIN])
+    return [
+        Draft(
+            NotificationKind.ACCESS_REQUEST,
+            [m.user_id for m in deciders],
+            "membership",
+            event.subject_id,
+            key=f"access_request:{event.id}",
+            params={
+                "requester": str(payload.get("requester_name") or copy.NOTIFICATION_ACTOR_FALLBACK),
+                "what": str(payload.get("what") or path),
+                "message": str(payload.get("message") or ""),
+            },
+        )
+    ]
+
+
+RULES["access.requested"] = access_requested
+
+
+# --- #316 leads
+async def lead_received(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A lead became an enquiry: the source's default owner is told in the app (no email by
+    default); a source without an owner tells the workspace's owners and admins. The texts name
+    the source and the enquiry, never the lead's own (untrusted) words beyond the buyer's name."""
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    owner = _uuid(payload.get("default_owner_id"))
+    if owner is not None:
+        recipients = [owner]
+    else:
+        recipients = [m.user_id for m in await rc.members.with_roles([Role.OWNER, Role.ADMIN])]
+    return [
+        Draft(
+            NotificationKind.LEAD_RECEIVED,
+            recipients,
+            SubjectType.REQUIREMENT.value,
+            event.subject_id,
+            key=f"lead_received:{event.subject_id}",
+            params={
+                "source": str(payload.get("lead_source_name") or ""),
+                "record": str(payload.get("ref") or ""),
+                "who": str(payload.get("who") or ""),
+            },
+        )
+    ]
+
+
+RULES["lead.received"] = lead_received
+
+
+# --- #30 autonomy demotion (ADR 0459)
+async def automation_demoted(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """A policy was lowered to "always ask" on its own (a critical report or a scan block):
+    owners and admins (`settings:manage`) are told in the app; the actor is dropped as always."""
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    automation = str(payload.get("automation") or "")
+    action = str(payload.get("action_type") or "")
+    reason = str(payload.get("reason") or "")
+    return [
+        Draft(
+            NotificationKind.AUTOMATION_DEMOTED,
+            [m.user_id for m in admins],
+            "autonomy_policy",
+            event.subject_id,
+            key=f"automation_demoted:{event.subject_id}:{event.id}",
+            params={
+                "automation": copy.AUTOMATION_NAMES.get(automation, automation),
+                "action": copy.ACTION_LABELS.get(action, action),
+                "why": copy.DEMOTION_REASON_LABELS.get(reason, reason),
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["automation.demoted"] = automation_demoted
+# --- end #30
+
+
+# --- #589 autonomy digest (ADR 0459 part 2c)
+async def autonomy_digest(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """What ran on its own since the last digest → owners and admins (`settings:manage`), once
+    per slot (the key names the window's end)."""
+    from app.services.autonomy_digest import DIGEST_BODY_LINES
+
+    payload = event.payload
+    if event.subject_id is None:
+        return []
+    raw_items = payload.get("items")
+    items = raw_items if isinstance(raw_items, list) else []
+    lines = "; ".join(
+        str(i.get("summary") or "") for i in items[:DIGEST_BODY_LINES] if isinstance(i, dict)
+    )
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.AUTONOMY_DIGEST,
+            [m.user_id for m in admins],
+            "autonomy_digest",
+            event.subject_id,
+            key=f"autonomy_digest:{event.subject_id}:{payload.get('until')}",
+            # `period` is the body of #30's text; it holds the first summaries.
+            params={"count": str(payload.get("count") or 0), "lines": lines, "period": lines},
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["autonomy.digest_ready"] = autonomy_digest
+# --- end #589
+
+
+# --- #653 enquiry owner
+async def enquiry_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An enquiry's owner changed to someone else: the new owner is told (the producer drops the
+    actor and members who can't read enquiries). A cleared owner tells no one."""
+    payload = event.payload
+    recipient = _uuid(payload.get("to"))
+    if event.subject_id is None or recipient is None:
+        return []
+    return [
+        Draft(
+            NotificationKind.ENQUIRY_ASSIGNED,
+            [recipient],
+            SubjectType.REQUIREMENT.value,
+            event.subject_id,
+            key=f"enquiry_assigned:{event.id}",
+            params={"record": str(payload.get("ref") or "")},
+        )
+    ]
+
+
+RULES["requirement.owner_changed"] = enquiry_assigned
+# --- end #653
+
+
+# --- #706 AI credits (ADR 0702)
+from decimal import Decimal, InvalidOperation  # noqa: E402
+
+_AI_CREDIT_STATES = {
+    "ai_credits.low": "low",
+    "ai_credits.exhausted": "exhausted",
+    "ai_credits.topped_up": "topped_up",
+}
+
+
+def _credits(value: object) -> str:
+    """A payload amount ("1500.5") for people ("1,500.5")."""
+    try:
+        return format(Decimal(str(value)).normalize(), ",f")
+    except (InvalidOperation, ValueError):
+        return "0"
+
+
+def _credit_scope(payload: dict[str, object]) -> str:
+    """Low / exhausted: when the notice armed (once per arming); a top-up: its entry."""
+    return str(
+        payload.get("armed_at") or payload.get("cycle_started_at") or payload.get("entry_id")
+    )
+
+
+async def _pauses_at_zero(rc: RuleContext) -> bool:
+    """#709: the workspace's effective credit policy pauses AI at 0 (ADR 0760)."""
+    from app.services.ai_credit_policy_service import load_effective_policy
+
+    return (await load_effective_policy(rc.members.db)).pauses_at_zero
+
+
+async def ai_credits(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """AI credits ran low (20% left), ran out, or were topped up (ADR 0702) → the members who
+    manage settings (owners, admins). Low and exhausted once per grant cycle (key), a top-up
+    once per entry; the key carries when the notice armed (`armed_at`), so a re-armed one is told
+    again while a repeated delivery of the same event is not. Reuses the `ai_allowance` kind and its texts."""
+    state = _AI_CREDIT_STATES.get(event.type)
+    if state is None:
+        return []
+    # #707 (owner, #709): in the default mode (AI carries on at 0) customers see no low or
+    # used-up warning; the events stay on record. #709: in `pause` mode (the workspace's
+    # effective credit policy, read now) they are told, as AI stops at 0.
+    if state in ("low", "exhausted") and not await _pauses_at_zero(rc):
+        return []
+    payload = event.payload
+    balance = _credits(payload.get("balance"))
+    credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
+    sentence = copy.AI_CREDITS[state].format(
+        balance=balance, credited=credited, amount=_credits(payload.get("amount"))
+    )
+    admins = await rc.roles_with(Permission.SETTINGS_MANAGE)
+    return [
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [m.user_id for m in admins],
+            "ai_credits",
+            event.subject_id,
+            key=f"ai_credits:{_credit_scope(payload)}:{state}",
+            params={
+                "meter": copy.AI_CREDITS["name"],
+                "state": copy.AI_CREDITS[f"state_{state}"],
+                "used": balance,
+                "included": credited,
+                "unit": copy.AI_CREDITS["unit"],
+                "next": sentence,
+            },
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    ]
+
+
+RULES["ai_credits.low"] = ai_credits
+RULES["ai_credits.exhausted"] = ai_credits
+RULES["ai_credits.topped_up"] = ai_credits
+# --- end #706
+
+
+# --- #711 ops credits: an operator answered a credit request
+async def ai_credit_request_resolved(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An operator granted or declined a workspace's request for AI credits → the person who
+    asked and the members who manage settings (once each, by request). A grant tells the requester only: the
+    top-up it posts already sends #706's notice to the settings managers."""
+    payload = event.payload
+    status = payload.get("status")
+    if status not in ("granted", "declined") or event.subject_id is None:
+        return []
+    balance = _credits(payload.get("balance"))
+    credited = _credits(payload.get("cycle_credited") or payload.get("balance"))
+    sentence = copy.OPS_CREDITS[f"request_{status}"].format(
+        amount=_credits(payload.get("granted_amount")),
+        balance=balance,
+        reference=str(payload.get("reference") or ""),
+    )
+    params = {
+        "meter": copy.AI_CREDITS["name"],
+        "state": copy.OPS_CREDITS[f"state_{status}"],
+        "used": balance,
+        "included": credited,
+        "unit": copy.AI_CREDITS["unit"],
+        "next": sentence,
+    }
+    key = f"ai_credit_request:{event.subject_id}:{status}"
+    requester = _uuid(payload.get("requested_by"))
+    admins = [m.user_id for m in await rc.roles_with(Permission.SETTINGS_MANAGE)]
+    drafts = []
+    if requester is not None:
+        drafts.append(
+            Draft(
+                NotificationKind.AI_ALLOWANCE,
+                [requester],
+                "ai_credits",
+                event.subject_id,
+                key=f"{key}:requester",
+                params=params,
+            )
+        )
+    if status == "granted":
+        # #706's "credits added" notice already tells the settings managers.
+        return drafts
+    drafts.append(
+        Draft(
+            NotificationKind.AI_ALLOWANCE,
+            [u for u in admins if u != requester],
+            "ai_credits",
+            event.subject_id,
+            key=f"{key}:admins",
+            params=params,
+            requires=Permission.SETTINGS_MANAGE,
+        )
+    )
+    return drafts
+
+
+RULES["ai_credit_request.resolved"] = ai_credit_request_resolved
+# --- end #711
+
+
+# --- #651 alerts feed
+async def alert_assigned(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """An alert was handed to a member: they are told in the app (the producer drops the actor),
+    only when they hold the permission to read the source's records. A cleared assignee tells no
+    one."""
+    payload = event.payload
+    recipient = _uuid(payload.get("assignee_user_id"))
+    required = payload.get("permission")
+    if event.subject_id is None or recipient is None or not isinstance(required, str):
+        return []
+    return [
+        Draft(
+            NotificationKind.ALERT_ASSIGNED,
+            [recipient],
+            event.subject_type,
+            event.subject_id,
+            key=f"alert_assigned:{event.id}",
+            params={"title": str(payload.get("title") or "")},
+            requires=Permission(required),
+        )
+    ]
+
+
+RULES["alert.assigned"] = alert_assigned
+# --- end #651
+
+
+# --- #329 accounting: the provider refused our sign-in (ADR 0395)
+async def accounting_needs_reconnect(rc: RuleContext, event: DomainEvent) -> list[Draft]:
+    """The workspace's books stopped accepting EximFlow's sign-in: the people who manage
+    integrations are told (entries wait until someone reconnects)."""
+    if event.subject_id is None:
+        return []
+    managers = await rc.roles_with(Permission.INTEGRATIONS_MANAGE)
+    label = str(event.payload.get("provider_label") or event.payload.get("provider") or "")
+    return [
+        Draft(
+            NotificationKind.INTEGRATION_FAILED,
+            [m.user_id for m in managers],
+            "accounting_connection",
+            event.subject_id,
+            key=f"accounting_needs_reconnect:{event.id}",
+            params={
+                "integration": label,
+                "detail": copy.ACCOUNTING_NEEDS_RECONNECT_DETAIL.format(provider=label),
+            },
+            requires=Permission.INTEGRATIONS_MANAGE,
+        )
+    ]
+
+
+RULES["accounting.needs_reconnect"] = accounting_needs_reconnect
+# --- end #329
+
+
+# --- #124 owner WhatsApp: a WhatsApp delivery beside the in-app notifications. The same rules
+# feed `owner_channel_delivery.route_alerts`, registered as its own hook (own savepoint) by
+# `install`, so the API and the workers pick it up wherever notifications are installed.
+_install_notifications = install
+
+
+def install() -> None:  # type: ignore[no-redef]
+    """Called at app and worker start-up (idempotent)."""
+    _install_notifications()
+    from app.services.owner_channel_delivery import install as install_owner_whatsapp
+
+    install_owner_whatsapp()
+
+
+# --- end #124

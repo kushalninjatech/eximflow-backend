@@ -37,6 +37,7 @@ from app.repositories.invitation import InvitationRepository
 from app.repositories.membership import MembershipRepository
 from app.repositories.platform_access import ApiKeyRepository
 from app.repositories.reliability import OutboxRepository
+from app.repositories.usage_limits import UsageLimitRepository
 from app.schemas.access import (
     ApprovalLimitsRead,
     ApprovalLimitsUpdate,
@@ -49,6 +50,7 @@ from app.schemas.access import (
 )
 from app.schemas.auth import CurrentUser
 from app.schemas.pagination import Page
+from app.services.usage_limit_gate import check_seat_available
 
 INVITATION = "invitation"
 MEMBERSHIP = "membership"
@@ -72,7 +74,10 @@ class AccessService:
         invitation_ttl: timedelta = timedelta(days=7),
         redirect_url: str | None = None,
         api_keys: ApiKeyRepository | None = None,
+        usage_limits: UsageLimitRepository | None = None,
     ) -> None:
+        # The seat limit (#717): unset (tests, tools) = never checked.
+        self._usage_limits = usage_limits
         # A removed member's API keys are revoked with them (ADR 0146).
         self._api_keys = api_keys
         self._ctx = ctx
@@ -125,6 +130,14 @@ class AccessService:
             )
         now = clock.now()
         await self._close_lapsed_invitation(data.email, now)
+        if self._usage_limits is not None:
+            await check_seat_available(
+                self._ctx,
+                self._usage_limits,
+                self._events,
+                taken=sum((await self._memberships.count_by_role()).values())
+                + await self._invitations.count_open(now),
+            )
         invitation = await self._invitations.add(
             Invitation(
                 tenant_id=self._ctx.tenant_id,
@@ -145,7 +158,7 @@ class AccessService:
                 "email": data.email,
                 "invitation_id": str(invitation.id),
                 "inviter_subject": inviter,
-                "redirect_url": self._redirect,
+                "redirect_url": invitation_link(self._redirect, invitation.id),
                 "expires_in_days": max(1, self._ttl.days),
                 "summary": copy.ACCESS["invited"].format(
                     email=data.email, role=copy.ROLE_LABELS[data.role.value]
@@ -461,6 +474,15 @@ def mark_accepted(invitation: Invitation, membership: Membership, now: datetime)
 
 
 # ---------------------------------------------------------------- reads
+
+
+def invitation_link(base: str | None, invitation_id: uuid.UUID) -> str | None:
+    """Where the auth provider's email sends the invitee: the accept-invitation page for this
+    invitation (`<INVITATION_REDIRECT_URL>/<invitation id>`, ACC-03); the provider adds its own
+    ticket parameter. None when no redirect URL is configured (the provider's default)."""
+    if not base:
+        return None
+    return f"{base.rstrip('/')}/{invitation_id}"
 
 
 def _status(invitation: Invitation, item: OutboxItem | None, now: datetime) -> InvitationStatus:

@@ -22,6 +22,19 @@ GLOBAL_TABLES = {
     "webhook_events",
     # Sign-up screening log (ADR 0120): a refused workspace has no tenant.
     "signup_screenings",
+    "user_channels",  # --- #108 owner WhatsApp links, global per user (ADR 0463)
+    # --- #168 platform operators and the regulatory-watch base (ADR 0269)
+    "platform_operators",
+    "ops_audit",
+    "reg_sources",
+    "reg_snapshots",
+    "pack_change_proposals",
+    "pack_updates",
+    "published_ai_metrics",
+    # --- end #168
+    "ops_workspace_stats",  # --- #708 platform insights: daily aggregates per workspace (ADR 0703)
+    "platform_settings",  # --- #741 credit policy: platform-wide settings from /ops (ADR 0760)
+    "ops_workspace_ai_overrides",  # --- #716 platform AI override, one row per workspace (ADR 0706)
 }
 REFERENCE_PREFIXES = (
     "countries",
@@ -39,6 +52,10 @@ REFERENCE_PREFIXES = (
     "canonical_fields",
     # Official sanctions lists, maintained by the list ingestion job (ADR 0234)
     "screening_list_",
+    # --- #181 billing model: the plan catalogue, app role read-only (ADR 0435)
+    "billing_plan",
+    # --- #706 AI credits: the rate card, app role read-only (ADR 0702)
+    "ai_credit_rates",
 )
 
 

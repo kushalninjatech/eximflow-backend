@@ -9,7 +9,19 @@ paths = [
   '''(^|/)\.pytest_cache/''',
   '''(^|/)\.venv/''',
   '''(^|/)\.scratch/''',
+  # #340: synthetic IRP signed responses (JWS over invented invoices, signed with a throwaway test key).
+  '''(^|/)tests/fixtures/in_einvoice/''',
+  # #799: frozen registry name lists (names like *_AUTH_* trip generic-api-key).
+  '''(^|/)tests/scripts/registry_frozen\.json$''',
+  # #680: rendered-template sha256 snapshots; "CB_AUTH": "<hex>" trips generic-api-key on "AUTH".
+  '''(^|/)tests/services/compose/test_rtl_view\.py$''',
 ]
 # Rule-pack keys look like `global.ispm15`, not credentials.
 regexTarget = "match"
-regexes = ['''rule_key: [a-z0-9_.]+''']
+regexes = [
+  '''rule_key: [a-z0-9_.]+''',
+  # tests/core/test_logging_redaction.py: fake JWT (sub=user_123, signature "signature-value").
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJ1c2VyXzEyMyJ9\.c2lnbmF0dXJlLXZhbHVl''',
+]
+# Test fixtures mark fake credentials with "synthetic" (sk_synthetic_*, synthetic-op-1, ...).
+stopwords = ["synthetic"]

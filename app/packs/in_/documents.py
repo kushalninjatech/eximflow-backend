@@ -16,7 +16,10 @@ from __future__ import annotations
 from app.core.constants import TradeDirection
 from app.packs.base import DeclarationFacts, DocumentDeclaration
 
-_RULE_46 = "https://cbic-gst.gov.in/gst-acts.html"
+# RULE_46: Notification 17/2017-Central Tax, which substituted the export proviso of rule 46 (read
+# 2026-12-09); the treatments' verified legends cite the same text.
+from app.packs.in_.facts import RULE_46
+
 _VERIFY = "CGST rule 46 endorsement wording (and the LUT ARN line) with a GST practitioner"
 
 
@@ -33,8 +36,9 @@ DOCUMENT_DECLARATIONS = (
             " INTEGRATED TAX (LUT ARN {LUT})"
         ),
         directions=(TradeDirection.EXPORT,),
-        sources=(_RULE_46,),
+        sources=(RULE_46,),
         verify=_VERIFY,
+        superseded_by_treatment=True,  # --- #66: the treatment's verified rule 46 legend
     ),
     DocumentDeclaration(
         code="in.ci.export_on_payment_of_igst",
@@ -42,7 +46,8 @@ DOCUMENT_DECLARATIONS = (
         text="SUPPLY MEANT FOR EXPORT ON PAYMENT OF INTEGRATED TAX",
         directions=(TradeDirection.EXPORT,),
         when=_no_lut,
-        sources=(_RULE_46,),
+        sources=(RULE_46,),
         verify=_VERIFY,
+        superseded_by_treatment=True,  # --- #66: the treatment's verified rule 46 legend
     ),
 )

@@ -37,6 +37,8 @@ class ActorType(StrEnum):
     HUMAN = "human"
     AI = "ai"
     SYSTEM = "system"
+    # --- #182 portal session: an outside person acting through the portal (ADR 0410 §5)
+    EXTERNAL = "external"
 
 
 class TaskQueueName(StrEnum):
@@ -52,6 +54,8 @@ class DependencyName(StrEnum):
     REDIS = "redis"
     VECTORS = "vectors"
     STORAGE = "storage"
+    # --- #89 ClamAV scanner (ADR 0431): only checked when VIRUS_SCANNER=clamav
+    CLAMAV = "clamav"
 
 
 class Role(StrEnum):
@@ -137,6 +141,8 @@ class PartyRole(StrEnum):
     CONSIGNEE = "consignee"
     TRUCKER = "trucker"
     OTHER = "other"
+    # --- #255 commissions: a sales intermediary paid a commission on orders (ADR 0411).
+    AGENT = "agent"
 
 
 class AddressKind(StrEnum):
@@ -261,3 +267,164 @@ class RunMode(StrEnum):
     SYNC = "sync"
     BATCH = "batch"
     TRANSCRIBE = "transcribe"
+
+
+# --- #38 trade flow (ADR 0301)
+class TradeFlow(StrEnum):
+    """How goods move relative to the home country, next to the trade direction (ADR 0301).
+    Packs key declaration, tax and licence rules on it; the core never branches on a country."""
+
+    DIRECT = "direct"  # produced or consumed in the home country (the default, today's behaviour)
+    RE_EXPORT = "re_export"  # imported, then exported again without substantial transformation
+    TRANSSHIPMENT = "transshipment"  # passes through on a through bill of lading, never imported
+    MERCHANT = "merchant"  # third-country trade: bought in A, sold to C, never touches home
+
+
+# Flows whose goods must come from outside the home country, and those whose goods must also go
+# to a destination outside it (ADR 0301 §3).
+FOREIGN_ORIGIN_FLOWS: Final = frozenset(
+    {TradeFlow.RE_EXPORT, TradeFlow.TRANSSHIPMENT, TradeFlow.MERCHANT}
+)
+FOREIGN_DESTINATION_FLOWS: Final = frozenset({TradeFlow.TRANSSHIPMENT, TradeFlow.MERCHANT})
+# --- end #38
+
+
+# --- #78 import side contracts (ADR 0283)
+class AdvanceFilingStatus(StrEnum):
+    """`advance_filings.status`: where a filing the destination pack requires stands. EximFlow
+    records what the named filer did; it never files anything itself (hard rule 9)."""
+
+    PENDING = "pending"
+    FILED = "filed"
+    NOT_REQUIRED = "not_required"
+    LATE = "late"
+
+
+class DutySource(StrEnum):
+    """`customs_duty_lines.source`: computed from the pack's levies, or entered by a person."""
+
+    PACK = "pack"
+    ENTERED = "entered"
+
+
+# --- #173 external users
+class ExternalUserKind(StrEnum):
+    """`external_users.kind`: what an outside person is to the workspace (ADR 0410 §1). Each kind
+    needs its party to carry one role (`EXTERNAL_KIND_PARTY_ROLE`)."""
+
+    CHA = "cha"
+    FORWARDER = "forwarder"
+    BUYER = "buyer"
+    SUPPLIER = "supplier"
+
+
+class ExternalUserStatus(StrEnum):
+    """`external_users.status`: `invited` until the first portal sign-in, then `active`;
+    `suspended` by a member (or by archiving)."""
+
+    INVITED = "invited"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+
+
+class ExternalAccessMode(StrEnum):
+    """`external_users.access_mode`: every record of their party in their role, or exactly the
+    records granted in `external_access_grants` (ADR 0410 §2)."""
+
+    ALL_FOR_PARTY = "all_for_party"
+    SELECTED = "selected"
+
+
+class ExternalGrantSubject(StrEnum):
+    """`external_access_grants.subject_type`: the records an outside person can be granted."""
+
+    SHIPMENT = "shipment"
+    PURCHASE_ORDER = "purchase_order"
+
+
+EXTERNAL_KIND_PARTY_ROLE: dict[ExternalUserKind, PartyRole] = {
+    ExternalUserKind.CHA: PartyRole.CUSTOMS_BROKER,
+    ExternalUserKind.FORWARDER: PartyRole.FREIGHT_FORWARDER,
+    ExternalUserKind.BUYER: PartyRole.CUSTOMER,
+    ExternalUserKind.SUPPLIER: PartyRole.SUPPLIER,
+}
+
+
+# --- #308 cases
+class CaseCategory(StrEnum):
+    """`cases.category`: what a buyer or supplier raised."""
+
+    DOCUMENTS = "documents"
+    QUALITY = "quality"
+    DELIVERY = "delivery"
+    PAYMENT = "payment"
+    COMMERCIAL = "commercial"
+    OTHER = "other"
+
+
+class CasePriority(StrEnum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class CaseStatus(StrEnum):
+    OPEN = "open"
+    WAITING_ON_PARTY = "waiting_on_party"
+    WAITING_ON_US = "waiting_on_us"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
+    REOPENED = "reopened"
+
+
+class CaseSource(StrEnum):
+    MANUAL = "manual"
+    INBOX = "inbox"
+
+
+# Statuses in which the response clock runs and the overdue timer is armed.
+CASE_ACTIVE_STATUSES: Final = frozenset(
+    {
+        CaseStatus.OPEN,
+        CaseStatus.WAITING_ON_PARTY,
+        CaseStatus.WAITING_ON_US,
+        CaseStatus.REOPENED,
+    }
+)
+# Where a case may go next. A resolved or closed case comes back through `reopened`.
+CASE_TRANSITIONS: Final[dict[CaseStatus, frozenset[CaseStatus]]] = {
+    CaseStatus.OPEN: frozenset(
+        {CaseStatus.WAITING_ON_PARTY, CaseStatus.WAITING_ON_US, CaseStatus.RESOLVED}
+    ),
+    CaseStatus.WAITING_ON_PARTY: frozenset(
+        {CaseStatus.OPEN, CaseStatus.WAITING_ON_US, CaseStatus.RESOLVED}
+    ),
+    CaseStatus.WAITING_ON_US: frozenset(
+        {CaseStatus.OPEN, CaseStatus.WAITING_ON_PARTY, CaseStatus.RESOLVED}
+    ),
+    CaseStatus.REOPENED: frozenset(
+        {
+            CaseStatus.OPEN,
+            CaseStatus.WAITING_ON_PARTY,
+            CaseStatus.WAITING_ON_US,
+            CaseStatus.RESOLVED,
+        }
+    ),
+    CaseStatus.RESOLVED: frozenset({CaseStatus.CLOSED, CaseStatus.REOPENED}),
+    CaseStatus.CLOSED: frozenset({CaseStatus.REOPENED}),
+}
+# Kinds of record a case can point at (`return` has no record kind yet: it answers 422 until it has).
+CASE_LINK_TYPES: Final = ("sales_order", "purchase_order", "shipment", "invoice", "return")
+CASE_SUBJECT: Final = "case"
+CASE_SERIES: Final = "case"
+CASE_OVERDUE_TIMER: Final = "case.overdue"
+# Response targets in hours per priority (the workspace can change them, `case_settings`).
+DEFAULT_CASE_RESPONSE_HOURS: Final[dict[str, int]] = {
+    CasePriority.URGENT.value: 4,
+    CasePriority.HIGH.value: 24,
+    CasePriority.NORMAL.value: 48,
+    CasePriority.LOW.value: 120,
+}
+CASE_MAX_RESPONSE_HOURS: Final = 24 * 60
+# --- end #308

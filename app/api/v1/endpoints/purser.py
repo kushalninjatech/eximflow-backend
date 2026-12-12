@@ -7,7 +7,7 @@ Answers stream live on `GET /api/v1/stream` (`purser.delta`, `purser.tool`, then
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query, status
 
@@ -55,8 +55,34 @@ async def list_conversations(
     user: CurrentUser = Depends(MEMBER),
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    include_archived: bool = False,
 ) -> ConversationPage:
-    return await service.list_conversations(user, cursor=cursor, limit=limit)
+    return await service.list_conversations(
+        user, cursor=cursor, limit=limit, include_archived=include_archived
+    )
+
+
+# Tidying the list is not an AI action: it works with Purser switched off.
+@router.post(
+    "/conversations/{conversation_id}/archive",
+    response_model=ConversationRead,
+    openapi_extra=screens("AI-01"),
+)
+async def archive_conversation(
+    conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationRead:
+    return await service.archive_conversation(user, conversation_id)
+
+
+@router.post(
+    "/conversations/{conversation_id}/restore",
+    response_model=ConversationRead,
+    openapi_extra=screens("AI-01"),
+)
+async def restore_conversation(
+    conversation_id: uuid.UUID, service: Service, user: CurrentUser = Depends(MEMBER)
+) -> ConversationRead:
+    return await service.restore_conversation(user, conversation_id)
 
 
 @router.get(
@@ -98,3 +124,7 @@ async def ask(
     user: CurrentUser = Depends(MEMBER),
 ) -> PurserMessageRead:
     return await service.ask(user, conversation_id, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 640

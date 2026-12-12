@@ -97,6 +97,8 @@ class Port(Base):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(8, 5))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 5))
     coordinates_source: Mapped[str | None] = mapped_column(Text)
+    # IANA zone derived from the coordinates by the reference seed; NULL without coordinates.
+    time_zone: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         CheckConstraint("unlocode ~ '^[A-Z]{2}[A-Z2-9]{3}$'", name="unlocode_format"),
@@ -187,10 +189,20 @@ class ContainerType(Base):
     is_reefer: Mapped[bool] = mapped_column(Boolean)
     is_open_top: Mapped[bool] = mapped_column(Boolean)
     is_tank: Mapped[bool] = mapped_column(Boolean)
+    # --- #274 load plan: typical capacity from a published carrier spec (ADR 0356); null = unknown
+    max_payload_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), default=None)
+    internal_volume_cbm: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), default=None)
+    # --- end #274
 
     __table_args__ = (
         CheckConstraint(check_in("type_group", ContainerTypeGroup), name="type_group"),
         CheckConstraint("length_ft > 0 AND height_ft > 0 AND teu > 0", name="dimensions_positive"),
+        # --- #274 load plan
+        CheckConstraint(
+            "(max_payload_kg IS NULL OR max_payload_kg > 0)"
+            " AND (internal_volume_cbm IS NULL OR internal_volume_cbm > 0)",
+            name="capacity_positive",
+        ),
     )
 
 

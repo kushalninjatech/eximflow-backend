@@ -7,7 +7,7 @@ writes need `finance:write`.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -151,3 +151,7 @@ async def transition_outgoing_payment(
     )
     response.headers["ETag"] = etag_for(result.version)
     return result
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 890

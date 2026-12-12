@@ -48,6 +48,9 @@ class ConnectionHealth(StrEnum):
 class ThreadChannel(StrEnum):
     EMAIL = "email"
     WHATSAPP = "whatsapp"
+    # --- #138 AG4 wave base: an exchange with a party's AI system (A2A, ADR 0268). Threads and
+    # messages only; `Channel` (parties, contacts, compose) does not offer it.
+    A2A = "a2a"
 
 
 class MessageDirection(StrEnum):
@@ -92,6 +95,8 @@ class WebhookSource(StrEnum):
     TERMINAL49 = "terminal49"
     DCSA = "dcsa"
     FAKE_TRACKING = "fake_tracking"
+    # --- #124 owner channel on WhatsApp (migration 0907): one row per inbound provider message id.
+    OWNER_WHATSAPP = "owner_whatsapp"
 
 
 class WebhookEventStatus(StrEnum):
@@ -113,6 +118,8 @@ class ImportKind(StrEnum):
     OPEN_INVOICES = "open_invoices"
     OPEN_REALISATIONS = "open_realisations"
     OPEN_LCS = "open_lcs"
+    # --- #316 leads: buyer leads exported from a marketplace become enquiries.
+    LEADS = "leads"
 
 
 class ImportedSubject(StrEnum):
@@ -264,6 +271,11 @@ class ImportField(StrEnum):
     DRAWN_AMOUNT = "drawn_amount"
     SETTLED_AMOUNT = "settled_amount"
     LC_STATUS = "lc_status"
+    # --- #316 leads (with CONTACT_NAME, LEGAL_NAME as the company, EMAIL, PHONE, COUNTRY, NAME as
+    # the product text and QUANTITY as the buyer's words)
+    MESSAGE = "message"
+    LEAD_REFERENCE = "lead_reference"
+    LEAD_SOURCE = "lead_source"
 
 
 PARTY_FIELDS: frozenset[ImportField] = frozenset(
@@ -542,3 +554,23 @@ _FIELDS: dict[ImportKind, frozenset[ImportField]] = {
 
 def fields_for(kind: ImportKind) -> frozenset[ImportField]:
     return _FIELDS[kind]
+
+
+# --- #316 leads
+LEAD_FIELDS: frozenset[ImportField] = frozenset(
+    {
+        ImportField.LEAD_SOURCE,
+        ImportField.LEAD_REFERENCE,
+        ImportField.CONTACT_NAME,
+        ImportField.LEGAL_NAME,
+        ImportField.EMAIL,
+        ImportField.PHONE,
+        ImportField.COUNTRY,
+        ImportField.NAME,
+        ImportField.QUANTITY,
+        ImportField.MESSAGE,
+    }
+)
+REQUIRED_FIELDS[ImportKind.LEADS] = frozenset()
+REQUIRED_ONE_OF[ImportKind.LEADS] = (frozenset({ImportField.EMAIL, ImportField.PHONE}),)
+_FIELDS[ImportKind.LEADS] = LEAD_FIELDS

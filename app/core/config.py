@@ -7,7 +7,15 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import AppEnv
@@ -151,6 +159,30 @@ class Settings(BaseSettings):
     ai_memory_enabled: bool = True
     ai_skills_enabled: bool = True
     ai_import_mapping_enabled: bool = True
+    ai_documentation_desk_enabled: bool = True
+    ai_logistics_desk_enabled: bool = True
+    ai_collections_desk_enabled: bool = True
+    ai_sales_desk_enabled: bool = True
+    ai_form_drafts_enabled: bool = True
+    ai_report_questions_enabled: bool = True
+    ai_voice_notes_enabled: bool = True
+    ai_translation_enabled: bool = True
+    # --- #138 Connected AI systems (MCP, A2A, carrier booking APIs, ADR 0268): off by default
+    # until the red-team gate passes (#158); eval gates are report-only, so this is the switch.
+    ai_external_agents_enabled: bool = False
+    # --- #663 onboarding import (ADR 0724): off until the accuracy gate passes (#691).
+    ai_onboarding_import_enabled: bool = False
+    # Each batch copies this AI budget at creation; reading stops before a call could pass it.
+    onboarding_batch_budget_usd: Decimal = Field(default=Decimal("5.00"), ge=0)
+    onboarding_max_files_per_batch: int = Field(default=200, ge=1)
+    onboarding_max_files_per_request: int = Field(default=20, ge=1)
+    # --- end #663
+    # --- #97 HS code suggestions in "Draft with AI" (product kind): off until #696's eval gate
+    # passes; off, the draft never calls `hs_suggest` and `hs_code` is a plain gap.
+    ai_hs_suggest_enabled: bool = False
+    # --- end #97
+    # --- #179 compliance assistance (ADR 0080 amendment): suggestions only, a person decides.
+    ai_compliance_assist_enabled: bool = True
     # The most any AI feature may do here (ADR 0210 §6, ADR 0212): `on`, `shadow` (jobs run and
     # are measured, nobody sees their output; the design-partner phase runs cells in `shadow`) or
     # `off`. The effective mode is the stricter of this and the workspace's own mode.
@@ -229,6 +261,14 @@ class Settings(BaseSettings):
     dcsa_tnt_base_url: str | None = None
     dcsa_tnt_api_key: SecretStr | None = None
     dcsa_tnt_webhook_secret: SecretStr | None = None
+    # --- #321 shipsgo
+    # ShipsGo container tracking (ADR 0415): `X-Shipsgo-User-Token` API token, and the Secret Key
+    # of the dashboard webhook (HMAC-SHA256 of the body). Without the secret webhooks are refused
+    # and polling carries the subscription.
+    shipsgo_api_key: SecretStr | None = None
+    shipsgo_webhook_secret: SecretStr | None = None
+    shipsgo_base_url: str = "https://api.shipsgo.com/v2"
+    # --- end #321 shipsgo
     # Polling is the fallback: a subscription is polled when it has had no webhook for this long.
     tracking_poll_interval_s: int = 6 * 3600
     tracking_poll_scan_s: float = 300.0
@@ -279,9 +319,23 @@ class Settings(BaseSettings):
     rate_limiter: str = "redis"
 
     # Record framework (ADRs 0074-0076). Notification emails to members go through the outbox to
-    # the system mailer: fake (development/test only) or none (no notification email).
+    # the system mailer: fake (development/test only), ses or none (no notification email).
     mailer_provider: str = "fake"
     mailer_from_address: str = "notifications@eximflow.online"
+    # Amazon SES v2 (MAILER_PROVIDER=ses): region is required then; configuration set is optional.
+    mailer_ses_region: str | None = None
+    mailer_ses_configuration_set: str | None = None
+    # --- #55 support requests
+    # Where "Contact support" mail goes (outbox kind `support.email`), and how many requests one
+    # member may send per hour.
+    support_inbox_address: str = "hello@eximflow.online"
+    support_requests_per_hour: int = Field(default=10, ge=1)
+    # --- end #55
+    # --- #712 operator emails
+    # Instant "new sign-up" notice and the Monday digest to active platform operators.
+    ops_digest_enabled: bool = True
+    ops_signup_notice_enabled: bool = True
+    # --- end #712
     export_max_rows: int = Field(default=100_000, ge=1)
     export_ttl_days: int = Field(default=7, ge=1)
     export_signed_url_ttl_s: int = Field(default=900, ge=60)
@@ -342,6 +396,11 @@ class Settings(BaseSettings):
     # `fake` is a fixed development/test key. A KMS adapter replaces `local` in cells (ADR 0069).
     field_encryption_provider: str = "fake"
     field_encryption_keys: SecretStr | None = None
+    # `aws_kms` (ADR 0430): the KMS key (key ARN, alias name or alias ARN) data keys are wrapped
+    # with, and its region (blank: boto3's default). Credentials come from the default chain. With
+    # FIELD_ENCRYPTION_KEYS also set, values wrapped by that keyring still decrypt (migration).
+    field_encryption_kms_key_id: str | None = None
+    field_encryption_kms_region: str | None = None
 
     # Tenant data rights (ADR 0068): export archives and scheduled deletion.
     data_export_url_ttl_s: int = 900
@@ -421,6 +480,155 @@ class Settings(BaseSettings):
     @property
     def allows_fakes(self) -> bool:
         return self.app_env in (AppEnv.DEVELOPMENT, AppEnv.TEST)
+
+    # --- #18 production config
+    @model_validator(mode="before")
+    @classmethod
+    def _ai_default_mode_is_shadow_when_deployed(cls, data: object) -> object:
+        """Outside development and test an unset `AI_DEFAULT_MODE` means `shadow` (ADR 0260): an
+        AI job reaches customers only once its shadow accuracy passes its gate. A value given in
+        the environment, `.env` or as an argument is kept; `on` is logged at startup
+        (`app.core.production_checks`). Development and test keep `on`."""
+        if isinstance(data, dict) and "ai_default_mode" not in data:
+            app_env = data.get("app_env")
+            if app_env is not None and str(app_env) in (AppEnv.STAGING, AppEnv.PRODUCTION):
+                return {**data, "ai_default_mode": "shadow"}
+        return data
+
+    # --- end #18
+
+    # --- #323 accounting sync (ADR 0395): the vendors' own APIs, or the in-memory fake
+    # (development and test only; the factory refuses it elsewhere).
+    accounting_provider_mode: Literal["live", "fake"] = "live"
+    # --- end #323
+
+    # --- #335 Zoho Books OAuth client (ADR 0395); the provider is unavailable while unset.
+    zoho_client_id: str | None = None
+    zoho_client_secret: SecretStr | None = None
+    # --- end #335
+
+    # --- #337 QuickBooks Online OAuth client (developer.intuit.com; unavailable while unset). The
+    # environment is the default for a connection whose token blob does not name one.
+    quickbooks_client_id: str | None = None
+    quickbooks_client_secret: SecretStr | None = None
+    quickbooks_environment: Literal["sandbox", "production"] = "production"
+    # --- end #337
+
+    # --- #336 Xero OAuth client (developer.xero.com; provider unavailable while unset)
+    xero_client_id: str | None = None
+    xero_client_secret: SecretStr | None = None
+    # --- end #336
+
+    # --- #214 share links
+    # Where the web app is served: share links are `{web_app_url}/s/{token}` (ADR 0391).
+    web_app_url: str = "http://localhost:3000"
+    # --- end #214
+
+    # --- #89 ClamAV scanner (ADR 0431): with VIRUS_SCANNER=clamav every upload is streamed to the
+    # ClamAV daemon (clamd) over TCP before it is stored; no answer means the upload is refused.
+    clamav_host: str = "localhost"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_s: float = Field(default=30.0, gt=0)
+    # Largest file sent to clamd. At least every upload limit above (the factory refuses to build
+    # otherwise) and at most clamd's own StreamMaxLength.
+    clamav_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
+    # --- end #89
+
+    # --- #98 web push (ADR 0432): VAPID keys. Without both keys the channel is off, no error.
+    web_push_vapid_public_key: str | None = None
+    web_push_vapid_private_key: SecretStr | None = None
+    # A `mailto:` address (or https URL) the push services can reach us on (RFC 8292 `sub`).
+    web_push_subject: str | None = None
+    web_push_timeout_s: float = Field(default=10.0, gt=0)
+
+    @property
+    def web_push_enabled(self) -> bool:
+        """Push is on only with both VAPID keys and a subject."""
+        return bool(
+            self.web_push_vapid_public_key
+            and self.web_push_subject
+            and self.web_push_vapid_private_key is not None
+            and self.web_push_vapid_private_key.get_secret_value()
+        )
+
+    # --- end #98
+    # --- #320 tracking: DCSA Track & Trace endpoints per carrier (JSON in DCSA_TNT_CARRIERS, keyed
+    # by the carrier's SCAC). The single DCSA_TNT_BASE_URL above stays the fallback.
+    dcsa_tnt_carriers: dict[str, DcsaCarrierSettings] = Field(default_factory=dict)
+    # --- end #320
+
+    # --- #331 signing (ADR 0362): PDFs are signed in process with the signatory's uploaded
+    # certificate (`local`, pyHanko) or marked by the fake (development/test only).
+    signing_provider: Literal["local", "fake"] = "local"
+    # Largest PKCS#12 archive accepted at upload (a key, a certificate and its chain).
+    signing_certificate_max_bytes: int = Field(default=256 * 1024, ge=1024)
+    # --- end #331
+
+    # --- #168 platform operators (ADR 0269): the Clerk organisation id of the EximFlow staff
+    # organisation; unset or blank closes `/ops/v1` (every caller gets 403 `operator_only`).
+    ops_staff_org_id: str | None = None
+    # A second factor verified at most this many minutes ago counts as a recent step-up (Clerk's
+    # `strict_mfa` reverification preset). TODO(verify): the preset's window is 10 minutes.
+    ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
+    # --- end #168
+
+    # --- #124 owner channel on WhatsApp (ADR 0210 §7): `none` (off) | `fake` (development/test
+    # only). The vendor adapter waits for the owner's decision (ADR 0210 §14 item 2).
+    owner_whatsapp_provider: str = "none"
+    # The provider's webhook signing secret (Meta: the app secret).
+    owner_whatsapp_webhook_secret: SecretStr | None = None
+    # HMAC key for stored link codes; required outside development and test.
+    owner_whatsapp_code_key: SecretStr | None = None
+    # Language of the owner templates. TODO(verify): per-member language once templates exist.
+    owner_whatsapp_template_language: str = "en"
+    # --- end #124
+    # --- #187 billing lifecycle (ADR 0435): the plan a new workspace starts on (`early_access`:
+    # the free plan, no trial; a paid plan code starts that plan's trial), and the days a
+    # past-due subscription keeps running before it is cancelled.
+    billing_default_plan: str = "early_access"
+    billing_past_due_grace_days: int = Field(default=14, ge=0)
+    # --- end #187
+
+
+class DcsaCarrierSettings(BaseModel):
+    """One carrier's DCSA Track & Trace endpoint and how it authenticates us (#320).
+
+    The standard defines no authentication (its OpenAPI has no security scheme), so each carrier
+    states its own: an API key in a named header, or OAuth2 client credentials. Credentials come
+    from the environment or secrets store, never the database.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # Includes the major version path, e.g. https://carrier.example/dcsa/tnt/v2 (the spec's paths
+    # are /v2/events and /v2/event-subscriptions).
+    base_url: str
+    auth: Literal["none", "api_key", "oauth2_client_credentials"] = "api_key"
+    api_key_header: str = "API-Key"
+    api_key: SecretStr | None = None
+    token_url: str | None = None
+    client_id: str | None = None
+    client_secret: SecretStr | None = None
+    scope: str | None = None
+    # "basic": client id and secret in an Authorization header (RFC 6749 2.3.1); "body": in the form.
+    token_client_auth: Literal["basic", "body"] = "basic"  # noqa: S105 - a mode name
+    # Push: our public webhook URL and the secret shared with the carrier. Without a callback URL
+    # the carrier is polled only.
+    callback_url: str | None = None
+    webhook_secret: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _credentials_match_auth(self) -> DcsaCarrierSettings:
+        if self.auth == "api_key" and self.api_key is None:
+            raise ValueError("auth=api_key needs api_key")
+        if self.auth == "oauth2_client_credentials" and not (
+            self.token_url and self.client_id and self.client_secret
+        ):
+            raise ValueError("oauth2_client_credentials needs token_url, client_id, client_secret")
+        return self
+
+
+Settings.model_rebuild()
 
 
 @lru_cache

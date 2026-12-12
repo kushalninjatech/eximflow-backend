@@ -22,7 +22,9 @@ import hashlib
 import json
 import re
 import uuid
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date
 
 from app.ai.readers.compose_assist import ComposeAssistReader, assist_input, verified_quote
 from app.clients.pdf.base import PdfRenderer, PdfRenderError, RenderedFile
@@ -51,12 +53,14 @@ from app.core.rules_constants import CheckRunTrigger, Severity
 from app.core.tenancy import TenantContext
 from app.models.compose import DocumentTemplate, GeneratedDocument
 from app.repositories.compose import ComposeRepositories
+from app.repositories.template_buyer_variant import TemplateBuyerVariantRepository  # --- #311
 from app.rules.checks.engine import run_checks
 from app.rules.checks.model import CheckInput, FieldData, Finding
 from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.check import CheckRunRequest
 from app.schemas.compose import (
     FindingSummary,
+    GeneratedDocumentMeta,
     GeneratedDocumentPage,
     GeneratedDocumentRead,
     GeneratedExport,
@@ -70,8 +74,15 @@ from app.services.check_service import CheckService
 from app.services.compose import exports
 from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement, extract_fields, first_values
-from app.services.compose.context import ComposeContext, VgmSnap, build_view, shared_fields
+from app.services.compose.context import (
+    BuyerVariantRef,
+    ComposeContext,
+    VgmSnap,
+    build_view,
+    shared_fields,
+)
 from app.services.compose.finalize import blocking_rules, doc_name
+from app.services.compose.layout import UNAVAILABLE_NOTE, WORDING_SLOTS, LayoutOptions  # --- #311
 from app.services.compose.loader import Loaded, SnapshotLoader, loaded_entity
 from app.services.compose.matrix import (
     Source,
@@ -112,6 +123,22 @@ SERIES: dict[ComposeDocType, str] = {
     # The terms sheet prints its own number, allocated when the sheet is prepared (ADR 0137).
     ComposeDocType.LC_TERMS: "lc_terms_sheet",
     ComposeDocType.COA: "certificate_of_analysis",
+    ComposeDocType.CLP: "container_load_plan",  # --- #274
+    ComposeDocType.LABELS: "package_labels",  # --- #324
+    # --- #646 customs invoice and SLI
+    ComposeDocType.CUSTOMS_INV: "customs_invoice",
+    ComposeDocType.SLI: "shipper_letter_of_instruction",
+    # --- end #646
+    # --- #678 shipper declarations
+    ComposeDocType.NON_HAZ: "non_hazardous_declaration",
+    ComposeDocType.NWPD: "wood_packaging_declaration",
+    # --- end #678 shipper declarations
+    ComposeDocType.EVD: "export_value_declaration",  # --- #679
+    ComposeDocType.REALISATION_REQUEST: "realisation_request_letter",  # --- #291
+    # --- #680
+    ComposeDocType.CB_AUTH: "customs_broker_authority",
+    ComposeDocType.AD_LETTER: "ad_bank_letter",
+    # --- end #680
 }
 # Documents whose goods description must correspond with LC field 45A (UCP 600 art. 18(c)).
 LC_DESCRIPTION_TYPES = frozenset(
@@ -245,6 +272,14 @@ class ComposeService:
 
     # ================================================================ generate
 
+    def _ensure_options(self, req: GenerateRequest) -> None:
+        """--- #324 Label options belong to LABELS alone."""
+        if req.options is not None and req.type is not ComposeDocType.LABELS:
+            raise UnprocessableError(
+                copy.LABEL_SHEETS["options_not_supported"],
+                details={"code": "options_not_supported"},
+            )
+
     def _ensure_cost_access(self, doc_type: ComposeDocType | str) -> None:
         if doc_type in COST_DOC_TYPES and not self._settings.costs_visible:
             raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
@@ -254,12 +289,18 @@ class ComposeService:
     ) -> GeneratedDocumentRead:
         doc_type = req.type
         self._ensure_cost_access(doc_type)
+        self._ensure_options(req)  # --- #324
+        _ensure_purpose(req)  # --- #680
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
+        applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
+        if applied.explicit is not explicit:
+            explicit = applied.explicit
+            loaded = await self._load(req, explicit)
         loaded = await self._scoped(doc_type, loaded, container)
         assist = await self._run_assist(req, loaded) if req.ai_assist else AssistOutcome()
         template = explicit or await self._pick_template(
-            doc_type, loaded, assist.variant, req.language
+            doc_type, loaded, assist.variant, applied.language
         )
         if explicit is None and (
             template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
@@ -271,6 +312,18 @@ class ComposeService:
             # One drafting at a time per inspection: its certificate keeps one lineage and number.
             await self._r.documents.documents.lock_key(
                 f"{self._ctx.tenant_id}:inspection-coa:{loaded.inspection.id}"
+            )
+        realisation_request = loaded.realisation_request  # --- #291
+        if realisation_request is not None:
+            # One drafting at a time per request: its letter keeps one lineage and number.
+            await self._r.documents.documents.lock_key(
+                f"{self._ctx.tenant_id}:rrq-letter:{realisation_request.id}"
+            )
+        form = loaded.master.pack_form  # --- #680
+        if shipment is not None and form is not None and form.purpose is not None:
+            # One drafting at a time per (shipment, type, purpose): one lineage and number each.
+            await self._r.documents.documents.lock_key(
+                f"{self._ctx.tenant_id}:pack-letter:{shipment.id}:{doc_type.value}:{form.purpose}"
             )
         if container is not None:
             number = container.doc_number or await self._numbering.next(
@@ -288,6 +341,7 @@ class ComposeService:
             doc_date=req.doc_date or clock.now().date(),
             master=loaded.master,
             goods_description=goods,
+            **applied.context_fields(template.locale),  # --- #311
         )
         html = await self._render(template, ctx)
 
@@ -303,6 +357,13 @@ class ComposeService:
             lineage_document_id = (
                 previous[inspection.id].document_id if inspection.id in previous else None
             )
+        if (
+            realisation_request is not None
+        ):  # --- #291 the letter's own lineage, kept on the request
+            lineage_document_id = realisation_request.letter_document_id
+        purposed = await self._purpose_previous(doc_type, loaded)  # --- #680 per-purpose lineage
+        if purposed is not None:
+            lineage_document_id = purposed[0]
         stored = await self._documents.store_generated(
             GeneratedFile(
                 document_type_code=doc_type.value,
@@ -312,7 +373,10 @@ class ComposeService:
                 doc_number=number,
                 shipment_id=doc_shipment_id,
                 sales_order_id=loaded.sales_order.id if loaded.sales_order else None,
-                own_lineage=container is not None or inspection is not None,
+                own_lineage=container is not None
+                or inspection is not None
+                or realisation_request is not None  # --- #291
+                or (form is not None and form.purpose is not None),  # --- #680 own per purpose
                 lineage_document_id=lineage_document_id,
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
@@ -322,6 +386,10 @@ class ComposeService:
         if not stored.created:
             existing = await self._r.generated.by_document(document.id)
             if existing is not None:
+                # --- #233 si draft
+                await _record_si_drafted(self._r, self._ctx, loaded, document.id, existing)
+                # --- #220 dg declaration
+                await _record_dgd_generated(self._r, self._ctx, loaded, document.id, existing)
                 return await self._read(existing)
 
         await self._supersede(document.lineage_id, keep=document.id)
@@ -337,6 +405,9 @@ class ComposeService:
                 quotation_id=loaded.quotation.id if loaded.quotation else None,
                 purchase_order_id=loaded.purchase_order.id if loaded.purchase_order else None,
                 inspection_id=inspection.id if inspection is not None else None,
+                realisation_request_id=(  # --- #291
+                    realisation_request.id if realisation_request is not None else None
+                ),
                 doc_number=number,
                 doc_date=ctx.doc_date,
                 status=GeneratedStatus.PROPOSED.value,
@@ -356,6 +427,10 @@ class ComposeService:
                 updated_by=self._ctx.actor_id,
             )
         )
+        # --- #233 si draft
+        await _record_si_drafted(self._r, self._ctx, loaded, document.id, gen)
+        # --- #220 dg declaration
+        await _record_dgd_generated(self._r, self._ctx, loaded, document.id, gen)
         await self._check(gen, ctx, printed)
         await self._propose(gen)
         await self._r.audit.record(
@@ -383,6 +458,9 @@ class ComposeService:
                 "quotation_id": str(gen.quotation_id) if gen.quotation_id else None,
                 "purchase_order_id": str(gen.purchase_order_id) if gen.purchase_order_id else None,
                 "inspection_id": str(gen.inspection_id) if gen.inspection_id else None,
+                "realisation_request_id": (  # --- #291
+                    str(gen.realisation_request_id) if gen.realisation_request_id else None
+                ),
             },
         )
         return await self._read(gen)
@@ -416,9 +494,15 @@ class ComposeService:
         proposed (the number shows as a placeholder unless the document already has one)."""
         doc_type = req.type
         self._ensure_cost_access(doc_type)
+        self._ensure_options(req)  # --- #324
+        _ensure_purpose(req)  # --- #680
         explicit = await self._explicit_template(req.template_id, doc_type, req.language)
         loaded = await self._load(req, explicit)
-        template = explicit or await self._pick_template(doc_type, loaded, None, req.language)
+        applied = await self._buyer_variant(req, doc_type, loaded, explicit)  # --- #311
+        if applied.explicit is not explicit:
+            explicit = applied.explicit
+            loaded = await self._load(req, explicit)
+        template = explicit or await self._pick_template(doc_type, loaded, None, applied.language)
         if explicit is None and (
             template.letterhead_lines or template.locale != catalog.DEFAULT_LANGUAGE
         ):
@@ -436,6 +520,7 @@ class ComposeService:
             doc_date=req.doc_date or clock.now().date(),
             master=loaded.master,
             goods_description=goods,
+            **applied.context_fields(template.locale),  # --- #311
         )
         return await self._render(template, ctx)
 
@@ -458,6 +543,7 @@ class ComposeService:
         quotation_id: uuid.UUID | None = None,
         purchase_order_id: uuid.UUID | None = None,
         inspection_id: uuid.UUID | None = None,
+        out_of_date: bool | None = None,  # --- #649
     ) -> GeneratedDocumentPage:
         if document_type_code is not None:
             self._ensure_cost_access(document_type_code)
@@ -470,6 +556,7 @@ class ComposeService:
             quotation_id=quotation_id,
             purchase_order_id=purchase_order_id,
             inspection_id=inspection_id,
+            out_of_date=out_of_date,  # --- #649
             exclude_types=(
                 () if self._settings.costs_visible else tuple(t.value for t in COST_DOC_TYPES)
             ),
@@ -508,7 +595,70 @@ class ComposeService:
             purchase_order_id=req.purchase_order_id,
             inspection_id=req.inspection_id,
             language=template.locale if template else catalog.DEFAULT_LANGUAGE,
+            options=req.options,  # --- #324
+            realisation_request_id=req.realisation_request_id,  # --- #291
+            purpose=req.purpose,  # --- #680
         )
+
+    # --- #311 buyer variant (ADR 0358)
+    async def _buyer_variant(
+        self,
+        req: GenerateRequest,
+        doc_type: ComposeDocType,
+        loaded: Loaded,
+        explicit: ResolvedTemplate | None,
+    ) -> AppliedVariant:
+        """The buyer's live variant for this document type, applied after an explicit template or
+        language of the request (a person's choice wins) and before the buyer's language hint."""
+        language = req.language
+        buyer_id = await self._variant_buyer_id(loaded)
+        variant = (
+            await TemplateBuyerVariantRepository(self._r.generated.db).find_live(
+                doc_type.value, buyer_id
+            )
+            if buyer_id is not None
+            else None
+        )
+        if variant is None:
+            return AppliedVariant(explicit=explicit, language=language)
+        known = LayoutOptions.model_fields
+        layout = LayoutOptions(**{k: bool(v) for k, v in variant.options.items() if k in known})
+        if not self._settings.costs_visible:
+            # The cost-visibility rule wins over the buyer's switch (AC4).
+            layout = layout.model_copy(update={"show_unit_prices": False})
+        wording = {
+            slot: text
+            for slot in WORDING_SLOTS
+            if isinstance(raw := variant.wording.get(slot), str) and (text := raw.strip())
+        }
+        if req.template_id is None and req.language is None:
+            if variant.template_id is not None:
+                try:
+                    explicit = await self._explicit_template(variant.template_id, doc_type)
+                except (NotFoundError, ConflictError, UnprocessableError):
+                    explicit = None  # the template was archived or switched off: use the locale
+            if explicit is None:
+                found = catalog.supported(variant.locale)
+                if found is not None and found in catalog.offered_languages(doc_type):
+                    language = variant.locale
+        return AppliedVariant(
+            explicit=explicit,
+            language=language,
+            layout=layout,
+            wording=wording,
+            variant_id=variant.id,
+            variant_version=variant.version,
+        )
+
+    async def _variant_buyer_id(self, loaded: Loaded) -> uuid.UUID | None:
+        """The shipment's or order's customer, else the consignee; never an archived party."""
+        buyer = loaded.buyer
+        if buyer is not None:
+            return buyer.id if buyer.archived_at is None else None
+        if loaded.shipment is None or loaded.shipment.consignee_id is None:
+            return None
+        consignee = await self._r.shipments.parties.get_live(loaded.shipment.consignee_id)
+        return consignee.id if consignee is not None else None
 
     async def _explicit_template(
         self, template_id: uuid.UUID | None, doc_type: ComposeDocType, language: str | None = None
@@ -557,15 +707,16 @@ class ComposeService:
             if rows:
                 return _tenant_resolved(rows[0])
             found = catalog.supported(language)
-            if found is None:
+            offered = catalog.offered_languages(doc_type)
+            if found is None or found not in offered:
                 raise UnprocessableError(
                     copy.COMPOSE["language_unavailable"].format(
                         language=language,
-                        available=", ".join(catalog.available_languages()),
+                        available=", ".join(offered),
                     ),
                     details={
                         "code": "language_unavailable",
-                        "available": list(catalog.available_languages()),
+                        "available": list(offered),
                     },
                 )
             return _builtin_resolved(builtin(doc_type), found)
@@ -580,7 +731,11 @@ class ComposeService:
                 return _tenant_resolved(chosen[0])
         if candidates:
             return _tenant_resolved(candidates[0])
-        found = catalog.supported(hint) or catalog.supported(workspace) or catalog.DEFAULT_LANGUAGE
+        found = (
+            catalog.automatic_language(hint)
+            or catalog.automatic_language(workspace)
+            or catalog.DEFAULT_LANGUAGE
+        )
         return _builtin_resolved(builtin(doc_type), found)
 
     async def _variants(self, doc_type: ComposeDocType) -> list[str]:
@@ -640,8 +795,18 @@ class ComposeService:
             previous = await self._r.quality.inspections.coa_documents([loaded.inspection.id])
             gen = previous.get(loaded.inspection.id)
             return gen.doc_number if gen is not None else None
+        if (
+            loaded.realisation_request is not None
+        ):  # --- #291 a new version keeps the letter's number
+            letter = loaded.realisation_request.letter_document_id
+            gen = await self._r.generated.by_document(letter) if letter is not None else None
+            return gen.doc_number if gen is not None else None
         if loaded.shipment is None:
             return None
+        form = loaded.master.pack_form  # --- #680 a purposed letter: only its own purpose's number
+        if form is not None and form.purpose is not None:
+            purposed = await self._purpose_previous(doc_type, loaded)
+            return purposed[1] if purposed is not None else None
         current = await self._r.documents.documents.current_for_subject(
             subject="shipment", subject_id=loaded.shipment.id, type_code=doc_type.value
         )
@@ -651,6 +816,23 @@ class ComposeService:
             # Invoiced first, drawn up after: the document prints the invoice's number.
             return await self._r.lookups.invoice_ref(loaded.shipment.id)
         return None
+
+    # --- #680 one lineage per (type, purpose) of a pack letter (ADR 0710)
+    async def _purpose_previous(
+        self, doc_type: ComposeDocType, loaded: Loaded
+    ) -> tuple[uuid.UUID, str] | None:
+        """For a pack letter drafted for a purpose (AD_LETTER), the document and number of the
+        shipment's latest letter of the same purpose: a new version continues that lineage and
+        keeps its number. None for another purpose's first letter and for every other document."""
+        form = loaded.master.pack_form
+        if loaded.shipment is None or form is None or form.purpose is None:
+            return None
+        previous = await self._r.generated.latest_with_purpose(
+            loaded.shipment.id, doc_type.value, form.purpose
+        )
+        return (previous.document_id, previous.doc_number) if previous is not None else None
+
+    # --- end #680
 
     async def _number(self, doc_type: ComposeDocType, loaded: Loaded) -> str:
         """A new version keeps the document's number; a PI prints the order's PI number."""
@@ -899,6 +1081,39 @@ class ComposeService:
             raise PermissionDeniedError(copy.COMPOSE["costs_hidden"])
         return row
 
+    # --- #681 reissue (ADR 0711)
+    async def reissue_source(self, generated_id: uuid.UUID) -> GeneratedDocument:
+        """The row to reissue: 404 for another tenant's or an unreadable one, as every read."""
+        return await self._require(generated_id)
+
+    async def reissue_request(
+        self, row: GeneratedDocument, doc_date: date | None = None
+    ) -> GenerateRequest:
+        """The request that drafts `row` again: the same type and subject, its template while that
+        is still live and active (else the default is picked) and its language."""
+        template = await self._r.templates.get_live(row.template_id) if row.template_id else None
+        template_id = template.id if template is not None and template.is_active else None
+        shipment_id = row.shipment_id
+        sales_order_id = None if shipment_id else row.sales_order_id
+        quotation_id = None if shipment_id or sales_order_id else row.quotation_id
+        purchase_order_id = (
+            None if shipment_id or sales_order_id or quotation_id else row.purchase_order_id
+        )
+        is_coa = row.document_type_code == ComposeDocType.COA.value
+        return GenerateRequest(
+            type=ComposeDocType(row.document_type_code),
+            shipment_id=None if is_coa else shipment_id,
+            sales_order_id=None if is_coa else sales_order_id,
+            quotation_id=None if is_coa else quotation_id,
+            purchase_order_id=None if is_coa else purchase_order_id,
+            inspection_id=row.inspection_id if is_coa else None,
+            template_id=template_id,
+            doc_date=doc_date,
+            language=row.locale,
+        )
+
+    # --- end #681 reissue
+
     async def _read(self, gen: GeneratedDocument) -> GeneratedDocumentRead:
         doc = await self._r.documents.documents.get_doc(gen.document_id)
         assert doc is not None
@@ -917,6 +1132,7 @@ class ComposeService:
             quotation_id=gen.quotation_id,
             purchase_order_id=gen.purchase_order_id,
             inspection_id=gen.inspection_id,
+            realisation_request_id=gen.realisation_request_id,  # --- #291
             doc_number=gen.doc_number,
             doc_date=gen.doc_date,
             status=GeneratedStatus(gen.status),
@@ -936,4 +1152,125 @@ class ComposeService:
             ai_explanation=gen.ai_explanation,
             issued_at=gen.issued_at,
             created_at=gen.created_at,
+            # --- #649 out-of-date documents
+            out_of_date=gen.out_of_date,
+            changed_fields=list(gen.changed_fields),
+            staleness_checked_at=gen.staleness_checked_at,
+            # --- end #649
+            version=gen.version,  # --- #681 reissue
+            meta=_meta(gen),  # --- #311
         )
+
+
+# --- #233 si draft (ADR 0353)
+async def _record_si_drafted(
+    repos: ComposeRepositories,
+    ctx: TenantContext,
+    loaded: Loaded,
+    document_id: uuid.UUID,
+    gen: GeneratedDocument,
+) -> None:
+    """A shipping instructions document records which draft version it was drafted from."""
+    if gen.document_type_code != ComposeDocType.SI.value or loaded.shipment is None:
+        return
+    from app.repositories.si_draft import SiDraftRepository
+    from app.services.si_draft_service import record_drafted
+
+    await record_drafted(
+        SiDraftRepository(repos.templates.db),
+        ctx,
+        shipment_id=loaded.shipment.id,
+        version=loaded.si_draft_version,
+        document_id=document_id,
+        generated_document_id=gen.id,
+        doc_number=gen.doc_number,
+    )
+
+
+# --- end #233
+
+
+# --- #220 dg declaration (ADR 0352)
+async def _record_dgd_generated(
+    repos: ComposeRepositories,
+    ctx: TenantContext,
+    loaded: Loaded,
+    document_id: uuid.UUID,
+    gen: GeneratedDocument,
+) -> None:
+    """A DGD generated from a complete declaration makes the declaration final."""
+    if gen.document_type_code != ComposeDocType.DGD.value or loaded.shipment is None:
+        return
+    from app.services.dg_declaration_service import record_generated
+
+    await record_generated(
+        repos,
+        ctx,
+        shipment=loaded.shipment,
+        version=loaded.dg_declaration_version,
+        document_id=document_id,
+        generated_document_id=gen.id,
+        doc_number=gen.doc_number,
+    )
+
+
+# --- end #220
+
+
+# --- #311 buyer variant (ADR 0358)
+@dataclass(frozen=True)
+class AppliedVariant:
+    """What a buyer's variant changes for one document: the template and language to pick (an
+    explicit request value already wins), the layout switches and the buyer's wording."""
+
+    explicit: ResolvedTemplate | None
+    language: str | None
+    layout: LayoutOptions = field(default_factory=LayoutOptions)
+    wording: Mapping[str, str] = field(default_factory=dict)
+    variant_id: uuid.UUID | None = None
+    variant_version: int | None = None
+
+    def context_fields(self, document_language: str) -> dict[str, object]:
+        if self.variant_id is None or self.variant_version is None:
+            return {}
+        # The same language the view prints in (a language without a catalog prints English).
+        printed = catalog.supported(document_language) or catalog.DEFAULT_LANGUAGE
+        unavailable = self.layout.amount_in_words and printed.split("-", 1)[0] != "en"
+        return {
+            "layout": self.layout,
+            "buyer_wording": dict(self.wording),
+            "buyer_variant": BuyerVariantRef(
+                id=self.variant_id,
+                version=self.variant_version,
+                notes=[UNAVAILABLE_NOTE] if unavailable else [],
+            ),
+        }
+
+
+def _meta(gen: GeneratedDocument) -> GeneratedDocumentMeta:
+    ref = gen.context.get("buyer_variant")
+    if not ref:
+        return GeneratedDocumentMeta()
+    return GeneratedDocumentMeta(
+        buyer_variant_id=ref["id"],
+        buyer_variant_version=ref["version"],
+        notes=list(ref.get("notes", [])),
+    )
+
+
+# --- end #311
+
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+def _ensure_purpose(req: GenerateRequest) -> None:
+    """A purpose belongs to pack letters only: any other type refuses it (422
+    `purpose_not_supported`). Pack documents are checked by the loader, after the
+    `doc_type_not_offered` guard."""
+    from app.packs.compose_forms import pack_only_types
+    from app.services.compose.loader import purpose_not_supported
+
+    if req.purpose is not None and req.type.value not in pack_only_types():
+        raise purpose_not_supported(req.type.value, req.purpose)
+
+
+# --- end #680

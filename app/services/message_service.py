@@ -54,6 +54,8 @@ from app.repositories.messaging import (
     OutboundMessageRepository,
     ReceivedRow,
     SentRow,
+    generated_document_ids,
+    out_of_date_documents,
     sent_filter,
     thread_filter,
 )
@@ -64,10 +66,12 @@ from app.schemas.messaging import (
     AttachmentRef,
     CommunicationEntry,
     CommunicationLog,
+    LogAttachment,
     MessageCreate,
     OutboundMessageRead,
 )
 from app.services.approval_service import ApprovalService
+from app.services.invoice_tax.send_gate import EInvoiceSendGate
 from app.services.message_template_service import MessageTemplateService
 from app.services.messaging import merge
 from app.services.subject_access import SubjectAccess
@@ -188,6 +192,10 @@ class MessageService:
                 contacts[0], rendered, with_file=bool(data.document_ids)
             )
         attachments = await self._attachments(data.document_ids)
+        # An invoice in scope of e-invoicing leaves only with its reference (#496, ADR 0453):
+        # checked before the approval and the outbox item exist.
+        await EInvoiceSendGate(self._documents.db).require_documents([d.id for d in attachments])
+        out_of_date_ids = await self._out_of_date_ids(attachments)  # --- #681 reissue
         if channel is MessageChannel.WHATSAPP and attachments:
             self._check_whatsapp_file(attachments[0], body)
         record = subject.label
@@ -200,6 +208,8 @@ class MessageService:
             "subject": subject_line if channel is MessageChannel.EMAIL else None,
             "body": body,
             "attachments": [str(d.id) for d in attachments],
+            # --- #681 reissue: what the approver should know about the files
+            "out_of_date_document_ids": [str(i) for i in out_of_date_ids],
         }
         if whatsapp_template is not None:
             payload["whatsapp_template"] = whatsapp_template
@@ -244,6 +254,7 @@ class MessageService:
                 body=body,
                 preview=" ".join(body.split())[:PREVIEW],
                 attachments=[d.id for d in attachments],
+                out_of_date_document_ids=out_of_date_ids,  # --- #681 reissue
                 template_id=template.id if template else None,
                 whatsapp_template_name=whatsapp_template["name"] if whatsapp_template else None,
                 thread_id=thread.id if thread else None,
@@ -388,6 +399,18 @@ class MessageService:
                 details={"code": "whatsapp_caption_too_long", "field": "body"},
             )
 
+    # --- #681 reissue (ADR 0711)
+    async def _out_of_date_ids(
+        self, attachments: builtins.list[Document]
+    ) -> builtins.list[uuid.UUID]:
+        """The attached documents whose generated document is out of date right now, then the
+        items behind an attached merged document-set file."""
+        ids = [d.id for d in attachments]
+        flagged = await out_of_date_documents(self._documents.db, ids)
+        return [i for i in ids if i in flagged] + sorted(flagged - set(ids), key=str)
+
+    # --- end #681 reissue
+
     async def _attachments(self, ids: builtins.list[uuid.UUID]) -> builtins.list[Document]:
         """Documents the sender may read, current and not archived, within the size limit.
         "May read" is the record framework's check: the document's own record access and, for
@@ -452,8 +475,11 @@ class MessageService:
         )
         now = clock.now()
         names = await self._messages.contact_names([c for r in sent for c in r.message.contact_ids])
+        generated = await generated_document_ids(
+            self._documents.db, [d for r in sent for d in r.message.attachments]
+        )
         entries: builtins.list[CommunicationEntry] = [
-            *[self._sent_entry(r, now, names) for r in sent],
+            *[self._sent_entry(r, now, names, generated) for r in sent],
             *[self._received_entry(r) for r in received],
         ]
         entries.sort(key=lambda e: (e.at, e.id), reverse=True)
@@ -462,7 +488,9 @@ class MessageService:
         return CommunicationLog(items=page, next_cursor=next_cursor)
 
     @staticmethod
-    def _sent_entry(row: SentRow, now: datetime, names: dict[uuid.UUID, str]) -> CommunicationEntry:
+    def _sent_entry(
+        row: SentRow, now: datetime, names: dict[uuid.UUID, str], generated: set[uuid.UUID]
+    ) -> CommunicationEntry:
         m = row.message
         status = outbound_status(row, now)
         return CommunicationEntry(
@@ -477,6 +505,15 @@ class MessageService:
             status_label=copy.MESSAGE_STATUS_LABELS[status.value],
             thread_id=m.thread_id,
             attachment_count=len(m.attachments),
+            attachments=[
+                LogAttachment(
+                    document_id=d,
+                    out_of_date_when_sent=(d in m.out_of_date_document_ids)
+                    if d in generated
+                    else None,
+                )
+                for d in m.attachments
+            ],
             sent_by=m.created_by,
             contacts=[ContactRef(id=c, name=names.get(c)) for c in m.contact_ids],
             outbox_item_id=m.outbox_item_id,
@@ -534,6 +571,7 @@ class MessageService:
                     document_id=d.id,
                     document_type_code=d.document_type_code,
                     filename=d.original_filename,
+                    out_of_date=d.id in m.out_of_date_document_ids,  # --- #681 reissue
                 )
                 for d in docs
             ],

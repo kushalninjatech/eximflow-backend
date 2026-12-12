@@ -10,6 +10,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.openapi_spec import openapi_spec
+
 ID = str(uuid.uuid4())
 # (method, path template exactly as published). Path parameters follow `{<singular>_id}`.
 ROUTES = [
@@ -84,7 +86,7 @@ async def test_anonymous_callers_get_401(client: httpx.AsyncClient, method: str,
 def test_routes_are_in_the_contract_with_their_exact_path(
     app: FastAPI, method: str, path: str
 ) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     assert path in spec["paths"], path
     operation = spec["paths"][path][method.lower()]
     assert operation["summary"]
@@ -100,7 +102,7 @@ def test_path_parameters_follow_the_singular_id_scheme() -> None:
 
 @pytest.mark.parametrize(("method", "path"), REMOVED)
 def test_replaced_paths_are_gone(app: FastAPI, method: str, path: str) -> None:
-    spec = app.openapi()
+    spec = openapi_spec()
     assert method.lower() not in spec["paths"].get(path, {}), path
 
 

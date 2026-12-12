@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import (
     APIRouter,
@@ -107,7 +107,9 @@ async def list_canonical_fields(
 )
 async def upload_document(
     response: Response,
-    file: Annotated[UploadFile, File(description="PDF, PNG, JPEG or TIFF")],
+    file: Annotated[
+        UploadFile, File(description="PDF, PNG, JPEG, TIFF, HEIC, DOCX, XLSX, MSG or EML")
+    ],
     document_type_code: Annotated[str | None, Form(max_length=32)] = None,
     source: Annotated[DocumentSource, Form()] = DocumentSource.RECEIVED,
     shipment_id: Annotated[uuid.UUID | None, Form()] = None,
@@ -361,3 +363,8 @@ async def confirm_document_field(
     )
     response.headers["ETag"] = etag_for(field.version)
     return field
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 290
+EXTRA_ROUTERS: Final[tuple[tuple[int, APIRouter], ...]] = ((260, registry_router),)

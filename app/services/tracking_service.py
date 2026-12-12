@@ -32,6 +32,7 @@ from app.core.constants import AuditAction, Channel, TimerStatus, TradeDirection
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.logging import get_logger
+from app.core.provenance import ContentProvenance, Provenance
 from app.core.shadow import ShadowJob
 from app.core.shipment_constants import (
     PARALLEL_TRACKS,
@@ -49,22 +50,27 @@ from app.core.tracking_constants import (
     TASK_ALERTS,
     EmptyIndicator,
     EventClassifier,
+    FreeTimeKind,
+    FreightQuoteStatus,
     LocationRole,
     SubscriptionStatus,
     TrackingAlertKind,
     TrackingRefType,
     TrackingTimerKind,
 )
+from app.models.freight import FreightQuote
 from app.models.party import Contact
 from app.models.shipment import Booking, Shipment
 from app.models.tracking import TrackingEvent, TrackingSubscription, VesselPositionRow
 from app.repositories.ai_feature import AIFeatureSettingRepository
+from app.repositories.freight import FreightQuoteRepository, QuoteFilters
 from app.repositories.shipment import ShipmentRepositories
 from app.repositories.tracking import TrackingRepositories
 from app.schemas.approval import ProposalCreate
 from app.schemas.shipment import MilestoneRecord, TaskCreate
 from app.schemas.tracking import (
     FreeTimeRead,
+    MoneyOut,
     ShipmentTracking,
     TrackingEventRead,
     TrackingMapEvent,
@@ -101,6 +107,7 @@ from app.services.tracking.free_time import (
     governing_clock,
     plan_free_time_alerts,
 )
+from app.services.tracking.free_time_cost import Amount, clock_cost, total_cost
 from app.validators.locode import validate_locode
 
 log = get_logger("tracking")
@@ -176,7 +183,14 @@ def _position_read(row: VesselPositionRow) -> VesselPositionRead:
     )
 
 
-def _free_time_read(clock_: FreeTimeClock, now: datetime) -> FreeTimeRead:
+def _money_out(value: Amount | None) -> MoneyOut | None:
+    return MoneyOut(amount=value.amount, currency=value.currency) if value else None
+
+
+def _free_time_read(
+    clock_: FreeTimeClock, now: datetime, per_diem: Amount | None = None
+) -> FreeTimeRead:
+    cost = clock_cost(clock_, now, per_diem)
     return FreeTimeRead(
         kind=clock_.kind,
         container_number=clock_.container_number,
@@ -186,6 +200,10 @@ def _free_time_read(clock_: FreeTimeClock, now: datetime) -> FreeTimeRead:
         stopped_at=clock_.stopped_at,
         running=clock_.running,
         days_left=clock_.days_left(now),
+        free_days=clock_.free_days,
+        days_over=cost.days_over,
+        per_diem=_money_out(cost.per_diem),
+        cost_so_far=_money_out(cost.cost_so_far),
     )
 
 
@@ -337,11 +355,14 @@ class TrackingService:
         positions = await self._r.positions.recent_for_shipment(shipment.id)
         booking = await self._s.bookings.current_for(shipment.id)
         now = clock.now()
+        quote = await self._selected_quote(shipment.id)
         clocks = free_time_clocks(
             [to_tracked(r) for r in rows],
             free_days_destination=self._free_days(booking),
             provider_last_free_days=_lfds(subs),
+            free_days_origin=self._free_days_origin(booking, quote),
         )
+        per_diem = self._per_diem(quote)
         governing = governing_clock(clocks)
         events = sorted(rows, key=lambda r: (r.event_at, r.received_at))
         return ShipmentTracking(
@@ -355,9 +376,12 @@ class TrackingService:
             events=[self._event_read(r) for r in events],
             latest_position=_position_read(positions[0]) if positions else None,
             positions=[_position_read(p) for p in positions],
-            free_time=[_free_time_read(c, now) for c in clocks],
-            free_time_ends=_free_time_read(governing, now) if governing else None,
+            free_time=[_free_time_read(c, now, per_diem) for c in clocks],
+            free_time_ends=_free_time_read(governing, now, per_diem) if governing else None,
             open_exceptions=await self._r.exceptions.count_open(shipment.id),
+            free_time_cost_total=_money_out(
+                total_cost(clock_cost(c, now, per_diem) for c in clocks)
+            ),
         )
 
     async def map_overlay(
@@ -618,6 +642,35 @@ class TrackingService:
             return None
         return booking.free_days_destination
 
+    # --- #259 origin detention and per-diem cost (ADR 0355)
+
+    async def _selected_quote(self, shipment_id: uuid.UUID) -> FreightQuote | None:
+        """The freight quote chosen for the shipment (selected, or with a booking request)."""
+        repo = FreightQuoteRepository(self._s.shipments.db)
+        chosen: list[FreightQuote] = []
+        for status in (FreightQuoteStatus.SELECTED, FreightQuoteStatus.BOOKING_REQUESTED):
+            rows, _ = await repo.search(
+                QuoteFilters(shipment_id=shipment_id, status=status.value), cursor=None, limit=50
+            )
+            chosen.extend(rows)
+        return max(chosen, key=lambda q: (q.updated_at, q.id), default=None)
+
+    @staticmethod
+    def _free_days_origin(booking: Booking | None, quote: FreightQuote | None) -> int | None:
+        if (
+            booking is not None
+            and booking.status not in DEAD_BOOKING_STATUSES
+            and booking.free_days_origin is not None
+        ):
+            return booking.free_days_origin
+        return quote.free_days_origin if quote is not None else None
+
+    @staticmethod
+    def _per_diem(quote: FreightQuote | None) -> Amount | None:
+        if quote is None or quote.per_diem_amount is None or quote.per_diem_currency is None:
+            return None
+        return Amount(quote.per_diem_amount, quote.per_diem_currency)
+
     async def _apply_milestones(
         self, shipment: Shipment, tracked: Sequence[TrackedEvent], *, now: datetime
     ) -> int:
@@ -725,8 +778,12 @@ class TrackingService:
             "container": d.get("container_number") or "-",
             "at": str(d.get("expires_at", ""))[:16].replace("T", " "),
         }
-        title = copy.TRACKING_ALERTS[alert.kind.value].format(**values)
-        detail_tpl = copy.TRACKING_ALERT_DETAILS.get(alert.kind.value)
+        titles, details = copy.TRACKING_ALERTS, copy.TRACKING_ALERT_DETAILS
+        if d.get("free_time_kind") == FreeTimeKind.ORIGIN_DETENTION.value:  # --- #259
+            titles = {**titles, **copy.TRACKING_ALERTS_ORIGIN}
+            details = {**details, **copy.TRACKING_ALERT_DETAILS_ORIGIN}
+        title = titles[alert.kind.value].format(**values)
+        detail_tpl = details.get(alert.kind.value)
         return title[:300], detail_tpl.format(**values) if detail_tpl else None
 
     async def _raise(self, shipment: Shipment, alert: Alert, *, now: datetime) -> bool:
@@ -838,6 +895,9 @@ class TrackingService:
                         ),
                     },
                     dedupe_key=f"tracking:{shipment.id}:{alert.dedupe_key}"[:200],
+                    # Carrier data triggered it; the words are our buyer-update template.
+                    trigger_provenance=Provenance.EXTERNAL_SYSTEM,
+                    content_provenance=ContentProvenance.TEMPLATE,
                 )
             )
         except (AppError, ValidationError) as exc:
@@ -899,10 +959,12 @@ class TrackingService:
         rows = await self._r.events.for_shipment(shipment.id)
         subs = await self._r.subscriptions.for_shipment(shipment.id)
         booking = await self._s.bookings.current_for(shipment.id)
+        quote = await self._selected_quote(shipment.id)
         clocks = free_time_clocks(
             [to_tracked(r) for r in rows],
             free_days_destination=self._free_days(booking),
             provider_last_free_days=_lfds(subs),
+            free_days_origin=self._free_days_origin(booking, quote),
         )
         return list(plan_free_time_alerts(shipment.id, clocks, now=now, include_past=include_past))
 

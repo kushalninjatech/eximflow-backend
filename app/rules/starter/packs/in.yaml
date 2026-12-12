@@ -1,0 +1,104 @@
+# Starter pack: India. Destination-side requirements (#133, BM-117, GLOBAL_PLAN §5.7).
+code: IN
+name: India
+jurisdiction: IN
+description: Import-side requirements for India (BIS, FSSAI, plant quarantine).
+rules:
+  # TODO(verify): IN BIS licence or CoC under FMCS for goods under a Quality Control Order.
+  - rule_key: in.dest.bis_fmcs
+    name: "IN: BIS licence or certificate of conformity (FMCS) for goods under a Quality Control Order"
+    requirement_kind: registration
+    registration_type: IN_BIS_FMCS
+    side: destination
+    provider: seller
+    needed_by_stage: planning
+    level: conditional
+    note: >-
+      Goods under a Quality Control Order can't be imported without the BIS Standard Mark under a
+      licence or certificate of conformity; a foreign manufacturer obtains it under the Foreign
+      Manufacturers Certification Scheme (FMCS). Check the QCO list for the product.
+    source_citation: >-
+      Bureau of Indian Standards, Guidance Document on Quality Control Orders (QCOs), paras 5.1 and
+      6.1, https://www.bis.gov.in/wp-content/uploads/2021/08/Guidance-Document-on-Quality-Control-Orders-QCOs-1.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: >-
+      GLOBAL_PLAN §5.7 marks the IN row "(U)". The QCO product list is not loaded, so the rule
+      fires on every import as conditional. Confirm with an Indian customs broker, and check the
+      Transition Facilitation (QC) Order 2026 and the 2026 suspensions of chemical QCOs.
+  # TODO(verify): IN FSSAI food import licence of the importer.
+  - rule_key: in.dest.fssai_licence
+    name: "IN: FSSAI food import licence of the importer"
+    requirement_kind: registration
+    registration_type: IN_FSSAI_IMPORT
+    side: destination
+    provider: buyer
+    needed_by_stage: planning
+    conditions: {product_flags_any: [food]}
+    note: >-
+      No person may import food without a valid import licence from the FSSAI Central Licensing
+      Authority, and the importer needs a DGFT Import-Export Code.
+    source_citation: >-
+      FSSAI, Food Imports Manual, Chapter 2 (Overview of the Food Safety and Standards (Import)
+      Regulations, 2017), https://fssai.gov.in/upload/uploadfiles/files/Food%20Imports%20Manual.pdf
+      (read 2026-12-10)
+    status: to_verify
+    verify: GLOBAL_PLAN §5.7 marks the IN row "(U)"; confirm with an Indian customs broker.
+  # TODO(verify): IN FSSAI ReFoM registration of foreign food manufacturers.
+  - rule_key: in.dest.fssai_refom
+    name: "IN: foreign food manufacturer registered with FSSAI (ReFoM)"
+    requirement_kind: registration
+    registration_type: IN_FSSAI_REFOM
+    side: destination
+    provider: seller
+    needed_by_stage: planning
+    level: conditional
+    conditions: {product_flags_any: [food]}
+    note: >-
+      Foreign manufacturers of milk and milk products, meat and meat products (including poultry
+      and fish), egg powder, infant food and nutraceuticals register with FSSAI on ReFoM before
+      exporting to India (mandatory from 1 Sep 2024).
+    source_citation: >-
+      FSSAI, Food Imports Manual, "Mandatory Registration on ReFom Portal (w.e.f. 01.09.2024)" and
+      "Registration and inspection of Foreign Food manufacturing facilities",
+      https://fssai.gov.in/upload/uploadfiles/files/Food%20Imports%20Manual.pdf (read 2026-12-10)
+    status: to_verify
+    verify: GLOBAL_PLAN §5.7 marks the IN row "(U)"; confirm the categories with an Indian customs broker.
+  # TODO(verify): IN FSSAI no objection certificate through FICS.
+  - rule_key: in.dest.fssai_noc
+    name: "IN: FSSAI no objection certificate (FICS) for the food consignment"
+    requirement_kind: reference
+    reference_label: FSSAI NOC
+    side: destination
+    provider: buyer
+    needed_by_stage: arrived
+    conditions: {product_flags_any: [food]}
+    note: >-
+      Customs refers food consignments to FSSAI through ICEGATE; the importer applies on the Food
+      Import Clearance System (FICS) and FSSAI issues a no objection certificate after sampling
+      and inspection. Record the NOC number.
+    source_citation: >-
+      FSSAI, Food Imports Manual, Chapter 2 (Clearance of Imported Food, FICS) and definition 15,
+      https://fssai.gov.in/upload/uploadfiles/files/Food%20Imports%20Manual.pdf (read 2026-12-10)
+    status: to_verify
+    verify: GLOBAL_PLAN §5.7 marks the IN row "(U)"; confirm with an Indian customs broker.
+  # TODO(verify): IN plant quarantine import permit (PQ Order 2003; official site unreachable).
+  - rule_key: in.dest.pq_permit
+    name: "IN: plant quarantine import permit for listed plant products"
+    requirement_kind: reference
+    reference_label: PQ import permit
+    side: destination
+    provider: buyer
+    needed_by_stage: booking
+    level: conditional
+    conditions: {product_flags_any: [plant_origin]}
+    note: >-
+      Under the Plant Quarantine (Regulation of Import into India) Order 2003, listed plant
+      products need an import permit and a phytosanitary certificate, through restricted points of
+      entry.
+    source_citation: "https://plantquarantineindia.nic.in/ (to verify; the host did not resolve on 2026-12-10)"
+    status: to_verify
+    verify: >-
+      Research row only (GLOBAL_PLAN §5.7 "(U)", secondary source). Confirm with an Indian customs
+      broker which products need the permit and who applies (assumed the importer).
+dependencies: []

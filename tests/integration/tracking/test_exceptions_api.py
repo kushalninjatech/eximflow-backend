@@ -112,12 +112,15 @@ async def test_choosing_an_option_creates_drafts_tasks_and_timers(
         " WHERE subject_id = :id ORDER BY created_at",
         id=uuid.UUID(s["id"]),
     )
-    assert [(a[0], a[1], a[3]) for a in approvals] == [
-        ("send_message", "pending", "live_tracking"),
-        ("send_message", "pending", "live_tracking"),
-        ("send_buyer_update", "pending", "live_tracking"),
-    ]
-    assert str(approvals[0][2]) == s["forwarder"]
+    # All three are created in one transaction, so created_at ties: compare without order.
+    assert sorted((a[0], a[1], a[3]) for a in approvals) == sorted(
+        [
+            ("send_message", "pending", "live_tracking"),
+            ("send_message", "pending", "live_tracking"),
+            ("send_buyer_update", "pending", "live_tracking"),
+        ]
+    )
+    assert s["forwarder"] in {str(a[2]) for a in approvals if a[0] == "send_message"}
     # Nothing was sent: no outbox items before a person approves.
     outbox = await rows(
         ws, "SELECT count(*) FROM outbox WHERE subject_id = :id", id=uuid.UUID(s["id"])

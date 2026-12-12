@@ -68,6 +68,8 @@ async def open_case(
             desk=desk.key.value,
             subject_type=desk.subject_type.value,
             subject_id=subject_id,
+            # The record's entity (ADR 0130); None lets the database fill the default.
+            entity_id=await repos.cases.entity_of(desk.subject_type.value, subject_id),
             status=DeskCaseStatus.ACTIVE.value,
             open_items=[],
             version=1,
@@ -148,6 +150,10 @@ async def on_event(
     cases = await repos.cases.linked_to(
         event.subject_type, event.subject_id, desks=[d.key.value for d in waking]
     )
+    # --- #81 logistics desk: a document's event also wakes the cases of the shipment it is on
+    # (a booking confirmation read after the last turn isn't linked to any case yet).
+    cases += await _document_shipment_cases(repos, event, [d.key.value for d in waking], cases)
+    # --- end #81
     for case in cases:
         owner = registry.get(case.desk)
         if owner is None or written_by_case(ctx, case.id) or not await on(owner):
@@ -159,6 +165,29 @@ async def on_event(
             payload={"trigger": TurnTrigger.EVENT.value, **cause},
         )
     await repos.cases.flush()
+
+
+# --- #81 logistics desk
+async def _document_shipment_cases(
+    repos: DeskRepositories, event: DomainEvent, desks: list[str], found: list[DeskCase]
+) -> list[DeskCase]:
+    """Active cases linked to the shipment a document belongs to (one lookup, documents only)."""
+    if event.subject_type != "document" or event.subject_id is None:
+        return []
+    from app.repositories.document import DocumentRepository
+
+    doc = await repos.repo(DocumentRepository).get_doc(event.subject_id)
+    if doc is None or doc.shipment_id is None:
+        return []
+    seen = {c.id for c in found}
+    return [
+        c
+        for c in await repos.cases.linked_to("shipment", doc.shipment_id, desks=desks)
+        if c.id not in seen
+    ]
+
+
+# --- end #81
 
 
 async def _handoff(

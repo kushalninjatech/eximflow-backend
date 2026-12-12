@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal, Protocol
 
 from app.core import copy
 from app.core.approval_constants import ActionType, AutomationKey
@@ -23,7 +23,14 @@ from app.core.constants import AuditAction, PartyRole
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.logging import get_logger
-from app.core.payment_constants import DeadlineSource, IncentiveStatus, InvoiceStatus
+from app.core.payment_constants import (
+    ISSUED_INVOICE_STATUSES,
+    DeadlineSource,
+    IncentiveStatus,
+    InvoiceKind,
+    InvoiceStatus,
+)
+from app.core.refund_account_constants import REFUND_BANK_BLOCKER, RefundAccountStatus
 from app.core.tenancy import TenantContext
 from app.models.payments import IncentiveClaim, Invoice
 from app.models.shipment import Shipment
@@ -35,10 +42,11 @@ from app.packs.base import (
     Deadline,
     IncentiveFacts,
     IncentiveProgram,
+    PayoutAccountRule,
     ProgrammeKind,
 )
 from app.packs.registry import get_pack
-from app.repositories.payments import PaymentLookups, PaymentRepositories
+from app.repositories.payments import InvoiceFilters, PaymentLookups, PaymentRepositories
 from app.schemas.approval import ProposalCreate, Reasoning
 from app.schemas.pagination import Page
 from app.schemas.payments import (
@@ -83,8 +91,29 @@ AUTO_STATUSES = frozenset({IncentiveStatus.ELIGIBLE, IncentiveStatus.BLOCKED})
 
 # Fields the customs link may set (audited as changes on update).
 _LINKED = ("customs_declaration_id", "declaration_ref", "declaration_date", "declaration_data")
+# The claimed amount a filed declaration fills (#703); a person's amount is never overwritten.
+_AMOUNT = ("currency", "claimed_amount", "claimed_amount_source")
+PERSON = "person"
+_STORED = Decimal("0.0001")  # NUMERIC(18,4)
+DECLARATION = "declaration"
 # What a refresh from customs may change (the deadline follows the declaration's dates).
-_REFRESHED = (*_LINKED, "status", "claim_deadline")
+_REFRESHED = (*_LINKED, "status", "claim_deadline", *_AMOUNT)
+# --- #880 refund account: what a re-evaluation may change (the deadline follows the pack window).
+_REEVALUATED = ("status", "claim_deadline", "deadline_source")
+# --- end #880
+
+
+# --- #881 pre-check blockers
+class RefundPrecheckSource(Protocol):
+    """Whether an uploaded tax return holds the claim's refund back (#881; the tax-returns
+    slice implements it, injected by the dependency provider)."""
+
+    async def blockers_for(
+        self, claim: IncentiveClaim, invoice: Invoice | None
+    ) -> tuple[Blocker, ...]: ...
+
+
+# --- end #881
 
 
 class IncentiveService:
@@ -100,6 +129,7 @@ class IncentiveService:
         draft_amendments: bool = True,
         shipping_bills: ShippingBillDirectory | None = None,
         relief_ledger: ReliefLedger | None = None,
+        precheck: RefundPrecheckSource | None = None,  # --- #881 pre-check blockers
     ) -> None:
         self._ctx = ctx
         self._r = repos
@@ -113,6 +143,9 @@ class IncentiveService:
         self._bills: ShippingBillDirectory = shipping_bills or NoShippingBills()
         # Duty-relief ledgers (P1, ADR 0126) hear about every relief claim change.
         self._ledger: ReliefLedger = relief_ledger or NoReliefLedger()
+        # --- #881 pre-check blockers: the uploaded tax return's check of the claim.
+        self._precheck = precheck
+        # --- end #881
 
     async def _tenant(self) -> Tenant | None:
         return await self._l.tenants.get(self._ctx.tenant_id)
@@ -159,6 +192,7 @@ class IncentiveService:
                 currency=data.currency,
                 expected_amount=data.expected_amount,
                 claimed_amount=data.claimed_amount,
+                claimed_amount_source=PERSON if data.claimed_amount is not None else None,
                 received_amount=data.received_amount,
                 status=IncentiveStatus.ELIGIBLE.value,
                 blockers=[],
@@ -207,6 +241,7 @@ class IncentiveService:
         sent = data.model_fields_set
         changes: dict[str, Any] = {}
         deadline_before, source_before = claim.claim_deadline, claim.deadline_source
+        amount_before = {f: _jsonable(getattr(claim, f)) for f in _AMOUNT}
 
         def put(field: str, value: object) -> None:
             before = getattr(claim, field)
@@ -235,6 +270,17 @@ class IncentiveService:
         ):
             if field in sent:
                 put(field, getattr(data, field))
+        if "claimed_amount" in sent:
+            # A person's amount wins over the declaration's; null hands it back (#703).
+            put("claimed_amount_source", PERSON if data.claimed_amount is not None else None)
+        elif (
+            "currency" in sent
+            and claim.claimed_amount_source == DECLARATION
+            and amount_before["currency"] != _jsonable(claim.currency)
+        ):
+            # The declaration's amount is in its base currency: never relabel it.
+            put("claimed_amount", None)
+            put("claimed_amount_source", None)
         if "claim_type" in sent:
             put("claim_type", _claim_type(program, data.claim_type))
         if "claim_deadline" in sent:
@@ -267,6 +313,13 @@ class IncentiveService:
             after = _jsonable(getattr(claim, f))
             if after != linked_before[f]:
                 changes[f] = {"from": changes.get(f, {}).get("from", linked_before[f]), "to": after}
+        # The declaration may have filled or cleared the amount: audit where it ended up.
+        for f in _AMOUNT:
+            after = _jsonable(getattr(claim, f))
+            if after != amount_before[f]:
+                changes[f] = {"from": amount_before[f], "to": after}
+            else:
+                changes.pop(f, None)
         previous = [b["code"] for b in claim.blockers]
         tenant = await self._tenant()
         blockers = await self._evaluate(claim, program, invoice, tenant)
@@ -371,6 +424,81 @@ class IncentiveService:
             changed.append(claim.id)
         return changed
 
+    async def open_from_declaration(
+        self, declaration_id: uuid.UUID, shipment_id: uuid.UUID
+    ) -> builtins.list[uuid.UUID]:
+        """A live filed export declaration declares a programme (India: RoDTEP, drawback, IGST
+        paid on the shipping bill, which is the claim): open the shipment's missing claims for
+        it, in the same transaction (#703). Idempotent: a programme with a claim is skipped.
+        Never for a draft or cancelled declaration, or a programme not in effect on its date.
+        Returns the claims opened."""
+        bill = await self._bills.get(declaration_id)
+        if bill is None or not bill.number or bill.filed_on is None:
+            return []
+        if bill.shipment_id != shipment_id:
+            return []
+        shipment = await self._l.shipments.get_live(shipment_id)
+        if shipment is None:
+            return []
+        tenant = await self._tenant()
+        pack = pack_for(tenant)  # claims are the tenant's pack's, as in `create`
+        opened: builtins.list[uuid.UUID] = []
+        invoice: Invoice | None = None
+        invoice_read = False
+        for program in pack.incentive_programs:
+            fact = program.opened_by_fact
+            if fact is None or bill.facts.get(fact) is not True:
+                continue
+            if not program.in_force(bill.filed_on):
+                continue
+            if await self._r.incentives.for_shipment_programme(shipment.id, program.code):
+                continue
+            if not invoice_read:
+                invoice, invoice_read = await self._single_invoice(shipment.id), True
+            claim = await self._r.incentives.add(
+                IncentiveClaim(
+                    tenant_id=self._ctx.tenant_id,
+                    pack_code=pack.code,
+                    programme_code=program.code,
+                    shipment_id=shipment.id,
+                    invoice_id=invoice.id if invoice else None,
+                    declaration_data={},
+                    status=IncentiveStatus.ELIGIBLE.value,
+                    blockers=[],
+                    created_by=self._ctx.actor_id,
+                    updated_by=self._ctx.actor_id,
+                )
+            )
+            await self._link(claim, program, declaration_id=bill.id, sent=True)
+            blockers = await self._evaluate(claim, program, invoice, tenant)
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.CREATE,
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                summary=f"{program.name} claim opened from shipping bill {bill.number}",
+            )
+            await self._event(claim, "incentive.recorded")
+            await self._after_blockers(claim, program, shipment, blockers, previous=[])
+            await self._ledger_entry(claim, program)
+            if self._signals is not None:
+                await self._signals.tracks(claim.shipment_id)
+            opened.append(claim.id)
+        return opened
+
+    async def _single_invoice(self, shipment_id: uuid.UUID) -> Invoice | None:
+        """The shipment's issued commercial invoice when it has exactly one, else none."""
+        rows, _ = await self._r.invoices.search(
+            InvoiceFilters(
+                shipment_id=shipment_id,
+                statuses=tuple(s.value for s in ISSUED_INVOICE_STATUSES),
+            ),
+            cursor=None,
+            limit=100,
+        )
+        commercial = [i for i in rows if i.kind == InvoiceKind.COMMERCIAL.value]
+        return commercial[0] if len(commercial) == 1 else None
+
     async def _link(
         self,
         claim: IncentiveClaim,
@@ -434,6 +562,38 @@ class IncentiveService:
         }
         if facts:
             claim.declaration_data = {**claim.declaration_data, **facts}
+        self._fill_amount(claim, program, bill)
+
+    def _fill_amount(
+        self, claim: IncentiveClaim, program: IncentiveProgram, bill: ShippingBillRef
+    ) -> None:
+        """The claimed amount the filed declaration states, in its base currency (#703). A
+        person's amount, or a claim in another currency, is left alone; an amount the declaration
+        no longer states is cleared when it came from the declaration."""
+        key = program.claimed_amount_fact
+        if key is None or claim.claimed_amount_source == PERSON:
+            return
+        raw = bill.facts.get(key)
+        amount = _amount(raw)
+        if amount is None:
+            if key in claim.declaration_data:  # no stale copy of an amount no longer declared
+                claim.declaration_data = {
+                    k: v for k, v in claim.declaration_data.items() if k != key
+                }
+            if claim.claimed_amount_source == DECLARATION:
+                claim.claimed_amount = None
+                claim.claimed_amount_source = None
+            return
+        currency = bill.base_currency
+        if currency is None or claim.currency not in (None, currency):
+            return
+        if not fits_minor_unit(amount, currency):
+            log.info("declaration_amount_precision", claim_id=str(claim.id), currency=currency)
+            return
+        claim.currency = currency
+        if claim.claimed_amount != amount:  # numerically: 1234.50 == 1234.5000 is no change
+            claim.claimed_amount = amount.quantize(_STORED)
+        claim.claimed_amount_source = DECLARATION
 
     async def _find_bill(self, claim: IncentiveClaim) -> ShippingBillRef | None:
         """The shipment's declaration with the claim's number, or its only one without a number."""
@@ -530,6 +690,16 @@ class IncentiveService:
                 *blockers,
                 Blocker("declaration_cancelled", copy.PAYMENTS["claim_declaration_cancelled"]),
             )
+        # --- #880 refund account: the refund can't be paid into a not-validated account.
+        if program.payout_account is not None:
+            refund_blocker = await self._refund_account_blocker(claim, program.payout_account)
+            if refund_blocker is not None:
+                blockers = (*blockers, refund_blocker)
+        # --- end #880
+        # --- #881 pre-check blockers: an uploaded tax return that disagrees with, or lacks, it.
+        if self._precheck is not None:
+            blockers = (*blockers, *await self._precheck.blockers_for(claim, invoice))
+        # --- end #881
         claim.blockers = [
             {"code": b.code, "message": b.message, "action": b.action.value} for b in blockers
         ]
@@ -539,6 +709,72 @@ class IncentiveService:
             )
         await self._r.incentives.flush()
         return blockers
+
+    # --- #880 refund account
+    async def _refund_account_blocker(
+        self, claim: IncentiveClaim, rule: PayoutAccountRule
+    ) -> Blocker | None:
+        """Blocked only on an explicit `not_validated` refund account when the entity has no
+        `validated` one; `none` / `registered` never block (missing data is not a problem)."""
+        accounts = await self._l.bank_accounts.refund_accounts(
+            claim.entity_id, currency=rule.currency
+        )
+        statuses = {a.refund_account_status for a in accounts}
+        if RefundAccountStatus.VALIDATED.value in statuses:
+            return None
+        if RefundAccountStatus.NOT_VALIDATED.value not in statuses:
+            return None
+        return Blocker(REFUND_BANK_BLOCKER, rule.blocked_message)
+
+    async def reevaluate(
+        self, claim_ids: Sequence[uuid.UUID], *, because: str
+    ) -> builtins.list[uuid.UUID]:
+        """Re-run the rules on these claims (each locked, in id order) after something they read
+        changed outside them (#880: a refund account's status). Idempotent: a claim that ends up
+        as it was is not touched. Returns the claims that changed."""
+        changed: builtins.list[uuid.UUID] = []
+        tenant = await self._tenant()
+        for claim_id in sorted(set(claim_ids)):
+            claim = await self._r.incentives.get_one(claim_id, lock=True)
+            if claim is None:
+                continue
+            program = get_pack(claim.pack_code).incentive_program(claim.programme_code)
+            shipment = await self._l.shipments.get_live(claim.shipment_id)
+            if program is None or shipment is None:
+                continue
+            previous = [b["code"] for b in claim.blockers]
+            before = {f: _jsonable(getattr(claim, f)) for f in _REEVALUATED}
+            invoice = await self._r.invoices.get_one(claim.invoice_id) if claim.invoice_id else None
+            blockers = await self._evaluate(claim, program, invoice, tenant)
+            changes: dict[str, Any] = {
+                f: {"from": before[f], "to": after}
+                for f in _REEVALUATED
+                if (after := _jsonable(getattr(claim, f))) != before[f]
+            }
+            codes = [b["code"] for b in claim.blockers]
+            if codes != previous:
+                changes["blockers"] = {"from": previous, "to": codes}
+            if not changes:
+                continue
+            claim.version += 1
+            claim.updated_by = self._ctx.actor_id
+            await self._r.incentives.flush()
+            await self._l.audit.record(
+                self._ctx,
+                action=AuditAction.UPDATE,
+                subject_type=INCENTIVE,
+                subject_id=claim.id,
+                summary=f"{program.name} claim for {shipment.ref} re-checked: {because}"[:500],
+                changes=changes,
+            )
+            await self._after_blockers(claim, program, shipment, blockers, previous=previous)
+            await self._ledger_entry(claim, program)
+            if self._signals is not None and "status" in changes:
+                await self._signals.tracks(claim.shipment_id)
+            changed.append(claim.id)
+        return changed
+
+    # --- end #880
 
     async def _after_blockers(
         self,
@@ -717,6 +953,7 @@ class IncentiveService:
                     amounts_visible=visible,
                     expected_amount=c.expected_amount if visible else None,
                     claimed_amount=c.claimed_amount if visible else None,
+                    claimed_amount_source=_source(c.claimed_amount_source),
                     received_amount=c.received_amount if visible else None,
                     status=IncentiveStatus(c.status),
                     status_label=labels.get(c.status, copy.INCENTIVE_STATUS_LABELS[c.status]),
@@ -762,6 +999,25 @@ def _claim_type(program: IncentiveProgram, code: str | None) -> str | None:
             details={"code": "claim_type_unknown"},
         )
     return found.code
+
+
+def _amount(value: object) -> Decimal | None:
+    """A non-negative decimal from a declaration fact (a plain decimal string), else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(str(value))
+    except ArithmeticError:
+        return None
+    return amount if amount.is_finite() and amount >= 0 else None
+
+
+def _source(value: str | None) -> Literal["person", "declaration"] | None:
+    if value == PERSON:
+        return "person"
+    if value == DECLARATION:
+        return "declaration"
+    return None
 
 
 def _jsonable(value: object) -> object:

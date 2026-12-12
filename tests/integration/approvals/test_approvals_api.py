@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ from tests.integration.approvals.conftest import (
     propose,
     set_policy,
 )
+from tests.integration.autonomy.evidence import seed_gate_evidence
 from tests.integration.conftest import Workspace
 
 URL = "/api/v1/approvals"
@@ -270,10 +272,23 @@ async def test_automations_list_with_stats_and_levels(
     assert policy["stats"]["rejected_total"] == 1
     assert policy["suggestion"] is None  # already at the lowest level
     assert automations["live_tracking"]["stats"]["accuracy"] is None
-    assert "agent" not in r.text.lower()
+    # The wording rule covers what people read, not machine keys (`external_agents`, ADR 0268).
+    labels: list[str] = []
+    for automation in r.json():
+        labels += [automation["name"], automation["level_label"]]
+        for p in automation["policies"]:
+            labels += [p["action_label"], p["recipient_class_label"], p["level_label"]]
+            if p["suggestion"] is not None:
+                labels.append(p["suggestion"]["message"])
+    assert automations["external_agents"]["name"] == "Connected AI systems"
+    for label in labels:
+        assert label
+        assert "agent" not in label.lower(), label
 
 
-async def test_put_policy_and_validation(client: httpx.AsyncClient, ws: Workspace) -> None:
+async def test_put_policy_and_validation(
+    client: httpx.AsyncClient, ws: Workspace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     url = "/api/v1/automations/follow_ups/policy"
     ok = {
         "action_type": "send_reminder",
@@ -281,6 +296,11 @@ async def test_put_policy_and_validation(client: httpx.AsyncClient, ws: Workspac
         "level": "act_then_tell",
         "conditions": {"channels": ["email"], "max_amount": "1000", "currency": "usd"},
     }
+    # Raising a level needs the autonomy gate met on this workspace's evidence (ADR 0213).
+    r = await client.put(url, json=ok, headers=ws.headers())
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "autonomy_gate_not_met"
+    await seed_gate_evidence(ws, monkeypatch, tmp_path)
     r = await client.put(url, json=ok, headers=ws.headers())
     assert r.status_code == 200, r.text
     body = r.json()

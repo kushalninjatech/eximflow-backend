@@ -139,28 +139,28 @@ def test_family_of_covers_llm_and_speech_models() -> None:
 
 
 def test_second_opinion_comes_from_another_family_than_the_answer() -> None:
-    cfg = config(message_intent=task(second_opinion=True))
-    assert cfg.second_opinion_model("message_intent") == "o-1"
+    cfg = config(intake_classify=task(second_opinion=True))
+    assert cfg.second_opinion_model("intake_classify") == "o-1"
     # The fallback (openai) answered: the second opinion must not be openai again.
-    assert cfg.second_opinion_model("message_intent", after="o-1") == "a-1"
+    assert cfg.second_opinion_model("intake_classify", after="o-1") == "a-1"
 
 
 def test_explicit_second_opinion_model_of_the_answers_family_is_not_used() -> None:
-    cfg = config(message_intent=task(second_opinion=True, second_opinion_model="o-1"))
-    assert cfg.second_opinion_model("message_intent") == "o-1"
-    assert cfg.second_opinion_model("message_intent", after="o-1") == "a-1"
+    cfg = config(intake_classify=task(second_opinion=True, second_opinion_model="o-1"))
+    assert cfg.second_opinion_model("intake_classify") == "o-1"
+    assert cfg.second_opinion_model("intake_classify", after="o-1") == "a-1"
 
 
 def test_exclude_family_task_needs_candidates_from_two_families() -> None:
     with pytest.raises(ValidationError, match="two families"):
         config(
-            message_intent=task(exclude_family=True, primary="a-1", fallbacks=()),
+            intake_classify=task(exclude_family=True, primary="a-1", fallbacks=()),
         )
 
 
 def test_config_rejects_an_unknown_second_opinion_model() -> None:
     with pytest.raises(ValidationError, match="unknown model"):
-        config(message_intent=task(second_opinion=True, second_opinion_model="zz"))
+        config(intake_classify=task(second_opinion=True, second_opinion_model="zz"))
 
 
 # ---------------------------------------------------------------- features
@@ -215,7 +215,7 @@ def test_transcribe_candidates_must_be_speech_models_and_others_llm_models() -> 
     with pytest.raises(ValidationError, match="unknown model 'a-1'"):
         ext_config(note_transcribe=transcribe_task(primary="a-1", fallbacks=()))
     with pytest.raises(ValidationError, match="unknown model 'stt-1'"):
-        ext_config(message_intent=task(primary="stt-1"))
+        ext_config(intake_classify=task(primary="stt-1"))
 
 
 def test_model_ids_are_unique_across_llm_and_speech_tables() -> None:
@@ -225,7 +225,7 @@ def test_model_ids_are_unique_across_llm_and_speech_tables() -> None:
             models=dict(base.models),
             speech_models={"a-1": SpeechModelSpec(provider="x", per_minute=Decimal(0))},
             tiers=dict(base.tiers),
-            tasks={"message_intent": task()},
+            tasks={"intake_classify": task()},
         )
 
 

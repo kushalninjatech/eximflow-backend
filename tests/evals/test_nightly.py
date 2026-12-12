@@ -99,7 +99,16 @@ def test_without_two_families_no_real_model_suite_runs_and_none_passes(
     real = {
         r.suite: r for r in results.suites if r.real_models and r.reason and "API keys" in r.reason
     }
-    assert set(real) == {"extraction", "check", "intake", "injection"}
+    assert set(real) == {
+        "extraction",
+        "check",
+        "intake",
+        "injection",
+        "form_drafts",
+        "report_questions",
+        "lc_clauses",  # --- #200
+        "classification",  # --- #696
+    }
     assert results.families.real_models is False
     assert all(g.status is GateStatus.NOT_RUN for g in results.gates.values())
 
@@ -127,7 +136,17 @@ def test_with_two_families_the_built_suites_run_and_the_planned_ones_say_why(
         }
     )
     results = nightly(gates, runner, metrics)
-    assert runner.ran == [HARNESS, "extraction", "check", "intake", "injection"]
+    assert runner.ran == [
+        HARNESS,
+        "extraction",
+        "check",
+        "intake",
+        "injection",
+        "form_drafts",
+        "report_questions",
+        "lc_clauses",  # --- #200
+        "classification",  # --- #696
+    ]
     intake = results.suite("intake")
     assert intake is not None
     assert intake.status is SuiteStatus.PASSED
@@ -171,7 +190,7 @@ def test_a_judge_without_another_family_with_keys_stops_the_suite_before_it_runs
 ) -> None:
     judged = SuiteSpec(
         "translation", EvalLevel.L1, True, ("evals/suites/translation",), "eval",
-        judge=("message_intent", "claude-haiku-5-5"),
+        judge=("intake_classify", "claude-haiku-5-5"),
     )  # fmt: skip
     specs = tuple(judged if s.name == "translation" else s for s in SUITES)
 

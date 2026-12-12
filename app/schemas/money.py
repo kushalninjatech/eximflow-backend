@@ -183,6 +183,9 @@ class RealisedFxGroup(BaseModel):
     key: str
     label: str
     totals: RealisedFxTotals
+    # Forward-contract gain or loss on the receipts in this group (#240): a separate figure, never
+    # part of `totals`. Receipts split over several groups share it pro rata to what they cover.
+    forward_gain_loss: Decimal4 = Decimal(0)
 
 
 class RealisedFxReport(BaseModel):
@@ -197,6 +200,11 @@ class RealisedFxReport(BaseModel):
     missing_rates: list[MissingRate]
     # Only with `lines=true`.
     lines: list[RealisedFxLine] = Field(default_factory=list)
+    # Every forward gain or loss in the period (#240), in the base currency: utilisations on
+    # receipts by the receipt's value date and those without a receipt by their own date,
+    # whatever the allocations or filters; contracts quoted in another currency are left out.
+    # The groups' figures are allocation-based and need not add up to it.
+    forward_gain_loss: Decimal4 = Decimal(0)
 
 
 # ---------------------------------------------------------------- statement (ADR 0121 §8)
@@ -259,6 +267,8 @@ class OutgoingPaymentCreate(StrictModel):
     notes: Notes | None = None
     # Record it at once (the money already left) instead of keeping a draft.
     record: bool = False
+    # The supplier bill it pays (ADR 0372): recording settles the bill.
+    vendor_bill_id: uuid.UUID | None = None
 
 
 class OutgoingPaymentUpdate(StrictModel):
@@ -280,6 +290,8 @@ class OutgoingPaymentUpdate(StrictModel):
     fx_rate: RateIn | None = None
     fx_rate_date: date | None = None
     notes: Notes | None = None
+    # Only while the payment is a draft; null unlinks it (ADR 0372).
+    vendor_bill_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _required(self) -> OutgoingPaymentUpdate:
@@ -334,3 +346,6 @@ class OutgoingPaymentRead(BaseModel):
     cancel_reason: str | None
     created_at: datetime
     version: int
+    # The supplier bill it pays and that bill's number from the supplier (ADR 0372).
+    vendor_bill_id: uuid.UUID | None
+    vendor_bill_number: str | None

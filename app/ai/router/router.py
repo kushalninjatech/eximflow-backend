@@ -40,7 +40,7 @@ import asyncio
 import hashlib
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -58,8 +58,9 @@ from app.ai.router.batch import (
     BatchTicketStatus,
 )
 from app.ai.router.budget import BudgetGuard
-from app.ai.router.config import ModelSpec, RouterConfig, SpeechModelSpec, TaskSpec
+from app.ai.router.config import EscalationSpec, ModelSpec, RouterConfig, SpeechModelSpec, TaskSpec
 from app.ai.router.costs import call_cost, estimate_max_cost, speech_cost
+from app.ai.router.escalation import decide as decide_escalation
 from app.ai.router.health import ProviderHealth
 from app.ai.router.recording import AIRunRecorder, FeatureGate
 from app.ai.router.redaction import RedactionResult, redact_text
@@ -101,6 +102,7 @@ from app.core.constants import (
     AIRunStatus,
     LLMCallPurpose,
     LLMCallStatus,
+    ModelTier,
     RunMode,
 )
 from app.core.ids import new_id
@@ -147,6 +149,11 @@ class Reason:
     BATCH_CANCELED = "batch_canceled"
     BATCH_RESULTS_UNAVAILABLE = "batch_results_unavailable"
     BATCH_IN_PROGRESS = "batch_in_progress"
+    # Why a low-cost answer was retried on the escalation tier (ADR 0013 Amendment 2).
+    SCHEMA_FAILURE = "schema_failure"
+    LOW_CONFIDENCE = "low_confidence"
+    EMPTY_OUTPUT = "empty_output"
+    UNAVAILABLE = "unavailable"
 
 
 # A candidate skipped for one of these is never eligible for this run; when every candidate is,
@@ -181,6 +188,17 @@ class Attempt:
 
 
 @dataclass(frozen=True, slots=True)
+class Escalation:
+    """A low-cost run that was retried once on the escalation tier. `used`: the returned output
+    came from the escalation run."""
+
+    reason: str
+    low_cost_run: AIRunRef
+    frontier_run: AIRunRef
+    used: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RouterResult[T: BaseModel]:
     status: AIRunStatus
     output: T | None
@@ -198,6 +216,7 @@ class RouterResult[T: BaseModel]:
     retry_after_s: float | None = None
     second_opinion_agrees: bool | None = None
     redactions: Mapping[str, int] = field(default_factory=dict)
+    escalation: Escalation | None = None
 
     @property
     def ok(self) -> bool:
@@ -223,6 +242,11 @@ class _Run:
     rejected: bool = False  # some provider rejected the request itself
     # The family whose models may not answer (judges, second opinions of another model).
     exclude_family: str | None = None
+    # An escalation run's own ceiling and candidates (None: the task's).
+    ceiling: Decimal | None = None
+    candidate_ids: list[str] | None = None
+    # Once a candidate has answered, do not try the next one (cheap fallbacks are for availability).
+    stop_at_answer: bool = False
 
     def skip(self, model: str, provider: str, purpose: LLMCallPurpose, why: str) -> None:
         self.attempts.append(Attempt(model, provider, purpose, None, why))
@@ -330,10 +354,12 @@ class ModelRouter:
         prompt_vars: Mapping[str, str] | None = None,
         feature: AIFeature | None = None,
         exclude_family: str | None = None,
+        required: Collection[str] = (),
     ) -> RouterResult[T]:
         """`output_type` is the task's schema, or a selector's per-call narrowing of it.
         `feature` names the switch of a shared task; `exclude_family` keeps the family that
-        produced what this call checks from answering it."""
+        produced what this call checks from answering it. `required` names keys that count as weak
+        when absent, for tasks with an `escalation` (ignored otherwise)."""
         task = self._config.task(task_name)
         if task.mode != "structured" or task.output_schema is None:
             raise ValueError(f"task {task_name} is not a structured task")
@@ -344,21 +370,93 @@ class ModelRouter:
         system = prompt.render(prompt_vars)
         state = await self._start(ctx, task_name, task, prompt, meta)
         state.exclude_family = exclude_family
+        state.stop_at_answer = task.escalation is not None
+        result = await self._run_once(state, system, messages, output_type)
+        spec = task.escalation
+        reason = self._escalation_reason(result, spec, required) if spec is not None else None
+        if reason is None:
+            await self._finish_result(state, result)
+            return result
+        assert spec is not None
+        await self._finish_result(
+            state,
+            result,
+            reason=f"escalated:{reason}" if result.status is AIRunStatus.SUCCEEDED else None,
+        )
+        refs = {
+            **meta.input_refs,
+            "escalated_from": str(state.ref.id),
+            "escalation_reason": reason,
+        }
+        second = await self._start(
+            ctx,
+            task_name,
+            task,
+            prompt,
+            replace(meta, input_refs=refs),
+            tier=spec.tier,
+            ceiling=spec.cost_ceiling_usd,
+            candidates=self._config.escalation_candidates(task_name),
+        )
+        second.exclude_family = exclude_family
+        metrics.record_ai_escalation(task=task_name, reason=reason)
+        escalated = await self._run_once(second, system, messages, output_type)
+        await self._finish_result(second, escalated)
+        return self._combine(result, escalated, reason)
+
+    async def _run_once[T: BaseModel](
+        self, state: _Run, system: str, messages: Sequence[LLMMessage], output_type: type[T]
+    ) -> RouterResult[T]:
         prepared = self._prepare(state, messages)
         try:
-            result = await self._structured(state, system, prepared, output_type)
+            return await self._structured(state, system, prepared, output_type)
         except BaseException:
             await self._finish(state, AIRunStatus.FAILED, error="router error")
             raise
+
+    async def _finish_result(
+        self, state: _Run, result: RouterResult[Any], *, reason: str | None = None
+    ) -> None:
         await self._finish(
             state,
             result.status,
-            reason=result.reason,
+            reason=reason or result.reason,
             model=result.model,
             provider=result.provider,
             output=result.output.model_dump(mode="json") if result.output is not None else None,
         )
-        return result
+
+    def _escalation_reason(
+        self, result: RouterResult[Any], spec: EscalationSpec, required: Collection[str]
+    ) -> str | None:
+        """Why this low-cost result is retried on the escalation tier; None when it stands."""
+        if result.status is AIRunStatus.SUCCEEDED:
+            return decide_escalation(spec, result.output, required) if result.output else None
+        if result.status is AIRunStatus.NEEDS_REVIEW:
+            if result.reason == Reason.NO_VALID_OUTPUT:
+                return Reason.SCHEMA_FAILURE
+            if result.reason in (*PERMANENT_SKIPS, Reason.NO_ELIGIBLE_MODEL):
+                return Reason.UNAVAILABLE
+            return None
+        if result.status is AIRunStatus.DEFERRED and result.reason == Reason.PROVIDERS_UNAVAILABLE:
+            return Reason.UNAVAILABLE
+        return None  # rate limit, budget: waiting fixes those, a dearer model does not
+
+    def _combine[T: BaseModel](
+        self, low: RouterResult[T], high: RouterResult[T], reason: str
+    ) -> RouterResult[T]:
+        """The result to return: the escalation's when `ok`, else the low-cost one when `ok`,
+        else the escalation's. Cost, usage, latency and attempts cover both runs."""
+        use_high = high.ok or not low.ok
+        chosen = high if use_high else low
+        return replace(
+            chosen,
+            usage=low.usage + high.usage,
+            cost_usd=low.cost_usd + high.cost_usd,
+            latency_ms=low.latency_ms + high.latency_ms,
+            attempts=(*low.attempts, *high.attempts),
+            escalation=Escalation(reason, low.run, high.run, used=use_high),
+        )
 
     async def _structured[T: BaseModel](
         self, state: _Run, system: str, messages: tuple[LLMMessage, ...], output_type: type[T]
@@ -367,7 +465,11 @@ class ModelRouter:
         if gate is not None:
             return self._result(state, AIRunStatus.DEFERRED, None, reason=gate[0], retry=gate[1])
 
-        candidates = self._config.candidates(state.task_name)
+        candidates = (
+            state.candidate_ids
+            if state.candidate_ids is not None
+            else self._config.candidates(state.task_name)
+        )
         winner: StructuredResponse[T] | None = None
         blocked: dict[str, int] = {}
         for index, model_id in enumerate(candidates):
@@ -387,7 +489,7 @@ class ModelRouter:
             if check is not None:
                 continue
             winner = await self._ask(state, model_id, purpose, system, messages, output_type)
-            if winner is not None:
+            if winner is not None or (state.stop_at_answer and state.answered):
                 break
 
         if winner is None or winner.parsed is None:
@@ -1340,7 +1442,16 @@ class ModelRouter:
         return prompt
 
     async def _start(
-        self, ctx: TenantContext, task_name: str, task: TaskSpec, prompt: Prompt, meta: RunContext
+        self,
+        ctx: TenantContext,
+        task_name: str,
+        task: TaskSpec,
+        prompt: Prompt,
+        meta: RunContext,
+        *,
+        tier: ModelTier | None = None,
+        ceiling: Decimal | None = None,
+        candidates: list[str] | None = None,
     ) -> _Run:
         run_id = new_id()
         trace_id = self._safe_trace_id(run_id)
@@ -1350,7 +1461,7 @@ class ModelRouter:
             workflow=meta.workflow,
             node=meta.node,
             task=task_name,
-            tier=task.tier if task.tier is not None else SPEECH_TIER,
+            tier=tier or task.tier or SPEECH_TIER,
             prompt_id=prompt.id,
             prompt_version=prompt.version,
             prompt_hash=prompt.content_hash,
@@ -1359,7 +1470,17 @@ class ModelRouter:
             shipment_id=meta.shipment_id,
         )
         ref = await self._recorder.start_run(ctx, create)
-        return _Run(ctx, task_name, task, prompt, ref, trace_id, meta)
+        return _Run(
+            ctx,
+            task_name,
+            task,
+            prompt,
+            ref,
+            trace_id,
+            meta,
+            ceiling=ceiling,
+            candidate_ids=candidates,
+        )
 
     def _prepare(self, state: _Run, messages: Sequence[LLMMessage]) -> tuple[LLMMessage, ...]:
         if state.task.allow_bank_details:
@@ -1412,7 +1533,8 @@ class ModelRouter:
             state.skip(model_id, spec.provider, purpose, "no_image_support")
             return "no_image_support"
         estimate = self._estimate(state, spec, system, messages)
-        if estimate > state.task.cost_ceiling_usd:
+        ceiling = state.task.cost_ceiling_usd if state.ceiling is None else state.ceiling
+        if estimate > ceiling:
             state.skip(model_id, spec.provider, purpose, Reason.OVER_COST_CEILING)
             return Reason.OVER_COST_CEILING
         if not await self._affordable(state, model_id, system, messages):

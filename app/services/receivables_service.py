@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from app.core import clock, copy
 from app.core.constants import AuditAction
+from app.core.customs_constants import CustomsDeclarationStatus
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.order_constants import PricingStatus, SalesOrderStatus
 from app.core.pagination import encode_cursor
@@ -34,6 +35,7 @@ from app.schemas.payments import (
     AllocationRead,
     BucketTotal,
     CurrencyAmount,
+    DeclarationLockRead,
     InvoiceBoard,
     InvoiceCreate,
     InvoiceDetail,
@@ -170,6 +172,20 @@ class ReceivablesService:
             # The rate it is booked at in the base currency (ADR 0123 §1).
             await stamp_booked_rate(invoice, tenant, self._r.fx_rates)
         invoice = await self._r.invoices.add(invoice)
+        # --- #53 invoice tax: the treatment given, else the seller pack's default (ADR 0281).
+        from app.services.invoice_tax.service import InvoiceTaxService
+
+        await InvoiceTaxService.on(self._ctx, self._r.invoices.db).stamp_on_create(
+            invoice, data.tax_treatment_code, given="tax_treatment_code" in data.model_fields_set
+        )
+        # --- #60 invoice tax: issued on create, so the finalise checks run here too.
+        if not draft:
+            from app.services.invoice_tax.checks import InvoiceTaxGate
+
+            await InvoiceTaxGate(self._ctx, self._r.invoices.db).issue(
+                invoice, taken_on=tenant_today(tenant)
+            )
+            await self._r.invoices.flush()
         event = "invoice.drafted" if draft else "invoice.issued"
         if not draft:
             await schedule_collection(self._ctx, self._l, invoice, tenant)
@@ -479,6 +495,7 @@ class ReceivablesService:
             rate = await calc.invoice_rate(invoice, base_currency)
             booked = rate_used(rate) if rate is not None else None
             realised = await calc.detail(base_currency, FxFilters(invoice_id=invoice.id))
+        declaration_lock = await self._declaration_lock(invoice)
         return InvoiceDetail(
             **base.model_dump(),
             allocations=allocations,
@@ -491,6 +508,25 @@ class ReceivablesService:
             adjustments=adjustments,
             booked_rate=booked,
             realised_fx=realised,
+            declaration_lock=declaration_lock,
+        )
+
+    async def _declaration_lock(self, invoice: Invoice) -> DeclarationLockRead | None:
+        """#650: the filed export declaration that locks a draft or issued export commercial
+        invoice (ADR 0102 "Declaration lock")."""
+        from app.services.declaration_lock import lock_for_invoice
+
+        if invoice.status == InvoiceStatus.CANCELLED.value:
+            return None
+        lock = await lock_for_invoice(self._r.invoices.db, invoice)
+        if lock is None:
+            return None
+        return DeclarationLockRead(
+            declaration_id=lock.declaration_id,
+            number=lock.number,
+            type_code=lock.type_code,
+            status=CustomsDeclarationStatus(lock.status),
+            href=f"/shipments/{lock.shipment_id}/customs",
         )
 
     def _filters(

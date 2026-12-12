@@ -22,7 +22,7 @@ from app.core.order_constants import PurchaseOrderGroupBy, PurchaseOrderStatus
 from app.core.rules_constants import ProductFlag, TransportMode
 from app.core.tenancy import TenantContext
 from app.models.orders import PurchaseOrder, PurchaseOrderLine
-from app.packs.registry import get_pack
+from app.packs.registry import declarations_of, get_pack
 from app.repositories.buying import VendorBillRepository
 from app.repositories.orders import ListFilters
 from app.repositories.sales import ProductFact
@@ -432,6 +432,7 @@ class PurchaseOrderService(OrderBase):
             hs_codes=hs,
             product_categories=categories,
             product_flags=flags,
+            on_date=po.cargo_ready_date,
         )
         preview = await self._rule_packs.preview(facts)
         pack = get_pack(destination)
@@ -450,11 +451,12 @@ class PurchaseOrderService(OrderBase):
                 hs_codes=list(facts.hs_codes),
                 product_categories=[c.value for c in facts.product_categories],
                 product_flags=[f.value for f in facts.product_flags],
+                on_date=preview.on_date,
             ),
             documents=list(preview.documents),
             declarations=[
                 DeclarationRef(code=d.code, name=d.name, system=d.system)
-                for d in pack.declarations_for(TradeDirection.IMPORT)
+                for d in declarations_of(pack, TradeDirection.IMPORT)
             ],
         )
 

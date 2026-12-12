@@ -1,0 +1,7 @@
+# review: pending-native-speaker
+# Spanish (es). Keys of the English group in app/core/copy.py; a missing key falls back to English.
+untitled: "Registro sin título"
+no_access: "No tiene acceso a este tipo de registro."
+subject_not_found: "No encontramos ese registro."
+subject_archived: "Este registro está archivado. Restáurelo primero."
+subject_pair: "Indique el tipo y el identificador del registro juntos."

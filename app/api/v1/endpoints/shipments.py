@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -67,7 +67,7 @@ from app.schemas.shipment import (
     TransitionRequest,
 )
 from app.schemas.shipment_execution import RequirementCreate, RequirementUpdate, ShipmentSummary
-from app.schemas.shipment_requirement import ShipmentRequirements, WaiveRequest
+from app.schemas.shipment_requirement import ReferenceRequest, ShipmentRequirements, WaiveRequest
 from app.services.idempotency_service import IdempotencyService
 from app.services.shipment_service import ShipmentService
 from app.services.shipment_summary_service import ShipmentSummaryService
@@ -892,3 +892,43 @@ async def unwaive_shipment_requirement(
     return await service.unwaive_requirement(
         shipment_id, document_type_code.upper(), expected_version=_optional_version(if_match)
     )
+
+
+# --- #128 destination requirements (ADR 0285)
+@router.post(
+    "/{shipment_id}/requirements/{document_type_code}/reference",
+    response_model=ShipmentRequirements,
+    dependencies=WRITE,
+    summary="Record the reference a destination requirement asks for",
+    description=(
+        "Records the reference (EG ACID number, EUDR due-diligence statement number...) of a"
+        " `reference` requirement, keyed by its code (`REF_<LABEL>`). The value must match the"
+        " rule's pattern (422 `reference_invalid`); a requirement of another kind is 409"
+        " `requirement_not_reference`. The requirement is then `received` and stops holding the"
+        " shipment back (ADR 0285). `If-Match` takes the shipment's version."
+    ),
+    openapi_extra=screens("SHP-03f"),
+)
+async def record_shipment_reference(
+    shipment_id: uuid.UUID,
+    document_type_code: str,
+    body: ReferenceRequest,
+    response: Response,
+    service: Service,
+    if_match: IfMatch = None,
+) -> ShipmentRequirements:
+    result, version = await service.record_reference(
+        shipment_id,
+        document_type_code.upper(),
+        body,
+        expected_version=_optional_version(if_match),
+    )
+    response.headers["ETag"] = etag_for(version)
+    return result
+
+
+# --- end #128
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 320

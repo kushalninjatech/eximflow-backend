@@ -19,6 +19,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 
 from app.ai.purser.evals import SUITES, EvalResult, run_suite
+from app.ai.purser.language import language_rule, resolve
 from app.ai.purser.tools import tool_names
 from app.ai.router.router import ModelRouter
 from app.core import clock, copy
@@ -124,6 +125,7 @@ class SkillService:
                 "user_name": "Skill evaluation",
                 "user_role": "owner",
                 "memories": "(none yet)",
+                "language_rule": language_rule(resolve(None, None, "en")),
             },
         )
         async with self._scope(self._ctx) as r:

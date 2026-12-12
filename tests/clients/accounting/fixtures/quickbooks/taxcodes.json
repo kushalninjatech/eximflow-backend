@@ -1,0 +1,1 @@
+{"QueryResponse": {"TaxCode": [{"Id": "5", "Name": "20.0% S", "SalesTaxRateList": {"TaxRateDetail": [{"TaxRateRef": {"value": "1"}}, {"TaxRateRef": {"value": "2"}}]}}, {"Id": "6", "Name": "Exempt"}]}}

@@ -18,6 +18,7 @@ from app.core.bank_constants import (
     BankSubmissionStatus,
 )
 from app.models.bank_submission import BankSubmission, BankSubmissionShipment
+from app.models.entity import LegalEntity
 from app.models.letter_of_credit import (
     LCAmendment,
     LCCondition,
@@ -26,7 +27,8 @@ from app.models.letter_of_credit import (
     LCScrutinyItem,
     LetterOfCredit,
 )
-from app.models.orders import SalesOrder
+from app.models.orders import PurchaseOrder, PurchaseOrderLine, SalesOrder
+from app.models.party import Party, PartyAddress
 from app.models.shipment import Shipment
 from app.repositories.base import BaseRepository
 
@@ -60,12 +62,15 @@ class LetterOfCreditRepository(BaseRepository[LetterOfCredit]):
         status: str | None,
         cursor: str | None,
         limit: int | None,
+        roles: Sequence[str] | None = None,
     ) -> tuple[list[LetterOfCredit], str | None]:
         stmt = select(LetterOfCredit)
         if shipment_id is not None:
             stmt = stmt.where(LetterOfCredit.shipment_id == shipment_id)
         if status:
             stmt = stmt.where(LetterOfCredit.status == status)
+        if roles is not None:  # --- #349 import lc: beneficiary and/or applicant LCs
+            stmt = stmt.where(LetterOfCredit.role.in_(list(roles)))
         return await self.page(
             stmt,
             sort=[LetterOfCredit.created_at, LetterOfCredit.id],
@@ -197,11 +202,39 @@ class LCTradeRepository:
             .where(BankSubmission.lc_id.in_(list(lc_ids)))
             .group_by(BankSubmission.lc_id)
         )
-        return {
+        totals = {
             row[0]: DrawnTotals(Decimal(row[1]), Decimal(row[2]))
             for row in (await self.db.execute(stmt)).all()
             if row[0] is not None
         }
+        # --- #350 import lc presentations: what the applicant LC's supplier drew (ADR 0397 §9),
+        # one more aggregate per page. Beneficiary LCs never have rows there.
+        from app.core.rules_constants import (
+            LC_PRESENTATION_DRAWN_STATUSES,
+            LC_PRESENTATION_SETTLED_STATUSES,
+        )
+        from app.models.lc_presentation_received import LCPresentationReceived as Presented
+
+        p_drawn = [s.value for s in LC_PRESENTATION_DRAWN_STATUSES]
+        p_settled = [s.value for s in LC_PRESENTATION_SETTLED_STATUSES]
+        presented = (
+            select(
+                Presented.letter_of_credit_id,
+                func.coalesce(func.sum(Presented.amount).filter(Presented.status.in_(p_drawn)), 0),
+                func.coalesce(
+                    func.sum(Presented.amount).filter(Presented.status.in_(p_settled)), 0
+                ),
+            )
+            .where(Presented.letter_of_credit_id.in_(list(lc_ids)))
+            .group_by(Presented.letter_of_credit_id)
+        )
+        for lc_id, drawn_p, settled_p in (await self.db.execute(presented)).all():
+            base = totals.get(lc_id, DrawnTotals())
+            totals[lc_id] = DrawnTotals(
+                base.drawn + Decimal(drawn_p), base.settled + Decimal(settled_p)
+            )
+        # --- end #350
+        return totals
 
     async def drawings(self, lc_id: uuid.UUID) -> list[BankSubmission]:
         stmt = (
@@ -285,3 +318,54 @@ class LCTradeRepository:
     async def shipment(self, shipment_id: uuid.UUID) -> Shipment | None:
         stmt = select(Shipment).where(Shipment.id == shipment_id, Shipment.archived_at.is_(None))
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- #349 import lc (ADR 0397): what an applicant LC is built from and shows.
+
+    async def purchase_order_refs(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+        unique = list(set(ids))
+        if not unique:
+            return {}
+        stmt = select(PurchaseOrder.id, PurchaseOrder.ref).where(PurchaseOrder.id.in_(unique))
+        return {row[0]: row[1] for row in (await self.db.execute(stmt)).all()}
+
+    async def party_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+        unique = list(set(ids))
+        if not unique:
+            return {}
+        stmt = select(Party.id, Party.legal_name).where(Party.id.in_(unique))
+        return {row[0]: row[1] for row in (await self.db.execute(stmt)).all()}
+
+    async def purchase_order(self, purchase_order_id: uuid.UUID) -> PurchaseOrder | None:
+        """A live (not archived) purchase order."""
+        stmt = select(PurchaseOrder).where(
+            PurchaseOrder.id == purchase_order_id, PurchaseOrder.archived_at.is_(None)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def purchase_order_lines(self, purchase_order_id: uuid.UUID) -> list[PurchaseOrderLine]:
+        stmt = (
+            select(PurchaseOrderLine)
+            .where(PurchaseOrderLine.purchase_order_id == purchase_order_id)
+            .order_by(PurchaseOrderLine.line_no)
+        )
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def party(self, party_id: uuid.UUID) -> Party | None:
+        """A live (not archived) party."""
+        stmt = select(Party).where(Party.id == party_id, Party.archived_at.is_(None))
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def party_address(self, party_id: uuid.UUID) -> PartyAddress | None:
+        """The party's default address (else its first live one)."""
+        stmt = (
+            select(PartyAddress)
+            .where(PartyAddress.party_id == party_id, PartyAddress.archived_at.is_(None))
+            .order_by(PartyAddress.is_default.desc(), PartyAddress.kind, PartyAddress.id)
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def legal_entity(self, entity_id: uuid.UUID) -> LegalEntity | None:
+        return await self.db.get(LegalEntity, entity_id)
+
+    # --- end #349

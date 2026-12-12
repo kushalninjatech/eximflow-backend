@@ -101,6 +101,7 @@ async def test_parameters_reach_the_service(client: httpx.AsyncClient, stub: Stu
             "sort": "-balance_value",
             "cursor": "abc",
             "limit": 25,
+            "groups_only": False,
         }
     ]
 

@@ -202,6 +202,10 @@ class LCStatus(StrEnum):
     EXPIRED = "expired"
     CLOSED = "closed"
     CANCELLED = "cancelled"
+    # --- #349 import lc: an LC we apply for as applicant (ADR 0397)
+    APPLICATION_DRAFT = "application_draft"
+    APPLIED = "applied"
+    ISSUED = "issued"
 
 
 # An LC in one of these takes no more writes (edits, links, scrutiny, drawings), ADR 0099.
@@ -233,3 +237,72 @@ class LCConditionKind(StrEnum):
     NOT_ACCEPTABLE = "not_acceptable"
     APPLICANT_CONTROLLED = "applicant_controlled"
     OTHER = "other"
+
+
+# --- #128 destination requirements (ADR 0285)
+class RequirementKind(StrEnum):
+    """What a rule asks of a shipment: a document, a reference to record, a registration a party
+    must hold, or a statement printed on documents."""
+
+    DOCUMENT = "document"
+    REFERENCE = "reference"
+    REGISTRATION = "registration"
+    STATEMENT = "statement"
+
+
+class FactStatus(StrEnum):
+    """Whether a rule's facts were checked against its source (`verified`) or not yet."""
+
+    VERIFIED = "verified"
+    TO_VERIFY = "to_verify"
+
+
+# --- end #128
+
+
+# --- #349 import lc (ADR 0397)
+class LCRole(StrEnum):
+    """Which side of the LC we are: the beneficiary (an export LC we receive) or the applicant (an
+    import LC we apply for at our bank)."""
+
+    BENEFICIARY = "beneficiary"
+    APPLICANT = "applicant"
+
+
+# Statuses only an applicant LC takes, and those only a beneficiary LC takes; the rest are shared.
+LC_APPLICANT_ONLY_STATUSES = frozenset(
+    {LCStatus.APPLICATION_DRAFT, LCStatus.APPLIED, LCStatus.ISSUED}
+)
+LC_BENEFICIARY_ONLY_STATUSES = frozenset(
+    {LCStatus.DRAFT_RECEIVED, LCStatus.RECEIVED, LCStatus.UNDER_REVIEW, LCStatus.ACCEPTED}
+)
+# An applicant LC before the bank issued it: no LC number yet.
+LC_APPLICATION_STATUSES = frozenset({LCStatus.APPLICATION_DRAFT, LCStatus.APPLIED})
+# --- end #349
+
+
+# --- #350 import lc presentations (ADR 0397 §9)
+class LCPresentationReceivedStatus(StrEnum):
+    """A supplier's presentation our bank notified us of under an import (applicant) LC."""
+
+    RECEIVED = "received"
+    UNDER_REVIEW = "under_review"
+    ACCEPTED = "accepted"
+    REFUSED = "refused"
+    PAYABLE = "payable"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+
+
+# The reminder before the bank's waiver deadline.
+LC_PRESENTATION_DECISION_TIMER = "lc_presentation_received.decision_due"
+# What counts as drawn on the applicant LC, and as settled.
+LC_PRESENTATION_DRAWN_STATUSES = frozenset(
+    {
+        LCPresentationReceivedStatus.ACCEPTED,
+        LCPresentationReceivedStatus.PAYABLE,
+        LCPresentationReceivedStatus.PAID,
+    }
+)
+LC_PRESENTATION_SETTLED_STATUSES = frozenset({LCPresentationReceivedStatus.PAID})
+# --- end #350

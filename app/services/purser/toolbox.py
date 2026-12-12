@@ -17,6 +17,7 @@ model.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
@@ -37,12 +38,14 @@ from app.ai.purser.tools import (
     GetReceivablesInput,
     GetShipmentInput,
     GetTrackingInput,
+    ListAlertsInput,
     ListCutoffsInput,
     Metric,
     ProposeMemoryInput,
     ProposeRuleInput,
     QueryMetricsInput,
     RecordRef,
+    RunReportInput,
     SearchDocumentsInput,
     SearchMessagesInput,
     SearchShipmentsInput,
@@ -51,6 +54,8 @@ from app.ai.purser.tools import (
     ToolOutcome,
 )
 from app.ai.readers.base import UntrustedText
+from app.ai.reports.planner import Dropped, convert, offered_catalogue
+from app.ai.schemas.report_query import ReportQuery
 from app.core import clock, copy
 from app.core.access_policy import (
     FieldClass,
@@ -64,23 +69,29 @@ from app.core.exceptions import AppError, NotFoundError
 from app.core.masking import mask_tail
 from app.core.permissions import Permission
 from app.core.purser_constants import MemorySource, ToolStatus
+from app.core.reports import Report
 from app.core.rules_constants import RequirementStage, RuleProvider, RuleSuggestionSource
 from app.core.shipment_constants import MilestoneCode
+from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.db.field_encryption import is_sensitive_field
 from app.db.session import SessionMaker
+from app.repositories.entity import LegalEntityRepository
 from app.repositories.purser import PurserToolRepositories, purser_tool_repositories
 from app.rules.requirements import RuleConditions, RuleSpec
 from app.schemas.approval import MoneyIn, ProposalCreate, Reasoning
 from app.schemas.auth import CurrentUser
 from app.schemas.memory import MemoryProposal, ProvenanceEntry
+from app.schemas.report import ReportData
 from app.schemas.rule_pack import RuleSuggestionCreate, SuggestionEvidence
 from app.schemas.shipment import ShipmentFilters
+from app.services.alerts.feed import AlertFeedService, AlertFilters
 from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.memory_index import MemoryIndex
 from app.services.memory_service import MemoryService
 from app.services.numbering_service import NumberingService
 from app.services.purser.sources import SourceResult
+from app.services.report_service import ReportService
 from app.services.rule_pack_service import RulePackService
 from app.services.shipment_service import ShipmentService
 from app.services.shipments.coordinator import ShipmentCoordinator
@@ -88,6 +99,9 @@ from app.services.shipments.coordinator import ShipmentCoordinator
 MAX_TIMELINE = 15
 REF_LIKE = 40
 QUANT = Decimal("0.0001")
+RUN_REPORT_ROWS = 25
+# Required by `ReportQuery`; never shown to anyone (no second model call is made).
+TOOL_EXPLANATION = "run_report"
 
 
 class ModuleDataSource(Protocol):
@@ -156,6 +170,14 @@ class PurserToolbox:
         )
 
     @property
+    def ctx(self) -> TenantContext:
+        """This call's tenant context, always limited to the acting member's entities (ADR 0130 §3)."""
+        actor = self.tc.actor
+        return self.tc.ctx.model_copy(
+            update={"entity_scope": actor.entity_ids, "entity_id": actor.entity_id}
+        )
+
+    @property
     def _perms(self) -> frozenset[Permission]:
         return frozenset(self.tc.actor.permissions)
 
@@ -174,31 +196,31 @@ class PurserToolbox:
             return ToolOutcome.fail(ToolStatus.ERROR, msg[:1000])
 
     def _repos(self) -> AbstractAsyncContextManager[PurserToolRepositories]:
-        return self.scope(self.tc.ctx)
+        return self.scope(self.ctx)
 
     # ================================================================ services on a session
 
     async def _shipments(self, r: PurserToolRepositories) -> ShipmentService:
-        tenant = await r.tenants.get(self.tc.ctx.tenant_id)
+        tenant = await r.tenants.get(self.ctx.tenant_id)
         numbering = NumberingService(
-            self.tc.ctx,
+            self.ctx,
             r.numbering,
             r.audit,
             fiscal_year_start_month=tenant.fiscal_year_start_month if tenant else 1,
         )
         return ShipmentService(
-            self.tc.ctx,
+            self.ctx,
             r.shipments,
-            ShipmentCoordinator(self.tc.ctx, r.shipments, numbering),
+            ShipmentCoordinator(self.ctx, r.shipments, numbering),
             r.tenants,
         )
 
     def _approvals(self, r: PurserToolRepositories) -> ApprovalService:
-        return ApprovalService(self.tc.ctx, r.approvals, settings=self.approval_settings)
+        return ApprovalService(self.ctx, r.approvals, settings=self.approval_settings)
 
     def _memory(self, r: PurserToolRepositories) -> MemoryService:
         return MemoryService(
-            self.tc.ctx,
+            self.ctx,
             r.memory,
             r.parties,
             r.products,
@@ -208,6 +230,46 @@ class PurserToolbox:
         )
 
     # ================================================================ read
+
+    async def _run_report(self, a: ToolInput) -> ToolOutcome:
+        assert isinstance(a, RunReportInput)
+        ctx = self.ctx
+        async with self.scope(ctx) as r:
+            service = ReportService(
+                ctx,
+                frozenset(self.tc.actor.permissions),
+                r.reports,
+                r.tenants,
+                policy=self.tc.actor.policy,
+            )
+            context = await service.question_context()
+            query = ReportQuery(
+                report_key=a.report_key.value,
+                filters=list(a.filters),
+                group_by=a.group_by,
+                sort=a.sort,
+                explanation=TOOL_EXPLANATION,
+                alternatives=[],
+            )
+            checked = convert(query, context.reports)
+            if checked.report_key is None:
+                reports: list[JsonValue] = [*sorted(k.value for k in context.reports)]
+                return ToolOutcome(
+                    ToolStatus.NOT_AVAILABLE,
+                    data={"reports": reports},
+                    message=copy.PURSER["report_not_offered"],
+                )
+            if checked.dropped:
+                return refused_outcome(context.reports[checked.report_key], checked.dropped)
+            data = await service.data(
+                checked.report_key.value,
+                filters=json.dumps(checked.filters) if checked.filters else None,
+                group_by=checked.group_by,
+                sort=checked.sort,
+                cursor=None,
+                limit=RUN_REPORT_ROWS,
+            )
+        return report_outcome(data)
 
     async def _search_shipments(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, SearchShipmentsInput)
@@ -425,6 +487,15 @@ class PurserToolbox:
         }
         if metric in finance and Permission.FINANCE_READ not in self._perms:
             return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
+        if (
+            metric is Metric.PENDING_APPROVALS_BY_AUTOMATION
+            and self.tc.actor.entity_ids is not None
+        ):
+            # Approvals belong to no entity (#101 precedent): an empty list would read as "nothing
+            # is pending" for a member limited to some entities.
+            return ToolOutcome.fail(
+                ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["approvals_all_entities"]
+            )
         if metric in {
             Metric.FREIGHT_QUOTE_COMPARISON,
             Metric.INCENTIVE_CLAIMS_PENDING,
@@ -493,14 +564,14 @@ class PurserToolbox:
             # Quotes are what we pay: cost access (ADR 0025).
             if not field_visible(self.tc.actor.policy, FieldClass.COST, SensitiveResource.FREIGHT):
                 return ToolOutcome.fail(ToolStatus.DENIED, copy.PURSER["tool_denied"])
-            result = await self.sources.freight_comparison(self.tc.ctx)
+            result = await self.sources.freight_comparison(self.ctx)
         elif metric is Metric.INCENTIVE_CLAIMS_PENDING:
             result = await self.sources.incentives_pending(
-                self.tc.ctx, period_from=a.period_from, period_to=a.period_to
+                self.ctx, period_from=a.period_from, period_to=a.period_to
             )
         else:
             result = await self.sources.receivables(
-                self.tc.ctx, party_id=a.customer_id, overdue_only=False
+                self.ctx, party_id=a.customer_id, overdue_only=False
             )
             result.data["metric"] = metric.value
         return ToolOutcome.ok(result.data, result.records)
@@ -512,15 +583,62 @@ class PurserToolbox:
                 ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["receivables"]
             )
         result = await self.sources.receivables(
-            self.tc.ctx, party_id=a.party_id, overdue_only=a.overdue_only
+            self.ctx, party_id=a.party_id, overdue_only=a.overdue_only
         )
         return ToolOutcome.ok(result.data, result.records)
+
+    # --- #669 list_alerts
+    async def _list_alerts(self, a: ToolInput) -> ToolOutcome:
+        assert isinstance(a, ListAlertsInput)
+        async with self._repos() as r:
+            feed = AlertFeedService(self.ctx, r.lookups.db, self.tc.actor)
+            page = await feed.list(
+                AlertFilters(
+                    kinds=tuple(a.kinds),
+                    severities=tuple(a.severities),
+                    assignee="me" if a.mine else None,
+                ),
+                cursor=None,
+                limit=a.limit,
+            )
+        subject_types = {t.value for t in SubjectType}
+        items: list[JsonValue] = [
+            {
+                "key": i.key,
+                "kind": i.kind.value,
+                "severity": i.severity.value,
+                "title": i.title,
+                "message": i.message,
+                "due_on": i.due_on.isoformat() if i.due_on else None,
+                "days_left": i.days_left,
+                "amount": (
+                    {
+                        "currency": i.amount.currency,
+                        "amount": str(i.amount.amount) if i.amount.amount is not None else None,
+                    }
+                    if i.amount is not None
+                    else None
+                ),
+                "assignee_name": i.assignee_name,
+                "href": i.subject.href,
+            }
+            for i in page.items
+        ]
+        records = [
+            RecordRef(i.subject.type, i.subject.id, i.subject.ref or i.title)
+            for i in page.items
+            if i.subject.type in subject_types
+        ]
+        counts: JsonValue = page.counts.model_dump(mode="json")
+        return ToolOutcome.ok({"counts": counts, "items": items}, records)
+
+    # --- end #669
 
     async def _get_tracking(self, a: ToolInput) -> ToolOutcome:
         assert isinstance(a, GetTrackingInput)
         if self.sources is None:
             return ToolOutcome.fail(ToolStatus.NOT_AVAILABLE, copy.PURSER_NOT_AVAILABLE["tracking"])
-        result = await self.sources.tracking(self.tc.ctx, a.shipment_id)
+        result = await self.sources.tracking(self.ctx, a.shipment_id)
         return ToolOutcome.ok(result.data, result.records)
 
     async def _search_documents(self, a: ToolInput) -> ToolOutcome:
@@ -646,6 +764,10 @@ class PurserToolbox:
             party = await r.parties.get_live(a.party_id)
             if party is None:
                 raise NotFoundError(copy.PURSER["not_found"])
+            if a.shipment_id is not None:
+                # Read through the entity-scoped session: another entity's (or an unknown)
+                # shipment is not found, and no approval is raised about it.
+                await (await self._shipments(r)).get(a.shipment_id)
             channel = Channel(a.channel or party.preferred_channel or Channel.EMAIL.value)
             if channel not in (Channel.EMAIL, Channel.WHATSAPP):
                 channel = Channel.EMAIL
@@ -731,7 +853,7 @@ class PurserToolbox:
             prices = {**general, **prices}
         currency = a.currency or _most_common([p.currency for p in prices.values()])
         if currency is None:
-            tenant = await r.tenants.get(self.tc.ctx.tenant_id)
+            tenant = await r.tenants.get(self.ctx.tenant_id)
             currency = tenant.base_currency if tenant else "USD"
         lines: list[JsonValue] = []
         for p in products:
@@ -808,6 +930,12 @@ class PurserToolbox:
             if total <= 0:
                 return ToolOutcome.fail(ToolStatus.ERROR, copy.PURSER["no_prices"])
             name = party.display_name or party.legal_name
+            # A quotation always belongs to an entity (#631): the one the member chose (or a
+            # restricted member's home), else the workspace default, like a root record's
+            # `set_entity_id`. A member of another entity can't see or approve it.
+            entity_id = self.ctx.entity_id
+            if entity_id is None:
+                entity_id = (await LegalEntityRepository(r.approvals.session).default()).id
             proposal = ProposalCreate(
                 automation=AutomationKey.PURSER,
                 action_type=ActionType.CHANGE_BUYER_COMMITMENT,
@@ -827,6 +955,7 @@ class PurserToolbox:
                 ),
                 risk_flags=self._risk_flags(),
                 money=MoneyIn(amount=total, currency=currency),
+                entity_id=entity_id,
             )
             return await self._propose(r, proposal)
 
@@ -834,7 +963,7 @@ class PurserToolbox:
         assert isinstance(a, ProposeRuleInput)
         async with self._repos() as r:
             rules = RulePackService(
-                self.tc.ctx,
+                self.ctx,
                 r.rule_packs,
                 r.rule_pack_versions,
                 r.doc_rules,
@@ -955,3 +1084,57 @@ def _start_of(day: date | None) -> datetime | None:
 
 def _most_common(values: Sequence[str]) -> str | None:
     return Counter(values).most_common(1)[0][0] if values else None
+
+
+# --- #600 Purser run_report
+
+
+def refused_outcome(report: Report, dropped: Sequence[Dropped]) -> ToolOutcome:
+    """Nothing ran: what was refused, and the report's own filters, groupings and sort columns."""
+    entry: JsonValue = json.loads(offered_catalogue({report.key: report}))[0]
+    items: list[JsonValue] = [{"key": d.key, "reason": d.reason} for d in dropped]
+    return ToolOutcome(
+        ToolStatus.ERROR,
+        data={"dropped": items, "report": entry},
+        message=copy.PURSER["report_refused"],
+    )
+
+
+def report_outcome(data: ReportData) -> ToolOutcome:
+    """A report's first page as the model reads it: rows without ids, money as exact strings, and
+    the linked records as citable references."""
+    dumped = data.model_dump(mode="json")
+    columns: list[JsonValue] = [
+        {"key": c["key"], "label": c["label"], "type": c["type"], "currency": c["currency"]}
+        for c in dumped["columns"]
+    ]
+    body: dict[str, JsonValue] = {
+        "report": dumped["key"],
+        "title": dumped["title"],
+        "as_of": dumped["as_of"],
+        "base_currency": dumped["base_currency"],
+        "filters": dumped["filters"],
+        "group_by": dumped["group_by"],
+        "sort": dumped["sort"],
+        "columns": columns,
+        "rows": [{"group": r["group"], "values": r["values"]} for r in dumped["rows"]],
+        "groups": dumped["groups"],
+        "totals": dumped["totals"],
+        "costs_visible": dumped["costs_visible"],
+        "amounts_visible": dumped["amounts_visible"],
+        "missing_rates": dumped["missing_rates"],
+        "notes": dumped["notes"],
+        "more": data.next_cursor is not None,
+    }
+    records: dict[tuple[str, uuid.UUID], RecordRef] = {}
+    for row in data.rows:
+        for column in data.columns:
+            link = row.links.get(column.key)
+            if column.link_type and link is not None:
+                cell = row.values.get(column.key)
+                ref = RecordRef(column.link_type, link, "" if cell is None else str(cell))
+                records.setdefault(ref.key, ref)
+    return ToolOutcome.ok(body, list(records.values()))
+
+
+# --- end #600

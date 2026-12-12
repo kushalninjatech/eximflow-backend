@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 
@@ -274,3 +274,7 @@ async def clone_price_list(
     response.headers["ETag"] = etag_for(cloned.version)
     response.headers["Location"] = f"/api/v1/price-lists/{cloned.id}"
     return cloned
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 230

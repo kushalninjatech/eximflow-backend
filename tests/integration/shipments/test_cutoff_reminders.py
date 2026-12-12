@@ -318,7 +318,9 @@ async def test_unhandled_and_failing_timers_stay_pending(ws: Workspace) -> None:
 
 
 def test_default_registry_handles_cutoff_reminders() -> None:
-    assert default_registry().kinds() == {
+    # Every one of these kinds is registered; later tickets register more (their own tests
+    # check theirs), so this is a lower bound, not the exact set.
+    assert default_registry().kinds() >= {
         "shipment.cutoff_reminder",
         "approval.expire",
         "quotation.expire",
@@ -355,4 +357,15 @@ def test_default_registry_handles_cutoff_reminders() -> None:
         "lot.expiry",
         # Tally sync work from domain events (ADR 0116).
         "tally.reconcile",
+        "tally.parked_result",
+        # Forward contracts reaching maturity with a balance (ADR 0373).
+        "fx_contract.maturity",
+        # Duty-credit scrips: reminders before expiry, and the expiry (ADR 0377).
+        "scrip.expiry",
+        # Reminders before a claim's time bar (ADR 0378).
+        "claim.time_bar",
+        # Accounting sync work from domain events (ADR 0395).
+        "accounting.reconcile",
+        # A bank facility drawdown reaching its due date.
+        "facility_drawdown_due",
     }

@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.core.execution_constants import VgmMassUnit
 from app.core.shipment_constants import TRACK_STATES, CutoffKind, TaskSource, Track, VgmMethod
 from app.schemas.common import StrictModel
+from app.schemas.inland_trip import InlandTripCreate, InlandTripUpdate  # --- #186
 from app.schemas.shipment import (
     BookingConfirm,
     BookingCreate,
@@ -220,6 +221,18 @@ class RequirementsRefreshRequested(StrictModel):
     kind: Literal["requirements_refresh"] = "requirements_refresh"
 
 
+# --- #128 destination requirements (ADR 0285)
+class ReferenceRecorded(StrictModel):
+    """A person records the reference a destination requirement asks for (EG ACID, EUDR DDS)."""
+
+    kind: Literal["reference_recorded"] = "reference_recorded"
+    document_type_code: Annotated[str, Field(min_length=2, max_length=32)]
+    value: Annotated[str, Field(min_length=1, max_length=120)]
+
+
+# --- end #128
+
+
 # ---------------------------------------------------------------- shipment execution (C2)
 
 
@@ -349,6 +362,27 @@ class TransportDocumentReleased(StrictModel):
     release: TransportDocumentRelease
 
 
+# --- #186 inland trips (ADR 0350)
+class TripRecorded(StrictModel):
+    """A person records an inland trip (truck or rail leg) of the shipment."""
+
+    kind: Literal["trip_recorded"] = "trip_recorded"
+    trip: InlandTripCreate
+
+
+class TripUpdated(StrictModel):
+    """A person changes a trip or moves it along (dispatched, in transit, delivered, cancelled).
+    `if_match_version` is the trip's version the person last saw."""
+
+    kind: Literal["trip_updated"] = "trip_updated"
+    trip_id: uuid.UUID
+    changes: InlandTripUpdate
+    if_match_version: int
+
+
+# --- end #186
+
+
 ShipmentProposal = Annotated[
     TransitionRequested
     | OpeningBalanceRecorded
@@ -372,6 +406,7 @@ ShipmentProposal = Annotated[
     | RequirementWaived
     | RequirementUnwaived
     | RequirementsRefreshRequested
+    | ReferenceRecorded  # --- #128
     | TracksRefreshRequested
     | ScheduleUpdated
     | BookingRolledOver
@@ -390,7 +425,9 @@ ShipmentProposal = Annotated[
     | TransportDocumentUpdated
     | TransportDocumentDraftApproved
     | TransportDocumentIssued
-    | TransportDocumentReleased,
+    | TransportDocumentReleased
+    | TripRecorded  # --- #186
+    | TripUpdated,
     Field(discriminator="kind"),
 ]
 
@@ -414,3 +451,32 @@ EXECUTION_PROPOSALS = (
     TransportDocumentIssued,
     TransportDocumentReleased,
 )
+
+
+# --- #199 split merge (ADR 0351)
+# Both span several shipments, so they aren't in `ShipmentProposal` (one shipment per `apply`):
+# `ShipmentCoordinator.split` and `ShipmentCoordinator.merge` apply them, locking every shipment
+# involved in ascending id order. Lines move under those locks; nothing else writes them.
+from app.schemas.shipment_split import ShipmentSplitLine  # noqa: E402
+
+
+class ShipmentSplit(StrictModel):
+    """Move some cargo lines (whole, or part of their quantity) to a new shipment copied from
+    the source's parties, route and terms."""
+
+    kind: Literal["shipment_split"] = "shipment_split"
+    lines: Annotated[list[ShipmentSplitLine], Field(min_length=1)]
+    reason: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ShipmentsMerged(StrictModel):
+    """Append the lines of `from_shipment_ids` to `into_shipment_id`, then cancel each source
+    through its normal transition, pointing it at the target."""
+
+    kind: Literal["shipments_merged"] = "shipments_merged"
+    into_shipment_id: uuid.UUID
+    from_shipment_ids: Annotated[list[uuid.UUID], Field(min_length=1)]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+# --- end #199

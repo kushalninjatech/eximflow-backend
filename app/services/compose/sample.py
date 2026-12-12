@@ -26,10 +26,13 @@ from app.services.compose.context import (
     LineSnap,
     MasterSnapshot,
     OrderTotalsSnap,
+    PackFormRowSnap,
+    PackFormSnap,
     PartySnap,
     StatementSnap,
     TaxIdSnap,
     TransportDocSnap,
+    WoodPackagingSnap,  # --- #678
 )
 
 
@@ -295,6 +298,195 @@ def sample_context(doc_type: ComposeDocType) -> ComposeContext:
                 ),
             }
         )
+    elif doc_type is ComposeDocType.CLP:  # --- #274
+        from app.services.compose.context import ContainerLoadSnap, LoadLineSnap, LoadPlanSnap
+
+        master = master.model_copy(
+            update={
+                "load_plan": LoadPlanSnap(
+                    containers=[
+                        ContainerLoadSnap(
+                            number="SYNU1234567",
+                            size_type="22G1",
+                            packages=20,
+                            gross_weight_kg=Decimal("20000.00"),
+                            volume_cbm=Decimal("24.000"),
+                            max_payload_kg=Decimal("28300.00"),
+                            internal_volume_cbm=Decimal("33.200"),
+                            payload_utilisation_pct=Decimal("70.7"),
+                            volume_utilisation_pct=Decimal("72.3"),
+                            lines=[
+                                LoadLineSnap(
+                                    line_no=1,
+                                    description="Synthetic goods",
+                                    packages=20,
+                                    gross_weight_kg=Decimal("20000.00"),
+                                    volume_cbm=Decimal("24.000"),
+                                )
+                            ],
+                        )
+                    ],
+                    unassigned_packages=4,
+                    warnings=["4 packages not in a container"],
+                )
+            }
+        )
+    elif doc_type is ComposeDocType.LABELS:  # --- #324
+        from app.services.compose.context import LabelSnap, LabelsSnap
+
+        master = master.model_copy(
+            update={
+                "labels": LabelsSnap(
+                    labels=[
+                        LabelSnap(
+                            package_no=n,
+                            package_total=2,
+                            package_count=1,
+                            packages_text=str(n),
+                            marks="SYN/HAM/1-2",
+                            description="Synthetic goods",
+                            batch="B-SAMPLE-01",
+                            net_weight_kg=Decimal("180.0"),
+                            gross_weight_kg=Decimal("200.0"),
+                        )
+                        for n in (1, 2)
+                    ],
+                    consignee="Synthetic Buyer Ltd",
+                    destination="Port B",
+                    buyer_labelling="Keep dry",
+                )
+            }
+        )
+    elif doc_type is ComposeDocType.CUSTOMS_INV:  # --- #646
+        master = master.model_copy(
+            update={
+                "invoice_number": "INV/26-27/0001",
+                "invoice_date": date(2026, 12, 1),
+                "totals": OrderTotalsSnap(
+                    subtotal=Decimal("22450.00"),
+                    goods=Decimal("22450.00"),
+                    freight=Decimal("1200.00"),
+                    insurance=Decimal("286.54"),
+                    total=Decimal("23936.54"),
+                ),
+            }
+        )
+    elif doc_type is ComposeDocType.SLI:  # --- #646
+        master = master.model_copy(
+            update={"addressee": PartySnap(name="BlueWave Synthetic Logistics", country="IN")}
+        )
+    elif doc_type is ComposeDocType.NON_HAZ:  # --- #678
+        master = master.model_copy(
+            update={"lines": [x.model_copy(update={"dg": None}) for x in master.lines]}
+        )
+    elif doc_type is ComposeDocType.NWPD:  # --- #678
+        master = master.model_copy(
+            update={"wood_packaging": WoodPackagingSnap(statement="ispm15_treated")}
+        )
+    elif doc_type is ComposeDocType.EVD:  # --- #679 a synthetic form, not India's own wording
+        master = master.model_copy(
+            update={
+                "pack_form": PackFormSnap(
+                    doc_type="EVD",
+                    title="SAMPLE PACK DOCUMENT",
+                    rows=[
+                        PackFormRowSnap(
+                            key="invoice.number_and_date",
+                            label="Invoice number and date",
+                            value="INV/26-27/0001, 2026-12-01",
+                        ),
+                        PackFormRowSnap(key="incoterm", label="Terms of delivery", value="FOB"),
+                        PackFormRowSnap(key=None, label="A particular the person fills in"),
+                    ],
+                    declaration="1. A sample declaration.\n2. A second sample line.",
+                )
+            }
+        )
+    elif doc_type is ComposeDocType.REALISATION_REQUEST:  # --- #291
+        from app.services.compose.context import (
+            RealisationLetterDeclarationSnap,
+            RealisationLetterInvoiceSnap,
+            RealisationLetterSnap,
+        )
+
+        master = master.model_copy(
+            update={
+                "subject": "realisation_request",
+                "consignee_lines": [],
+                "realisation_letter": RealisationLetterSnap(
+                    request_ref="RRQ/26-27/0001",
+                    kind="extension",
+                    reason="Buyer's bank delayed payment under an LC discrepancy (synthetic)",
+                    currency="USD",
+                    requested_date=date(2027, 12, 31),
+                    current_deadline=date(2027, 9, 1),
+                    outstanding=Decimal("1350.00"),
+                    authority="Authorised Dealer (AD) bank",
+                    declarations=[
+                        RealisationLetterDeclarationSnap(
+                            ref="SB 1234567", declared_on=date(2026, 12, 3)
+                        ),
+                        RealisationLetterDeclarationSnap(ref="SB 1234568"),
+                    ],
+                    invoices=[
+                        RealisationLetterInvoiceSnap(
+                            ref="INV/26-27/0001",
+                            issue_date=date(2026, 12, 1),
+                            currency="USD",
+                            total=Decimal("1000.00"),
+                            outstanding=Decimal("600.00"),
+                        ),
+                        RealisationLetterInvoiceSnap(
+                            ref="INV/26-27/0002",
+                            issue_date=date(2026, 12, 1),
+                            currency="USD",
+                            total=Decimal("1000.00"),
+                            outstanding=Decimal("750.00"),
+                        ),
+                    ],
+                    enclosures=["Request to the AD bank citing the reasons for the delay"],
+                ),
+            }
+        )
+    # --- #680 synthetic letters, not India's own wording
+    elif doc_type in (ComposeDocType.CB_AUTH, ComposeDocType.AD_LETTER):
+        from app.services.compose.context import PackFormItemSnap
+
+        letter = doc_type is ComposeDocType.AD_LETTER
+        master = master.model_copy(
+            update={
+                "pack_form": PackFormSnap(
+                    doc_type=doc_type.value,
+                    purpose="sample_purpose" if letter else None,
+                    title="SAMPLE PACK LETTER",
+                    addressee=["Synthetic Addressee Ltd", "1 Sample Road", "Mumbai 400001"],
+                    rows=[
+                        PackFormRowSnap(
+                            key="invoice.number_and_date",
+                            label="Invoice number and date",
+                            value="INV/26-27/0001, 2026-12-01",
+                        ),
+                        PackFormRowSnap(key=None, label="A particular the person fills in"),
+                    ],
+                    declaration="A sample request.\nA second sample line.",
+                    items=(
+                        [
+                            PackFormItemSnap(
+                                reference="IRM-SAMPLE-0001",
+                                date=date(2026, 11, 30),
+                                currency="USD",
+                                amount=Decimal("12500.00"),
+                                declaration_ref="1234567",
+                                port_code="INNSA1",
+                            )
+                        ]
+                        if letter
+                        else []
+                    ),
+                )
+            }
+        )
+    # --- end #680
     elif doc_type is ComposeDocType.COA:
         master = master.model_copy(
             update={"subject": "inspection", "consignee_lines": [], "analysis": sample_analysis()}

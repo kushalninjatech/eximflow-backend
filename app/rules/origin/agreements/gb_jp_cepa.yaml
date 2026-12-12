@@ -1,0 +1,85 @@
+# UK-Japan CEPA, Chapter 3 (rules of origin) and Annex 3-B product-specific rules
+# (HS 2017). Japan Customs gives entry into force as January 2021; the day (1 January
+# 2021) is inferred from Art. 24.3, not quoted.
+# - de minimis: Art. 3.6(1)(a) 10 % of the ex-works or FOB price for chapters 1-49
+#   and 64-97; chapters 50-63 use weight tolerances, so no textile line is loaded.
+# - cumulation: Art. 3.5(1) bilateral (the parties list covers it). Extended
+#   cumulation with EU materials (Art. 3.5(2), (4), Annex 3-C) needs supplier
+#   information and is left out: EU inputs count as non-originating here.
+# Only CTH / CTSH lines are loaded; the rest are left out as for EU-JP-EPA.
+# HS edition (#943): rules in HS 2017; codes amended since are refused (hs_editions.yaml).
+# TODO(verify): starter rules of origin for GB-JP-CEPA (#153); a customs broker checks them.
+code: GB-JP-CEPA
+name: "UK-Japan Comprehensive Economic Partnership Agreement"
+parties: ["GB", "JP"]
+effective_from: 2021-01-01
+hs_edition: HS2017
+de_minimis_pct: 10
+rvc_method: build_down
+cumulation: []
+status: to_verify
+source_citation: "UK-Japan CEPA, CS Japan No.1 (2020) CP 311, Volume 3 (Annex 3-B), gov.uk, https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929193/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v3.pdf (read 2026-12-10); Volume 1 (Chapter 3), https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/929181/CS_Japan_1.2020_UK_Japan_Agreement_Comprehensive_Economic_Partnership__v1.pdf (read 2026-12-10); Japan Customs, https://www.customs.go.jp/roo/information/uk.htm (read 2026-12-10)."
+verify: "Only the lines the engine can state exactly are loaded (CC, CTH, CTSH, WO, RVC, CTH or RVC); an HS code with no line here gets no rule rather than a wrong one. Customs broker: confirm the entry-into-force day (1 January 2021 inferred) and the loaded lines against Annex 3-B (HS 2017); decide whether EU cumulation (Art. 3.5(2)) should count EU inputs as originating."
+# 61 lines; the comment after each is the annex text or page it comes from.
+psr:
+  - {hs_prefix: "2501", rule: CTH}  # CTH (p. 730)
+  - {hs_prefix: "2601", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2602", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2603", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2604", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2605", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2606", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2607", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2608", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2609", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2610", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2611", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2612", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2613", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2614", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2615", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2616", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2617", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2618", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2619", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2620", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "2621", rule: CTH}  # CTH (p. 731)
+  - {hs_prefix: "290611", rule: CTSH}  # CTSH (p. 733)
+  - {hs_prefix: "291814", rule: CTSH}  # CTSH (p. 733)
+  - {hs_prefix: "291815", rule: CTSH}  # CTSH (p. 733)
+  - {hs_prefix: "292242", rule: CTSH}  # CTSH (p. 734)
+  - {hs_prefix: "2940", rule: CTSH}  # CTSH (p. 735)
+  - {hs_prefix: "3501", rule: CTH}  # CTH (p. 739)
+  - {hs_prefix: "350220", rule: CTH}  # CTH (p. 739)
+  - {hs_prefix: "3503", rule: CTH}  # CTH (p. 739)
+  - {hs_prefix: "350400", rule: CTH}  # CTH (p. 739)
+  - {hs_prefix: "3823", rule: CTSH}  # CTSH (p. 740)
+  - {hs_prefix: "7201", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "7202", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "7203", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "7204", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "7205", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "7206", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "721810", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "722410", rule: CTH}  # CTH (p. 777)
+  - {hs_prefix: "730120", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7303", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "730900", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7310", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7311", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7312", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7313", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7314", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "731519", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "731581", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7316", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7317", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7318", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "731990", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "732020", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7321", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7322", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7323", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7324", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "7325", rule: CTH}  # CTH (p. 778)
+  - {hs_prefix: "732690", rule: CTH}  # CTH (p. 778)

@@ -46,6 +46,8 @@ from app.schemas.tracking import (
     RecoveryMessageRead,
     RecoveryOptionRead,
     RecoveryTaskRead,
+    ShipmentExceptionListRead,
+    ShipmentExceptionPage,
     ShipmentExceptionRead,
 )
 from app.services.approval_service import ApprovalService
@@ -158,6 +160,27 @@ class ExceptionPlannerService:
     async def list(self, shipment_id: uuid.UUID) -> builtins.list[ShipmentExceptionRead]:
         await self._shipment(shipment_id)
         return [to_read(r) for r in await self._u.tracking.exceptions.for_shipment(shipment_id)]
+
+    async def list_all(
+        self,
+        *,
+        status: ExceptionStatus | None = None,
+        shipment_id: uuid.UUID | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> ShipmentExceptionPage:
+        """Every exception of the workspace, newest first. Plain records: no AI is involved."""
+        rows, next_cursor, refs = await self._u.tracking.exceptions.page_all(
+            status=status.value if status else None,
+            shipment_id=shipment_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        items = [
+            ShipmentExceptionListRead(**to_read(r).model_dump(), shipment_ref=refs[r.shipment_id])
+            for r in rows
+        ]
+        return ShipmentExceptionPage(items=items, next_cursor=next_cursor)
 
     async def get(self, shipment_id: uuid.UUID, exception_id: uuid.UUID) -> ShipmentExceptionRead:
         return to_read(await self._exception(shipment_id, exception_id))

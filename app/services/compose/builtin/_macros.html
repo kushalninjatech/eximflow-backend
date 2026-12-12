@@ -31,3 +31,18 @@
 {% macro row(label, key, value) -%}
 {% if value %}<tr><th>{{ label }}</th><td>{{ f(key, value) }}</td></tr>{% endif %}
 {%- endmacro %}
+{# `ltr`: a number or code that keeps its left-to-right order inside right-to-left text. #}
+{% macro ltr(value) -%}
+<bdi dir="ltr">{{ value }}</bdi>
+{%- endmacro %}
+{# `bi`: one label in both languages, each with its own direction (bilingual documents). #}
+{% macro bi(label_en, label_ar) -%}
+<div class="bi"><div lang="en" dir="ltr">{{ label_en }}</div><div lang="ar" dir="rtl">{{ label_ar }}</div></div>
+{%- endmacro %}
+{# --- #66 invoice legends: `tax` is `doc.tax`. The legend prints as the treatment words it (the
+   legal basis too when the legend isn't the statute's own words); the e-invoice reference under
+   the scheme's label. No QR library is bundled: a QR payload prints as its text. #}
+{% macro tax_blocks(tax) -%}
+{% if tax.legend %}<div class="tax-legend"><p class="declaration legend">{{ tax.legend }}</p>{% if tax.legal_basis and not tax.legend_verbatim %}<p class="legal-basis">{{ tax.legal_basis }}</p>{% endif %}</div>{% endif %}
+{% if tax.e_invoice %}<div class="e-invoice"><p>{{ tax.e_invoice.label }}: {{ tax.e_invoice.reference }}</p>{% if tax.e_invoice.qr %}<p class="e-invoice-qr" style="font-size: 6pt; word-break: break-all;">{{ tax.e_invoice.qr }}</p>{% endif %}</div>{% endif %}
+{%- endmacro %}

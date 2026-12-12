@@ -7,11 +7,13 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, Text, cast, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.compose_constants import ComposeDocType, GeneratedStatus
 from app.core.money_constants import AdvanceStatus
 from app.core.payment_constants import InvoiceKind, InvoiceStatus
 from app.core.rules_constants import DiscrepancyStatus, Severity
@@ -30,8 +32,14 @@ from app.models.orders import (
     SalesOrder,
     SalesOrderLine,
 )
-from app.models.payments import Invoice, PaymentAllocation
+from app.models.payments import (  # --- #680
+    Invoice,
+    InwardRemittance,
+    PaymentAllocation,
+    RemittanceAllocation,
+)
 from app.models.product import Product
+from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository, EventRepository
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.base import BaseRepository
@@ -84,8 +92,11 @@ class DocumentTemplateRepository(BaseRepository[DocumentTemplate]):
         document_type_code: str | None,
         cursor: str | None,
         limit: int | None,
+        include_archived: bool = False,
     ) -> tuple[builtins.list[DocumentTemplate], str | None]:
-        stmt = select(DocumentTemplate).where(DocumentTemplate.archived_at.is_(None))
+        stmt = select(DocumentTemplate)
+        if not include_archived:
+            stmt = stmt.where(DocumentTemplate.archived_at.is_(None))
         if document_type_code:
             stmt = stmt.where(DocumentTemplate.document_type_code == document_type_code)
         return await self.page(
@@ -158,8 +169,20 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
         purchase_order_id: uuid.UUID | None = None,
         exclude_types: Sequence[str] = (),
         inspection_id: uuid.UUID | None = None,
+        out_of_date: bool | None = None,  # --- #649
     ) -> tuple[builtins.list[GeneratedDocument], str | None]:
         stmt = select(GeneratedDocument)
+        if out_of_date is not None:  # --- #649
+            # Scoped like the documents themselves: a member limited to some entities never sees
+            # a flagged document of another one (ADR 0130; the subquery is entity-filtered).
+            # Current versions only (#1006): a superseded version keeps its flag as history but
+            # is not a document to fix any more.
+            stmt = stmt.where(
+                GeneratedDocument.out_of_date.is_(out_of_date),
+                GeneratedDocument.document_id.in_(
+                    select(Document.id).where(Document.is_current.is_(True))
+                ),
+            )
         if inspection_id is not None:
             stmt = stmt.where(GeneratedDocument.inspection_id == inspection_id)
         if quotation_id is not None:
@@ -181,6 +204,26 @@ class GeneratedDocumentRepository(BaseRepository[GeneratedDocument]):
             limit=limit,
             descending=True,
         )
+
+    # --- #680 one lineage per (type, purpose) of a pack letter (ADR 0710)
+    async def latest_with_purpose(
+        self, shipment_id: uuid.UUID, document_type_code: str, purpose: str
+    ) -> GeneratedDocument | None:
+        """The shipment's latest generated document of the type drafted for `purpose`
+        (`context.master.pack_form.purpose`), any status; None when there is none."""
+        stmt = (
+            select(GeneratedDocument)
+            .where(
+                GeneratedDocument.shipment_id == shipment_id,
+                GeneratedDocument.document_type_code == document_type_code,
+                GeneratedDocument.context["master"]["pack_form"]["purpose"].astext == purpose,
+            )
+            .order_by(GeneratedDocument.created_at.desc(), GeneratedDocument.id.desc())
+            .limit(1)
+        )
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    # --- end #680
 
 
 class ComposeLookupRepository(BaseRepository[SalesOrder]):
@@ -374,6 +417,30 @@ class ComposeLookupRepository(BaseRepository[SalesOrder]):
         )
         return list((await self.db.execute(stmt)).scalars())
 
+    # --- #680 the inward remittances an AD bank letter lists (ADR 0710)
+    async def remittance_allocations_for_shipment(
+        self, shipment_id: uuid.UUID
+    ) -> builtins.list[tuple[RemittanceAllocation, InwardRemittance]]:
+        """The shipment's allocations that are not reversed, each with its remittance, oldest
+        remittance first (one query)."""
+        stmt = (
+            select(RemittanceAllocation, InwardRemittance)
+            .join(InwardRemittance, InwardRemittance.id == RemittanceAllocation.remittance_id)
+            .where(
+                RemittanceAllocation.shipment_id == shipment_id,
+                RemittanceAllocation.reversed_at.is_(None),
+            )
+            .order_by(
+                InwardRemittance.remittance_date,
+                InwardRemittance.reference,
+                RemittanceAllocation.created_at,
+                RemittanceAllocation.id,
+            )
+        )
+        return [(a, r) for a, r in (await self.db.execute(stmt)).all()]
+
+    # --- end #680
+
 
 @dataclass(frozen=True)
 class ComposeRepositories:
@@ -437,3 +504,79 @@ class ComposeRepositories:
             quality=QualityRepositories.on(db),
             entities=LegalEntityRepository(db),
         )
+
+
+# --- #649 out-of-date documents (ADR 0711)
+STALENESS_CANDIDATE_CAP = 500
+STALENESS_RECENT_DAYS = 180
+
+
+class GeneratedStalenessRepository(BaseRepository[GeneratedDocument]):
+    """Which issued, current generated documents a change to a record can affect. Every query
+    is tenant-scoped by RLS; newest first; one more than the cap is read so the caller can log
+    that it was reached."""
+
+    model = GeneratedDocument
+
+    def _issued(self) -> Select[GeneratedDocument]:
+        return (
+            select(GeneratedDocument)
+            .join(Document, Document.id == GeneratedDocument.document_id)
+            .where(
+                GeneratedDocument.status == GeneratedStatus.ISSUED.value,
+                Document.is_current.is_(True),
+                GeneratedDocument.document_type_code != ComposeDocType.LABELS.value,
+            )
+            .order_by(GeneratedDocument.created_at.desc(), GeneratedDocument.id.desc())
+            .limit(STALENESS_CANDIDATE_CAP + 1)
+        )
+
+    async def _run(self, stmt: Select[GeneratedDocument]) -> builtins.list[GeneratedDocument]:
+        return list((await self.db.execute(stmt)).scalars())
+
+    async def any_issued(self) -> bool:
+        stmt = select(exists().where(GeneratedDocument.status == GeneratedStatus.ISSUED.value))
+        return bool((await self.db.execute(stmt)).scalar())
+
+    async def for_shipment(self, shipment_id: uuid.UUID) -> builtins.list[GeneratedDocument]:
+        return await self._run(self._issued().where(GeneratedDocument.shipment_id == shipment_id))
+
+    async def for_sales_order(self, sales_order_id: uuid.UUID) -> builtins.list[GeneratedDocument]:
+        shipments = select(Shipment.id).where(Shipment.sales_order_id == sales_order_id)
+        return await self._run(
+            self._issued().where(
+                or_(
+                    GeneratedDocument.sales_order_id == sales_order_id,
+                    GeneratedDocument.shipment_id.in_(shipments),
+                )
+            )
+        )
+
+    async def for_invoice(self, invoice_id: uuid.UUID) -> builtins.list[GeneratedDocument]:
+        invoice = await self.db.get(Invoice, invoice_id)
+        if invoice is None:
+            return []
+        if invoice.shipment_id is not None:
+            return await self.for_shipment(invoice.shipment_id)
+        if invoice.sales_order_id is not None:
+            return await self.for_sales_order(invoice.sales_order_id)
+        return []
+
+    async def for_party(
+        self, party_id: uuid.UUID, *, since: datetime
+    ) -> builtins.list[GeneratedDocument]:
+        matches = func.jsonb_path_exists(
+            GeneratedDocument.context,
+            literal_column("'$.** ? (@ == $id)'::jsonpath"),
+            func.jsonb_build_object(literal_column("'id'"), cast(str(party_id), Text)),
+        )
+        return await self._run(self._issued().where(GeneratedDocument.created_at >= since, matches))
+
+    async def recent(self, *, since: datetime) -> builtins.list[GeneratedDocument]:
+        return await self._run(self._issued().where(GeneratedDocument.created_at >= since))
+
+    async def template(self, template_id: uuid.UUID) -> DocumentTemplate | None:
+        return await self.db.get(DocumentTemplate, template_id)
+
+
+# --- end #649

@@ -38,6 +38,30 @@ class ComposeDocType(StrEnum):
     LC_TERMS = "LC_TERMS"
     # Certificate of analysis: an inspection's results against its spec (migration 0071, ADR 0135).
     COA = "COA"
+    # --- #274 load plan: what goes into which container (migration 0436, ADR 0356)
+    CLP = "CLP"
+    # --- #324 labels: shipping marks and package labels from the packing list (migration 0441,
+    # ADR 0360)
+    LABELS = "LABELS"
+    # --- end #324
+    # --- #646 customs invoice and SLI (migration 0715, ADR 0710)
+    CUSTOMS_INV = "CUSTOMS_INV"
+    SLI = "SLI"
+    # --- end #646
+    # --- #678 shipper declarations (migration 0716, ADR 0710)
+    NON_HAZ = "NON_HAZ"
+    NWPD = "NWPD"
+    # --- end #678 shipper declarations
+    # --- #679 pack documents: India's export value declaration (migration 0717, ADR 0710)
+    EVD = "EVD"
+    # --- end #679
+    # --- #291 rrq letter (migration 0465, ADR 0375)
+    REALISATION_REQUEST = "REALISATION_REQUEST"
+    # --- end #291 rrq letter
+    # --- #680 CB_AUTH and AD_LETTER (migration 0718, ADR 0710): India's pack documents
+    CB_AUTH = "CB_AUTH"
+    AD_LETTER = "AD_LETTER"
+    # --- end #680
 
 
 # Documents that are drafted for a sales order alone (no shipment yet).
@@ -45,6 +69,9 @@ SALES_ORDER_TYPES: Final = frozenset({ComposeDocType.PI, ComposeDocType.LC_TERMS
 # Documents drafted from a quotation or a purchase order (ADR 0089).
 QUOTATION_TYPES: Final = frozenset({ComposeDocType.QUOTATION})
 PURCHASE_ORDER_TYPES: Final = frozenset({ComposeDocType.SUPPLIER_PO})
+# --- #291 rrq letter: drafted from a realisation request (ADR 0375)
+REALISATION_REQUEST_TYPES: Final = frozenset({ComposeDocType.REALISATION_REQUEST})
+# --- end #291 rrq letter
 # Documents drafted from an inspection (ADR 0135).
 INSPECTION_TYPES: Final = frozenset({ComposeDocType.COA})
 # Documents whose shared fields must agree with master data byte for byte (BUILD_PROMPT §16 M5).
@@ -92,6 +119,17 @@ class GeneratedStatus(StrEnum):
     REJECTED = "rejected"
     # A newer version was generated.
     SUPERSEDED = "superseded"
+
+
+# --- #1045 out of date = what a reissue acts on
+def reissuable(*, out_of_date: bool, status: str, is_current: bool) -> bool:
+    """Whether a reissue acts on a generated document (ADR 0711): issued, still the current
+    version of its document, and its source data changed. A set item's `out_of_date` flag and
+    `reissue_document_set` both use this one test, so the count shown is the count reissued."""
+    return out_of_date and status == GeneratedStatus.ISSUED.value and is_current
+
+
+# --- end #1045
 
 
 class FollowUpKind(StrEnum):
@@ -151,3 +189,13 @@ class FollowUpTimer(StrEnum):
     STEP = "follow_up.step"
     COMMITMENT_DUE = "follow_up.commitment_due"
     MISSING_DOCUMENTS = "follow_up.missing_documents"
+
+
+# --- #649 out-of-date documents (ADR 0711)
+# Timer kind: recompute whether issued documents still match master data.
+COMPOSE_STALENESS_TIMER: Final = "compose.staleness_check"
+# Top-level `master` keys that change without the source data changing: never compared.
+STALENESS_IGNORED: Final = ("letterhead_lines", "declarations", "labels")
+# The most paths kept in `generated_documents.changed_fields`.
+MAX_CHANGED_FIELDS: Final = 50
+# --- end #649

@@ -120,6 +120,34 @@ class InvoiceLifecycleService:
             payload={"ref": invoice.ref, "label": copy.PAYMENT_EVENTS[event], **payload},
         )
 
+    async def _declaration_amendment(
+        self,
+        invoice: Invoice,
+        event_id: uuid.UUID | None,
+        *,
+        target_shipment: uuid.UUID | None = None,
+    ) -> uuid.UUID | None:
+        """#650: a draft export commercial invoice of a shipment whose export declaration is
+        filed changes only by citing an amendment recorded since its last change. Moving it onto
+        such a shipment counts too. None when it isn't locked (a cited id is then ignored)."""
+        from app.services.declaration_lock import (
+            check_amendment,
+            lock_for_invoice,
+            lock_for_shipment,
+            lockable,
+        )
+
+        db = self._r.invoices.db
+        lock = await lock_for_invoice(db, invoice)
+        moving = target_shipment is not None and target_shipment != invoice.shipment_id
+        if lock is None and moving and lockable(invoice, shipment_id=target_shipment):
+            assert target_shipment is not None
+            lock = await lock_for_shipment(db, target_shipment)
+        if lock is None:
+            return None
+        event = await check_amendment(db, lock, event_id, after=invoice.updated_at)
+        return event.id
+
     # ================================================================ drafts
 
     async def update(
@@ -129,6 +157,11 @@ class InvoiceLifecycleService:
         invoice = await self._locked(invoice_id, expected_version)
         if invoice.status != InvoiceStatus.DRAFT.value:
             raise _conflict("invoice_locked")
+        amendment = await self._declaration_amendment(
+            invoice,
+            data.declaration_amendment_event_id,
+            target_shipment=data.shipment_id if "shipment_id" in data.model_fields_set else None,
+        )
         so = await self._order(invoice)
         sent = data.model_fields_set
         changes: dict[str, Any] = {}
@@ -165,7 +198,20 @@ class InvoiceLifecycleService:
             put("buyer_reference", data.buyer_reference)
         if "notes" in sent:
             put("notes", data.notes)
+        # --- #53 invoice tax: a treatment of the seller pack on the (new) issue date (ADR 0281).
+        if "tax_treatment_code" in sent:
+            from app.services.invoice_tax.service import InvoiceTaxService
+
+            tax = InvoiceTaxService.on(self._ctx, self._r.invoices.db)
+            before = invoice.tax_treatment_code
+            put("tax_treatment_code", await tax.checked_code(invoice, data.tax_treatment_code))
+            if invoice.tax_treatment_code != before:
+                await tax.change_event(invoice, before)
         if changes:
+            amended: dict[str, Any] = {}
+            if amendment is not None:  # --- #650: the amendment that allowed it
+                amended = {"declaration_amendment_event_id": str(amendment)}
+                changes["declaration_amendment_event_id"] = {"from": None, "to": str(amendment)}
             self._touch(invoice)
             await self._r.invoices.flush()
             await self._l.audit.record(
@@ -176,7 +222,7 @@ class InvoiceLifecycleService:
                 summary=f"Draft invoice for {so.ref} changed",
                 changes=changes,
             )
-            await self._event(invoice, "invoice.updated")
+            await self._event(invoice, "invoice.updated", **amended)
         return await self._receivables.get(invoice.id)
 
     async def finalize(
@@ -188,6 +234,12 @@ class InvoiceLifecycleService:
             raise _conflict("invoice_cancelled")
         if invoice.status != InvoiceStatus.DRAFT.value:
             raise _conflict("invoice_not_draft")
+        amendment = None
+        if data.issue_date is not None and data.issue_date != invoice.issue_date:
+            # --- #650: finalising under the drafted date doesn't change what was declared.
+            amendment = await self._declaration_amendment(
+                invoice, data.declaration_amendment_event_id
+            )
         so = await self._order(invoice)
         kind = InvoiceKind(invoice.kind)
         self._receivables.invoiceable(kind, so)
@@ -209,6 +261,12 @@ class InvoiceLifecycleService:
                 invoice.due_date = data.issue_date + timedelta(days=invoice.payment_terms_days)
             if invoice.due_date < invoice.issue_date:
                 raise UnprocessableError("The due date can't be before the issue date.")
+        # --- #60 invoice tax: the treatment's conditions on the issue date, then its snapshot.
+        from app.services.invoice_tax.checks import InvoiceTaxGate
+
+        await InvoiceTaxGate(self._ctx, self._r.invoices.db).issue(
+            invoice, taken_on=tenant_today(await self._tenant())
+        )
         invoice.ref = await self._receivables.next_ref(
             kind, so, exclude=invoice.id, shipment=invoice.shipment_id
         )
@@ -220,6 +278,12 @@ class InvoiceLifecycleService:
         self._touch(invoice)
         await self._r.invoices.flush()
         await schedule_collection(self._ctx, self._l, invoice, tenant)
+        # --- #69 proof-of-export evidence task from the invoice's tax treatment (idempotent; the
+        # `invoice.issued` hook covers invoices created issued).
+        from app.services.invoice_tax.evidence import EvidenceTaskService
+
+        await EvidenceTaskService.on(self._ctx, self._r.invoices.db).ensure(invoice)
+        # --- end #69
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.UPDATE,
@@ -229,9 +293,18 @@ class InvoiceLifecycleService:
             changes={
                 "status": {"from": InvoiceStatus.DRAFT.value, "to": invoice.status},
                 "ref": {"from": None, "to": invoice.ref},
+                **(
+                    {"declaration_amendment_event_id": {"from": None, "to": str(amendment)}}
+                    if amendment is not None
+                    else {}
+                ),
             },
         )
-        await self._event(invoice, "invoice.issued")
+        await self._event(
+            invoice,
+            "invoice.issued",
+            **({"declaration_amendment_event_id": str(amendment)} if amendment else {}),
+        )
         await self._signals.tracks(invoice.shipment_id)
         return await self._receivables.get(invoice.id)
 

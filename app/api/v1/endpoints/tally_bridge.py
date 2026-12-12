@@ -4,7 +4,7 @@ is accepted here, and the bridge key is accepted nowhere else."""
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Query
 
@@ -52,3 +52,7 @@ async def report_tally_job(
     """Per-item outcomes. Posting the same result again answers the same; a different result
     for a job already reported is a 409."""
     return await service.report(tally_job_id, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 580

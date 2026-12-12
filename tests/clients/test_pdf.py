@@ -86,3 +86,35 @@ async def test_weasyprint_without_pango_is_a_render_error(
     assert weasyprint_available() is False
     with pytest.raises(PdfRenderError, match="not available"):
         await WeasyPrintRenderer().render("<p>x</p>")
+
+
+@needs_pango
+@pytest.mark.parametrize("mime", ["font/ttf", "font/woff2", "image/png", "image/jpeg"])
+def test_the_fetcher_allows_inline_fonts_and_images(mime: str) -> None:
+    from app.clients.pdf.weasyprint import _blocking_fetcher
+
+    result = _blocking_fetcher().fetch(f"data:{mime};base64,AAAA")
+    assert result is not None
+
+
+@needs_pango
+@pytest.mark.parametrize(
+    "url",
+    [
+        "data:font/otf;base64,AAAA",
+        "data:application/font-woff;base64,AAAA",
+        "data:image/svg+xml;base64,AAAA",
+        "data:text/css;base64,AAAA",
+        "data:font/ttf,AAAA",  # not base64
+        "file:///etc/passwd",
+        "http://example.test/font.ttf",
+        "https://example.test/font.woff2",
+    ],
+)
+def test_the_fetcher_still_refuses_everything_else(url: str) -> None:
+    from weasyprint.urls import FatalURLFetchingError
+
+    from app.clients.pdf.weasyprint import _blocking_fetcher
+
+    with pytest.raises(FatalURLFetchingError):
+        _blocking_fetcher().fetch(url)

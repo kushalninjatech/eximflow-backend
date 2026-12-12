@@ -34,6 +34,7 @@ from app.services.approval_service import ApprovalService, ApprovalSettings
 from app.services.auth_service import AuthService
 from app.services.automation_service import AutomationService
 from app.services.outbox_dispatcher import DispatchSettings, OutboxDispatcher
+from tests.integration.autonomy.evidence import MetEvidence
 from tests.integration.conftest import Workspace
 
 # A weekday morning in Europe and India: outside quiet hours for both.
@@ -125,6 +126,10 @@ def proposal(r: Recipient | None, **overrides: Any) -> ProposalCreate:
             "if_approved": "Email goes to Ravi now",
         },
         "confidence": Decimal("0.95"),
+        # Where it came from (ADR 0213): a deterministic trigger and our own template, so routing
+        # tests keep testing routing. Unstated provenance fails closed (tests/integration/autonomy).
+        "trigger_provenance": "deterministic",
+        "content_provenance": "template",
     }
     body.update(overrides)
     return ProposalCreate.model_validate(body)
@@ -154,7 +159,8 @@ async def set_policy(
 ) -> None:
     ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.HUMAN, actor_id=ws.owner_id)
     async with tenant_session(ctx, ws.sessions) as s:
-        await AutomationService(ctx, ApprovalRepositories.on(s)).put_policy(
+        # Synthetic evidence that meets the gate (ADR 0213): raising a level needs it.
+        await AutomationService(ctx, ApprovalRepositories.on(s), evidence=MetEvidence()).put_policy(
             automation,
             PolicyWrite(
                 action_type=action_type,

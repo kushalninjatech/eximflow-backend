@@ -4,7 +4,7 @@ Owners and admins. Meters only: no prices and no internal cost. Thin."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
@@ -81,3 +81,7 @@ async def set_ai_usage_behaviour(
     """`pause`: the meter's AI features stop until next month and people carry on by hand.
     `continue`: AI carries on and the extra is recorded as overage. Audited."""
     return await service.set_behaviour(meter, body.behaviour)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 510

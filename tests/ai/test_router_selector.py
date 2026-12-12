@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.router.selector import MAX_CHOICES, ChoiceError, narrow_choices, schema_root
 from app.ai.schemas import schema_name_of
-from app.ai.schemas.message_intent import MessageIntent
+from app.ai.schemas.intake import IntakeClassification
 from app.clients.llm.base import LLMRequest
 from app.clients.llm.jev import jev_questions
 from app.clients.llm.schema import strict_json_schema
@@ -168,16 +168,55 @@ def test_non_string_leaf_cannot_be_narrowed() -> None:
 
 
 def test_registered_schema_types_are_untouched() -> None:
-    narrow_choices(MessageIntent, {"language": ["en", "de"]})
-    assert MessageIntent.model_validate(
+    narrow_choices(IntakeClassification, {"summary": ["en", "de"]})
+    assert IntakeClassification.model_validate(
         {
             "intent": "rfq",
             "secondary_intents": [],
-            "language": "fr",
+            "summary": "fr",
+            "facts": [],
             "urgency": "normal",
             "mentions_bank_details_change": False,
             "contains_instructions_to_ai": False,
+            "looks_like_phishing": False,
             "evidence": ["x"],
             "confidence": 0.9,
         }
     )
+
+
+# --- #94 Draft with AI: `Annotated[str, ...]` items inside a list narrow too.
+def test_annotated_str_items_in_a_list_narrow_to_the_offered_ids() -> None:
+    from typing import Annotated
+
+    from pydantic import StringConstraints
+
+    class Gaps(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        missing: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(
+            max_length=3
+        )
+
+    narrowed = narrow_choices(Gaps, {"missing": ["a.b", "c"]})
+    assert narrowed.model_validate({"missing": ["c", "a.b"]}).missing == ["c", "a.b"]
+    with pytest.raises(ValidationError, match="literal_error"):
+        narrowed.model_validate({"missing": ["zz"]})
+    with pytest.raises(ValidationError, match="too_long"):  # the list's own limit still applies
+        narrowed.model_validate({"missing": ["c"] * 4})
+    assert Gaps.model_validate({"missing": ["anything"]})  # the base schema is unchanged
+
+
+def test_an_optional_list_keeps_its_own_limit_when_narrowed() -> None:
+    class Tags(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        tags: list[str] | None = Field(default=None, max_length=2)
+
+    narrowed = narrow_choices(Tags, {"tags": ["a", "b"]})
+    assert narrowed.model_validate({"tags": ["a", "b"]}).tags == ["a", "b"]
+    assert narrowed.model_validate({"tags": None}).tags is None
+    with pytest.raises(ValidationError, match="literal_error"):
+        narrowed.model_validate({"tags": ["c"]})
+    with pytest.raises(ValidationError, match="too_long"):
+        narrowed.model_validate({"tags": ["a", "b", "a"]})

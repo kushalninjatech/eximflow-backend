@@ -12,6 +12,7 @@ import uuid
 from app.core import clock, copy
 from app.core.compose_constants import AGREEMENT_TYPES, ComposeDocType
 from app.core.constants import AuditAction
+from app.core.copy.template_layouts import TEMPLATE_LAYOUTS
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
 from app.core.http import ensure_version
 from app.core.tenancy import TenantContext
@@ -25,9 +26,11 @@ from app.schemas.compose import (
     DocumentTemplateUpdate,
     TemplatePreviewRequest,
 )
+from app.schemas.template_layout import LAYOUT_VERSION, TemplateLayout, TemplateLayoutSchemaRead
 from app.services.compose import labels as catalog
 from app.services.compose.agreement import check_agreement
 from app.services.compose.context import build_view, shared_fields
+from app.services.compose.layout_renderer import layout_schema, normalise, render_source
 from app.services.compose.rendering import TemplateRenderError, builtin_templates, render
 from app.services.compose.sample import sample_context
 
@@ -73,6 +76,31 @@ def validate_source(
     return html
 
 
+# --- #333 layouts
+def _both() -> UnprocessableError:
+    return UnprocessableError(
+        TEMPLATE_LAYOUTS["layout_and_source"], details={"code": "layout_and_source"}
+    )
+
+
+def resolve_source(
+    source: str | None, layout: TemplateLayout | None
+) -> tuple[str, dict[str, object] | None]:
+    """The source to store and the normalised layout it came from (None for a hand-written one).
+    Exactly one of the two must be given."""
+    if layout is not None and source is not None:
+        raise _both()
+    if layout is not None:
+        clean = normalise(layout)
+        return render_source(clean), clean.model_dump(mode="json")
+    if source is None:
+        raise UnprocessableError(
+            TEMPLATE_LAYOUTS["layout_or_source"], details={"code": "layout_or_source"}
+        )
+    return source, None
+
+
+# --- end #333
 class DocumentTemplateService:
     def __init__(
         self, ctx: TenantContext, repos: ComposeRepositories, *, logo_max_bytes: int
@@ -85,11 +113,13 @@ class DocumentTemplateService:
         self,
         *,
         document_type_code: ComposeDocType | None = None,
+        include_archived: bool = False,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> DocumentTemplatePage:
         rows, next_cursor = await self._r.templates.search(
             document_type_code=document_type_code.value if document_type_code else None,
+            include_archived=include_archived,
             cursor=cursor,
             limit=limit,
         )
@@ -110,21 +140,26 @@ class DocumentTemplateService:
                 name=t.name,
                 ref=t.ref,
                 source=t.source,
-                languages=list(catalog.available_languages()),
+                languages=list(catalog.offered_languages(t.doc_type)),
+                countries=_countries(t.doc_type.value),  # --- #679
             )
             for t in builtin_templates().values()
         ]
 
     @staticmethod
+    def layout_schema() -> TemplateLayoutSchemaRead:  # --- #333
+        return layout_schema()
+
+    @staticmethod
     def preview(data: TemplatePreviewRequest) -> str:
+        source, _ = resolve_source(data.source, data.layout)
         return validate_source(
-            data.document_type_code, data.source, list(data.letterhead_lines), data.locale
+            data.document_type_code, source, list(data.letterhead_lines), data.locale
         )
 
     async def create(self, data: DocumentTemplateCreate) -> DocumentTemplateRead:
-        validate_source(
-            data.document_type_code, data.source, list(data.letterhead_lines), data.locale
-        )
+        source, layout = resolve_source(data.source, data.layout)  # --- #333
+        validate_source(data.document_type_code, source, list(data.letterhead_lines), data.locale)
         await self._check_logo(data.logo_document_id)
         code = data.document_type_code.value
         if await self._r.templates.find_key(code, data.variant, data.locale) is not None:
@@ -139,7 +174,9 @@ class DocumentTemplateService:
                 locale=data.locale,
                 name=data.name,
                 description=data.description,
-                source=data.source,
+                source=source,
+                layout=layout,  # --- #333
+                layout_version=LAYOUT_VERSION if layout is not None else None,
                 letterhead_lines=list(data.letterhead_lines),
                 logo_document_id=data.logo_document_id,
                 is_default=data.is_default,
@@ -165,6 +202,17 @@ class DocumentTemplateService:
         row = await self._require(template_id, lock=True)
         ensure_version(expected_version, row.version)
         changes = data.model_dump(exclude_unset=True)
+        # --- #333 layouts: a layout writes the source; a hand-written source drops the layout
+        if changes.get("layout") is not None:
+            if changes.get("source") is not None:
+                raise _both()
+            source, layout = resolve_source(None, data.layout)
+            changes["source"], changes["layout"] = source, layout
+            changes["layout_version"] = LAYOUT_VERSION
+        elif changes.get("source") is not None or "layout" in changes:
+            changes["layout"] = None
+            changes["layout_version"] = None
+        # --- end #333
         if "source" in changes or "letterhead_lines" in changes:
             validate_source(
                 ComposeDocType(row.document_type_code),
@@ -183,6 +231,8 @@ class DocumentTemplateService:
         }
         if "source" in changes and changes["source"] != row.source:
             diff["source"] = {"from": f"v{row.version}", "to": f"v{row.version + 1}"}
+        if "layout" in changes and changes["layout"] != row.layout:  # --- #333
+            diff["layout"] = {"from": row.layout_version, "to": changes["layout_version"]}
         for key, value in changes.items():
             if value is None and key in ("name", "source", "is_default", "is_active"):
                 continue
@@ -270,3 +320,15 @@ class DocumentTemplateService:
 
 def _plain(value: object) -> object:
     return str(value) if isinstance(value, uuid.UUID) else value
+
+
+# --- #679 pack documents (ADR 0710)
+def _countries(doc_type: str) -> list[str] | None:
+    """Where a built-in is offered: the countries whose pack registers it, None for every country."""
+    from app.packs.compose_forms import offered_countries
+
+    found = offered_countries(doc_type)
+    return list(found) if found is not None else None
+
+
+# --- end #679

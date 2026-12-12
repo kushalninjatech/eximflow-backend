@@ -16,6 +16,11 @@ module's own engine shows (the ageing report) to the minor unit, whatever the nu
 
 Only the columns the caller may see are selected (plus link ids and helper keys): a hidden cost
 column never leaves the database.
+
+A member limited to some legal entities (ADR 0130 §3) reads with those entities in the context
+(`_scoped`, from the session `tenant_session` opened for them): the source puts an explicit
+`entity_id IN (...)` on every entity-scoped table it reads, so rows, pages, totals and exports
+come from those entities only. An unrestricted reader's SQL is unchanged.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -47,6 +52,7 @@ from app.core.exceptions import BadRequestError
 from app.core.pagination import CursorValue, clamp_limit, decode_cursor, encode_cursor
 from app.core.report_constants import ColumnType, FilterType
 from app.core.reports import Column, DateRange, ReportRequest
+from app.db.entities import entity_scope
 from app.models.payments import FxRateRecord
 from app.repositories.reports.context import ReportSqlContext, round_minor
 from app.repositories.reports.sources import SOURCES
@@ -134,6 +140,16 @@ class ReportRepository:
         self.db = db
 
     # ---------------------------------------------------------------- statements
+
+    def _scoped(self, ctx: ReportSqlContext) -> ReportSqlContext:
+        """`ctx` with the reader's legal entities (ADR 0130 §3): the session's scope, narrowed
+        by one the caller already set; `ctx` itself for an unrestricted reader."""
+        scope = entity_scope(self.db.sync_session)
+        if scope is None:
+            return ctx
+        if ctx.entity_scope is not None:
+            scope = scope & ctx.entity_scope
+        return replace(ctx, entity_scope=scope)
 
     @staticmethod
     def _source(plan: _Plan) -> Any:
@@ -230,7 +246,7 @@ class ReportRepository:
         limit: int | None,
         max_limit: int | None = None,
     ) -> ReportPage:
-        plan = _Plan(request, ctx)
+        plan = _Plan(request, self._scoped(ctx))
         size = (
             clamp_limit(limit) if max_limit is None else max(1, min(limit or max_limit, max_limit))
         )
@@ -287,7 +303,7 @@ class ReportRepository:
     ) -> ReportTotals:
         """Totals over every row the filters keep, and the subtotals of `groups` (the group keys
         on the current page; None = every group, as an export needs)."""
-        plan = _Plan(request, ctx)
+        plan = _Plan(request, self._scoped(ctx))
         r = self._source(plan)
         where = self._where(plan, r)
         summed = [c for c in request.report.columns if c.summable]
@@ -381,7 +397,7 @@ class ReportRepository:
         return list((await self.db.execute(stmt)).scalars())
 
     async def count(self, request: ReportRequest, ctx: ReportSqlContext) -> int:
-        plan = _Plan(request, ctx)
+        plan = _Plan(request, self._scoped(ctx))
         r = self._source(plan)
         stmt = select(func.count()).select_from(r).where(*self._where(plan, r))
         return int((await self.db.execute(stmt)).scalar_one())

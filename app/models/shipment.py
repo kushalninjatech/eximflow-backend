@@ -17,7 +17,7 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import ActorType, TradeDirection
+from app.core.constants import ActorType, TradeDirection, TradeFlow
 from app.core.execution_constants import FreightTerms, InsuranceResponsibility
 from app.core.shipment_constants import (
     BookingStatus,
@@ -76,6 +76,7 @@ class Shipment(
     __tablename__ = "shipments"
     __table_args__ = (
         enum_check("trade_direction", TradeDirection),
+        enum_check("trade_flow", TradeFlow),  # --- #38 trade flow
         enum_check("mode", TransportMode),
         enum_check("incoterm", IncotermCode),
         enum_check("payment_method", PaymentMethod),
@@ -111,6 +112,10 @@ class Shipment(
 
     ref: Mapped[str] = mapped_column(String(40))
     trade_direction: Mapped[str] = mapped_column(String(8), default=TradeDirection.EXPORT)
+    # --- #38 trade flow (ADR 0301): direct, re-export, transshipment or merchant trade.
+    trade_flow: Mapped[str] = mapped_column(
+        String(16), default=TradeFlow.DIRECT, server_default=text("'direct'")
+    )
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("parties.id"))
     # Us, or the supplier when drop-shipped. NULL means the tenant itself.
     shipper_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parties.id"), default=None)
@@ -182,6 +187,21 @@ class Shipment(
     baseline_eta: Mapped[datetime | None] = mapped_column(default=None)
     tracking_delay_hours: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     notes: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #294 returns: on a re-import shipment, the export it brings back (original shipment
+    # ref, export declaration number and date, invoice number) and the pack's relief, if any
+    # (ADR 0413). Written once, at creation, through `ShipmentCoordinator.create`.
+    reimport_of: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # --- end #294
+
+    # --- #199 split merge (ADR 0351): lineage. The shipment this one was split from, and the
+    # shipment this (cancelled) one was merged into.
+    split_from_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    merged_into_shipment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="RESTRICT"), default=None, index=True
+    )
+    # --- end #199
 
 
 class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
@@ -198,6 +218,11 @@ class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
         CheckConstraint("volume IS NULL OR volume_unit IS NOT NULL", name="volume_has_unit"),
         _money_pair("value_amount", "value_currency", "value_has_currency"),
         Index("uq_shipment_lines_line_no", "shipment_id", "line_no", unique=True),
+        # --- #640 line tax rate (ADR 0745)
+        CheckConstraint(
+            "tax_rate_pct IS NULL OR (tax_rate_pct >= 0 AND tax_rate_pct <= 100)",
+            name="tax_rate_pct_range",
+        ),
     )
 
     shipment_id: Mapped[uuid.UUID] = mapped_column(
@@ -225,6 +250,9 @@ class ShipmentLine(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, Base):
     value_currency: Mapped[str | None] = mapped_column(String(3), default=None)
     origin_country: Mapped[str | None] = mapped_column(String(2), default=None)
     marks_and_numbers: Mapped[str | None] = mapped_column(Text, default=None)
+    # --- #640 line tax rate (ADR 0745): the seller-country indirect-tax rate for the goods, in
+    # percent, whether or not tax is charged. NULL = not stated; 0 = zero-rated or exempt.
+    tax_rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), default=None)
 
 
 class Booking(UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin, AuditMixin, Base):

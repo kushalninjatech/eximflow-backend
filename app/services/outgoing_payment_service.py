@@ -11,9 +11,10 @@ import builtins
 import uuid
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.core import clock, copy
+from app.core.buying_constants import VendorBillStatus
 from app.core.constants import AuditAction, PartyRole
 from app.core.diff import changes_between
 from app.core.exceptions import ConflictError, NotFoundError, UnprocessableError
@@ -29,6 +30,7 @@ from app.core.order_constants import PurchaseOrderStatus
 from app.core.subjects import SubjectType
 from app.core.tenancy import TenantContext
 from app.models.money import OutgoingPayment
+from app.repositories.buying import BuyingRepositories, VendorBillRepository
 from app.repositories.money import OutgoingPaymentRepository
 from app.repositories.orders import PurchaseOrderRepository
 from app.repositories.payments import PaymentLookups
@@ -43,6 +45,9 @@ from app.services.cost_visibility import costs_hidden
 from app.services.numbering_service import NumberingService
 from app.services.payments.money import convert, fits_minor_unit, fmt, quantum
 from app.validators.iso import validate_currency
+
+if TYPE_CHECKING:
+    from app.services.vendor_bill_service import VendorBillService
 
 SUBJECT = SubjectType.OUTGOING_PAYMENT.value
 SERIES = "outgoing_payment"
@@ -79,6 +84,7 @@ _FIELDS = (
     "fx_rate",
     "fx_rate_date",
     "notes",
+    "vendor_bill_id",
 )
 
 
@@ -86,6 +92,21 @@ def _error(
     key: str, error: type[ConflictError | UnprocessableError] = ConflictError, **params: str
 ) -> Exception:
     return error(copy.MONEY[key].format(**params), details={"code": key})
+
+
+# Supplier bills a payment may be linked to and recorded against (ADR 0372); the one list, read
+# by the link check here and by `VendorBillService.settle`.
+PAYABLE_BILL_STATUSES = frozenset({VendorBillStatus.APPROVED, VendorBillStatus.PARTIALLY_PAID})
+
+
+def bill_not_payable(ref: str, status: str) -> ConflictError:
+    """409 `vendor_bill_not_payable`: only approved or partly paid bills take payments."""
+    return ConflictError(
+        copy.MONEY["vendor_bill_not_payable"].format(
+            ref=ref, status=copy.VENDOR_BILL_STATUS_LABELS[status].lower()
+        ),
+        details={"code": "vendor_bill_not_payable", "status": status},
+    )
 
 
 def _snapshot(p: OutgoingPayment) -> dict[str, Any]:
@@ -122,6 +143,9 @@ class OutgoingPaymentService:
         self._l = lookups
         self._numbering = numbering
         self._costs_visible = costs_visible
+        # --- #396 supplier bills this payment settles (ADR 0372)
+        self._bill_rows = VendorBillRepository(repo.db)
+        self._bill_service: VendorBillService | None = None
 
     def _ensure_visible(self) -> None:
         if not self._costs_visible:
@@ -180,6 +204,52 @@ class OutgoingPaymentService:
                 )
         if p.purchase_order_id is not None:
             await self._check_order(p)
+        if p.vendor_bill_id is not None:
+            await self._check_bill(p)
+
+    async def _check_bill(self, p: OutgoingPayment) -> None:
+        """The linked bill (ADR 0372): this workspace's (404), approved or partly paid (409),
+        from the payee (422) and in the payment's currency (422)."""
+        assert p.vendor_bill_id is not None
+        bill = await self._bill_rows.get_one(p.vendor_bill_id)
+        if bill is None:
+            raise NotFoundError(
+                copy.MONEY["vendor_bill_not_found"], details={"code": "vendor_bill_not_found"}
+            )
+        if bill.archived_at is not None or bill.status not in PAYABLE_BILL_STATUSES:
+            raise bill_not_payable(bill.ref, bill.status)
+        if bill.supplier_id != p.payee_party_id:
+            raise UnprocessableError(
+                copy.MONEY["vendor_bill_wrong_party"].format(ref=bill.ref),
+                details={"code": "vendor_bill_wrong_party"},
+            )
+        if bill.currency != p.currency:
+            raise UnprocessableError(
+                copy.MONEY["vendor_bill_currency_mismatch"].format(
+                    ref=bill.ref, currency=bill.currency
+                ),
+                details={"code": "vendor_bill_currency_mismatch", "currency": bill.currency},
+            )
+
+    def _bills(self) -> VendorBillService:
+        """Settles and reverses the linked bill in this transaction. Built on first use: the
+        bill service imports this module."""
+        if self._bill_service is None:
+            from app.services.vendor_bill_service import VendorBillService
+
+            self._bill_service = VendorBillService(
+                self._ctx, BuyingRepositories.on(self._repo.db), self._numbering, costs_visible=True
+            )
+        return self._bill_service
+
+    async def _settle(self, payment: OutgoingPayment) -> None:
+        if payment.vendor_bill_id is not None:
+            await self._bills().settle(
+                payment.vendor_bill_id,
+                amount=payment.amount,
+                payment_id=payment.id,
+                payment_ref=payment.ref,
+            )
 
     async def _check_order(self, p: OutgoingPayment) -> None:
         assert p.purchase_order_id is not None
@@ -198,9 +268,15 @@ class OutgoingPaymentService:
 
     # ================================================================ writes
 
-    async def create(self, data: OutgoingPaymentCreate) -> OutgoingPaymentRead:
+    async def create(
+        self, data: OutgoingPaymentCreate, *, entity_id: uuid.UUID | None = None
+    ) -> OutgoingPaymentRead:
+        """`entity_id` puts the payment in that legal entity (#962: a liability that belongs to
+        another record's entity); omitted, the database picks the caller's entity."""
         self._ensure_visible()
         values = data.model_dump(exclude={"record"})
+        if entity_id is not None:
+            values["entity_id"] = entity_id
         payment = OutgoingPayment(
             id=new_id(),
             tenant_id=self._ctx.tenant_id,
@@ -221,6 +297,8 @@ class OutgoingPaymentService:
             payment.recorded_at = clock.now()
             payment.recorded_by = self._ctx.actor_id
         payment = await self._repo.add(payment)
+        if data.record:
+            await self._settle(payment)
         await self._l.audit.record(
             self._ctx,
             action=AuditAction.CREATE,
@@ -293,11 +371,20 @@ class OutgoingPaymentService:
         if data.to is OutgoingPaymentTransition.RECORDED:
             # The rules hold when it becomes a fact (a party or order may have changed since).
             await self._validate(payment)
+            # Settles the linked bill under its row lock; 409 leaves bill and payment unchanged.
+            await self._settle(payment)
             payment.recorded_at = now
             payment.recorded_by = self._ctx.actor_id
             event = "outgoing_payment.recorded"
             summary = f"Payment out {payment.ref} recorded"
         else:
+            if status is OutgoingPaymentStatus.RECORDED and payment.vendor_bill_id is not None:
+                await self._bills().reverse(
+                    payment.vendor_bill_id,
+                    amount=payment.amount,
+                    payment_id=payment.id,
+                    payment_ref=payment.ref,
+                )
             payment.cancelled_at = now
             payment.cancel_reason = data.reason
             changes["cancel_reason"] = {"from": None, "to": data.reason}
@@ -353,7 +440,10 @@ class OutgoingPaymentService:
         orders = await self._order_refs(
             list({r.purchase_order_id for r in rows if r.purchase_order_id is not None})
         )
-        return [_read(r, names, orders) for r in rows]
+        bills = await self._repo.bill_numbers(
+            list({r.vendor_bill_id for r in rows if r.vendor_bill_id is not None})
+        )
+        return [_read(r, names, orders, bills) for r in rows]
 
     async def _party_names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         return await self._repo.party_names(ids)
@@ -395,7 +485,10 @@ class OutgoingPaymentService:
 
 
 def _read(
-    p: OutgoingPayment, names: dict[uuid.UUID, str], orders: dict[uuid.UUID, str]
+    p: OutgoingPayment,
+    names: dict[uuid.UUID, str],
+    orders: dict[uuid.UUID, str],
+    bills: dict[uuid.UUID, str],
 ) -> OutgoingPaymentRead:
     return OutgoingPaymentRead(
         id=p.id,
@@ -428,4 +521,6 @@ def _read(
         cancel_reason=p.cancel_reason,
         created_at=p.created_at,
         version=p.version,
+        vendor_bill_id=p.vendor_bill_id,
+        vendor_bill_number=bills.get(p.vendor_bill_id) if p.vendor_bill_id else None,
     )

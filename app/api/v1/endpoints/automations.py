@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_automation_service, require
+from app.api.deps import get_automation_readiness_service, get_automation_service, require
 from app.api.screens import screens
 from app.core.approval_constants import AutomationKey
 from app.core.permissions import Permission
 from app.schemas.automation import (
     AutomationRead,
+    AutomationReadinessRead,
     AutonomySuggestionRead,
     PolicyRead,
     PolicyWrite,
 )
+from app.services.automation_readiness_service import AutomationReadinessService
 from app.services.automation_service import AutomationService
 
 router = APIRouter(prefix="/automations", tags=["automations"])
@@ -43,6 +47,23 @@ async def list_autonomy_suggestions(
     return await service.suggestions()
 
 
+@router.get(
+    "/{key}/readiness",
+    response_model=AutomationReadinessRead,
+    summary="Readiness of an automation's actions to run on their own",
+    dependencies=[Depends(require(Permission.TRADE_READ))],
+    openapi_extra=screens("AI-06"),
+)
+async def get_automation_readiness(
+    key: str,
+    service: AutomationReadinessService = Depends(get_automation_readiness_service),
+) -> AutomationReadinessRead:
+    """Per action and recipient class: the level, the autonomy gate and this workspace's
+    evidence for it (last 90 days), rates with intervals and recent examples (ADR 0210 §5.4).
+    404 for an unknown automation. Reads only; no AI is called."""
+    return await service.readiness(key)
+
+
 @router.put(
     "/{key}/policy",
     response_model=PolicyRead,
@@ -54,4 +75,11 @@ async def put_policy(
     body: PolicyWrite,
     service: AutomationService = Depends(get_automation_service),
 ) -> PolicyRead:
+    """Set an automation's level for one action and recipient class. Raising it above "always
+    ask" needs the autonomy gate met on this workspace's evidence: 409 `autonomy_gate_not_met`
+    names what is missing (ADR 0213). Lowering always works."""
     return await service.put_policy(key, body)
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 480

@@ -11,6 +11,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
+# Provenance lives with approvals now (ADR 0213); re-exported for the desk modules.
+from app.core.provenance import PROVENANCE_ORDER as PROVENANCE_ORDER
+from app.core.provenance import Provenance as Provenance
+
 
 class DeskKey(StrEnum):
     """The four desks of ADR 0210 §4.1. A case is one desk on one record."""
@@ -66,22 +70,6 @@ class TurnStatus(StrEnum):
     NEEDS_REVIEW = "needs_review"
 
 
-class Provenance(StrEnum):
-    """Where a fact came from (ADR 0210 §4.2), most trusted first."""
-
-    PERSON = "person"
-    MASTER_DATA = "master_data"
-    DETERMINISTIC = "deterministic"
-    # Schema-validated carrier or bank data.
-    EXTERNAL_SYSTEM = "external_system"
-    # Typed output of a model over our own records.
-    AI_TRUSTED_INPUT = "ai_trusted_input"
-    # Typed output of a reader over email, WhatsApp, PDF, web or external-agent content.
-    AI_UNTRUSTED_INPUT = "ai_untrusted_input"
-
-
-# Most trusted first: `least_trusted` picks the latest of these.
-PROVENANCE_ORDER: Final = tuple(Provenance)
 # Provenances whose string facts may only be short codes, never prose (no outside free text).
 CODED_PROVENANCES: Final = frozenset(
     {Provenance.EXTERNAL_SYSTEM, Provenance.AI_TRUSTED_INPUT, Provenance.AI_UNTRUSTED_INPUT}
@@ -160,3 +148,20 @@ MAX_ITEMS: Final = 40
 MAX_REPLANS: Final = 2
 # The single-flight lock outlives the longest turn (model timeout plus writes).
 TURN_LOCK_TTL_S: Final = 300
+
+
+# --- #411 desk case read fields (ADR 0451)
+# A read model, not a stored value: no CHECK constraint mirrors it, unlike the value sets above.
+class OpenItemState(StrEnum):
+    """A plan step's state as people see it. Derived at read time, never stored (no CHECK)."""
+
+    DONE = "done"
+    WAITING_FOR_YOU = "waiting_for_you"
+    SCHEDULED = "scheduled"
+    IN_PROGRESS = "in_progress"
+    BLOCKED = "blocked"
+    OPEN = "open"
+
+
+# Finished steps kept on a case (newest first).
+MAX_DONE_ITEMS: Final = 40

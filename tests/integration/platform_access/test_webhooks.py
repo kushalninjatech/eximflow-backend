@@ -1,4 +1,4 @@
-"""Outbound webhooks end to end (SET-19, ADR 0147): a domain event becomes a delivery in the same
+"""Outbound webhooks end to end (SET-20, ADR 0147): a domain event becomes a delivery in the same
 transaction; the outbox dispatcher posts it signed (Standard Webhooks) through the real httpx
 adapter; failures are retried with backoff and, repeated, turn the subscription off with a
 notification; redelivery, test events, secret rotation, cost-hidden roles and isolation."""

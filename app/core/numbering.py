@@ -112,6 +112,10 @@ DEFAULT_SERIES: dict[str, tuple[str, NumberingReset]] = {
     "inspection": ("QC/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
     "certificate_of_analysis": ("COA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR),
 }
+# --- #236 fx contracts: forward contracts booked with a bank (ADR 0373).
+DEFAULT_SERIES["fx_contract"] = ("FWD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- #318 claims: quality, quantity, transit and credit claims (ADR 0378).
+DEFAULT_SERIES["claim"] = ("CLM/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
 
 
 # ---------------------------------------------------------------- numbers kept by an import
@@ -201,3 +205,74 @@ def could_issue(
         return year > current_year
     next_value = series.next_value if series.period_label == current_label else 1
     return seq >= next_value
+
+
+# --- #283 realisation requests: extension, write-off and reduction requests (ADR 0375).
+DEFAULT_SERIES["realisation_request"] = ("RRQ/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #283
+
+
+# --- #274 container load plan (ADR 0356)
+DEFAULT_SERIES["container_load_plan"] = ("CLP/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #274
+
+
+# --- #235 supplier rfqs: requests for quotation sent to suppliers (`rfq` is customer enquiries).
+DEFAULT_SERIES["supplier_rfq"] = ("RFQ-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+
+
+# --- #294 returns: goods the buyer rejected (ADR 0413).
+DEFAULT_SERIES["return"] = ("RET-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+# --- end #294
+
+
+# --- #324 package labels (ADR 0360)
+DEFAULT_SERIES["package_labels"] = ("LBL-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+# --- end #324
+
+
+# --- #308 cases: complaints and requests from buyers and suppliers (CASE-26-0001).
+DEFAULT_SERIES["case"] = ("CASE-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+
+
+# --- #301 job work: material sent out for processing (ADR 0414).
+DEFAULT_SERIES["job_work"] = ("JW-{yy}-{seq:4}", NumberingReset.CALENDAR_YEAR)
+# --- end #301
+
+
+# --- #646 customs invoice and SLI (ADR 0710)
+DEFAULT_SERIES["customs_invoice"] = ("CUI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["shipper_letter_of_instruction"] = ("SLI/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #646
+
+
+# --- #678 shipper declarations (ADR 0710)
+DEFAULT_SERIES["non_hazardous_declaration"] = ("NHD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["wood_packaging_declaration"] = ("WPD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #678 shipper declarations
+
+
+# --- #679 pack documents: export value declaration (ADR 0710)
+DEFAULT_SERIES["export_value_declaration"] = ("EVD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #679
+
+# --- #252 insurance declarations: the declaration's own reference (the INS document keeps
+# `insurance_declaration`).
+DEFAULT_SERIES["insurance_declaration_ref"] = ("INSD/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #252
+
+
+# --- #291 rrq letter (ADR 0375)
+DEFAULT_SERIES["realisation_request_letter"] = ("RRL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #291 rrq letter
+
+
+# --- #680 CB_AUTH and AD_LETTER (ADR 0710)
+DEFAULT_SERIES["customs_broker_authority"] = ("CBA/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+DEFAULT_SERIES["ad_bank_letter"] = ("ADL/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #680
+
+
+# --- #258 bank statements as records (ADR 0374)
+DEFAULT_SERIES["bank_statement"] = ("BST/{fy}/{seq:4}", NumberingReset.FISCAL_YEAR)
+# --- end #258

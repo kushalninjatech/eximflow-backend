@@ -29,6 +29,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from app.ai.purser.citations import CitationCheck, check_citations
+from app.ai.purser.language import ascii_digits
 from app.ai.purser.tools import RecordRef, ToolDefinition, ToolInput, ToolOutcome
 from app.ai.router.router import ModelRouter, Reason, RunContext
 from app.clients.llm.base import LLMMessage, ToolCallPart, ToolResultPart
@@ -178,7 +179,7 @@ class PurserPlanner:
             step_text: list[str] = []
             async for chunk in stream:
                 step_text.append(chunk)
-                yield TextChunk(chunk)
+                yield TextChunk(ascii_digits(chunk))
             turn = stream.result
             assert turn is not None
             result.steps = step + 1
@@ -233,7 +234,7 @@ class PurserPlanner:
                 tainted = True
                 result.read_untrusted = True
             messages.append(LLMMessage("user", tuple(results)))
-        result.raw_text = "".join(texts).strip()
+        result.raw_text = ascii_digits("".join(texts)).strip()
         if result.stop_reason is not None and result.stop_reason is not StopReason.NO_ANSWER:
             note = copy.PURSER_STOPPED[result.stop_reason.value]
             result.raw_text = f"{result.raw_text}\n\n{note}".strip()

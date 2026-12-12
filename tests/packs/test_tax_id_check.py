@@ -19,6 +19,12 @@ from app.packs.registry import get_pack, list_packs
 from app.packs.tax_id_check import allowed_types, assess_tax_id, assess_tax_ids
 from app.validators.codes import ValidationCode
 from tests.packs import synth
+from tests.packs.pack_baseline import NO_PACK_CODES
+
+
+def _tw_ubn_any(rng: random.Random) -> str:
+    return rng.choice((synth.tw_ubn_not_seven, synth.tw_ubn_with_seven))(rng)
+
 
 type Gen = Callable[[random.Random], str]
 
@@ -41,7 +47,9 @@ def _bump_first_digit(value: str) -> str:
 
 
 # (country, type, generator of a valid synthetic id, expected status) for every tax-id type of
-# every non-EU pack on main.
+# every non-EU pack on main. Append-only for new-pack tickets: a pack that declares tax-id types
+# appends their cases here (and to BAD_FORMAT, BAD_CHECK_DIGIT, UNOFFICIAL as they apply);
+# `test_every_pack_type_is_covered_here` fails until it does.
 GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("IN", "GSTIN", synth.gstin, TaxIdStatus.VERIFIED),
     ("IN", "PAN", synth.pan, TaxIdStatus.FORMAT_CHECKED),
@@ -53,7 +61,7 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("CN", "USCC", synth.uscc, TaxIdStatus.VERIFIED),
     ("VN", "MST", synth.mst, TaxIdStatus.FORMAT_CHECKED),
     ("ID", "NPWP", synth.npwp15, TaxIdStatus.FORMAT_CHECKED),
-    ("TH", "TIN", synth.th_tin, TaxIdStatus.VERIFIED),
+    ("TH", "TIN", synth.th_tin, TaxIdStatus.FORMAT_CHECKED),
     ("BD", "BIN", _fixed("000123456-0101"), TaxIdStatus.FORMAT_CHECKED),
     ("BD", "ETIN", _fixed("123456789012"), TaxIdStatus.FORMAT_CHECKED),
     ("KR", "BRN", synth.kr_brn, TaxIdStatus.FORMAT_CHECKED),
@@ -64,16 +72,79 @@ GOOD: list[tuple[str, str, Gen, TaxIdStatus]] = [
     ("NG", "TAX_ID", _fixed("12345678-0001"), TaxIdStatus.FORMAT_CHECKED),
     ("EG", "TRN", _fixed("123-456-789"), TaxIdStatus.FORMAT_CHECKED),
     ("MA", "ICE", synth.ice, TaxIdStatus.VERIFIED),
+    # GB VAT: modulus 97 on the first 9 digits (classic and 9755 series), synthetic (#27).
+    ("GB", "VAT", _fixed("GB123456782"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "VAT", _fixed("123456727"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "CRN", _fixed("SC123456"), TaxIdStatus.FORMAT_CHECKED),
+    ("GB", "UTR", _fixed("1234567890"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #49 BR pack (Receita Federal's published examples; synthetic CPF)
+    ("BR", "CNPJ", _fixed("12.345.678/0001-95"), TaxIdStatus.VERIFIED),
+    ("BR", "CNPJ", _fixed("12.ABC.345/01DE-35"), TaxIdStatus.VERIFIED),
+    ("BR", "CPF", _fixed("123.456.789-09"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #68 CH pack: the BFS's own example UID (UIDV commentary), modulus 11 check (UNOFFICIAL)
+    ("CH", "UID", _fixed("CHE-999.999.996"), TaxIdStatus.FORMAT_CHECKED),
+    ("CH", "VAT", _fixed("CHE-999.999.996 MWST"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #79 TR pack (unofficial check digits: a valid id is format-checked)
+    ("TR", "VKN", _fixed("1872446707"), TaxIdStatus.FORMAT_CHECKED),
+    ("TR", "TCKN", _fixed("47953679976"), TaxIdStatus.FORMAT_CHECKED),
+    # --- #92 SA pack
+    (
+        "SA",
+        "VAT",
+        lambda r: "3" + "".join(r.choices(string.digits, k=13)) + "3",
+        TaxIdStatus.FORMAT_CHECKED,
+    ),
+    ("SA", "CRN", _fixed("1010123456"), TaxIdStatus.FORMAT_CHECKED),
+    ("SA", "UNIFIED_700", _fixed("7001234567"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #92
+    # --- #48 HK pack (BRN: 8 digits, no check digit)
+    ("HK", "BRN", _fixed("12345678"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #48
+    # --- #144 TW pack (UBN: divisible by 5, UNOFFICIAL)
+    ("TW", "UBN", _tw_ubn_any, TaxIdStatus.FORMAT_CHECKED),
+    ("TW", "UBN", _fixed("10458574"), TaxIdStatus.FORMAT_CHECKED),  # 7th digit 7
+    # --- end #144
+    # --- #135 KR pack (corporate registration number: unofficial check digit)
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, TaxIdStatus.FORMAT_CHECKED),
+    # --- end #135
+    # --- #117 JP pack (unofficial check digit: a valid number is format-checked)
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        TaxIdStatus.FORMAT_CHECKED,
+    ),
+    # --- #160 SG pack (UEN: three shapes, no published check letter)
+    ("SG", "UEN", _fixed("53499999X"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("201912345K"), TaxIdStatus.FORMAT_CHECKED),
+    ("SG", "UEN", _fixed("T09LL0001B"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #160
+    # --- #212 MY pack (TIN: prefix + digits, no check digit)
+    ("MY", "TIN", _fixed("C2584563200"), TaxIdStatus.FORMAT_CHECKED),
+    ("MY", "TIN", _fixed("IG12345678901"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #212
+    # --- #243 PH pack (TIN: 9 digits + 3- or 5-digit branch, no check digit)
+    ("PH", "TIN", _fixed("123-456-789-000"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #243
+    # --- #341 AU pack (ABN and ACN check digits are UNOFFICIAL until an expert upgrades them)
+    ("AU", "ABN", _fixed("51 824 753 556"), TaxIdStatus.FORMAT_CHECKED),
+    ("AU", "ACN", _fixed("004 085 616"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #341
+    # --- #307 LK pack (TIN: 9 digits, no check digit)
+    ("LK", "TIN", _fixed("123456789"), TaxIdStatus.FORMAT_CHECKED),
+    # --- end #307
 ]
 
 # Ids in the right shape whose published check digit is wrong: refused.
 BAD_CHECK_DIGIT: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("IN", "GSTIN", synth.gstin, _bump_last_digit),
     ("CN", "USCC", synth.uscc, _bump_last_digit),
-    ("TH", "TIN", synth.th_tin, _bump_last_digit),
     ("JP", "CORPORATE_NUMBER", synth.jp_corporate, _bump_first_digit),
     ("ZA", "INCOME_TAX", lambda r: synth.luhn10(r, "01239"), _bump_last_digit),
     ("MA", "ICE", synth.ice, _bump_last_digit),
+    # --- #49 BR pack
+    ("BR", "CNPJ", _fixed("12.345.678/0001-95"), _bump_last_digit),
+    ("BR", "CNPJ", _fixed("12.ABC.345/01DE-35"), _bump_last_digit),
 ]
 
 # Ids of the wrong shape, one per type: refused at the format stage.
@@ -99,6 +170,50 @@ BAD_FORMAT: list[tuple[str, str, str]] = [
     ("NG", "TAX_ID", "123456789"),
     ("EG", "TRN", "12345678"),
     ("MA", "ICE", "12345"),
+    ("GB", "VAT", "GB12345678"),
+    ("GB", "CRN", "1234567"),
+    ("GB", "UTR", "123456789"),
+    # --- #49 BR pack
+    ("BR", "CNPJ", "12ABC34501DE3"),
+    ("BR", "CPF", "1234567890"),
+    # --- #68 CH pack
+    ("CH", "UID", "CHE-999.999.99"),
+    ("CH", "VAT", "CHE-999.999.996 VAT"),
+    # --- #79 TR pack
+    ("TR", "VKN", "187244670"),
+    ("TR", "TCKN", "07953679976"),
+    # --- #92 SA pack
+    ("SA", "VAT", "310012345600002"),
+    ("SA", "CRN", "101012345"),
+    ("SA", "UNIFIED_700", "1001234567"),
+    # --- end #92
+    # --- #48 HK pack
+    ("HK", "BRN", "1234567"),
+    # --- end #48
+    # --- #144 TW pack
+    ("TW", "UBN", "1234567"),
+    ("TW", "UBN", "1234567A"),
+    # --- end #144
+    # --- #135 KR pack
+    # --- end #135
+    # --- #117 JP pack
+    ("JP", "QUALIFIED_INVOICE_ISSUER", "1234567890123"),
+    # --- #160 SG pack
+    ("SG", "UEN", "2019123456"),
+    # --- end #160
+    # --- #212 MY pack
+    ("MY", "TIN", "X123"),
+    # --- end #212
+    # --- #243 PH pack
+    ("PH", "TIN", "123456789"),
+    # --- end #243
+    # --- #341 AU pack
+    ("AU", "ABN", "5182475355"),
+    ("AU", "ACN", "00408561"),
+    # --- end #341
+    # --- #307 LK pack
+    ("LK", "TIN", "12345678"),
+    # --- end #307
 ]
 
 # Schemes whose check digit is widely used but unpublished: a mismatch warns, never blocks.
@@ -106,6 +221,39 @@ UNOFFICIAL: list[tuple[str, str, Gen, Callable[[str], str]]] = [
     ("CA", "BN", synth.bn9, _bump_last_digit),
     ("ZA", "VAT", lambda r: synth.luhn10(r, "4"), _bump_last_digit),
     ("KR", "BRN", synth.kr_brn, _bump_last_digit),
+    ("GB", "VAT", _fixed("GB123456782"), _bump_last_digit),
+    # --- #49 BR pack
+    ("BR", "CPF", _fixed("123.456.789-09"), _bump_last_digit),
+    # --- #68 CH pack
+    ("CH", "UID", _fixed("CHE999999996"), _bump_last_digit),
+    ("CH", "VAT", _fixed("CHE999999996MWST"), lambda v: v.replace("996", "997")),
+    # --- #79 TR pack
+    ("TR", "VKN", _fixed("1872446707"), _bump_last_digit),
+    ("TR", "TCKN", _fixed("47953679976"), _bump_last_digit),
+    # --- #144 TW pack (the FIA divisible-by-5 rule, not an official check digit)
+    ("TW", "UBN", synth.tw_ubn_not_seven, _bump_last_digit),
+    # --- end #144
+    # --- #174 TH pack: the 13-digit TIN check digit is not published
+    ("TH", "TIN", synth.th_tin, _bump_last_digit),
+    ("TH", "TIN", _fixed("0105556012341"), _bump_last_digit),
+    # --- end #174
+    # --- #135 KR pack
+    ("KR", "CORPORATE_REGISTRATION_NUMBER", synth.kr_crn, _bump_last_digit),
+    # --- end #135
+    # --- #117 JP pack: sole proprietors' numbers are not Corporate Numbers, so it only warns
+    (
+        "JP",
+        "QUALIFIED_INVOICE_ISSUER",
+        lambda r: "T" + synth.jp_corporate(r),
+        lambda v: v[0] + _bump_first_digit(v[1:]),
+    ),
+    # --- #189 VN pack (MST check digit unofficial)
+    ("VN", "MST", synth.mst, _bump_last_digit),
+    # --- end #189
+    # --- #341 AU pack
+    ("AU", "ABN", _fixed("51 824 753 556"), _bump_last_digit),
+    ("AU", "ACN", _fixed("004 085 616"), _bump_last_digit),
+    # --- end #341
 ]
 
 
@@ -237,7 +385,7 @@ def test_eu_eori_is_format_only() -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(UNTYPED_TAX_IDS))
-@pytest.mark.parametrize("country", ["IN", "DE", "US", "BR", "GB", "ZZ", None])
+@pytest.mark.parametrize("country", ["IN", "DE", "US", "AQ", "HM", "ZZ", None])
 def test_untyped_ids_are_unverified(kind: str, country: str | None) -> None:
     a = assess_tax_id(country, kind.lower(), " 12-34 5 ")
     assert a.status is TaxIdStatus.UNVERIFIED
@@ -246,7 +394,7 @@ def test_untyped_ids_are_unverified(kind: str, country: str | None) -> None:
     assert a.issue is None
 
 
-@pytest.mark.parametrize("country", ["BR", "GB", "AU", "SA", "TR", "ZZ"])
+@pytest.mark.parametrize("country", [*NO_PACK_CODES, "ZZ"])
 def test_countries_without_a_deep_pack_accept_any_type_unverified(country: str) -> None:
     """`_global` knows no national ids: an explicit "unknown" rule, never a rejection."""
     assert get_pack(country).code == "_global"
@@ -268,7 +416,7 @@ def test_unknown_type_in_a_pack_country_is_invalid() -> None:
 
 def test_allowed_types_lists_pack_types_then_untyped() -> None:
     assert allowed_types(get_pack("IN")) == ("GSTIN", "IEC", "PAN", "OTHER", "TAX")
-    assert allowed_types(get_pack("BR")) == ("OTHER", "TAX")
+    assert allowed_types(get_pack("AQ")) == ("OTHER", "TAX")
 
 
 def test_assess_many_keeps_order_and_ignores_extra_keys() -> None:

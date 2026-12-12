@@ -305,4 +305,16 @@ def install() -> None:
         WebhookSubscription,
         EncryptedColumns("webhook_subscriptions", ("secret", "previous_secret"), (), always),
     )
+
+    # --- #663 onboarding import (ADR 0724): bank proposals' values, edits and evidence.
+    from app.models.onboarding_import import OnboardingProposal
+
+    def is_bank(target: Any, _: Connection) -> bool:
+        return bool(target.kind == "company_bank_account")
+
+    register(
+        OnboardingProposal,
+        EncryptedColumns("onboarding_proposals", (), ("values", "edits", "evidence"), is_bank),
+    )
+    # --- end #663
     _installed = True

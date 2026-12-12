@@ -8,7 +8,7 @@ Versioned records answer with an `ETag`; writes take `If-Match`; creates accept 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, Response, UploadFile, status
 
@@ -472,3 +472,7 @@ async def archive_payment_term(
 ) -> None:
     """409 while parties use it as their default."""
     await service.archive(payment_term_id, expected_version=parse_if_match(if_match))
+
+
+# Where app/api/v1/router.py includes this module's routers (#799).
+ROUTER_ORDER: Final[int] = 80
