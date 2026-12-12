@@ -47,6 +47,7 @@ from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.activity import EventRepository
 from app.repositories.integration import WebhookEventRepository
 from app.repositories.owner_channel import OwnerChannelDirectory, UserChannelRepository
+from app.services.member_whatsapp.forwards import MEMBER_FORWARD_TASK, is_message  # --- #659
 
 log = get_logger("owner_whatsapp.inbound")
 
@@ -159,6 +160,17 @@ class OwnerWhatsAppInbound:
                         "audience_user_ids": [str(link.user_id)],
                     },
                 )
+            # --- #659 member WhatsApp: a text or media message also goes to the member's inbox; the
+            # task checks the member's access again and stores it (ADR 0217). Button taps and other
+            # events stay on this path only.
+            if is_message(event):
+                await self._queue.enqueue(
+                    MEMBER_FORWARD_TASK,
+                    ctx,
+                    {"event": event.model_dump(mode="json")},
+                    queue=TaskQueueName.INGEST,
+                )
+            # --- end #659
             # --- #125 phone approvals: only a button tap can decide (free text never does).
             if event.kind is InboundKind.BUTTON:
                 await self._buttons.handle(
