@@ -69,6 +69,14 @@ class OwnServicesParty(Protocol):
     @property
     def tax_id_type(self) -> str | None: ...
 
+    # The seller's authority to supply abroad without tax (India: the LUT reference) and the first
+    # day it applies; None for a buyer or a seller without one.
+    @property
+    def zero_rating_reference(self) -> str | None: ...
+
+    @property
+    def zero_rating_from(self) -> date | None: ...
+
 
 class OwnServicesError(ValueError):
     """The seller rules can't decide for these parties (`code`: `seller_incomplete`)."""
@@ -156,7 +164,8 @@ class NoteApplies(StrEnum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DestinationNote(PackFact):
     """A note about the buyer's place for EximFlow's operations team. `pack_code` is the code of
-    the buyer's pack (`EU` for every member state)."""
+    the buyer's pack (`EU` for every member state), or a country whose note differs from its
+    pack's (`XI`)."""
 
     pack_code: str
     applies: NoteApplies
@@ -185,8 +194,9 @@ _REVERSE_CHARGE = to_verify(
     what=(
         "Confirm that a business buyer in the EU or the UK accounts for the VAT on EximFlow's "
         "subscription under the reverse charge, that a buyer without a VAT number is treated as a "
-        "consumer (EU OSS non-Union scheme; UK registration with no threshold), and the invoice "
-        "wording to print. No official source was read."
+        "consumer (EU OSS non-Union scheme; UK registration with no threshold), that services "
+        "supplied to Northern Ireland (XI) follow UK VAT rather than the EU rules applied to its "
+        "goods, and the invoice wording to print. No official source was read."
     ),
 )
 _REGISTRATION = to_verify(
@@ -211,7 +221,8 @@ DESTINATION_NOTES: Final = (
             wording=_REVERSE_CHARGE_WORDING,
             provenance=_REVERSE_CHARGE,
         )
-        for code in ("EU", "GB")
+        # XI: Northern Ireland's services follow UK VAT (get_pack("XI") is the EU pack for goods).
+        for code in ("EU", "GB", "XI")
     ),
     *(
         DestinationNote(
@@ -229,6 +240,11 @@ DESTINATION_NOTES: Final = (
 )
 
 
-def destination_notes(pack_code: str, on: date) -> tuple[DestinationNote, ...]:
-    """The notes in force on `on` for a buyer whose pack has this code."""
-    return tuple(n for n in DESTINATION_NOTES if n.pack_code == pack_code and n.in_force(on))
+def destination_notes(country: str, pack_code: str, on: date) -> tuple[DestinationNote, ...]:
+    """The notes in force on `on` for a buyer in `country` whose pack has `pack_code`: the
+    country's own notes when it has any (XI within the EU pack), else its pack's."""
+
+    def of(code: str) -> tuple[DestinationNote, ...]:
+        return tuple(n for n in DESTINATION_NOTES if n.pack_code == code and n.in_force(on))
+
+    return of(country.strip().upper()) or of(pack_code)

@@ -32,6 +32,7 @@ def test_every_datum_is_to_verify_with_an_official_source() -> None:
         "domestic_place_of_supply",
         "export_of_services",
         "rounding",
+        "lut_validity",
     }
     for key, prov in india.DATA.items():
         assert prov.status is FactStatus.TO_VERIFY, key
@@ -104,7 +105,7 @@ def test_subdivision_to_gst_state(subdivision: str | None, state: str | None) ->
     ],
 )
 def test_destination_notes(pack_code: str, applies: g.NoteApplies) -> None:
-    (note,) = g.destination_notes(pack_code, ON)
+    (note,) = g.destination_notes(pack_code, pack_code, ON)
     assert note.applies is applies
     assert note.flag == g.FLAG_REGISTRATION_REVIEW
     if pack_code in ("EU", "GB"):
@@ -113,7 +114,47 @@ def test_destination_notes(pack_code: str, applies: g.NoteApplies) -> None:
 
 def test_no_destination_note_elsewhere() -> None:
     for code in ("US", "CN", "_global"):
-        assert g.destination_notes(code, ON) == ()
+        assert g.destination_notes(code, get_pack(code).code, ON) == ()
+
+
+def test_northern_ireland_gets_the_uk_note_not_the_eu_one() -> None:
+    assert get_pack("XI").code == "EU"
+    (xi,) = g.destination_notes("XI", "EU", ON)
+    (gb,) = g.destination_notes("GB", "GB", ON)
+    (eu,) = g.destination_notes("DE", "EU", ON)
+    assert xi.pack_code == "XI"
+    assert (xi.applies, xi.flag, xi.wording, xi.provenance) == (
+        gb.applies,
+        gb.flag,
+        gb.wording,
+        gb.provenance,
+    )
+    assert eu.pack_code == "EU"
+
+
+@pytest.mark.parametrize(
+    ("day", "start"),
+    [
+        (date(2026, 4, 1), date(2026, 4, 1)),
+        (date(2026, 3, 31), date(2025, 4, 1)),
+        (date(2027, 1, 15), date(2026, 4, 1)),
+    ],
+)
+def test_financial_year_start(day: date, start: date) -> None:
+    assert india.financial_year_start(day) == start
+
+
+def test_lut_current() -> None:
+    assert india.lut_current("AD1", date(2026, 4, 1), ON)
+    assert not india.lut_current("AD1", date(2025, 4, 1), ON)
+    assert not india.lut_current("AD1", date(2026, 12, 13), ON)
+    assert not india.lut_current(None, date(2026, 4, 1), ON)
+    assert not india.lut_current("AD1", None, ON)
+
+
+def test_export_treatments_are_the_verified_pack_ones() -> None:
+    assert india.export_igst_paid().code == "EXPORT_IGST_PAID"
+    assert india.export_igst_paid().status is FactStatus.VERIFIED
 
 
 def test_treatment_shape_is_checked() -> None:

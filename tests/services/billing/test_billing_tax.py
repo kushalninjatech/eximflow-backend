@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from app.core.config import Settings
 from app.core.exceptions import BadRequestError, ConflictError
-from app.packs.in_.facts import LUT_LEGEND
+from app.packs.in_.facts import IGST_LEGEND, LUT_LEGEND
 from app.packs.in_.tax_ids import validate_gstin
 from app.services.billing.tax import (
     SELLER_NAME_PLACEHOLDER,
@@ -31,7 +31,16 @@ def gstin(state: str) -> str:
     return next(body + c for c in _ALNUM if validate_gstin(body + c).ok)
 
 
-SELLER = BillingParty("IN", None, gstin("27"), "GSTIN", "Seller Private Limited")
+LUT_REF = "AD2704260000001"
+SELLER = BillingParty(
+    "IN",
+    None,
+    gstin("27"),
+    "GSTIN",
+    "Seller Private Limited",
+    zero_rating_reference=LUT_REF,
+    zero_rating_from=date(2026, 4, 1),  # FY 2026-27, current on ON
+)
 
 
 def buyer(country: str, tax_id: str | None = None, subdivision: str | None = None) -> BillingParty:
@@ -233,6 +242,7 @@ def test_ac7_seller_complete_or_not_production() -> None:
         "billing_seller_legal_name": "Seller Private Limited",
         "billing_seller_gstin": SELLER.tax_id or "",
         "billing_seller_lut_reference": "AD2701250000001",
+        "billing_seller_lut_valid_from": "2026-04-01",
     }
     assert_seller_complete(Settings(app_env="production", **complete))  # type: ignore[arg-type]
     assert_seller_complete(Settings(app_env="development"))
@@ -243,11 +253,103 @@ def test_ac7_seller_complete_or_not_production() -> None:
         SELLER.tax_id,
         "Seller Private Limited",
     )
+    assert (party.zero_rating_reference, party.zero_rating_from) == (
+        "AD2701250000001",
+        date(2026, 4, 1),
+    )
+    assert seller_party(Settings(app_env="test")).zero_rating_reference is None
+
+
+def _seller(reference: str | None, valid_from: date | None) -> BillingParty:
+    return BillingParty(
+        "IN", None, SELLER.tax_id, "GSTIN", "Seller", zero_rating_reference=reference,
+        zero_rating_from=valid_from,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("reference", "valid_from"),
+    [
+        (None, None),  # no LUT
+        (LUT_REF, None),  # reference without the day it applies from
+        ("  ", date(2026, 4, 1)),  # blank reference
+        (LUT_REF, date(2025, 4, 1)),  # an LUT for an earlier financial year (2025-26)
+        (LUT_REF, date(2026, 3, 31)),  # last day of FY 2025-26
+        (LUT_REF, date(2026, 12, 13)),  # applies only from after the invoice date
+    ],
+)
+def test_export_without_current_lut_pays_igst(
+    reference: str | None, valid_from: date | None
+) -> None:
+    d = decide_billing_tax(
+        seller=_seller(reference, valid_from), buyer=buyer("DE", "DE123456789"),
+        net=Decimal("499.00"), currency="USD", on=ON,
+    )  # fmt: skip
+    assert d.treatment_code == "EXPORT_IGST_PAID"
+    assert [(x.code, x.rate, x.amount) for x in d.lines] == [
+        ("IGST", Decimal("18"), Decimal("89.82"))
+    ]
+    assert d.total_tax == Decimal("89.82")
+    assert d.legend == IGST_LEGEND
+    assert d.place_of_supply == "DE"
+    assert d.flags == ("export_conditions_check",)
+    assert d.verified is False
+    assert any("notfctn-37-central-tax" in s for s in d.sources)
+
+
+@pytest.mark.parametrize(
+    ("valid_from", "on"),
+    [
+        (date(2026, 4, 1), date(2026, 4, 1)),
+        (date(2026, 4, 1), date(2027, 3, 31)),
+        (date(2026, 6, 15), date(2026, 12, 12)),
+    ],
+)
+def test_export_with_current_fy_lut_is_zero_rated(valid_from: date, on: date) -> None:
+    d = decide_billing_tax(
+        seller=_seller(LUT_REF, valid_from), buyer=buyer("DE", "DE123456789"),
+        net=Decimal("499.00"), currency="USD", on=on,
+    )  # fmt: skip
+    assert d.treatment_code == "EXPORT_LUT"
+    assert d.lines == ()
+    assert d.legend == LUT_LEGEND
+
+
+def test_lut_lapses_at_the_financial_year_end() -> None:
+    seller = _seller(LUT_REF, date(2026, 4, 1))
+    on = date(2027, 4, 1)
+    d = decide_billing_tax(
+        seller=seller, buyer=buyer("AE"), net=Decimal("10"), currency="USD", on=on
+    )
+    assert d.treatment_code == "EXPORT_IGST_PAID"
+    assert d.flags == ("export_conditions_check", "registration_review", "buyer_tax_id_missing")
+
+
+def test_northern_ireland_gets_the_uk_note() -> None:
+    with_vat = decide_billing_tax(
+        seller=SELLER, buyer=buyer("XI", "XI123456789"), net=Decimal("10"), currency="GBP", on=ON
+    )
+    assert with_vat.flags == ("export_conditions_check",)
+    without = decide_billing_tax(
+        seller=SELLER, buyer=buyer("XI"), net=Decimal("10"), currency="GBP", on=ON
+    )
+    assert without.flags == (
+        "export_conditions_check",
+        "registration_review",
+        "buyer_tax_id_missing",
+    )
+    assert any("GLOBAL_PLAN" in s for s in without.sources)
 
 
 @pytest.mark.parametrize(
     ("net", "currency", "code"),
-    [("-1", "INR", "billing_net_invalid"), ("10", "QQQ", "billing_unknown_currency")],
+    [
+        ("-1", "INR", "billing_net_invalid"),
+        ("499.005", "INR", "billing_net_invalid"),
+        ("100.5", "JPY", "billing_net_invalid"),
+        ("NaN", "INR", "billing_net_invalid"),
+        ("10", "QQQ", "billing_unknown_currency"),
+    ],
 )
 def test_invalid_amount_or_currency(net: str, currency: str, code: str) -> None:
     with pytest.raises(BadRequestError) as err:
@@ -270,7 +372,7 @@ def test_zero_minor_unit_currency_rounds_to_whole_units() -> None:
     assert d.total_tax == Decimal("181")
 
 
-_NETS = st.decimals(min_value=0, max_value=Decimal("99999999999999"), places=4)
+_NETS = st.decimals(min_value=0, max_value=Decimal("99999999999999"), places=2)
 _BUYERS = st.sampled_from(
     [
         BillingParty("IN", None, gstin("27"), "GSTIN", "B"),

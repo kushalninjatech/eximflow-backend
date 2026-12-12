@@ -5864,7 +5864,7 @@ items:
     assumed: "EximFlow's subscription supplied in India bears GST at 18%: CGST 9% + SGST/UTGST 9% intra-state, IGST 18% inter-state."
     used_in: Tax lines on EximFlow's own subscription invoices (`app/services/billing/tax.py`).
     why: A wrong rate over- or under-charges every Indian customer and leaves EximFlow owing the difference.
-    source: "Notification 11/2017-Central Tax (Rate) as issued 28.06.2017 (https://gstcouncil.gov.in/sites/default/files/2024-05/download_4.pdf), read 2026-12-12: entry 21(ii) Heading 9983 'Other professional, technical and business services other than (i) above' at 9 per cent, and 17(ii) Heading 9973 IP right in IT software at 9 per cent. Notification 8/2017-Integrated Tax (Rate) as amended up to 01.04.2019 (https://gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf), read 2026-12-12: entry 21(ii) at 18 per cent. Later amendments and the State/UT tax notifications were not read; the chartered accountant confirms the current rate."
+    source: "Notification 11/2017-Central Tax (Rate) as issued 28.06.2017 (https://gstcouncil.gov.in/sites/default/files/2024-05/download_4.pdf), read 2026-12-12: entry 21(ii) Heading 9983 'Other professional, technical and business services other than (i) above' at 9 per cent, and 17(ii) Heading 9973 IP right in IT software at 9 per cent. Notification 8/2017-Integrated Tax (Rate) as amended up to 01.04.2019 (https://gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf), read 2026-12-12: entry 21(ii) at 18 per cent; that copy is an updated version that states it 'has no legal binding or force'. The Gazette text, later amendments (including the 2025 rate amendments) and the State/UT tax notifications were not read; the chartered accountant confirms the current rate."
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/own_services.py, text: "GST rate on EximFlow's subscription"}
@@ -5908,10 +5908,20 @@ items:
     expert: tax adviser
     anchors:
       - {path: app/packs/in_/own_services.py, text: "tax per line rounded to 2 decimal places"}
+  - id: IN-OWN-LUT-VALIDITY
+    country: IN
+    topic: Letter of Undertaking validity for EximFlow's exports of services
+    assumed: "An LUT covers only the financial year (1 April to 31 March) it is furnished for, from the date set in BILLING_SELLER_LUT_VALID_FROM; without a current LUT an export of services is invoiced on payment of IGST at 18% (EXPORT_IGST_PAID) and the refund is claimed later."
+    used_in: Choosing EXPORT_LUT or EXPORT_IGST_PAID on EximFlow's own invoices to buyers outside India.
+    why: Invoicing without IGST on a lapsed LUT leaves the tax owed with interest.
+    source: "Notification 37/2017-Central Tax (https://www.gstcouncil.gov.in/sites/default/files/2024-04/notfctn-37-central-tax-english.pdf), read 2026-12-12: condition (ii), the LUT 'shall be furnished ... for a financial year in the annexure to FORM GST RFD-11'. CGST Rules r.96A(1) on the CBIC tax information portal (https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html), read 2026-12-12: the LUT is furnished prior to export. The April-March financial year and the IGST-paid fallback were not read on an official page."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/own_services.py, text: "an LUT covers one financial year"}
   - id: GLOBAL-OWN-REVERSE-CHARGE
     country: global
     topic: EU and UK reverse charge on EximFlow's subscription
-    assumed: "A business buyer in the EU or the UK accounts for the VAT under the reverse charge (wording 'Reverse charge: the customer accounts for VAT'); a buyer without a VAT number raises a registration review for EximFlow's operations team."
+    assumed: "A business buyer in the EU or the UK accounts for the VAT under the reverse charge (wording 'Reverse charge: the customer accounts for VAT'); a buyer without a VAT number raises a registration review for EximFlow's operations team. Northern Ireland (XI) gets the UK note: its services follow UK VAT."
     used_in: Destination notes and the `registration_review` flag on EximFlow's own invoices.
     why: Selling to consumers there can make EximFlow liable to register from the first sale (EU OSS, UK).
     source: "Seen only in GLOBAL_PLAN §5.10 and ticket #224; no official EU or UK source was read."

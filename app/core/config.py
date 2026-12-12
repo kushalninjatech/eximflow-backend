@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date  # --- #224 billing tax
 from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
@@ -602,6 +603,9 @@ class Settings(BaseSettings):
     billing_seller_legal_name: str = "[Company legal name] Private Limited"
     billing_seller_gstin: str = ""
     billing_seller_lut_reference: str = ""
+    # The first day the LUT applies; it covers only the financial year it was furnished for, and
+    # without a current one an export is invoiced with IGST (`app/packs/in_/own_services.py`).
+    billing_seller_lut_valid_from: date | None = None
     billing_seller_address: str = ""  # multi-line
     # --- end #224
 

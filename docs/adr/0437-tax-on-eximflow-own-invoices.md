@@ -29,14 +29,28 @@ Undertaking. None of this is confirmed by the owner's chartered accountant yet.
    | India, valid GSTIN, same state as the seller's GSTIN | `IN_DOMESTIC_INTRA` | CGST 9% + SGST 9% | GSTIN | `IN-<state>` | none |
    | India, valid GSTIN, other state | `IN_DOMESTIC_INTER` | IGST 18% | GSTIN | `IN-<state>` | none |
    | India, no valid GSTIN | intra or inter from its address (ISO 3166-2 or GST state code), else the seller's state (IGST Act s.12(2)(b)) | as above | none | `IN-<state>` | `buyer_tax_id_missing` |
-   | Outside India | `EXPORT_LUT` (the pack's verified treatment; legend printed verbatim) | none | none | buyer's country | `export_conditions_check`, plus the destination flags |
+   | Outside India, the seller holds an LUT for the current financial year | `EXPORT_LUT` (the pack's verified treatment; legend printed verbatim) | none | none | buyer's country | `export_conditions_check`, plus the destination flags |
+   | Outside India, no current LUT | `EXPORT_IGST_PAID` (the pack's verified treatment; its legend) | IGST 18% | none | buyer's country | as above |
+
+   An LUT is furnished "for a financial year" (Notification 37/2017-Central Tax; CGST Rules
+   r.96A). The seller's LUT reference and the first day it applies come from the settings
+   (`BILLING_SELLER_LUT_REFERENCE`, `BILLING_SELLER_LUT_VALID_FROM`) through two optional
+   `BillingParty` fields (`zero_rating_reference`, `zero_rating_from`). The LUT is current when
+   that day falls in the same April-March year as the invoice date and not after it. Without a
+   current LUT the export is invoiced with IGST, never zero-rated on a lapsed LUT
+   (`IN-OWN-LUT-VALIDITY`). `export_conditions_check` asks operations to confirm the IGST Act
+   s.2(6) conditions: payment in convertible foreign exchange, or in Indian rupees where the RBI
+   permits, and the recipient is not merely an establishment of a distinct person.
 
    Destination notes (`app/packs/_global/own_services.py`): Saudi Arabia, the UAE and the
    Philippines always add `registration_review`; the EU and the UK add it when the buyer has no
    validated VAT number (a buyer with one self-accounts under the reverse charge; the optional
    wording "Reverse charge: the customer accounts for VAT" is kept on the note for the invoice
-   ticket). A foreign buyer without a validated tax id adds `buyer_tax_id_missing`.
-3. **Exact money.** `Decimal` throughout; each tax line is `net × rate ÷ 100` rounded to the
+   ticket). Northern Ireland (XI) gets the UK note, because its services follow UK VAT, even
+   though `get_pack("XI")` is the EU pack. A foreign buyer without a validated tax id adds
+   `buyer_tax_id_missing`.
+3. **Exact money.** `Decimal` throughout; a net with more decimals than the currency's minor unit
+   is refused (400 `billing_net_invalid`); each tax line is `net × rate ÷ 100` rounded to the
    currency's minor unit, half up; `total_tax` is the sum of the lines.
 4. **Unverified until the chartered accountant confirms.** Every new datum is `to_verify`, cites
    the official pages read (with the date read) and has an entry in
@@ -62,4 +76,5 @@ Undertaking. None of this is confirmed by the owner's chartered accountant yet.
   the lines, the legend and the SAC code the chartered accountant picks.
 - Another seller country is one new pack module plus one entry in `own_services_rules`.
 - Destination notes live in `_global` rather than in the destination packs so those packs stay
-  untouched; they can move into the packs later without changing the core.
+  untouched. The orchestrator accepted this placement on #224, and a follow-up ticket moves them
+  into a pack field.

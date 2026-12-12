@@ -14,7 +14,10 @@ BILLING_TAX: Final[dict[str, str]] = {
         "a tax invoice."
     ),
     "unknown_currency": "{currency} isn't a currency we can invoice in.",
-    "net_invalid": "The invoice's net amount must be zero or more.",
+    "net_invalid": (
+        "The invoice's net amount must be zero or more, with at most {digits} decimal places in "
+        "{currency}."
+    ),
 }
 
 from app.core.localization import localize_groups  # noqa: E402

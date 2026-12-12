@@ -6,9 +6,13 @@ ADR 0437). Every datum here is to verify until the owner's chartered accountant 
   for an unregistered buyer it is its address on record, else the supplier's location
   (s.12(2)(b)). The states are read from the GSTINs' first two digits.
 - A buyer outside India: the supply is an export of services when IGST Act s.2(6) holds, a zero
-  rated supply (s.16(1)(a)) made under the pack's `EXPORT_LUT` treatment, whose legend is printed
-  verbatim. Whether s.2(6) holds (payment in convertible foreign exchange, not merely
-  establishments of one person) is for EximFlow's operations team: flag `export_conditions_check`.
+  rated supply (s.16(1)(a)). With a Letter of Undertaking furnished for the current financial year
+  (CGST Rules r.96A; Notification 37/2017-Central Tax: "for a financial year") it is made under the
+  pack's `EXPORT_LUT` treatment, whose legend is printed verbatim; without one it is the pack's
+  `EXPORT_IGST_PAID` treatment, IGST 18% on the invoice. Whether s.2(6) holds (payment in
+  convertible foreign exchange, or in Indian rupees where the RBI permits; the supplier and the
+  recipient not merely establishments of a distinct person) is for EximFlow's operations team:
+  flag `export_conditions_check`.
 
 Sources read for this module on 2026-12-12 are cited in each datum's provenance.
 """
@@ -40,6 +44,8 @@ GSTIN: Final = "GSTIN"
 CGST_RATE_11_2017: Final = "https://gstcouncil.gov.in/sites/default/files/2024-05/download_4.pdf"  # Notification 11/2017-Central Tax (Rate), as issued 28.06.2017
 CGST_RATE_11_2017_ANNEXURE: Final = "https://gstcouncil.gov.in/sites/default/files/2024-05/notification11-cgst-annexure.pdf"  # its Annexure: Scheme of Classification of Services
 IGST_RATE_8_2017: Final = "https://gstcouncil.gov.in/sites/default/files/2024-02/8-rate_notification-igst-01.04.2019.pdf"  # Notification 8/2017-Integrated Tax (Rate), as amended up to 01.04.2019
+CGST_RULE_96A: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html"
+LUT_NOTIFICATION_37_2017: Final = "https://www.gstcouncil.gov.in/sites/default/files/2024-04/notfctn-37-central-tax-english.pdf"  # Notification 37/2017-Central Tax: LUT conditions and safeguards
 _IGST_ACT: Final = (
     "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active"
 )
@@ -61,14 +67,20 @@ def _src(url: str, note: str = "") -> str:
 # TODO(verify): GST rate on EximFlow's subscription: 18% (CGST 9% + SGST/UTGST 9%, or IGST 18%).
 RATE_PROVENANCE: Final = to_verify(
     _src(CGST_RATE_11_2017, ": entry 21(ii), Heading 9983, central tax 9 per cent"),
-    _src(IGST_RATE_8_2017, ": entry 21(ii), Heading 9983, integrated tax 18 per cent"),
+    _src(
+        IGST_RATE_8_2017,
+        ": entry 21(ii), Heading 9983, integrated tax 18 per cent; an updated version that states "
+        "it 'has no legal binding or force'",
+    ),
     what=(
         "Confirm the rate for EximFlow's subscription: CGST 9% + SGST/UTGST 9% intra-state, IGST "
         "18% inter-state. Read: Notification 11/2017-Central Tax (Rate) as issued on 28.06.2017 "
         "(entry 21(ii) Heading 9983 'Other professional, technical and business services', and "
         "17(ii) Heading 9973 IP right in IT software, both 9%) and the 01.04.2019 consolidated "
-        "copy of 8/2017-Integrated Tax (Rate) (18%). Not read: later amendments of either, and "
-        "the State/UT tax rate notifications (SGST/UTGST 9% assumed equal to CGST)."
+        "copy of 8/2017-Integrated Tax (Rate) (18%), a convenience copy that says it 'has no legal "
+        "binding or force'. Not read: the Gazette text, later amendments of either (including the "
+        "2025 rate amendments), and the State/UT tax rate notifications (SGST/UTGST 9% assumed "
+        "equal to CGST)."
     ),
 )
 CGST: Final = OwnServicesTaxComponent("CGST", Decimal("9"))
@@ -113,7 +125,8 @@ EXPORT_PROVENANCE: Final = to_verify(
         "information and database access services, also the recipient's location); s.2(6) "
         "needs the supplier in India, the recipient and place of supply outside India, payment "
         "in convertible foreign exchange (or INR where the RBI permits) and not merely "
-        "establishments of a distinct person; s.16(1)(a) makes it a zero rated supply under LUT."
+        "establishments of a distinct person; s.16(1)(a) makes it a zero rated supply, made under "
+        "LUT only while a current-year LUT is held (IN-OWN-LUT-VALIDITY)."
     ),
 )
 
@@ -127,9 +140,44 @@ ROUNDING_PROVENANCE: Final = to_verify(
 )
 
 
+# TODO(verify): an LUT covers one financial year (1 April - 31 March); none current means IGST paid.
+LUT_VALIDITY_PROVENANCE: Final = to_verify(
+    _src(LUT_NOTIFICATION_37_2017, ": condition (ii), the LUT is furnished 'for a financial year'"),
+    _src(CGST_RULE_96A, ": r.96A(1), an LUT in FORM GST RFD-11 furnished prior to export"),
+    what=(
+        "Confirm that an LUT covers only the financial year (1 April to 31 March) it is furnished "
+        "for, that its first day is the date from which EximFlow's settings say it applies, and "
+        "that without a current LUT the export of services is invoiced on payment of IGST at 18% "
+        "(refund claimed later). The April-March year was not read on an official page."
+    ),
+)
+
+
+def _treatment(code: str) -> TaxTreatment:
+    return next(t for t in TAX_TREATMENTS if t.code == code)
+
+
 def export_lut() -> TaxTreatment:
-    """The pack's zero rated export treatment (verified; `facts.py`)."""
-    return next(t for t in TAX_TREATMENTS if t.code == "EXPORT_LUT")
+    """The pack's zero rated export treatment under LUT (verified; `facts.py`)."""
+    return _treatment("EXPORT_LUT")
+
+
+def export_igst_paid() -> TaxTreatment:
+    """The pack's export treatment on payment of IGST (verified; `facts.py`)."""
+    return _treatment("EXPORT_IGST_PAID")
+
+
+def financial_year_start(day: date) -> date:
+    """1 April of the financial year `day` falls in."""
+    return date(day.year if day.month >= 4 else day.year - 1, 4, 1)
+
+
+def lut_current(reference: str | None, valid_from: date | None, on: date) -> bool:
+    """An LUT reference is held and covers `on`: it applies from `valid_from` in the same
+    financial year as `on`."""
+    if not (reference and reference.strip()) or valid_from is None:
+        return False
+    return valid_from <= on and financial_year_start(valid_from) == financial_year_start(on)
 
 
 # Every datum this module adds, for the verify register test.
@@ -139,6 +187,7 @@ DATA: Final[dict[str, Provenance]] = {
     "domestic_place_of_supply": DOMESTIC_POS_PROVENANCE,
     "export_of_services": EXPORT_PROVENANCE,
     "rounding": ROUNDING_PROVENANCE,
+    "lut_validity": LUT_VALIDITY_PROVENANCE,
 }
 
 
@@ -171,21 +220,23 @@ def decide(seller: OwnServicesParty, buyer: OwnServicesParty, on: date) -> OwnSe
             "seller_incomplete", "the seller needs a valid GSTIN to decide its own invoice's tax"
         )
     if buyer.country.upper() != COUNTRY:
-        lut = export_lut()
-        if not lut.in_force(on):
+        under_lut = lut_current(seller.zero_rating_reference, seller.zero_rating_from, on)
+        export = export_lut() if under_lut else export_igst_paid()
+        if not export.in_force(on):
             raise OwnServicesError("rules_missing", "no export treatment in force on that date")
         flags = [FLAG_EXPORT_CONDITIONS_CHECK]
         if not (buyer.tax_id and buyer.tax_id.strip()):
             flags.append(FLAG_BUYER_TAX_ID_MISSING)
+        facts = (export.provenance, EXPORT_PROVENANCE, LUT_VALIDITY_PROVENANCE, SAC_PROVENANCE)
         return OwnServicesTreatment(
-            treatment_code=lut.code,
-            components=(),
-            legend=lut.legend,
+            treatment_code=export.code,
+            components=() if under_lut else (IGST,),
+            legend=export.legend,
             buyer_id_required=None,
             place_of_supply=buyer.country.upper(),
             sac_code_candidates=SAC_CODE_CANDIDATES,
             flags=tuple(flags),
-            facts=(lut.provenance, EXPORT_PROVENANCE, SAC_PROVENANCE),
+            facts=facts if under_lut else (*facts, RATE_PROVENANCE, ROUNDING_PROVENANCE),
         )
     buyer_state = _gstin_state(buyer.tax_id, buyer.tax_id_type)
     registered = buyer_state is not None

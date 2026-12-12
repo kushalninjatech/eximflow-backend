@@ -46,6 +46,10 @@ class BillingParty:
     tax_id: str | None  # validated by its pack, else None
     tax_id_type: str | None
     legal_name: str
+    # Seller only: its authority to supply abroad without tax (India: the LUT reference) and the
+    # first day it applies. Optional, so the five contract fields above are unchanged.
+    zero_rating_reference: str | None = None
+    zero_rating_from: date | None = None
 
 
 @dataclass(frozen=True)
@@ -90,8 +94,12 @@ def decide_billing_tax(
             BILLING_TAX["unknown_currency"].format(currency=currency),
             details={"code": "billing_unknown_currency", "currency": currency},
         )
-    if not net.is_finite() or net < ZERO:
-        raise BadRequestError(BILLING_TAX["net_invalid"], details={"code": "billing_net_invalid"})
+    exponent = net.as_tuple().exponent
+    if not net.is_finite() or net < ZERO or (isinstance(exponent, int) and exponent < -digits):
+        raise BadRequestError(
+            BILLING_TAX["net_invalid"].format(currency=code, digits=digits),
+            details={"code": "billing_net_invalid"},
+        )
 
     seller_pack = get_pack(seller.country)
     rules = own_services_rules(seller_pack.code)
@@ -120,7 +128,7 @@ def decide_billing_tax(
         registered = bool(buyer.tax_id and buyer.tax_id.strip())
         if not registered:
             flags.add(FLAG_BUYER_TAX_ID_MISSING)
-        for note in destination_notes(get_pack(buyer.country).code, on):
+        for note in destination_notes(buyer.country, get_pack(buyer.country).code, on):
             if note.applies is NoteApplies.BUYER_UNREGISTERED and registered:
                 continue
             if note.flag is not None:
@@ -151,6 +159,8 @@ def seller_party(settings: Settings) -> BillingParty:
         tax_id=gstin or None,
         tax_id_type=None,  # the seller pack reads the id itself
         legal_name=settings.billing_seller_legal_name.strip(),
+        zero_rating_reference=settings.billing_seller_lut_reference.strip() or None,
+        zero_rating_from=settings.billing_seller_lut_valid_from,
     )
 
 
