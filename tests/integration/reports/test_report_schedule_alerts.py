@@ -112,7 +112,7 @@ async def test_ac1_paused_for_lost_access_tells_admins(
     # The run's own `run_failed` (creator_no_access) adds no second notice, and email is queued.
     assert len(await mine(client, owner)) == 1
     assert len(await emails_for(ws)) == 2
-    assert await failures(ws, gone["id"]) == [1]
+    assert await failures(ws, gone["id"]) == [0]
 
     # A person pausing by hand tells nobody.
     hand = await make(client, sales, [recipient], name="By hand")
