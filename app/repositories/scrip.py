@@ -414,3 +414,22 @@ class ScripRepository(BaseRepository[Scrip]):
         timer.status = TimerStatus.CANCELLED.value
         await self.db.flush()
         return True
+
+    # --- #910 scrip-sale uses of a bank receipt
+    async def receipts_for_payment(
+        self, payment_id: uuid.UUID
+    ) -> builtins.list[tuple[ScripSaleReceipt, ScripMovement, Scrip]]:
+        """A bank receipt's scrip-sale receipts with their sale and scrip, reversed ones
+        included, ordered received_on, created_at, id. One query."""
+        stmt = (
+            select(ScripSaleReceipt, ScripMovement, Scrip)
+            .join(ScripMovement, ScripMovement.id == ScripSaleReceipt.movement_id)
+            .join(Scrip, Scrip.id == ScripSaleReceipt.scrip_id)
+            .where(ScripSaleReceipt.payment_id == payment_id)
+            .order_by(
+                ScripSaleReceipt.received_on,
+                ScripSaleReceipt.created_at,
+                ScripSaleReceipt.id,
+            )
+        )
+        return [(r[0], r[1], r[2]) for r in (await self.db.execute(stmt)).all()]
