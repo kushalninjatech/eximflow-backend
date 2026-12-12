@@ -590,6 +590,16 @@ class Settings(BaseSettings):
     billing_default_plan: str = "early_access"
     billing_past_due_grace_days: int = Field(default=14, ge=0)
     # --- end #187
+    # --- #169 regulatory watch (ADR 0269): the AI side runs in the platform workspace; with it off,
+    # fetching and change detection still run and raise "source changed" items for a person. Off
+    # until its eval gate (`regulatory_extraction`) passes.
+    ai_regulatory_watch_enabled: bool = False
+    # How regulator pages are fetched: `http` (the guarded client) | `fake` (development/test).
+    web_fetch_provider: str = "http"
+    web_fetch_user_agent: str = "EximFlowRegWatch/1.0 (+https://eximflow.online/regwatch)"
+    # Minutes between polls of a submitted regulatory-watch batch.
+    regwatch_collect_delay_minutes: int = Field(default=15, ge=1, le=1440)
+    # --- end #169
     # --- #125 phone approvals (ADR 0210 §7): HMAC key for stored one-time approval button tokens
     # (required outside development and test), and how recent a re-verified second factor must
     # be to decide through a step-up link (Clerk reverification, 5 minutes in ADR 0210 §7).
