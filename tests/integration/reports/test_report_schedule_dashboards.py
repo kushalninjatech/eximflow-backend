@@ -20,13 +20,17 @@ from app.clients.pdf.fake import HtmlOnlyRenderer
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.constants import Role
-from app.core.exceptions import PermissionDeniedError
 from app.core.report_constants import ReportKey
 from app.core.reports import CATALOGUE
 from app.services.export_service import ExportSettings
 from app.services.report_service import ReportService
 from tests.integration.conftest import Workspace
-from tests.integration.platform_access.support import create_role, member_with_role
+from tests.integration.platform_access.support import (
+    assign,
+    create_role,
+    member_id,
+    member_with_role,
+)
 from tests.integration.reports.support import book_data, ok, report
 from tests.integration.reports.test_report_schedule_runs import (
     NEXT,
@@ -273,7 +277,6 @@ async def test_ac3_creator_access_and_unavailable_dashboards(
     client: httpx.AsyncClient,
     ws: Workspace,
     storage: FakeStorage,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = ws.headers()
     await book_data(client, ws)
@@ -332,12 +335,30 @@ async def test_ac3_creator_access_and_unavailable_dashboards(
         u=await user_id(ws, ops),
     )
 
-    real_prepare = ReportService.prepare
-
-    async def prepare(self: ReportService, key: str, **kw: Any) -> Any:
-        if key == "receivables-ageing":
-            raise PermissionDeniedError("synthetic: the owner can't open it")
-        return await real_prepare(self, key, **kw)
+    # A member on a full role makes a schedule, then is moved to a role with only finance:read.
+    role = await create_role(
+        client,
+        ws,
+        name=f"Finance only {uuid.uuid4().hex[:6]}",
+        permissions=["tenant:read", "finance:read"],
+        hidden_fields=[],
+    )
+    fin = await ws.add_member(Role.SALES)
+    fin_dash = await dashboard(client, owner, three_widgets(view), name="Finance review")
+    fin_run = await schedule(client, fin, recipient, fin_dash["id"], name="Finance run")
+    # An untitled widget whose saved view is gone is listed by its report's title.
+    spare = await saved_view(client, owner)
+    untitled = await dashboard(
+        client,
+        owner,
+        [
+            widget("table", BUYERS, "order-book"),
+            widget("table", None, "shipment-register", saved_view_id=spare),
+        ],
+        name="Untitled",
+    )
+    untitled_run = await schedule(client, owner, recipient, untitled["id"], name="Untitled run")
+    await execute(ws, "UPDATE saved_views SET archived_at = now() WHERE id = :v", v=spare)
 
     await fire(ws, SLOT)  # everyone's schedule with no patch yet
     [viewer_run] = await runs(ws, theirs["id"])
@@ -357,20 +378,43 @@ async def test_ac3_creator_access_and_unavailable_dashboards(
     assert (lost_run["status"], lost_run["error"]) == ("failed", "creator_no_access")
     assert (await schedule_row(ws, lost["id"]))[0] == "paused"
 
-    # The owner's run on the next slot, with one report closed to the creator and one view gone.
+    [untitled_first] = await runs(ws, untitled_run["id"])
+    book = sheets(await stored(ws, storage, untitled_first, ".xlsx"))
+    assert list(book) == [BUYERS, ABOUT]
+    title = CATALOGUE[ReportKey.SHIPMENT_REGISTER].title
+    assert [r[1] for r in book[ABOUT] if r[0] == "Not included"] == [
+        f"{title}: its saved view is gone"
+    ]
+
+    # The finance-only member's first run has every widget the full role could open.
+    [fin_first] = await runs(ws, fin_run["id"])
+    assert list(sheets(await stored(ws, storage, fin_first, ".xlsx"))) == [
+        OVERDUE,
+        BUYERS,
+        "Shipments this month  open",
+        ABOUT,
+    ]
+    # Moved to finance:read only, their next run can't open order-book or the shipment register
+    # (trade:read): those widgets are left out and the run is not the owner's.
+    fin_member = await member_id(client, ws, fin)
+    assert (await assign(client, ws, fin_member, str(role["id"]))).status_code == 200
+    # And the owner's run on the next slot has one view gone.
     [first] = await runs(ws, denied["id"])
     assert first["status"] == "sent"
     await execute(ws, "UPDATE saved_views SET archived_at = now() WHERE id = :v", v=view)
-    monkeypatch.setattr(ReportService, "prepare", prepare)
     await fire(ws, NEXT)
-    second = (await runs(ws, denied["id"]))[-1]
+    book = sheets(await stored(ws, storage, (await runs(ws, denied["id"]))[-1], ".xlsx"))
+    assert list(book) == [OVERDUE, BUYERS, ABOUT]
+    assert [r[1] for r in book[ABOUT] if r[0] == "Not included"] == [
+        f"{SHIPMENTS}: its saved view is gone"
+    ]
+    second = (await runs(ws, fin_run["id"]))[-1]
     assert second["status"] == "sent"
     book = sheets(await stored(ws, storage, second, ".xlsx"))
-    assert list(book) == [BUYERS, ABOUT]
-    about = [r for r in book[ABOUT] if r[0] == "Not included"]
-    assert [r[1] for r in about] == [
-        f"{OVERDUE}: hidden for the schedule's owner",
-        f"{SHIPMENTS}: its saved view is gone",
+    assert list(book) == [OVERDUE, ABOUT]
+    assert [r[1] for r in book[ABOUT] if r[0] == "Not included"] == [
+        f"{BUYERS}: hidden for the schedule's owner",
+        f"{SHIPMENTS}: hidden for the schedule's owner",
     ]
 
 
@@ -446,6 +490,64 @@ async def test_ac4_row_limit_empty_and_widget_cap(
     assert (await runs(ws, over["id"]))[0]["status"] == "sent"
     assert len(await emails(ws)) == 2
     assert not [k for k in set(storage.objects) - keys if str(last["id"]) in k]
+
+
+async def test_ac4_read_budget_and_empty_recheck(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    storage: FakeStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = ws.headers()
+    await book_data(client, ws)
+    recipient = [{"user_id": await user_id(ws, await ws.add_member(Role.SALES))}]
+    _, rows = await labels(client, owner, "order-book")
+    both = [widget("table", "Book one", "order-book"), widget("table", "Book two", "order-book")]
+    books = await schedule(
+        client, owner, recipient, (await dashboard(client, owner, both, name="Books"))["id"]
+    )
+    # Every widget is read with the rows left in the budget, not the whole limit.
+    budgets: list[int] = []
+    real_stream = ReportService.stream
+
+    def stream(self: ReportService, prep: Any, *, batch: int, max_rows: int) -> Any:
+        budgets.append(max_rows)
+        return real_stream(self, prep, batch=batch, max_rows=max_rows)
+
+    monkeypatch.setattr(ReportService, "stream", stream)
+    await fire(ws, SLOT)
+    [run] = await runs(ws, books["id"])
+    assert run["status"] == "sent"
+    assert budgets == [100_000, 100_000 - rows]
+
+    # The count said rows but the read found none (rows left between the two): with
+    # skip_if_empty that is a skipped run, no file, no email.
+    nothing = [widget("table", "Yen", "order-book", filters={"currency": "JPY"})]
+    quiet = await schedule(
+        client,
+        owner,
+        recipient,
+        (await dashboard(client, owner, nothing, name="Quiet"))["id"],
+        name="Quiet",
+        skip_if_empty=True,
+    )
+    real_count = ReportService.count
+
+    async def count(self: ReportService, prep: Any) -> int:
+        return await real_count(self, prep) + 1
+
+    monkeypatch.setattr(ReportService, "count", count)
+    keys = set(storage.objects)
+    mails = len(await emails(ws))
+    await fire(ws, NEXT)
+    [skipped] = await runs(ws, quiet["id"])
+    assert (skipped["status"], skipped["row_count"], skipped["file_name"]) == (
+        "skipped_empty",
+        0,
+        None,
+    )
+    assert len(await emails(ws)) == mails + 1  # only the books schedule's second run
+    assert not [k for k in set(storage.objects) - keys if str(skipped["id"]) in k]
 
 
 async def test_ac6_send_now_and_isolation(

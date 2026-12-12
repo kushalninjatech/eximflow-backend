@@ -457,7 +457,7 @@ class ReportScheduleRunner:
         left_out: builtins.list[tuple[str, str]] = []
         ready: builtins.list[tuple[str, PreparedReport, builtins.list[Any]]] = []
         for number, widget in enumerate(dashboard.widgets):
-            label = str(widget.get("title") or widget.get("report_key"))
+            label = str(widget.get("title") or _catalogue_title(str(widget.get("report_key"))))
             if number >= DASHBOARD_WIDGET_LIMIT:
                 left_out.append((label, text["over_widget_limit"]))
                 continue
@@ -534,9 +534,13 @@ class ReportScheduleRunner:
                         total=totals.total,
                     )
                 )
-                async for batch in service.stream(prep, batch=REPORT_EXPORT_BATCH, max_rows=limit):
+                async for batch in service.stream(
+                    prep, batch=REPORT_EXPORT_BATCH, max_rows=limit - builder.rows_written
+                ):
                     section.add(batch)
             rendered = await builder.finish(self._pdf() if fmt is ExportFormat.PDF else None)
+            if builder.rows_written == 0 and schedule.skip_if_empty:
+                return _Outcome(ScheduleRunStatus.SKIPPED_EMPTY, rows=0)
         key = f"{STORAGE_PREFIX}{run_id}{rendered.extension}"
         await self._storage.put(self._ctx, key, rendered.data, rendered.mime_type)
         name = dashboard_file_name(dashboard.name, rendered.extension, cadence, clock.now())
@@ -753,17 +757,21 @@ def _run_fields(schedule: ReportSchedule) -> dict[str, Any]:
     }
 
 
-def _report_title(schedule: ReportSchedule) -> str:
+def _catalogue_title(key: str) -> str:
+    """The report's catalogue title, or the key when it isn't one."""
     from app.core.report_constants import ReportKey
     from app.core.reports import CATALOGUE
 
-    if schedule.target.get("kind") == "dashboard":  # --- #892
-        return schedule.name
-    key = str(schedule.target.get("report_key"))
     try:
         return CATALOGUE[ReportKey(key)].title
     except (KeyError, ValueError):
         return key
+
+
+def _report_title(schedule: ReportSchedule) -> str:
+    if schedule.target.get("kind") == "dashboard":  # --- #892
+        return schedule.name
+    return _catalogue_title(str(schedule.target.get("report_key")))
 
 
 # ---------------------------------------------------------------- the timer
