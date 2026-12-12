@@ -37,7 +37,11 @@ from app.core.constants import ActorType, TaskQueueName
 from app.core.exceptions import BadRequestError, UnauthorizedError
 from app.core.integration_constants import WebhookEventStatus, WebhookSource
 from app.core.logging import get_logger
-from app.core.owner_whatsapp_constants import MEDIA_COPY_TASK, OWNER_WHATSAPP_SUBJECT
+from app.core.owner_whatsapp_constants import (
+    MEDIA_COPY_TASK,
+    OWNER_WHATSAPP_SUBJECT,
+    InboundKind,
+)
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, system_session, tenant_session
 from app.repositories.activity import EventRepository
@@ -86,6 +90,10 @@ class OwnerWhatsAppInbound:
         self._port = port
         self._storage = storage
         self._queue = queue
+        # --- #125 phone approvals: a tapped approval button decides through its one-time token.
+        from app.services.phone_approval_service import PhoneApprovalButtons
+
+        self._buttons = PhoneApprovalButtons(sessions)
 
     async def receive(self, body: bytes, headers: Mapping[str, str]) -> Outcome:
         if self._port is None or not self._port.verify_webhook(headers, body):
@@ -150,6 +158,17 @@ class OwnerWhatsAppInbound:
                         "media_key": copy_to,
                         "audience_user_ids": [str(link.user_id)],
                     },
+                )
+            # --- #125 phone approvals: only a button tap can decide (free text never does).
+            if event.kind is InboundKind.BUTTON:
+                await self._buttons.handle(
+                    tenant_id=link.active_tenant_id,
+                    user_id=link.user_id,
+                    user_channel_id=link.id,
+                    address=link.address,
+                    suspended_until=link.suspended_until,
+                    button_id=event.button_id,
+                    provider_message_id=event.provider_message_id,
                 )
             await replay.finish(
                 row,

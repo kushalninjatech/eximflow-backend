@@ -36,8 +36,8 @@ async def test_ac1_switches_listed_and_shadow_refused(
             assert "agent" not in f[part].lower(), (key, part)
         assert f["enabled"] is True
         assert f["reason"] == "on"
-        # No voice or translation shadow runs exist yet (#127, #131 add them).
-        assert f["shadow_supported"] is False, key
+        # #127 added the voice-notes shadow run; translation's comes with #131.
+        assert f["shadow_supported"] is (key == "voice_notes"), key
     voice = feature(body, "voice_notes")
     assert {k: voice[k] for k in EXAMPLE} == {
         "key": "voice_notes",
@@ -48,7 +48,7 @@ async def test_ac1_switches_listed_and_shadow_refused(
         "manual": "Type the note yourself.",
         "enabled": True,
         "reason": "on",
-        "shadow_supported": False,
+        "shadow_supported": True,
     }
     assert feature(body, "translation")["manual"] == (
         "Use a message template written in their language, or write the message yourself."
@@ -64,7 +64,7 @@ async def test_ac1_switches_listed_and_shadow_refused(
         # Turning a new switch off leaves the existing ones on.
         assert feature(r.json(), "purser")["enabled"] is True
 
-    for key in NEW:
+    for key in ("translation",):  # voice_notes supports shadow since #127
         refused = await client.put(f"{FEATURES}/{key}", json={"mode": "shadow"}, headers=admin)
         assert refused.status_code == 409, refused.text
         assert refused.json()["details"]["code"] == "ai_shadow_unsupported"

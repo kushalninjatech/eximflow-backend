@@ -48,6 +48,7 @@ from xml.etree.ElementTree import Element  # types only: parsing goes through de
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import ParseError, fromstring
 
+from app.schemas.statement_rule import StatementCsvRule
 from app.services.payments.money import fits_minor_unit
 
 
@@ -202,7 +203,12 @@ def detect_format(text: str) -> StatementFormat:
     return StatementFormat.CSV
 
 
-def parse_statement(data: bytes, *, default_currency: str | None = None) -> ParsedStatement:
+def parse_statement(
+    data: bytes,
+    *,
+    default_currency: str | None = None,
+    rule: StatementCsvRule | None = None,  # --- #266 csv rules
+) -> ParsedStatement:
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return parse_camt053(data)  # UTF-16 is only meaningful for XML here
     try:
@@ -216,7 +222,7 @@ def parse_statement(data: bytes, *, default_currency: str | None = None) -> Pars
         return parse_camt053(data)
     if detected is StatementFormat.MT940:
         return parse_mt940(text)
-    return parse_csv(text, default_currency=default_currency)
+    return parse_csv(text, default_currency=default_currency, rule=rule)
 
 
 # ---------------------------------------------------------------- MT940
@@ -759,7 +765,16 @@ def _dialect(text: str) -> type[csv.Dialect] | csv.Dialect:
         return csv.excel
 
 
-def parse_csv(text: str, *, default_currency: str | None = None) -> ParsedStatement:
+def parse_csv(
+    text: str,
+    *,
+    default_currency: str | None = None,
+    rule: StatementCsvRule | None = None,  # --- #266 csv rules
+) -> ParsedStatement:
+    if rule is not None:  # --- #266 the account's saved column rule instead of header guessing
+        from app.services.payments.csv_rules import parse_csv_with_rule
+
+        return parse_csv_with_rule(text, rule, default_currency=default_currency)
     reader = csv.reader(io.StringIO(text), _dialect(text))
     account: str | None = None
     cols: dict[str, int] | None = None

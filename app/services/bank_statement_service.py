@@ -150,6 +150,7 @@ class BankStatementService:
         filename: str | None,
         credits: Sequence[tuple[StatementLine, str | None]],
         created: Mapping[str, uuid.UUID],
+        bank_account_id: uuid.UUID | None = None,  # --- #266 the account named on the upload
     ) -> RecordedStatement | None:
         """Keep the file and its lines. `credits` are the credit lines handed to the receipts
         flow, each with the dedupe key its receipt has; `created` the receipts it just made.
@@ -162,6 +163,10 @@ class BankStatementService:
         if not credits and not parsed.debits:
             return None
         account = await self._resolve_account(parsed.account)
+        if bank_account_id is not None:  # --- #266 the upload named the account
+            account = next(
+                (a for a in await self._repo.live_accounts() if a.id == bank_account_id), account
+            )
         identifier = mask_account(parsed.account.split(",")[0] if parsed.account else None)
         scope = str(account.id) if account is not None else identifier or ""
 
@@ -275,6 +280,10 @@ class BankStatementService:
         if statement.status == StatementStatus.RECONCILED.value:
             await self._event(statement, "bank_statement.reconciled")
         return RecordedStatement(statement.id)
+
+    async def resolve_account(self, named: str | None) -> CompanyBankAccount | None:
+        """Public for the CSV column rules of #266."""
+        return await self._resolve_account(named)
 
     async def _resolve_account(self, named: str | None) -> CompanyBankAccount | None:
         """The company account the statement's account number or IBAN belongs to; None when it
