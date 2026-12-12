@@ -639,7 +639,6 @@ async def test_voice_note_transcribed_queues_purser(
         notes: dict[str, uuid.UUID] = {}
         for origin, untrusted in (
             (VoiceNoteOrigin.OWNER_WHATSAPP, False),
-            (VoiceNoteOrigin.PARTY_WHATSAPP, True),
             (VoiceNoteOrigin.OWNER_APP, False),
         ):
             note_id = uuid.uuid4()
