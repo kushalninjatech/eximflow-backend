@@ -588,6 +588,12 @@ class Settings(BaseSettings):
     billing_default_plan: str = "early_access"
     billing_past_due_grace_days: int = Field(default=14, ge=0)
     # --- end #187
+    # --- #125 phone approvals (ADR 0210 §7): HMAC key for stored one-time approval button tokens
+    # (required outside development and test), and how recent a re-verified second factor must
+    # be to decide through a step-up link (Clerk reverification, 5 minutes in ADR 0210 §7).
+    approval_token_key: SecretStr | None = None
+    phone_step_up_max_age_minutes: int = Field(default=5, ge=1, le=60)
+    # --- end #125
 
 
 class DcsaCarrierSettings(BaseModel):

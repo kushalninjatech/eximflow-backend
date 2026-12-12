@@ -2672,6 +2672,7 @@ items:
     anchors:
       - {path: docs/adr/0210-*.md, text: "Clerk reverification"}
       - {path: docs/plans/AI-agentic.md, text: "step-up` with Clerk reverification"}
+      - {path: app/services/phone_approval_service.py, text: "Clerk reverification of a session"}
   - id: ENG-MCP-AUTH
     country: global
     topic: MCP server authorisation
