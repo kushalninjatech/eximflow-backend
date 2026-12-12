@@ -217,8 +217,8 @@ async def test_ac1_linking_and_limits(
     wrong = "000000" if code != "000000" else "111111"
     r = await client.post(VERIFY, json={"code": wrong}, headers=ws.headers())
     assert r.status_code == 422, r.text
-    assert r.json()["code"] == "link_code_invalid"
-    assert r.json()["attempts_left"] == 4
+    assert r.json()["details"]["code"] == "link_code_invalid"
+    assert r.json()["details"]["attempts_left"] == 4
     # The right code verifies it.
     r = await client.post(VERIFY, json={"code": code}, headers=ws.headers())
     assert r.status_code == 200, r.text
@@ -239,7 +239,7 @@ async def test_ac1_linking_and_limits(
             {"a": phone},
         )
     r = await client.post(VERIFY, json={"code": fresh}, headers=ws.headers())
-    assert (r.status_code, r.json()["code"]) == (422, "link_code_expired")
+    assert (r.status_code, r.json()["details"]["code"]) == (422, "link_code_expired")
 
     # Five wrong attempts, then 429 even for the right code.
     _, last = await _link(client, ws, owner_whatsapp, phone=phone)
@@ -248,7 +248,7 @@ async def test_ac1_linking_and_limits(
         r = await client.post(VERIFY, json={"code": bad}, headers=ws.headers())
         assert r.status_code == 422
     r = await client.post(VERIFY, json={"code": last}, headers=ws.headers())
-    assert (r.status_code, r.json()["code"]) == (429, "link_code_attempts_exceeded")
+    assert (r.status_code, r.json()["details"]["code"]) == (429, "link_code_attempts_exceeded")
 
     # Three codes so far this hour: the fourth and fifth are allowed, the sixth is 429.
     for _ in range(2):
@@ -256,7 +256,7 @@ async def test_ac1_linking_and_limits(
         assert r.status_code == 202, r.text
     r = await client.post(LINK, json={"phone": phone}, headers=ws.headers())
     assert r.status_code == 429, r.text
-    assert r.json()["code"] == "link_code_rate_limited"
+    assert r.json()["details"]["code"] == "link_code_rate_limited"
     assert "retry-after" in {k.lower() for k in r.headers}
 
 
@@ -267,9 +267,9 @@ async def test_bad_numbers_and_codes_without_a_request_are_refused(
         r = await client.post(LINK, json={"phone": phone}, headers=ws.headers())
         assert r.status_code == 422, phone
     r = await client.post(VERIFY, json={"code": "123456"}, headers=ws.headers())
-    assert (r.status_code, r.json()["code"]) == (422, "link_code_invalid")
+    assert (r.status_code, r.json()["details"]["code"]) == (422, "link_code_invalid")
     r = await client.put(PREFS, json={"kinds": ["digest"]}, headers=ws.headers())
-    assert (r.status_code, r.json()["code"]) == (409, "owner_whatsapp_not_linked")
+    assert (r.status_code, r.json()["details"]["code"]) == (409, "owner_whatsapp_not_linked")
     r = await client.post(LINK, json={"phone": _phone()})
     assert r.status_code == 401
 
@@ -307,7 +307,7 @@ async def test_a_number_linked_to_someone_else_is_refused(
     phone = await _linked(client, ws, owner_whatsapp, kinds=[])
     ops = await ws.add_member(Role.OPS)
     r = await client.post(LINK, json={"phone": phone}, headers=ops)
-    assert (r.status_code, r.json()["code"]) == (409, "owner_whatsapp_number_taken")
+    assert (r.status_code, r.json()["details"]["code"]) == (409, "owner_whatsapp_number_taken")
 
 
 # ---------------------------------------------------------------------------------------- AC2
@@ -517,7 +517,7 @@ async def test_the_webhook_is_401_and_linking_409_while_the_channel_is_off(
     r = await client.post(HOOK, content=body, headers=owner_whatsapp.signed_headers(body))
     assert r.status_code == 401
     r = await client.post(LINK, json={"phone": _phone()}, headers=ws.headers())
-    assert (r.status_code, r.json()["code"]) == (409, "owner_whatsapp_unavailable")
+    assert (r.status_code, r.json()["details"]["code"]) == (409, "owner_whatsapp_unavailable")
 
 
 # ---------------------------------------------------------------------------------------- AC6
