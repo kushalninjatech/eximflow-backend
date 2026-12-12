@@ -16,19 +16,23 @@ only rules. Resolution, in this order:
 What is shown (`visible_documents`, pure): only finalised, live documents of the link's shipment;
 for a `shipment` link the latest finalised version of each lineage at view time (never internal
 documents), for a `document_set` exactly the chosen ones that are still final. Commercial
-documents (categories commercial, insurance, financial, and any document that shows supplier
-costs) and the invoice value only with `show_commercial`. Bank statements never.
+documents (categories commercial, insurance, financial, but never the packing list, and any
+document that shows supplier costs) and the invoice value only with `show_commercial`. Bank
+statements never.
 
 Each successful view increments `view_count` and sets `last_viewed_at` (one UPDATE, no audit row).
-Each download writes one `share_link.downloaded` audit row on the shipment (document id, link id;
-no IP). Nothing here logs the token: logs carry the link id and the token's hint only.
+Each download is a signed URL valid for at most 5 minutes, named from the document's type and
+number (`PL-PL-26-0418.pdf`), never the uploader's file name; it writes one
+`share_link.downloaded` audit row on the shipment (document id, link id; no IP). Nothing here logs the token: logs carry the link id and the token's hint only.
 """
 
 from __future__ import annotations
 
 import builtins
+import mimetypes
+import re
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -49,7 +53,6 @@ from app.db.session import SessionMaker, system_session, tenant_session
 from app.models.share_link import ShareLink
 from app.models.shipment import Shipment
 from app.repositories.activity import AuditRepository
-from app.repositories.document import DocumentRepositories
 from app.repositories.share_link import PublicDocumentRow, PublicShareRepository
 from app.schemas.approval import MoneyRead
 from app.schemas.document import SignedUrlRead
@@ -63,7 +66,7 @@ from app.schemas.public_shares import (
     PublicShareShipment,
     PublicShareWorkspace,
 )
-from app.services.document_service import BANK_STATEMENT_TYPE, DocumentService
+from app.services.document_service import BANK_STATEMENT_TYPE
 
 log = get_logger("public_shares")
 
@@ -84,8 +87,12 @@ INTERNAL_CATEGORIES: Final = frozenset({DocumentCategory.INTERNAL})
 # Milestones in the order a shipment goes through them.
 _MILESTONE_ORDER: Final = {code.value: i for i, code in enumerate(MilestoneCode)}
 
-# Builds a `DocumentService` for the link's tenant transaction (download URLs).
-DocumentServiceFactory = Callable[[TenantContext, DocumentRepositories], DocumentService]
+# Document types that the catalogue files under a commercial category but that carry no
+# values: shown on every link (the packing list, by the orchestrator's decision on #222).
+NOT_COMMERCIAL_TYPES: Final = frozenset({"PL"})
+_UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_EXTENSION = re.compile(r"^\.[A-Za-z0-9]{1,5}$")
+MAX_NAME_LENGTH: Final = 120
 
 
 class ShareGoneError(AppError):
@@ -120,7 +127,26 @@ def check_state(link: ShareLink, *, now: datetime) -> None:
 
 
 def is_commercial(row: PublicDocumentRow) -> bool:
-    return row.category in COMMERCIAL_CATEGORIES or row.cost_bearing
+    if row.cost_bearing:
+        return True
+    return row.category in COMMERCIAL_CATEGORIES and row.type_code not in NOT_COMMERCIAL_TYPES
+
+
+def download_name(
+    *, type_code: str, number: str | None, document_id: uuid.UUID, mime_type: str
+) -> str:
+    """The file name a download gets: `<type>-<number><ext>` (`<type>-<id8>` without a number),
+    only `[A-Za-z0-9._-]`, never the uploader's file name."""
+    stem = (
+        f"{type_code}-{number}"
+        if number and number.strip()
+        else f"{type_code}-{document_id.hex[:8]}"
+    )
+    stem = _UNSAFE_NAME.sub("-", stem).strip("-.") or "document"
+    ext = mimetypes.guess_extension(mime_type.split(";", 1)[0].strip().lower()) or ""
+    if not _EXTENSION.match(ext):
+        ext = ""
+    return stem[: MAX_NAME_LENGTH - len(ext)] + ext
 
 
 def visible_documents(
@@ -189,11 +215,12 @@ class PublicShareService:
         self,
         sessions: SessionMaker,
         storage: ObjectStorage,
-        documents: DocumentServiceFactory,
+        *,
+        url_ttl: timedelta = MAX_URL_TTL,
     ) -> None:
         self._sessions = sessions
         self._storage = storage
-        self._documents = documents
+        self._url_ttl = min(url_ttl, MAX_URL_TTL)
 
     # ---------------------------------------------------------------- resolution
 
@@ -215,7 +242,8 @@ class PublicShareService:
                 raise share_not_found()
             check_state(link, now=clock.now())
             tenant = await repo.tenant(tenant_id)
-            if tenant is None or tenant.status == TenantStatus.DELETED.value:
+            # A suspended or deleted workspace shares nothing: the same 404.
+            if tenant is None or tenant.status != TenantStatus.ACTIVE.value:
                 raise share_not_found()
             yield _Opened(ctx, repo, link)
 
@@ -241,13 +269,29 @@ class PublicShareService:
                     details={"code": "download_not_allowed"},
                 )
             document_id = _parse_uuid(raw_document_id)
-            shown = {d.id for d in await self._visible(opened.repo, link)}
-            if document_id is None or document_id not in shown:
+            shown = {d.id: d for d in await self._visible(opened.repo, link)}
+            row = shown.get(document_id) if document_id is not None else None
+            target = await opened.repo.download_target(row.id) if row is not None else None
+            if row is None or target is None:
                 raise NotFoundError(
                     PUBLIC_SHARES["document_not_shared"], details={"code": "document_not_shared"}
                 )
-            service = self._documents(opened.ctx, DocumentRepositories.for_session(opened.repo.db))
-            signed = await service.download_url(document_id)
+            storage_key, mime_type = target
+            # Signed here rather than by `DocumentService.download_url`, which names the file
+            # after the uploader's original file name (#222 review): the link's rules above
+            # already decided what may be downloaded.
+            url = await self._storage.signed_url(
+                opened.ctx,
+                storage_key,
+                self._url_ttl,
+                download_name=download_name(
+                    type_code=row.type_code,
+                    number=row.doc_number,
+                    document_id=row.id,
+                    mime_type=mime_type,
+                ),
+            )
+            signed = SignedUrlRead(url=url, expires_at=clock.now() + self._url_ttl)
             await AuditRepository(opened.repo.db).record(
                 opened.ctx,
                 action=DOWNLOADED,

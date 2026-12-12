@@ -288,5 +288,11 @@ class PublicShareRepository(ShareLinkRepository):
             for r in (await self.db.execute(stmt)).all()
         ]
 
+    async def download_target(self, document_id: uuid.UUID) -> tuple[str, str] | None:
+        """The document's object key and media type."""
+        stmt = select(Document.storage_key, Document.mime_type).where(Document.id == document_id)
+        row = (await self.db.execute(stmt)).one_or_none()
+        return (str(row[0]), str(row[1])) if row is not None else None
+
 
 # --- end #222

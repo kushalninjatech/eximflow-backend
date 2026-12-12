@@ -3,8 +3,9 @@
 No auth dependency: the token in the path is the only credential (`PublicShareService`). Every
 request from one client IP counts towards 60 a minute (429 past that), before the token is looked
 at. Every response, errors included, carries `Cache-Control: no-store`, `Referrer-Policy:
-no-referrer` and `X-Robots-Tag: noindex`, and the request's log lines carry the token's public key
-id only, never its secret.
+no-referrer` and `X-Robots-Tag: noindex`. Neither problem bodies (`instance`) nor the request's log
+lines carry the token's secret, only its public key id (`shl_<key_id>.***`); the routes have no
+trace span (`OTEL_EXCLUDED_URLS`, `app/main.py`).
 """
 
 from __future__ import annotations
@@ -19,10 +20,26 @@ from fastapi.routing import APIRoute
 from app.api.deps.public_shares import get_public_share_service
 from app.api.ratelimits import public_share_limit
 from app.api.screens import screens
-from app.core.exceptions import AppError, app_error_handler
+from app.core.exceptions import (
+    AppError,
+    app_error_handler,
+    problem,
+    unhandled_error_handler,
+)
+from app.core.logging import get_logger
+from app.core.problem_codes import problems
+from app.core.problem_codes.public_shares import (
+    DOCUMENT_NOT_SHARED,
+    DOWNLOAD_NOT_ALLOWED,
+    SHARE_NOT_FOUND,
+)
 from app.schemas.document import SignedUrlRead
 from app.schemas.public_shares import PublicShareRead
 from app.services.public_share_service import PublicShareService, redacted_token
+
+log = get_logger("public_shares")
+PREFIX: Final = "/public/shares"
+GONE: Final = 410
 
 PRIVATE_HEADERS: Final[dict[str, str]] = {
     "Cache-Control": "no-store",
@@ -31,8 +48,24 @@ PRIVATE_HEADERS: Final[dict[str, str]] = {
 }
 
 
+def redact_path(path: str) -> str:
+    """The path with the segment after `/public/shares/` replaced by its redacted form."""
+    head, sep, rest = path.partition(f"{PREFIX}/")
+    if not sep:
+        return path
+    token, slash, tail = rest.partition("/")
+    return f"{head}{sep}{redacted_token(token)}{slash}{tail}"
+
+
+def _redacted(request: Request) -> Request:
+    """The same request with the token's secret gone from its path (problem `instance`)."""
+    path = redact_path(request.scope["path"])
+    return Request({**request.scope, "path": path, "raw_path": path.encode()}, request.receive)
+
+
 class PublicShareRoute(APIRoute):
-    """Adds the private headers to every response of these routes, problems included."""
+    """Answers every error of these routes itself, from a request whose path carries no secret,
+    and adds the private headers to every response, problems included."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
@@ -41,25 +74,40 @@ class PublicShareRoute(APIRoute):
             try:
                 response = await handler(request)
             except AppError as exc:
-                response = await app_error_handler(request, exc)
+                safe = _redacted(request)
+                if exc.http_status == GONE:
+                    # 410 can't be a declared problem code (#972): answered as the app would,
+                    # without the declaration check.
+                    log.warning("app_error", error_class=exc.error_class.value, status=GONE)
+                    extra = {"details": exc.details} if exc.details else None
+                    response = problem(exc.error_class, GONE, exc.safe_message, safe, extra)
+                else:
+                    response = await app_error_handler(safe, exc)
+            except Exception as exc:  # noqa: BLE001 - answered like the app, path redacted
+                response = await unhandled_error_handler(_redacted(request), exc)
             response.headers.update(PRIVATE_HEADERS)
             return response
 
         return private
 
 
-async def redact_token_in_logs(token: str) -> None:
+async def redact_token_in_logs() -> None:
     """The request's log lines carry the path; replace the token in it with its public id."""
     path = structlog.contextvars.get_contextvars().get("http_path")
     if isinstance(path, str):
-        structlog.contextvars.bind_contextvars(http_path=path.replace(token, redacted_token(token)))
+        structlog.contextvars.bind_contextvars(http_path=redact_path(path))
 
 
-router = APIRouter(prefix="/public/shares", tags=["public"], route_class=PublicShareRoute)
+router = APIRouter(prefix=PREFIX, tags=["public"], route_class=PublicShareRoute)
 
 # Redaction first, so even the rate limiter's log line never carries the token.
 GUARDS = [Depends(redact_token_in_logs), Depends(public_share_limit)]
 SCREENS = screens("POR-01")
+VIEW_EXTRA = {**SCREENS, **problems(SHARE_NOT_FOUND)}
+DOWNLOAD_EXTRA = {
+    **SCREENS,
+    **problems(SHARE_NOT_FOUND, DOWNLOAD_NOT_ALLOWED, DOCUMENT_NOT_SHARED),
+}
 PublicShareSvc = Annotated[PublicShareService, Depends(get_public_share_service)]
 
 
@@ -68,7 +116,7 @@ PublicShareSvc = Annotated[PublicShareService, Depends(get_public_share_service)
     response_model=PublicShareRead,
     dependencies=GUARDS,
     summary="A shared shipment, for someone with the link",
-    openapi_extra=SCREENS,
+    openapi_extra=VIEW_EXTRA,
 )
 async def get_public_share(token: str, service: PublicShareSvc) -> PublicShareRead:
     """No sign-in. The shipment's status (route, dates, vessel, containers, milestones) and the
@@ -84,7 +132,7 @@ async def get_public_share(token: str, service: PublicShareSvc) -> PublicShareRe
     response_model=SignedUrlRead,
     dependencies=GUARDS,
     summary="Download a shared document (a link valid for at most 5 minutes)",
-    openapi_extra=SCREENS,
+    openapi_extra=DOWNLOAD_EXTRA,
 )
 async def download_public_share_document(
     token: str, document_id: str, service: PublicShareSvc

@@ -10,11 +10,12 @@ import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import text, update
 
 from app.api import ratelimits
 from app.api.deps.base import get_object_storage
@@ -26,6 +27,7 @@ from app.core.share_tokens import parse
 from app.db.session import tenant_session
 from app.models.document import Document
 from app.models.shipment import Booking, Container, Milestone
+from app.models.tenant import Tenant
 from tests.integration.conftest import Workspace
 from tests.integration.payments.money_support import ctx
 from tests.integration.payments.support import API, ok, party
@@ -38,6 +40,7 @@ PRIVATE = {
     "x-robots-tag": "noindex",
 }
 INTERNAL_NOTE = "Internal note: margin is thin, do not tell the buyer"
+UPLOADED_NAME = "anna-desktop-final-FINAL-v3.pdf"
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +103,7 @@ async def a_document(
         sha256=hashlib.sha256(content).hexdigest(),
         mime_type="application/pdf",
         size_bytes=81234,
-        original_filename=f"{type_code.lower()}.pdf",
+        original_filename=UPLOADED_NAME,
         doc_number=number,
         issued_on=date(2026, 12, 1),
         page_count=2,
@@ -183,6 +186,15 @@ async def a_link(
 def problem(r: httpx.Response, status: int, code: str) -> None:
     assert r.status_code == status, r.text
     assert r.json()["details"]["code"] == code, r.text
+    assert_no_secret(r)
+
+
+def assert_no_secret(r: httpx.Response) -> None:
+    """No `shl_<key_id>.<secret>` in the body: the path in `instance` is redacted."""
+    path = r.request.url.path
+    if "/public/shares/shl_" in path:
+        secret = path.split("/public/shares/", 1)[1].split("/", 1)[0].split(".", 1)[-1]
+        assert secret not in r.text, r.text
 
 
 def assert_private(r: httpx.Response) -> None:
@@ -447,8 +459,9 @@ async def test_ac4_no_leaks(client: httpx.AsyncClient, ws: Workspace) -> None:
 
 async def test_ac5_download_rules(client: httpx.AsyncClient, ws: Workspace) -> None:
     ship = await a_shipment(client, ws)
-    bl = await a_document(ws, ship, "BL")
+    bl = await a_document(ws, ship, "BL", number="BL-26-0418")
     ci = await a_document(ws, ship, "CI")
+    pl = await a_document(ws, ship, "PL", number="PL-26-0418")
     no_download = await a_link(client, ws, ship)
     can = await a_link(client, ws, ship, allow_download=True)
 
@@ -469,6 +482,11 @@ async def test_ac5_download_rules(client: httpx.AsyncClient, ws: Workspace) -> N
     assert "expires=" in signed["url"]
     assert int(signed["url"].split("expires=", 1)[1].split("&", 1)[0]) <= 300
 
+    # Named from the type and number, never the uploader's file name.
+    disposition = unquote(signed["url"].split("&download=", 1)[1])
+    assert 'filename="BL-BL-26-0418.pdf"' in disposition
+    assert UPLOADED_NAME not in unquote(signed["url"])
+
     [row] = await downloads(ws, ship)
     assert row["changes"] == {"document_id": bl, "share_link_id": can["id"]}
     assert row["actor_type"] == "system"
@@ -483,6 +501,16 @@ async def test_ac5_download_rules(client: httpx.AsyncClient, ws: Workspace) -> N
         r = await client.get(download_url(can["token"], missing))
         problem(r, 404, "document_not_shared")
     assert len(await downloads(ws, ship)) == 1
+
+    # The packing list: on a plain link (no commercial values) it is listed and downloads.
+    listed = ok(await client.get(f"{PUBLIC}/{can['token']}"))["documents"]
+    assert {d["id"] for d in listed} == {bl, pl}
+    [pl_row] = [d for d in listed if d["id"] == pl]
+    assert (pl_row["type_label"], pl_row["category"]) == ("Packing list", "commercial")
+    r = await client.get(download_url(can["token"], pl))
+    assert r.status_code == 200, r.text
+    assert 'filename="PL-PL-26-0418.pdf"' in unquote(r.json()["url"])
+    assert len(await downloads(ws, ship)) == 2
 
 
 # ---------------------------------------------------------------- AC6
@@ -506,6 +534,7 @@ async def test_ac6_rate_limit(
         assert (await client.get(f"{PUBLIC}/{target}")).status_code in (200, 404)
     r = await client.get(f"{PUBLIC}/{link['token']}")
     assert r.status_code == 429, r.text
+    assert link["token"].split(".", 1)[1] not in r.text
     assert int(r.headers["Retry-After"]) >= 1
     assert_private(r)
     # The refused view wasn't counted.
@@ -556,3 +585,30 @@ async def test_ac7_isolation(client: httpx.AsyncClient, ws: Workspace, other_ws:
     # The views were counted on each tenant's own link only.
     assert (await views(ws, my_link["id"]))[0] == 1
     assert (await views(other_ws, their_link["id"]))[0] == 1
+
+
+# ---------------------------------------------------------------- closed workspaces
+
+
+async def test_suspended_or_deleted_workspace_is_404(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    ship = await a_shipment(client, ws)
+    link = await a_link(client, ws, ship, allow_download=True)
+    doc = await a_document(ws, ship, "BL")
+    assert (await client.get(f"{PUBLIC}/{link['token']}")).status_code == 200
+    unknown = (await client.get(f"{PUBLIC}/shl_{'a' * 16}.{'C' * 43}")).json()
+
+    def same(body: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in body.items() if k not in {"instance", "traceId"}}
+
+    for state in ("suspended", "deleted"):
+        async with tenant_session(ctx(ws), ws.sessions) as s:
+            await s.execute(update(Tenant).where(Tenant.id == ws.tenant_id).values(status=state))
+        r = await client.get(f"{PUBLIC}/{link['token']}")
+        problem(r, 404, "share_not_found")
+        assert_private(r)
+        assert same(r.json()) == same(unknown)
+        problem(await client.get(download_url(link["token"], doc)), 404, "share_not_found")
+    assert (await views(ws, link["id"]))[0] == 1
+    assert await downloads(ws, ship) == []
