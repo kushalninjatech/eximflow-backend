@@ -471,6 +471,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
+| `POST /approvals/{id}/step-up` · `POST /approvals/{id}/step-up/decide` | Approvals from the phone: a one-time 15-minute step-up link (409 `not_phone_eligible` for bank details, payments, filings, deletion) and deciding through it after re-verifying the second factor; approval cards with one-time buttons go through the owner WhatsApp webhook (#125, ADR 0210 §7) | AI-02, AI-15 | AG3 | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser (the message body takes an optional `answer_language`: Purser answers in the language asked in, ASCII digits, figures untouched; 422 `answer_language_unsupported`) | AI-01 | AI | main |
