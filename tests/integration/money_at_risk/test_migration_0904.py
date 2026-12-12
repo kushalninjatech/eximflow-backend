@@ -88,6 +88,8 @@ async def test_round_trip(private_stack: PrivateStack) -> None:
     below = script.down_revision
     assert isinstance(below, str)  # re-chained at each train: never a literal id
     try:
+        # Later migrations may sit on top of 0904: step down to it first, so the downgrade is 0904's.
+        await asyncio.to_thread(command.downgrade, cfg, REVISION)
         await asyncio.to_thread(command.downgrade, cfg, below)
         check = await _kind_check(engine)
         assert KIND not in check
