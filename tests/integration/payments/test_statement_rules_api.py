@@ -275,8 +275,8 @@ async def test_ac4_preview_reads_and_writes_nothing(
     )
     body = ok(r)
     assert [(ln["direction"], ln["amount"], ln["value_date"]) for ln in body["lines"]] == [
-        ("credit", "12500.0000", "2026-12-01"),
-        ("debit", "1200.5000", "2026-12-02"),
+        ("credit", "12500.00", "2026-12-01"),
+        ("debit", "1200.50", "2026-12-02"),
     ]
     assert body["lines"][0]["counterparty"] == "Nordhafen Handel"
     assert body["lines"][0]["currency"] == "EUR"
@@ -300,7 +300,7 @@ async def test_preview_tests_an_unsaved_rule_and_caps_at_twenty_lines(
     )
     body = ok(r)
     assert len(body["lines"]) == 20
-    assert body["lines"][0]["amount"] == "1.0000"
+    assert body["lines"][0]["amount"] == "1.00"
     # A rule that reads some rows badly reports them as issues.
     bad = many + "99.12.2026;X;Y;;5,00\n"
     r = await client.post(
