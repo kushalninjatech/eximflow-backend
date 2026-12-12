@@ -22,6 +22,7 @@ from app.core.exceptions import UnprocessableError
 from app.schemas.statement_rule import StatementCsvRule
 from app.services.payments.statements import (
     _ACCOUNT_LABELS,
+    HEADER_SCAN_ROWS,
     ParsedStatement,
     StatementError,
     StatementFormat,
@@ -30,6 +31,7 @@ from app.services.payments.statements import (
     _clean,
     _dialect,
     _norm,
+    detect_format,
 )
 
 _STRPTIME = {
@@ -38,11 +40,18 @@ _STRPTIME = {
     "MM/DD/YYYY": "%m/%d/%Y",
     "DD.MM.YYYY": "%d.%m.%Y",
 }
-_NOISE = re.compile(r"[A-Za-z$€£¥₹\s']")
+_CRDR = re.compile(r"\s*\b(CR|DR)\.?$", re.IGNORECASE)
+# Currency words and symbols are noise only at the ends: "USD 10" reads, "1x2.00" does not.
+_ENDS = re.compile(r"^[A-Za-z$€£¥₹\s]+|[A-Za-z$€£¥₹\s]+$")
+_INNER = re.compile(r"[\s']")
 _AMOUNT = {
     ".": re.compile(r"^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$"),
     ",": re.compile(r"^(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$"),
 }
+
+
+class AmbiguousRowError(ValueError):
+    """A row with both a credit and a debit amount."""
 
 
 class RuleColumnsError(StatementError):
@@ -74,6 +83,24 @@ def rule_invalid(reason_key: str) -> UnprocessableError:
         STATEMENT_RULES["statement_rule_invalid"].format(reason=reason),
         details={"code": "statement_rule_invalid", "reason": reason_key},
     )
+
+
+def csv_account_hint(data: bytes) -> str | None:
+    """The account a CSV names above its header (`Account;<number or IBAN>`), read without any
+    column rule; None for other formats or when the file names none."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    if detect_format(text) is not StatementFormat.CSV:
+        return None
+    reader = csv.reader(io.StringIO(text), _dialect(text))
+    for row in reader:
+        if reader.line_num > HEADER_SCAN_ROWS:
+            break
+        if len(row) >= 2 and _norm(row[0]) in _ACCOUNT_LABELS:
+            return _clean(row[1])
+    return None
 
 
 def saved_rule(account: object) -> StatementCsvRule | None:
@@ -124,9 +151,13 @@ def parse_amount_as(raw: str, separator: str) -> Decimal | None:
     if not s:
         return None
     negative = False
+    if m := _CRDR.search(s):  # "10.00 DR" is a debit, "10.00 CR" a credit
+        negative = m[1].upper() == "DR"
+        s = s[: m.start()]
+    s = s.strip()
     if s.startswith("(") and s.endswith(")"):
         negative, s = True, s[1:-1]
-    s = _NOISE.sub("", s)
+    s = _INNER.sub("", _ENDS.sub("", s))
     if s.startswith(("-", "+")):
         negative, s = negative or s[0] == "-", s[1:]
     elif s.endswith("-"):
@@ -197,7 +228,13 @@ def parse_csv_with_rule(
         if value_date is None:
             issues.append(StatementIssue(line_no, "bad_date", f"Unreadable date {raw_date!r}."))
             continue
-        amount = _signed(row, rule, cell, c_amount, c_credit, c_debit)
+        try:
+            amount = _signed(row, rule, cell, c_amount, c_credit, c_debit)
+        except AmbiguousRowError:
+            issues.append(
+                StatementIssue(line_no, "ambiguous_amount", "Both a credit and a debit amount.")
+            )
+            continue
         if amount is None:
             issues.append(StatementIssue(line_no, "bad_amount", "Unreadable amount."))
             continue
@@ -251,13 +288,14 @@ def _signed(
             return None
         return value if rule.sign == "credit_positive" else -value
     credit, debit = cell(row, c_credit), cell(row, c_debit)
-    if credit:
-        value = parse_amount_as(credit, sep)
-        if value is None:
-            return None
-        if value != 0 or not debit:
-            return abs(value)
-    if debit:
-        value = parse_amount_as(debit, sep)
-        return None if value is None else -abs(value)
-    return None
+    credit_value = parse_amount_as(credit, sep) if credit else None
+    debit_value = parse_amount_as(debit, sep) if debit else None
+    if (credit and credit_value is None) or (debit and debit_value is None):
+        return None
+    if credit_value and debit_value:
+        raise AmbiguousRowError
+    if credit_value:
+        return abs(credit_value)
+    if debit_value:
+        return -abs(debit_value)
+    return Decimal(0) if credit or debit else None

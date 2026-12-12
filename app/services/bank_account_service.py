@@ -164,6 +164,7 @@ def normalise_bank_values(values: dict[str, Any], *, country: str) -> dict[str, 
 
 # --- #266 statement column rules
 PREVIEW_LINES = 20
+PREVIEW_ISSUES = 100
 
 
 # --- end #266
@@ -445,8 +446,10 @@ class BankAccountService:
             ],
             issues=[
                 StatementRulePreviewIssue(line_no=i.line_no, code=i.code, detail=i.detail)
-                for i in parsed.issues
+                for i in parsed.issues[:PREVIEW_ISSUES]
             ],
+            issue_count=len(parsed.issues),
+            issues_truncated=len(parsed.issues) > PREVIEW_ISSUES,
         )
 
     # --- end #266

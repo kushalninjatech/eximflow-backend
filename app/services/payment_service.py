@@ -66,7 +66,12 @@ from app.schemas.payments import (
 from app.schemas.statement_rule import StatementCsvRule  # --- #266 statement column rules
 from app.services.bank_statement_service import BankStatementService  # --- #258
 from app.services.money_support import advance_read, advance_status, payment_status
-from app.services.payments.csv_rules import RuleColumnsError, rule_columns_error, saved_rule
+from app.services.payments.csv_rules import (
+    RuleColumnsError,
+    csv_account_hint,
+    rule_columns_error,
+    saved_rule,
+)
 from app.services.payments.matching import (
     FxRate,
     IncomingPayment,
@@ -80,9 +85,7 @@ from app.services.payments.matching import (
 )
 from app.services.payments.money import convert, fits_minor_unit, fmt, quantum, round_money
 from app.services.payments.statements import (
-    ParsedStatement,
     StatementError,
-    StatementFormat,
     parse_statement,
 )
 from app.services.payments_support import (
@@ -292,11 +295,14 @@ class PaymentService:
         bank_account_id: uuid.UUID | None = None,
     ) -> StatementImportResult:
         rule, default_currency = await self._statement_rule(bank_account_id, default_currency)
+        if bank_account_id is None and rule is None and self._statements is not None:
+            # A CSV that names one of our accounts above its header is read by that rule.
+            account = await (await self._statements()).resolve_account(csv_account_hint(data))
+            if account is not None:
+                rule = saved_rule(account)
+                default_currency = default_currency or (account.currency if rule else None)
         try:
             parsed = parse_statement(data, default_currency=default_currency, rule=rule)
-            parsed = await self._reparse_by_resolved_rule(
-                parsed, data, default_currency, bank_account_id
-            )
         except RuleColumnsError as err:
             raise rule_columns_error(err) from err
         except StatementError as err:
@@ -398,29 +404,6 @@ class PaymentService:
         if account is None:
             raise NotFoundError(copy.BANK["account_not_found"])
         return saved_rule(account), default_currency or account.currency
-
-    async def _reparse_by_resolved_rule(
-        self,
-        parsed: ParsedStatement,
-        data: bytes,
-        default_currency: str | None,
-        bank_account_id: uuid.UUID | None,
-    ) -> ParsedStatement:
-        """A CSV that names one of our accounts is read again by that account's rule."""
-        if (
-            bank_account_id is not None
-            or parsed.format is not StatementFormat.CSV
-            or not parsed.account
-            or self._statements is None
-        ):
-            return parsed
-        account = await (await self._statements()).resolve_account(parsed.account)
-        rule = saved_rule(account) if account is not None else None
-        if rule is None or account is None:
-            return parsed
-        return parse_statement(
-            data, default_currency=default_currency or account.currency, rule=rule
-        )
 
     # --- end #266
 

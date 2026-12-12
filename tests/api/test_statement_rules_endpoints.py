@@ -39,7 +39,12 @@ def test_operations_and_schema() -> None:
         "decimal_separator",
         "skip_rows",
     }
-    assert set(schemas["StatementRulePreview"]["properties"]) == {"lines", "issues"}
+    assert set(schemas["StatementRulePreview"]["properties"]) == {
+        "lines",
+        "issues",
+        "issue_count",
+        "issues_truncated",
+    }
 
 
 def test_statement_upload_takes_a_bank_account_id() -> None:

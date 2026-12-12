@@ -41,6 +41,10 @@ async def test_upgrade_downgrade(private_stack: PrivateStack) -> None:
     below = script.down_revision
     assert isinstance(below, str)
     # Step down to 0911 first: migrations re-chained on top of it come off before it does.
-    await asyncio.to_thread(command.downgrade, cfg, "0911")
-    await asyncio.to_thread(command.downgrade, cfg, below)
-    assert await _column(engine) is None
+    try:
+        await asyncio.to_thread(command.downgrade, cfg, "0911")
+        await asyncio.to_thread(command.downgrade, cfg, below)
+        assert await _column(engine) is None
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+    assert await _column(engine) == ("jsonb", "YES")

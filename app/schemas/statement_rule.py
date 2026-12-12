@@ -57,3 +57,6 @@ class StatementRulePreviewIssue(BaseModel):
 class StatementRulePreview(BaseModel):
     lines: list[StatementRulePreviewLine]
     issues: list[StatementRulePreviewIssue]
+    # `issues` holds at most 100; `issue_count` is how many the file has.
+    issue_count: int = 0
+    issues_truncated: bool = False

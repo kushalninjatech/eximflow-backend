@@ -159,6 +159,10 @@ def test_schema_refuses_unknown_formats_and_fields() -> None:
         ("EUR 10,00", ",", "10.00"),
         ("12.500,00", ".", None),  # decimal commas under a "." rule: never guessed
         ("12,500.00", ",", None),
+        ("10.00 DR", ".", "-10.00"),
+        ("10.00 Dr", ".", "-10.00"),
+        ("10,00 CR", ",", "10.00"),
+        ("1x2.00", ".", None),  # letters inside a number are refused, not dropped
         ("abc", ".", None),
         ("", ".", None),
     ],
@@ -187,3 +191,25 @@ def test_saved_rule_reads_the_stored_json() -> None:
     assert saved_rule(row) == GERMAN
     row.statement_csv_rule = {"date_column": 3}  # an older shape that no longer reads
     assert saved_rule(row) is None
+
+
+def test_both_credit_and_debit_is_a_row_issue() -> None:
+    text = "Buchungstag;Soll;Haben\n01.12.2026;5,00;7,00\n02.12.2026;0,00;7,00\n"
+    rule = StatementCsvRule(
+        date_column="Buchungstag",
+        date_format="DD.MM.YYYY",
+        credit_column="Haben",
+        debit_column="Soll",
+        decimal_separator=",",
+    )
+    parsed = parse_csv(text, default_currency="EUR", rule=rule)
+    assert [(i.line_no, i.code) for i in parsed.issues] == [(2, "ambiguous_amount")]
+    assert [ln.amount for ln in parsed.lines] == [Decimal("7.00")]
+
+
+def test_a_dr_suffixed_amount_is_a_debit_not_a_receipt() -> None:
+    text = "Date,Amt\n01/12/2026,10.00 DR\n02/12/2026,20.00 CR\n"
+    rule = StatementCsvRule(date_column="Date", date_format="DD/MM/YYYY", amount_column="Amt")
+    parsed = parse_csv(text, default_currency="USD", rule=rule)
+    assert [ln.amount for ln in parsed.lines] == [Decimal("20.00")]
+    assert [ln.amount for ln in parsed.debits] == [Decimal("10.00")]

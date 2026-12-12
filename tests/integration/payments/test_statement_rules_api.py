@@ -384,3 +384,24 @@ async def test_ac6_another_workspace_gets_404_and_cannot_use_the_rule(
     assert r.status_code == 404
     kept = ok(await client.get(f"{BANK}/{saved['id']}", headers=ws.headers()))
     assert _plain(kept["statement_csv_rule"]) == RULE
+
+
+async def test_a_preamble_account_picks_the_rule_without_bank_account_id(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    account = await _account(client, ws)
+    ok(await _put(client, account, ws.headers(), {**RULE, "skip_rows": 1}))
+    # The bank's file names our account above the header; the German columns are not guessable.
+    text = f"Konto;{IN_ACCOUNT}\n" + GERMAN_CSV
+    text = text.replace("Konto", "Account")
+    r = await client.post(f"{PAYMENTS}/statements", files=_file(text), headers=ws.headers())
+    result = ok(r, 201)
+    (receipt,) = result["created"]
+    assert receipt["amount"] == "12500.0000"
+    assert receipt["currency"] == "EUR"
+    assert receipt["payer_name"] == "Nordhafen Handel"
+    assert result["skipped_debits"] == 1
+    stmt = ok(
+        await client.get(f"{API}/bank-statements/{result['statement_id']}", headers=ws.headers())
+    )
+    assert stmt["bank_account_id"] == account["id"]
