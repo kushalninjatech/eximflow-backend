@@ -65,6 +65,7 @@ Rules added by this plan:
 | `GET/PUT /me/notification-preferences` | Channels per event type, daily digest | SH-07 | C2 | main |
 | `GET /me/push-config` | Whether web push is on and the public VAPID key a browser subscribes with | SH-07 | C2 | main |
 | `POST/DELETE /me/push-subscriptions` | Register or remove this browser for push notifications (own devices only; same endpoint again keeps its id) | SH-07 | C2 | main |
+| `GET /me/channels` · `POST/DELETE /me/channels/whatsapp` · `POST /me/channels/whatsapp/verify` · `PUT /me/channels/whatsapp/preferences` | Owner channel on WhatsApp: link my own number with a one-time code (5 per hour, 10-minute code, 5 attempts), unlink, and choose which alerts arrive there and quiet hours (#124, ADR 0210 §7) | AI-15 | AG3 | main |
 | `PATCH /me` | Profile: name, phone, time zone, language | SH-07 | C0 | main |
 | `PUT /me/signature` | Upload signature image used on documents | SH-07 | C0 | main |
 | `POST /support/requests` | Contact support: a message to the EximFlow team with the error reference (10 per member per hour) | ST-02, SH-05 | C0 | main |
@@ -83,6 +84,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `POST /webhooks/clerk` | Sign-up provisions the workspace, users and memberships | ACC-01–04 | C0 | main |
+| `POST /webhooks/owner-whatsapp` | Messages from members' own WhatsApp numbers: provider-signed, de-duplicated by message id, media copied to storage (#124) | — | AG3 | main |
 | `GET /me` · `GET /workspace` · `PATCH /workspace` | Current user and company | SET-02, ONB-01 | C0 | main (company profile: legal and trade name, registered address, signatories, fiscal year, brand images) |
 | `GET /workspace/brand` · `PUT /workspace/logo` · `PUT /workspace/letterhead` | Show and upload brand images | SET-02, TPL-02 | C0 | main |
 | `GET /me/workspaces` | Workspace switcher | ACC-05 | P1 | main |

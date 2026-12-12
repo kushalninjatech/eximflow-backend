@@ -44,6 +44,7 @@ from app.models.data_rights import TenantDataRequest
 from app.models.tenant import Tenant
 from app.packs.registry import get_pack, record_retention
 from app.repositories.data_rights import DataRightsRepositories, DataRightsScope
+from app.repositories.owner_channel import UserChannelRepository  # --- #124
 from app.repositories.retention import (
     DeclarationDates,
     RetentionRepository,
@@ -479,6 +480,8 @@ class DataRightsJobs:
             retained = await retention.keep(today)
             deleted = await r.purge.delete_rows(ctx, keep_documents=[d.id for d in retained])
             await r.purge.tombstone_tenant(ctx)
+            # --- #124 owner WhatsApp: no linked number keeps the purged workspace as its own.
+            await UserChannelRepository(r.db).release_tenant(ctx.tenant_id)
             keep_keys = await r.purge.retained_keys()
 
         # Files and vectors after the rows: a crash here leaves the request RUNNING and the task

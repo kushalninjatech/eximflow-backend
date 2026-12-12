@@ -572,6 +572,16 @@ class Settings(BaseSettings):
     ops_step_up_max_age_minutes: int = Field(default=10, ge=1, le=60)
     # --- end #168
 
+    # --- #124 owner channel on WhatsApp (ADR 0210 §7): `none` (off) | `fake` (development/test
+    # only). The vendor adapter waits for the owner's decision (ADR 0210 §14 item 2).
+    owner_whatsapp_provider: str = "none"
+    # The provider's webhook signing secret (Meta: the app secret).
+    owner_whatsapp_webhook_secret: SecretStr | None = None
+    # HMAC key for stored link codes; required outside development and test.
+    owner_whatsapp_code_key: SecretStr | None = None
+    # Language of the owner templates. TODO(verify): per-member language once templates exist.
+    owner_whatsapp_template_language: str = "en"
+    # --- end #124
     # --- #187 billing lifecycle (ADR 0435): the plan a new workspace starts on (`early_access`:
     # the free plan, no trial; a paid plan code starts that plan's trial), and the days a
     # past-due subscription keeps running before it is cancelled.

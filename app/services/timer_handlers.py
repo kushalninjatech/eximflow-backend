@@ -486,6 +486,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_report_schedule_timers(registry)
     # --- end #281
+    # --- #124 owner WhatsApp: an alert held for the member's quiet hours is queued at their end.
+    from app.services.owner_channel_delivery import register_owner_whatsapp_timers
+
+    register_owner_whatsapp_timers(registry)
+    # --- end #124
     # --- #187 billing lifecycle: trial end, period end and past-due grace end (ADR 0435).
     from app.services.billing_timers import register_billing_timers
 
