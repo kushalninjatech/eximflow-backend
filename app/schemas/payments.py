@@ -467,6 +467,29 @@ class ForwardUtilisationRead(BaseModel):
     gain_loss: Decimal4
 
 
+# --- #910 scrip-sale uses
+class ScripSaleUseRead(BaseModel):
+    """Money from this receipt recorded against a scrip sale (#868)."""
+
+    # scrip_sale_receipts.id
+    receipt_id: uuid.UUID
+    scrip_id: uuid.UUID
+    scrip_number: str
+    programme_code: str
+    scrip_archived: bool
+    # The sale (a transfer movement).
+    movement_id: uuid.UUID
+    # The buyer's name on the sale.
+    counterparty: str
+    buyer_party_id: uuid.UUID | None
+    # In the receipt's currency.
+    amount: Decimal4
+    received_on: date
+    reference: str | None
+    reversed_at: datetime | None
+    reversal_reason: str | None
+
+
 class PaymentDetail(PaymentRead):
     allocations: list[AllocationRead]
     reversed_allocations: list[AllocationRead] = Field(default_factory=list)
@@ -476,6 +499,10 @@ class PaymentDetail(PaymentRead):
     realised_fx: RealisedFx | None = None
     # Forward contracts used for this receipt (#240); the realised-FX figures above are unchanged.
     forward_utilisations: list[ForwardUtilisationRead] = Field(default_factory=list)
+    # --- #910 scrip-sale receipts that use this receipt, reversed ones included; and the sum of
+    # the live ones
+    scrip_sale_uses: list[ScripSaleUseRead] = Field(default_factory=list)
+    scrip_sales_amount: Decimal4 = Decimal(0)
 
 
 class SuggestionLineRead(BaseModel):

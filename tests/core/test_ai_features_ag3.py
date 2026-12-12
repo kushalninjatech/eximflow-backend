@@ -49,8 +49,14 @@ def test_ac2_ai_off_and_deployment_shadow(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.delenv("AI_ENABLED")
     monkeypatch.setenv("AI_DEFAULT_MODE", "shadow")
     switches = _settings().ai_switches
+    # #127 added the voice notes shadow run (`voice_note_reading`); translation's comes with #131.
+    assert AIFeature.VOICE_NOTES in SHADOW_FEATURES
+    voice = decide(AIFeature.VOICE_NOTES, switches, {})
+    assert not voice.enabled
+    assert voice.mode is AIMode.SHADOW
     for f in NEW:
-        # No voice or translation shadow runs exist yet (#127, #131 add them).
+        if f is AIFeature.VOICE_NOTES:
+            continue
         assert f not in SHADOW_FEATURES
         d = decide(f, switches, {})
         assert not d.enabled

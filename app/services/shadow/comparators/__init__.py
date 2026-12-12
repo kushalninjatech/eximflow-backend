@@ -12,6 +12,9 @@ from app.services.shadow.comparators.intake_intent import IntakeIntentComparator
 from app.services.shadow.comparators.intake_linking import IntakeLinkingComparator
 from app.services.shadow.comparators.messages import BuyerUpdatesComparator, FollowUpsComparator
 from app.services.shadow.comparators.payment_matching import PaymentMatchingComparator
+from app.services.shadow.comparators.voice_note_reading import (  # --- #127
+    VoiceNoteReadingComparator,
+)
 
 COMPARATORS: Final[dict[ShadowJob, Comparator[Any]]] = {
     ShadowJob.DOCUMENT_READING: DocumentReadingComparator(),
@@ -21,6 +24,7 @@ COMPARATORS: Final[dict[ShadowJob, Comparator[Any]]] = {
     ShadowJob.PAYMENT_MATCHING: PaymentMatchingComparator(),
     ShadowJob.FREIGHT_QUOTE_READING: FreightQuoteReadingComparator(),
     ShadowJob.BUYER_UPDATES: BuyerUpdatesComparator(),
+    ShadowJob.VOICE_NOTE_READING: VoiceNoteReadingComparator(),  # --- #127
 }
 
 __all__ = ["COMPARATORS", "Comparator", "Comparison", "RunView"]
