@@ -157,8 +157,6 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
     # --- #998 proceeds near the regulator's limit: #885's source, one line per currency (#1058)
     MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.money_lines),
-
-
     # --- #998 proceeds near the regulator's limit: #885's source, reused as is
     MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.collect),
 }

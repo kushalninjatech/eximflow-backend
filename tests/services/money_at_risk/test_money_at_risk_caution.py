@@ -139,7 +139,6 @@ def test_ac1_ten_days_from_the_limit() -> None:
     # --- #1058 the key carries the line's currency
     assert item.key == f"proceeds_caution_risk:customs_declaration:{raw.subject_id}:USD"
 
-
     assert item.key == f"proceeds_caution_risk:customs_declaration:{raw.subject_id}"
     assert (item.currency, item.amount) == ("USD", Decimal("12000"))
     assert item.action is SuggestedActionCode.CHASE_BUYER_BEFORE_LIMIT
