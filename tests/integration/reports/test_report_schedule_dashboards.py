@@ -394,8 +394,7 @@ async def test_ac3_creator_access_and_unavailable_dashboards(
         "Shipments this month  open",
         ABOUT,
     ]
-    # Moved to finance:read only, their next run can't open order-book or the shipment register
-    # (trade:read): those widgets are left out and the run is not the owner's.
+    # Moved to finance:read only, their next run can't open order-book (trade:read): that widget is left out and the run is not the owner's.
     fin_member = await member_id(client, ws, fin)
     assert (await assign(client, ws, fin_member, str(role["id"]))).status_code == 200
     # And the owner's run on the next slot has one view gone.
@@ -414,7 +413,7 @@ async def test_ac3_creator_access_and_unavailable_dashboards(
     assert list(book) == [OVERDUE, ABOUT]
     assert [r[1] for r in book[ABOUT] if r[0] == "Not included"] == [
         f"{BUYERS}: hidden for the schedule's owner",
-        f"{SHIPMENTS}: hidden for the schedule's owner",
+        f"{SHIPMENTS}: its saved view is gone",  # the shared view was archived above
     ]
 
 
