@@ -135,6 +135,8 @@ def test_only_messages_count() -> None:
     assert not is_message(_event(kind=InboundKind.BUTTON, text=None, button_id="tok"))
     assert not is_message(_event(kind=InboundKind.OTHER, text="sticker"))
     assert not is_message(_event(text="   "))
+    assert not is_message(_event(text=None, caption="   "))
+    assert is_message(_event(text=None, caption=" EXP-0107 "))
     assert not is_message(_event(kind=InboundKind.MEDIA, text=None))
 
 

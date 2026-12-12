@@ -51,6 +51,7 @@ from app.repositories.member_whatsapp import (
     RecentThread,
     member_thread_prefix,
 )
+from app.repositories.message import MessageKeyRepository
 from app.repositories.owner_channel import UserChannelRepository
 from app.repositories.records import Member, MemberDirectory
 from app.services.ai_feature_service import AIFeatureGate
@@ -134,7 +135,9 @@ def is_message(event: InboundEvent) -> bool:
     """A text or media message with something in it (not a status, receipt or button tap)."""
     if event.kind not in _MESSAGE_KINDS:
         return False
-    return bool(event.media is not None or (event.text or "").strip() or (event.caption or ""))
+    return bool(
+        event.media is not None or (event.text or "").strip() or (event.caption or "").strip()
+    )
 
 
 def link_refusal(link: LinkView | None, now: datetime) -> ForwardRefusal | None:
@@ -275,6 +278,7 @@ class MemberForwardService:
     ) -> ForwardOutcome:
         sent_at = sent_at_of(event)
         recent: RecentThread | None = None
+        known = False
         async with tenant_session(ctx, self._sessions) as t:
             held = await workspace_hold(t, ctx.tenant_id) is not None
             member = None if held else (await MemberDirectory(t).by_ids([user_id])).get(user_id)
@@ -283,6 +287,12 @@ class MemberForwardService:
                 recent = await MemberWhatsAppRepository(t).recent_member_thread(
                     user_id, sent_at - GROUPING_WINDOW
                 )
+                # A redelivered event: intake answers `duplicate` from its key, so the media is
+                # not downloaded again.
+                key = await MessageKeyRepository(t).find(
+                    IntegrationProvider.WHATSAPP.value, event.provider_message_id
+                )
+                known = key is not None
         if refusal is not None or member is None:
             return _refused(
                 refusal or ForwardRefusal.NOT_A_MEMBER, masked, event, tenant_id=ctx.tenant_id
@@ -293,7 +303,7 @@ class MemberForwardService:
             member_number=event.from_number,
             member_name=member.full_name,
             thread_key=thread_key_for(user_id, event.provider_message_id, recent, sent_at),
-            media=await self._media(event),
+            media=None if known else await self._media(event),
         )
         outcome = await self._intake.ingest(ctx, msg, connection_id=None, account_id=None)
         analysed = False

@@ -37,11 +37,13 @@ from tests.integration.conftest import Workspace
 from tests.integration.member_whatsapp.support import (
     API,
     HOOK,
+    LINK,
     RecordingLog,
     ctx_of,
     event,
     forward_service,
     global_exec,
+    global_rows,
     link,
     phone,
     rows,
@@ -309,6 +311,42 @@ async def test_ac5_grouping_60s_and_duplicate(
     assert len(_intake_tasks(queue, one.message_id)) == 2
 
 
+async def test_a_redelivered_media_event_is_not_downloaded_again(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    queue: FakeTaskQueue,
+    storage: FakeStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    number, _ = await link(client, ws, owner_whatsapp)
+    owner_whatsapp.add_media("media-redelivered", b"%PDF-1.4 synthetic", "application/pdf")
+    downloads: list[str] = []
+    original = owner_whatsapp.download_media
+
+    async def counting(media_id: str) -> Any:
+        downloads.append(media_id)
+        return await original(media_id)
+
+    monkeypatch.setattr(owner_whatsapp, "download_media", counting)
+    service = forward_service(ws, owner_whatsapp, queue, storage)
+    e = event(
+        number,
+        kind=InboundKind.MEDIA,
+        text=None,
+        media=InboundMedia(media_id="media-redelivered", mime_type="application/pdf"),
+    )
+    first = await service.receive(e)
+    again = await service.receive(e)
+    assert (first.duplicate, again.duplicate) == (False, True)
+    assert again.message_id == first.message_id
+    assert downloads == ["media-redelivered"]
+    [(count,)] = await rows(
+        ws, "SELECT count(*) FROM message_attachments WHERE message_id = :m", m=first.message_id
+    )
+    assert count == 1
+
+
 # ---------------------------------------------------------------------------------------- AC6
 
 
@@ -344,6 +382,27 @@ Setup = Callable[[httpx.AsyncClient, Workspace, FakeOwnerWhatsApp], Awaitable[st
 
 async def _unknown(client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsApp) -> str:
     return phone()
+
+
+async def _revoked(client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsApp) -> str:
+    """A verified link that was revoked: no longer live."""
+    number, _ = await link(client, ws, fake, await ws.add_member(Role.SALES))
+    await global_exec(
+        ws, "UPDATE user_channels SET revoked_at = now() WHERE address = :a", a=number
+    )
+    return number
+
+
+async def _unverified(client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsApp) -> str:
+    """Linking started (code sent) but never verified."""
+    number = phone()
+    r = await client.post(LINK, json={"phone": number}, headers=await ws.add_member(Role.SALES))
+    assert r.status_code == 202, r.text
+    [(verified_at,)] = await global_rows(
+        ws, "SELECT verified_at FROM user_channels WHERE address = :a", a=number
+    )
+    assert verified_at is None
+    return number
 
 
 async def _suspended(client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsApp) -> str:
@@ -386,14 +445,14 @@ async def _held(client: httpx.AsyncClient, ws: Workspace, fake: FakeOwnerWhatsAp
     return number
 
 
-SETUPS: dict[ForwardRefusal, Setup] = {
-    ForwardRefusal.UNKNOWN_NUMBER: _unknown,
-    ForwardRefusal.SUSPENDED: _suspended,
-    ForwardRefusal.NO_ACTIVE_WORKSPACE: _no_workspace,
-    ForwardRefusal.NOT_A_MEMBER: _not_member,
-    ForwardRefusal.NOT_ALLOWED: _viewer,
-    ForwardRefusal.WORKSPACE_HELD: _held,
-    ForwardRefusal.UNSUPPORTED: _viewer,  # any number: the event kind decides first
+SETUPS: dict[ForwardRefusal, tuple[Setup, ...]] = {
+    ForwardRefusal.UNKNOWN_NUMBER: (_unknown, _revoked, _unverified),
+    ForwardRefusal.SUSPENDED: (_suspended,),
+    ForwardRefusal.NO_ACTIVE_WORKSPACE: (_no_workspace,),
+    ForwardRefusal.NOT_A_MEMBER: (_not_member,),
+    ForwardRefusal.NOT_ALLOWED: (_viewer,),
+    ForwardRefusal.WORKSPACE_HELD: (_held,),
+    ForwardRefusal.UNSUPPORTED: (_viewer,),  # any number: the event kind decides first
 }
 
 
@@ -408,24 +467,25 @@ async def test_ac7_refusals(
     storage: FakeStorage,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    number = await SETUPS[reason](client, ws, owner_whatsapp)
-    recorder = RecordingLog()
-    monkeypatch.setattr(forwards, "log", recorder)
-    if reason is ForwardRefusal.UNSUPPORTED:
-        e = event(number, kind=InboundKind.BUTTON, text=None, button_id="opaque-token")
-    else:
-        e = event(number)
-    outcome = await forward_service(ws, owner_whatsapp, queue, storage).receive(e)
-    assert (outcome.stored, outcome.refusal) == (False, reason)
-    for workspace in (ws, other_ws):
-        assert await _stored_counts(workspace, e.provider_message_id) == (0, 0, 0)
-        assert await rows(workspace, "SELECT id FROM messages") == []
-    assert [t for t in queue.enqueued if t.task == INTAKE_TASK] == []
-    refused = [kw for name, kw in recorder.lines if name == "member_forward_refused"]
-    assert [kw["reason"] for kw in refused] == [reason.value]
-    assert refused[0]["number"] == f"***{number[-4:]}"
-    assert number not in json.dumps(recorder.lines, default=str)
-    assert number[1:] not in json.dumps(recorder.lines, default=str)
+    for setup in SETUPS[reason]:
+        number = await setup(client, ws, owner_whatsapp)
+        recorder = RecordingLog()
+        monkeypatch.setattr(forwards, "log", recorder)
+        if reason is ForwardRefusal.UNSUPPORTED:
+            e = event(number, kind=InboundKind.BUTTON, text=None, button_id="opaque-token")
+        else:
+            e = event(number)
+        outcome = await forward_service(ws, owner_whatsapp, queue, storage).receive(e)
+        assert (outcome.stored, outcome.refusal) == (False, reason), setup.__name__
+        for workspace in (ws, other_ws):
+            assert await _stored_counts(workspace, e.provider_message_id) == (0, 0, 0)
+            assert await rows(workspace, "SELECT id FROM messages") == []
+        assert [t for t in queue.enqueued if t.task == INTAKE_TASK] == []
+        refused = [kw for name, kw in recorder.lines if name == "member_forward_refused"]
+        assert [kw["reason"] for kw in refused] == [reason.value], setup.__name__
+        assert refused[0]["number"] == f"***{number[-4:]}"
+        assert number not in json.dumps(recorder.lines, default=str)
+        assert number[1:] not in json.dumps(recorder.lines, default=str)
 
 
 # ---------------------------------------------------------------------------------------- AC8
