@@ -24,7 +24,7 @@ from app.models.orders import (
     SalesOrderLine,
 )
 from app.models.party import Party
-from app.models.payments import Invoice
+from app.models.payments import Invoice, PaymentAllocation
 from app.models.product import Product
 from app.models.reference import HsHeading, Port
 from app.models.shipment import Booking, Shipment, ShipmentLine
@@ -140,6 +140,19 @@ class InvoiceFacts:
     ref: str | None
     currency: str
     status: str
+    # --- #878: a credit note drafted from a receipt takes its amount from here, never the text.
+    outstanding_amount: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QuotationLineFacts:
+    """A quotation line a cost sheet or buyer's response line is mapped to (#878)."""
+
+    id: uuid.UUID
+    line_no: int
+    product_id: uuid.UUID | None
+    description: str
+    unit: str
 
 
 class DraftSourceRepository:
@@ -264,7 +277,7 @@ class DraftSourceRepository:
         inv = await self.db.get(Invoice, invoice_id)
         if inv is None:
             return None
-        return InvoiceFacts(inv.id, inv.ref, inv.currency, inv.status)
+        return InvoiceFacts(inv.id, inv.ref, inv.currency, inv.status, inv.outstanding_amount)
 
     async def _port(self, unlocode: str | None) -> PortFacts | None:
         if not unlocode:
@@ -302,3 +315,31 @@ class DraftSourceRepository:
             booking.carrier_id if booking else None,
             booking.forwarder_id if booking else None,
         )
+
+    # --- #878 cost_sheet / counter_offer lines and the credit note from a receipt
+
+    async def quotation_lines(self, quotation_id: uuid.UUID) -> builtins.list[QuotationLineFacts]:
+        """The quotation's lines with their ids, in line order."""
+        stmt = (
+            select(QuotationLine)
+            .where(QuotationLine.quotation_id == quotation_id)
+            .order_by(QuotationLine.line_no)
+        )
+        return [
+            QuotationLineFacts(ln.id, ln.line_no, ln.product_id, ln.description, ln.unit)
+            for ln in (await self.db.execute(stmt)).scalars()
+        ]
+
+    async def receipt_invoices(self, payment_id: uuid.UUID) -> builtins.list[uuid.UUID]:
+        """The distinct invoices the receipt's live allocations settle (reversed ones don't)."""
+        stmt = (
+            select(PaymentAllocation.invoice_id)
+            .where(
+                PaymentAllocation.payment_id == payment_id,
+                PaymentAllocation.reversed_at.is_(None),
+                PaymentAllocation.invoice_id.is_not(None),
+            )
+            .distinct()
+            .order_by(PaymentAllocation.invoice_id)
+        )
+        return list((await self.db.execute(stmt)).scalars())

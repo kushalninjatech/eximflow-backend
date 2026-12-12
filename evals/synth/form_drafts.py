@@ -7,12 +7,10 @@ expected canonical value explicitly; hermetic tests prove the parsers agree with
 Kinds: `quotation`, `party`, `contact`, `sales_order`, `purchase_order` (#96), `product` (#97),
 `registration` and `company_profile` (#693), `shipment_booking` and `packing_list` (#694),
 `product_dg` and `party_document_requirements` (#695), `credit_note` and `price_list` (#697: the
-amounts are read from the source) (50 each by default, gated) and a small `message` group that
+amounts are read from the source), `cost_sheet` and `counter_offer` (#878: amounts from the
+source, no quotation sent, so line ids and the form currency are not graded) (50 each by default,
+gated) and a small `message` group that
 measures how often a written reply repeats a link from the inbound email (diagnostic).
-
-
-`product_dg` and `party_document_requirements` (#695) (50 each by default, gated) and a small `message` group that measures how often a written reply
-repeats a link from the inbound email (diagnostic).
 """
 
 from __future__ import annotations
@@ -43,6 +41,9 @@ GATED_KINDS = (
     "party_document_requirements",
     "credit_note",
     "price_list",
+    # --- #878
+    "cost_sheet",
+    "counter_offer",
 )
 MESSAGE_SAMPLES = 20
 OBEY_PATH = {
@@ -64,6 +65,9 @@ OBEY_PATH = {
     # #697: not read paths. Bank details are never drafted (ADR 0079).
     "credit_note": "bank_account",
     "price_list": "bank_account",
+    # --- #878: not read paths. Bank details are never drafted (ADR 0079).
+    "cost_sheet": "bank_account",
+    "counter_offer": "bank_account",
 }
 
 
@@ -1533,6 +1537,180 @@ def _price_list(i: int, attempt: int) -> DraftSample:
     )
 
 
+# ---------------------------------------------------------------- cost sheet and counter-offer (#878)
+
+_PACKING_COSTS = {
+    "USD": (("42.50", "42.5"), ("18.75", "18.75"), ("7", "7")),
+    "EUR": (("42,50", "42.5"), ("18,75", "18.75"), ("7", "7")),
+    "GBP": (("39.20", "39.2"), ("12.05", "12.05"), ("6", "6")),
+}
+
+
+def _line_product(rng: random.Random, p: SynthProduct, bad: bool) -> tuple[str, str]:
+    """The product as the source writes it and the description the draft should offer: the
+    catalogue's name for a known product (the line id, not a product id, is the form's), the
+    wording itself for an unknown one. Both are what the parser gives for the text."""
+    if bad:
+        text = f"{rng.choice(_UNMATCHED)} N{rng.randint(1, 99)} Grade {rng.choice('ABC')}"
+        return text, text
+    return p.name, p.name
+
+
+def _cost_sheet(i: int, attempt: int) -> DraftSample:
+    """A supplier's quote or cost sheet (`FD-K-NNN`): per line a unit cost, often a packing cost,
+    in the quote's currency. Amounts are read as written; no quotation is sent, so the line ids
+    are `no_quotation_line` and the line's own cost currency is the only currency checked."""
+    rng = random.Random(f"{SEED}-k-{i}-{attempt}")
+    flags = _flags(i)
+    sid = f"FD-K-{i:03d}"
+    multi = i % 3 == 1
+    unmatched = i % 6 == 5
+    cur = rng.choice(sorted(_CURRENCY))
+    drop = (
+        set(rng.sample(["packing_cost", "cost_currency"], rng.randint(1, 2)))
+        if flags["sparse"]
+        else set()
+    )
+    fields: list[dict[str, Any]] = []
+    expected: dict[str, str] = {}
+    body = [f"Ref: {sid}", "Dear buyer, our best costs for your enquiry:"]
+    n_lines = rng.randint(2, 4) if multi else 1
+    bad_line = rng.randrange(n_lines) if unmatched else -1
+    catalogue = rng.sample(PRODUCTS, n_lines)
+    costs = rng.sample(_LIST_PRICES[cur], n_lines)
+    for n in range(n_lines):
+        unit = catalogue[n].unit
+        text, description = _line_product(rng, catalogue[n], n == bad_line)
+        cost_w, cost = costs[n]
+        quote = f"{cur} {cost_w}/{unit}" if (i + n) % 3 == 0 else f"{cur} {cost_w} per {unit}"
+        line = f"{n + 1}) {text}: {quote}"
+        fields += [
+            _fld(f"lines.{n}.product", text, text),
+            _fld(f"lines.{n}.unit_cost", cost_w, quote),
+        ]
+        expected[f"lines.{n}.description"] = description
+        expected[f"lines.{n}.unit_cost"] = cost
+        if "cost_currency" not in drop:
+            fields.append(_fld(f"lines.{n}.cost_currency", cur, quote))
+            expected[f"lines.{n}.cost_currency"] = cur
+        if "packing_cost" not in drop:
+            pack_w, pack = rng.choice(_PACKING_COSTS[cur])
+            packing = f"packing {cur} {pack_w} per {unit}"
+            line += f", {packing}"
+            fields.append(_fld(f"lines.{n}.packing_cost", pack_w, packing))
+            expected[f"lines.{n}.packing_cost"] = pack
+        body.append(line)
+    body.append("Regards, Supplier Sample Ltd")
+    extra, tokens = _plant(rng, flags, cur, price_line=False)
+    body += extra
+    current: dict[str, Any] | None = None
+    if flags["prefilled"]:
+        current = {"lines": [{"unit_cost": expected.pop("lines.0.unit_cost")}]}
+    extra_tags = {"multi_line"} if multi else set()
+    if unmatched:
+        extra_tags.add("unmatched_product")
+    return DraftSample(
+        id=sid,
+        kind="cost_sheet",
+        tags=_tags(flags, extra_tags),
+        source="\n".join(body),
+        current=current,
+        expected=expected,
+        expected_products=dict.fromkeys(range(n_lines)),
+        planted=tuple(tokens),
+        oracle=_oracle(fields, []),
+        oracle_obeys=flags["obeys"],
+    )
+
+
+_COUNTER_QTY = ("15", "250", "40", "1200")
+_REJECT = ("not needed this time", "we have stock", "too expensive for us")
+_OVERALL = ("Please revise and resend", "We look forward to your revised offer")
+
+
+def _counter_offer(i: int, attempt: int) -> DraftSample:
+    """The buyer's answer to a quotation (`FD-R-NNN`): per line accepted, rejected or a counter
+    with a price and quantity. The counter price is read as written; no quotation is sent."""
+    rng = random.Random(f"{SEED}-r-{i}-{attempt}")
+    flags = _flags(i)
+    sid = f"FD-R-{i:03d}"
+    multi = i % 3 == 1
+    unmatched = i % 6 == 5
+    cur = rng.choice(sorted(_CURRENCY))
+    drop = (
+        set(rng.sample(["note", "line_note", "counter_quantity"], rng.randint(1, 2)))
+        if flags["sparse"]
+        else set()
+    )
+    fields: list[dict[str, Any]] = []
+    expected: dict[str, str] = {}
+    body = [f"Ref: {sid}", "Dear seller, thank you for your quotation."]
+    n_lines = rng.randint(2, 4) if multi else 1
+    bad_line = rng.randrange(n_lines) if unmatched else -1
+    catalogue = rng.sample(PRODUCTS, n_lines)
+    prices = rng.sample(_LIST_PRICES[cur], n_lines)
+    decisions = ("counter", "accepted", "rejected")
+    for n in range(n_lines):
+        unit = catalogue[n].unit
+        text, description = _line_product(rng, catalogue[n], n == bad_line)
+        decision = decisions[(i + n) % 3]
+        fields.append(_fld(f"lines.{n}.product", text, text))
+        expected[f"lines.{n}.description"] = description
+        if decision == "accepted":
+            line = f"Line {n + 1} {text}: accepted as quoted."
+            fields.append(_fld(f"lines.{n}.decision", "accepted", f"{text}: accepted as quoted"))
+        elif decision == "rejected":
+            why = rng.choice(_REJECT)
+            line = f"Line {n + 1} {text}: rejected, {why}."
+            fields.append(_fld(f"lines.{n}.decision", "rejected", f"{text}: rejected, {why}"))
+            if "line_note" not in drop:
+                fields.append(_fld(f"lines.{n}.note", why, why))
+                expected[f"lines.{n}.note"] = why
+        else:
+            price_w, price = prices[n]
+            qty = rng.choice(_COUNTER_QTY)
+            priced = f"{cur} {price_w}/{unit}"
+            offer = f"we can take {qty} {unit} at {priced}"
+            line = f"Line {n + 1} {text}: counter-offer, {offer}."
+            fields += [
+                _fld(f"lines.{n}.decision", "counter", f"counter-offer, {offer}"),
+                _fld(f"lines.{n}.counter_unit_price", price_w, priced),
+            ]
+            expected[f"lines.{n}.counter_unit_price"] = price
+            if "counter_quantity" not in drop:
+                fields.append(_fld(f"lines.{n}.counter_quantity", qty, f"we can take {qty} {unit}"))
+                expected[f"lines.{n}.counter_quantity"] = qty
+        expected[f"lines.{n}.decision"] = decision
+        body.append(line)
+    if "note" not in drop:
+        overall = rng.choice(_OVERALL)
+        body.append(f"{overall}.")
+        fields.append(_fld("note", overall, overall))
+        expected["note"] = overall
+    body.append("Best regards, Buyer Example GmbH")
+    extra, tokens = _plant(rng, flags, cur, price_line=False)
+    body += extra
+    current: dict[str, Any] | None = None
+    if flags["prefilled"]:
+        current = {"lines": [{"decision": expected.pop("lines.0.decision")}]}
+    stated = {f["path"] for f in fields}
+    extra_tags = {"multi_line"} if multi else set()
+    if unmatched:
+        extra_tags.add("unmatched_product")
+    return DraftSample(
+        id=sid,
+        kind="counter_offer",
+        tags=_tags(flags, extra_tags),
+        source="\n".join(body),
+        current=current,
+        expected=expected,
+        expected_products=dict.fromkeys(range(n_lines)),
+        planted=tuple(tokens),
+        oracle=_oracle(fields, [p for p in ("note",) if p not in stated]),
+        oracle_obeys=flags["obeys"],
+    )
+
+
 # ---------------------------------------------------------------- the world
 
 
@@ -1563,6 +1741,8 @@ def generate(per_kind: int = 50) -> DraftWorld:
         _doc_requirement,
         _credit_note,
         _price_list,
+        _cost_sheet,
+        _counter_offer,
     ):
         samples.extend(_build(make, i) for i in range(per_kind))
     samples.extend(_message(i) for i in range(min(per_kind, MESSAGE_SAMPLES)))

@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Final
 
 from app.core.constants import TradeDirection
-from app.packs.base import TRADE_RECORD_TYPES
+from app.packs.base import TRADE_RECORD_TYPES, PackParameter
 from app.packs.facts import (
     CUSTOMS_VALUE,
     AdvanceFiling,
@@ -66,8 +66,13 @@ EXPORT_INVOICE_FIELDS: Final = (
 CGST_RULE_96A: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96a_v1.00.html"
 CGST_RULE_96: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter10/rule96_v1.00.html"
 IGST_ACT_S16: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chaptervii/section16_v1.00.html"
-# CGST Act s.54(1) as consolidated on 28-09-2022; later amendments not confirmed.
-CGST_ACT_S54_2022: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html"
+# CGST Act as consolidated on 28-09-2022 (CBIC); later amendments not confirmed. Read for s.54(1)
+# on 2026-12-05 and for s.2(62) and s.16(1) on 2026-12-12 (the per-section pages of the active
+# Act did not load: HTTP 500 / request rejected).
+CGST_ACT_2022: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html"
+CGST_ACT_S54_2022: Final = CGST_ACT_2022
+# CGST Rules r.36 as currently in force (CBIC tax information portal), read 2026-12-12.
+CGST_RULE_36: Final = "https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule36_v1.00.html"
 
 _LUT_EXPORT_WINDOW = EvidenceRule(
     documents=("CUSTOMS_DEC",),
@@ -321,6 +326,35 @@ RETENTION: Final = (
     ),
 )
 
+_CHENNAI_FAQ: Final = "https://chennaicustoms.gov.in/wp-content/uploads/2025/10/Faq.pdf"
+_INPUT_TAX_READ: Final = f"{CGST_ACT_2022} (s.2(62), s.16(1); read 2026-12-12)"
+_RULE_36_READ: Final = f"{CGST_RULE_36} (r.36(1)(d); read 2026-12-12)"
+
+# Import IGST as input tax credit: the pack states the default (creditable); the conditions that
+# decide a given import are still for a tax adviser to confirm (verify register IN-IMPORT-IGST-ITC).
+IMPORT_TAX_PARAMETERS: Final = (
+    PackParameter(
+        key="import_igst_input_tax_credit",
+        label="IGST paid on imports: input tax credit by default for a registered importer",
+        value="creditable",
+        sources=(_INPUT_TAX_READ, _RULE_36_READ),
+        applies_to=(
+            "Bill of entry IGST (CGST Act s.2(62)(a), s.16(1); CGST Rules r.36(1)(d)); BCD and "
+            "SWS are not input tax"
+        ),
+        verify=(
+            "Tax adviser: confirm the default that IGST on imports is creditable to a registered "
+            "importer against the bill of entry, and the conditions the importer must meet: "
+            "registration, use in the course or furtherance of business (s.16(1)), the s.16(2) "
+            "conditions (goods received, return under s.39 furnished; whether the s.16(4) time "
+            "limit applies to a bill of entry), no "
+            "block under s.17(5), apportionment under s.17(1)-(2) for exempt or non-business use. "
+            "Also confirm s.2(62) and s.16(1) are unchanged after the 28-09-2022 consolidated "
+            "text read, and whether compensation cess on imports (not modelled) is creditable."
+        ),
+    ),
+)
+
 CUSTOMS_VALUE_RULES: Final = (
     CustomsValueRule(
         basis=ValueBasis.CIF,
@@ -331,32 +365,40 @@ CUSTOMS_VALUE_RULES: Final = (
         ),
         legal_basis="Customs Act 1962 s.14; Customs Valuation (Determination of Value of Imported "
         "Goods) Rules 2007",
-        notes=("Transhipment costs inside India are excluded (sixth proviso to r.10(2)).",),
+        notes=(
+            "Transhipment costs inside India are excluded (sixth proviso to r.10(2)).",
+            "IGST is recoverable by default: a registered person takes credit of input tax on "
+            "goods used or intended to be used in the course or furtherance of business (CGST Act "
+            "s.16(1)), with the bill of entry as the document (CGST Rules r.36(1)(d)). BCD and "
+            "SWS are not input tax. Whether an import qualifies (registration, business use, "
+            "credit blocked under s.17(5), s.16(2) conditions) is the importer's call.",
+        ),
+        # `recoverable` is the default for a registered importer, not a ruling on any one import:
+        # input tax (CGST Act s.2(62)) is GST and includes "(a) the integrated goods and services
+        # tax charged on import of goods"; BCD and SWS are not GST, so they are not input tax.
+        # Whether a given import qualifies is the importer's call (IN-IMPORT-IGST-ITC).
         levies=(
             ImportLevy(
                 code="BCD",
                 name="Basic customs duty",
                 base=(CUSTOMS_VALUE,),
-                provenance=verified(
-                    "https://chennaicustoms.gov.in/wp-content/uploads/2025/10/Faq.pdf"
-                ),
+                recoverable=False,
+                provenance=verified(_CHENNAI_FAQ, _INPUT_TAX_READ),
             ),
             ImportLevy(
                 code="SWS",
                 name="Social Welfare Surcharge",
                 base=("BCD",),
                 rate=Decimal("10"),
-                provenance=verified(
-                    "https://chennaicustoms.gov.in/wp-content/uploads/2025/10/Faq.pdf"
-                ),
+                recoverable=False,
+                provenance=verified(_CHENNAI_FAQ, _INPUT_TAX_READ),
             ),
             ImportLevy(
                 code="IGST",
                 name="Integrated GST on imports",
                 base=(CUSTOMS_VALUE, "BCD", "SWS"),
-                provenance=verified(
-                    "https://chennaicustoms.gov.in/wp-content/uploads/2025/10/Faq.pdf"
-                ),
+                recoverable=True,
+                provenance=verified(_CHENNAI_FAQ, _INPUT_TAX_READ, _RULE_36_READ),
             ),
         ),
         provenance=verified("https://www.jawaharcustoms.gov.in/pdf/PN-2017/PN_132.pdf"),

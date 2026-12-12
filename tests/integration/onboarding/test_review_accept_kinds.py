@@ -366,7 +366,11 @@ async def test_duplicate_links_without_writing(
     body = r.json()
     assert body["status"] == "linked"
     assert body["created_record"]["id"] == str(existing_id)
-    assert body["duplicate_of"] == {"type": "party", "id": str(existing_id), "label": None}
+    assert body["duplicate_of"] == {
+        "type": "party",
+        "id": str(existing_id),
+        "label": PARTY["legal_name"],
+    }
     assert (await events_of(ws, marked))[-1] == (
         "onboarding_proposal.linked",
         {"kind": "party", "record_type": "party", "record_id": str(existing_id)},
