@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from app.core.copy.ai_runs_api import AI_RUN_TASK_SUMMARIES
 from app.core.copy.base import SHADOW_JOB_DESCRIPTIONS, SHADOW_JOB_NAMES
 
 VOICE_NOTES: Final[dict[str, str]] = {
@@ -62,3 +63,8 @@ SHADOW_JOB_DESCRIPTIONS.update(
 from app.core.localization import localize_groups  # noqa: E402
 
 localize_groups(globals())
+
+# The AI runs page names this task (every task in tasks.yaml needs a summary label).
+AI_RUN_TASK_SUMMARIES.update(
+    {"voice_note_read": "Read a voice note", "meeting_notes": "Read a call recording"}
+)
