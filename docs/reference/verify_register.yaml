@@ -2672,6 +2672,7 @@ items:
     anchors:
       - {path: docs/adr/0210-*.md, text: "Clerk reverification"}
       - {path: docs/plans/AI-agentic.md, text: "step-up` with Clerk reverification"}
+      - {path: app/services/phone_approval_service.py, text: "Clerk reverification of a session"}
   - id: ENG-MCP-AUTH
     country: global
     topic: MCP server authorisation
@@ -5719,6 +5720,59 @@ items:
     anchors:
       - {path: app/packs/in_/gstr1.py, text: "the refund error a shipping bill date or port code mismatch causes"}
   # --- end #864
+  # --- #867 tax refund claims
+  - id: IN-GST-RFD01-ZERO-RATED
+    country: IN
+    topic: Rule 89(4) refund of unutilised ITC on zero-rated supplies under LUT
+    assumed: "Refund = (C + D) x Net ITC / Adjusted Total Turnover, where C is the lower of the goods exported without payment of tax and 1.5 times the value of like goods supplied domestically (Notification 16/2020-CT), D the zero-rated services on a payments-received basis, Net ITC the credit on inputs and input services; claims are computed on the combined ITC, not per tax head; the refund rests on CGST Act s.54(3)(i) (zero-rated supplies without payment of tax)."
+    used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_ZERO_RATED, screen INC-05).
+    why: A wrong formula or definition overstates or understates the claim the exporter files and the amount shown as owed by the government.
+    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.89(4) formula and (A)-(F), (C) as substituted by Notification 16/2020-CT; Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: Explanation to r.89(4) (export value = lower of shipping bill FOB and invoice value). The current consolidated text (taxinformation.cbic.gov.in) did not open; later amendments not checked. CGST Act s.54(3)(i) not read (cited in legal_basis to verify)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_refund_scheme:IN_ITC_ZERO_RATED"}
+  - id: IN-GST-RFD01-INVERTED
+    country: IN
+    topic: Rule 89(5) refund of unutilised ITC on an inverted duty structure
+    assumed: "Maximum refund = {inverted turnover x Net ITC / Adjusted Total Turnover} - {tax payable on it x (Net ITC / ITC availed on inputs and input services)}, Net ITC being the credit on inputs only; applies to applications filed on or after 05.07.2022; a negative result is no refund; the refund rests on CGST Act s.54(3)(ii) (inverted duty structure)."
+    used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_INVERTED_DUTY, screen INC-05).
+    why: A wrong formula overstates or understates an inverted-duty refund claim.
+    source: "Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: para 8(d) substitution in r.89(5); Circular 181/13/2022-GST (https://cbic-gst.gov.in/pdf/Circular-181-13-2022-GST-Clarification-refund-related-issues-10112022.pdf), read 2026-12-12: applies to applications filed on or after 05.07.2022; CGST Rules as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf): r.89(5) Explanation (a) Net ITC on inputs. The chapter 15/27 restriction of Notification 09/2022-CT(Rate) is not modelled. CGST Act s.54(3)(ii) not read (cited in legal_basis to verify)."
+    expert: tax adviser
+    anchors:
+      - {data: "pack:IN:tax_refund_scheme:IN_ITC_INVERTED_DUTY:2022-07-05.."}
+  - id: IN-GST-REFUND-STAGES
+    country: IN
+    topic: GST refund stage documents and deadlines
+    assumed: "RFD-01 application (ARN), RFD-02 acknowledgement, RFD-03 deficiency memo (a fresh application follows), RFD-04 provisional order, RFD-05 payment order, RFD-06 sanction or rejection, RFD-08 show-cause notice with an RFD-09 reply within 15 days (counted from the notice date here), RFD-01W withdrawal; 90 % provisional refund for zero-rated supplies (CGST Act s.54(6)) and the order within 60 days (s.54(7))."
+    used_in: The stage documents shown on refund claims and the default reply date of a show-cause notice (INC-05).
+    why: A wrong reply window shows a deadline later than the law's, and the claim can be rejected without a reply.
+    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.90(2), r.90(3), r.90(5), r.91(2)-(3), r.92(3) ('within a period of fifteen days of the receipt of such notice'). The CGST Act s.54(6)-(7) was not read; the reply days count from receipt, not from the notice's date."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "the fifteen days run from the receipt"}
+      - {path: app/packs/in_/gst_refunds.py, text: "the stage documents against the current rules"}
+  - id: IN-GST-REFUND-LEDGER-CAP
+    country: IN
+    topic: Refund capped by the electronic credit ledger balances
+    assumed: The claimable amount is the least of the formula amount, the electronic credit ledger balance at the end of the tax period (after its GSTR-3B) and the balance when filing.
+    used_in: The `claimable` step and `limited_by` of the ITC refund calculator (INC-05).
+    why: Without the cap the claim shown is more than the portal lets the exporter file.
+    source: "Circular 125/44/2019-GST (https://cbic-gst.gov.in/pdf/circular-cgst-125.pdf), read 2026-12-12: para 37 (least of the three amounts; formula on the combined central, state/UT and integrated tax ITC). Not checked whether a later circular changed para 37."
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "Circular 125/44/2019-GST para 37 is still how the portal caps"}
+  - id: IN-GST-REFUND-ROUNDING
+    country: IN
+    topic: Rounding of the refund amount
+    assumed: The refund is computed at full precision and rounded once to 2 decimals, half up.
+    used_in: Every amount of the ITC refund calculator's working (INC-05).
+    why: If the portal rounds to the rupee, the claimable amount shown differs from the one filed by up to a rupee.
+    source: Not found on an official page; check the GST portal's RFD-01 computation (tutorial.gst.gov.in refund pages) or a filed claim.
+    expert: tax adviser
+    anchors:
+      - {path: app/packs/in_/gst_refunds.py, text: "whether the portal rounds the refund to the rupee"}
+  # --- end #867
 
 
   # --- ADR 0217 (member channel)
