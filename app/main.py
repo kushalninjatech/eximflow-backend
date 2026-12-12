@@ -41,6 +41,7 @@ from app.services.notification_rules import install as install_notifications
 from app.services.screening.hooks import install as install_screening
 from app.services.tally.hooks import install as install_tally_sync
 from app.services.tax_returns.service import MAX_BYTES as TAX_RETURN_MAX_BYTES  # --- #864
+from app.services.voice_service import MAX_BYTES as VOICE_NOTE_MAX_BYTES  # --- #127
 from app.services.webhooks.fanout import install as install_webhooks
 
 log = get_logger("startup")
@@ -116,6 +117,8 @@ def body_limits(settings: Settings) -> list[BodyLimit]:
         ),
         # --- #864 a tax return read back for the refund pre-check: 5 MB
         BodyLimit.of(rf"{p}/tax-returns/uploads", TAX_RETURN_MAX_BYTES + extra),
+        # --- #127 a voice note: 25 MB of audio
+        BodyLimit.of(rf"{p}/voice-notes", VOICE_NOTE_MAX_BYTES + extra),
     ]
 
 
@@ -145,6 +148,8 @@ def upload_paths(settings: Settings) -> list[re.Pattern[str]]:
         "onboarding-imports/[^/]+/files",
         # --- #864 a tax return read back for the refund pre-check
         "tax-returns/uploads",
+        # --- #127 a voice note's audio
+        "voice-notes",
     )
     return [re.compile(rf"{p}/{path}") for path in paths]
 
