@@ -140,6 +140,10 @@ def _by_licence(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {r["values"]["licence"]: r["values"] for r in data["rows"]}
 
 
+def _codes(column: dict[str, Any]) -> set[str]:
+    return {o["code"] for o in column["options"]}
+
+
 def _numbers(data: dict[str, Any]) -> list[str]:
     return [r["values"]["licence"] for r in data["rows"]]
 
@@ -165,7 +169,7 @@ async def test_ac1_values_match_ledger(client: httpx.AsyncClient, ws: Workspace)
     ]
     # The type options are the pack's own licence programmes (IN), not every pack's.
     type_column = next(c for c in lic["columns"] if c["key"] == "type")
-    assert set(type_column["options"]) == {AA, EPCG, "EOU_SEZ"}
+    assert _codes(type_column) == {AA, EPCG, "EOU_SEZ"}
     assert {f["key"] for f in lic["filters"]} == {"type", "status", "eo_deadline"}
     assert {g["key"] for g in lic["group_by"]} == {"type", "status"}
 
@@ -255,8 +259,8 @@ async def test_ac2_pack_gating(
         for i in (await ok(await client.get(f"{API}/reports", headers=de.headers())))["items"]
     }
     de_type = next(c for c in de_items["licences"]["columns"] if c["key"] == "type")
-    assert "INWARD_PROCESSING" in de_type["options"]
-    assert AA not in de_type["options"]
+    assert "INWARD_PROCESSING" in _codes(de_type)
+    assert AA not in _codes(de_type)
 
 
 async def test_ac3_filters_groups(client: httpx.AsyncClient, ws: Workspace) -> None:
