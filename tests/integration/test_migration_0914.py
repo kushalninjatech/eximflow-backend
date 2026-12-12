@@ -38,10 +38,14 @@ async def _insert(
         await conn.execute(
             text(
                 "INSERT INTO user_channels (id, user_id, channel, address, address_erased_at,"
-                " revoked_at) VALUES (gen_random_uuid(), :u, 'whatsapp', :a,"
-                " CASE WHEN :e THEN :t END, CASE WHEN :r THEN :t END)"
+                " revoked_at) VALUES (gen_random_uuid(), :u, 'whatsapp', :a, :e, :r)"
             ),
-            {"u": user_id, "a": address, "e": erased, "r": revoked, "t": clock.now()},
+            {
+                "u": user_id,
+                "a": address,
+                "e": clock.now() if erased else None,
+                "r": clock.now() if revoked else None,
+            },
         )
 
 
