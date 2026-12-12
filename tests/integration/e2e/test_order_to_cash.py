@@ -352,7 +352,6 @@ async def test_rfq_email_to_realisation_across_every_module(
     assert timers[0][0] >= 3  # T-48/24/6 h per hard cut-off
     assert (await get(client, ws, f"{SHIP}/{sid}"))["tracks"]["ops"]["state"] == "booked"
 
-
     etd, eta = at(m.etd), at(m.eta)
     # The scenario's dates are fixed (evals/synth AS_OF 2026-12-01). Book as of a week before sailing,
     # so every T-48/24/6 h cut-off reminder is still in the future whatever today's date is.
