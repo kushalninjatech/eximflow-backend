@@ -65,6 +65,14 @@ from tests.integration.reports.support import (
 ENTITIES = f"{API}/entities"
 # A row's share of the grand total (sales) depends on which rows the reader sees, by design.
 READER_RELATIVE = {"share"}
+# --- #314 licences report: reports over records that have no legal entity. The duty-relief
+# ledger (`relief_authorisations`) has no `entity_id` and `/licences` is tenant-wide, so the licence
+# report is tenant-wide like the ledger it reads (s20 decision on #314, second premise stop). They
+# are left out of the entity-scope tests below; `test_tenant_wide_reports_ignore_the_entity_scope`
+# covers them.
+TENANT_WIDE = frozenset({ReportKey.LICENCES})
+ENTITY_SCOPED = [k for k in CATALOGUE if k not in TENANT_WIDE]
+# --- end #314
 SCOPED_TABLES = frozenset(
     str(m.local_table.name)
     for m in Base.registry.mappers
@@ -311,7 +319,7 @@ async def test_a_member_limited_to_one_entity_sees_only_its_rows_and_totals_in_e
     client: httpx.AsyncClient, ws: Workspace
 ) -> None:
     s = await _setup(client, ws)
-    for key in CATALOGUE:
+    for key in ENTITY_SCOPED:
         owner = await _run(client, s.owner, key.value)
         mine = await _run(client, s.member_a, key.value)
         theirs = await _run(client, s.member_b, key.value)
@@ -378,7 +386,7 @@ async def test_a_restricted_members_export_holds_their_entitys_rows_only(
     settings = ExportSettings(
         max_rows=5000, ttl=timedelta(days=7), signed_url_ttl=timedelta(minutes=15), batch_size=2
     )
-    for key in CATALOGUE:
+    for key in ENTITY_SCOPED:
         job = await ok(
             await client.post(
                 EXPORTS, json={"report": key.value, "format": "csv"}, headers=s.member_a
@@ -479,7 +487,7 @@ async def test_an_owners_reports_equal_the_results_before_the_change(
         return out
 
     monkeypatch.setattr(ReportRepository, "_scoped", spy)
-    now = {key: await _run(client, s.owner, key.value) for key in CATALOGUE}
+    now = {key: await _run(client, s.owner, key.value) for key in ENTITY_SCOPED}
     assert seen
     assert all(out is ctx and ctx.entity_scope is None for ctx, out in seen)
     for key, data in now.items():
@@ -531,7 +539,7 @@ def _entity_predicates(stmt: Any) -> set[Any]:
     }
 
 
-@pytest.mark.parametrize("key", list(CATALOGUE))
+@pytest.mark.parametrize("key", ENTITY_SCOPED)
 def test_every_entity_scoped_source_table_carries_the_entity_predicate(key: ReportKey) -> None:
     assert set(SOURCES) == set(CATALOGUE)
     scope = frozenset({uuid.uuid4(), uuid.uuid4()})
@@ -572,3 +580,61 @@ async def test_the_sql_a_restricted_member_runs_filters_every_scoped_table(
         owner_sql = [st for st in statements if _FROM_REPORT.search(st)]
         assert owner_sql, key
         assert not any(".entity_id IN" in st for st in owner_sql), key
+
+
+# --- #314 licences report: tenant-wide reports (s20 decision on #314)
+
+
+async def test_tenant_wide_reports_ignore_the_entity_scope(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A member limited to one entity sees a tenant-wide report exactly as the owner does, as the
+    ledger's own list (`/licences`) shows it to them; the catalogue offers no entity filter on it,
+    so one sent is refused like any filter the report doesn't have. Nothing else is entity-scoped
+    in its SQL."""
+    s = await _setup(client, ws)
+    assert TENANT_WIDE == {ReportKey.LICENCES}
+    numbers = []
+    for n in range(2):
+        body = {
+            "number": f"SYN-TW-{n}-{uuid.uuid4().hex[:6]}",
+            "programme_code": "ADVANCE_AUTHORISATION",
+            "issued_on": "2026-10-01",
+            "import_valid_until": "2027-09-30",
+            "eo_due_on": "2028-03-31",
+            "currency": "INR",
+            "duty_saved": "1000.00",
+            "eo_required_value": "100000.00",
+            "items": [{"description": "Sorbitol 70%", "unit": "KGM", "allowed_value": "900.00"}],
+        }
+        numbers.append(
+            (await ok(await client.post(f"{API}/licences", json=body, headers=s.owner), 201))[
+                "number"
+            ]
+        )
+    for key in TENANT_WIDE:
+        # No entity-scoped table in its SQL, restricted or not.
+        assert _scoped_froms(SOURCES[key](_ctx(frozenset({uuid.uuid4()})))) == {}
+        assert _entity_predicates(SOURCES[key](_ctx(frozenset({uuid.uuid4()})))) == set()
+        catalogue = await ok(await client.get(REPORTS, headers=s.member_a))
+        entry = next(i for i in catalogue["items"] if i["key"] == key.value)
+        assert not [f for f in entry["filters"] if "entity" in f["key"]]
+        owner = await _run(client, s.owner, key.value)
+        rows = {r["id"]: r["values"] for r in owner["rows"]}
+        assert {v["licence"] for v in rows.values()} >= set(numbers)
+        for member in (s.member_a, s.member_b):
+            seen = await _run(client, member, key.value)
+            assert {r["id"]: r["values"] for r in seen["rows"]} == rows, key
+            assert seen["totals"] == owner["totals"], key
+            ledger = await ok(await client.get(f"{API}/licences", headers=member))
+            assert {i["number"] for i in ledger["items"]} == {v["licence"] for v in rows.values()}
+        refused = await client.get(
+            f"{REPORTS}/{key.value}",
+            params={"filters": json.dumps({"entity_id": s.entity_a})},
+            headers=s.member_a,
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["details"]["code"] == "unknown_filter"
+
+
+# --- end #314
