@@ -213,3 +213,15 @@ def test_a_dr_suffixed_amount_is_a_debit_not_a_receipt() -> None:
     parsed = parse_csv(text, default_currency="USD", rule=rule)
     assert [ln.amount for ln in parsed.lines] == [Decimal("20.00")]
     assert [ln.amount for ln in parsed.debits] == [Decimal("10.00")]
+
+
+def test_a_preamble_of_another_width_does_not_confuse_the_delimiter() -> None:
+    text = "Account;123456789012\n" + FILE
+    rule = GERMAN.model_copy(update={"skip_rows": 1})
+    parsed = parse_csv(text, default_currency="EUR", rule=rule)
+    assert parsed.account == "123456789012"
+    assert [ln.amount for ln in parsed.lines] == [Decimal("12500.00")]
+    from app.services.payments.csv_rules import csv_account_hint
+
+    assert csv_account_hint(text.encode()) == "123456789012"
+    assert csv_account_hint(b"Date,Amount\n2026-12-01,5\n") is None

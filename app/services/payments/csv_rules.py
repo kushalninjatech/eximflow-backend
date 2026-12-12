@@ -85,6 +85,28 @@ def rule_invalid(reason_key: str) -> UnprocessableError:
     )
 
 
+def _read(text: str, delimiter: str | None) -> list[tuple[int, list[str]]]:
+    reader = (
+        csv.reader(io.StringIO(text), _dialect(text))
+        if delimiter is None
+        else csv.reader(io.StringIO(text), delimiter=delimiter)
+    )
+    return [(reader.line_num, row) for row in reader]
+
+
+def _numbered_rows(text: str, rule: StatementCsvRule) -> list[tuple[int, list[str]]]:
+    """The file's rows split the way the rule's header row splits: a preamble of a different
+    width above the header confuses delimiter sniffing, so the delimiter that finds the rule's
+    date column on the header row wins."""
+    for delimiter in (None, ";", ",", "\t", "|"):
+        rows = _read(text, delimiter)
+        if len(rows) > rule.skip_rows and _norm(rule.date_column) in {
+            _norm(c) for c in rows[rule.skip_rows][1]
+        }:
+            return rows
+    return _read(text, None)
+
+
 def csv_account_hint(data: bytes) -> str | None:
     """The account a CSV names above its header (`Account;<number or IBAN>`), read without any
     column rule; None for other formats or when the file names none."""
@@ -94,12 +116,12 @@ def csv_account_hint(data: bytes) -> str | None:
         text = data.decode("latin-1")
     if detect_format(text) is not StatementFormat.CSV:
         return None
-    reader = csv.reader(io.StringIO(text), _dialect(text))
-    for row in reader:
-        if reader.line_num > HEADER_SCAN_ROWS:
-            break
-        if len(row) >= 2 and _norm(row[0]) in _ACCOUNT_LABELS:
-            return _clean(row[1])
+    for delimiter in (None, ";", ",", "\t", "|"):
+        for line_no, row in _read(text, delimiter):
+            if line_no > HEADER_SCAN_ROWS:
+                break
+            if len(row) >= 2 and _norm(row[0]) in _ACCOUNT_LABELS:
+                return _clean(row[1])
     return None
 
 
@@ -177,8 +199,7 @@ def parse_csv_with_rule(
     text: str, rule: StatementCsvRule, *, default_currency: str | None = None
 ) -> ParsedStatement:
     validate_rule(rule)
-    reader = csv.reader(io.StringIO(text), _dialect(text))
-    numbered = [(reader.line_num, row) for row in reader]
+    numbered = _numbered_rows(text, rule)
     rows = [row for _, row in numbered]
     # `skip_rows` physical rows above the header (the bank's preamble).
     if len(rows) <= rule.skip_rows:
