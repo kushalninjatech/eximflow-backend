@@ -170,6 +170,19 @@ def build_action_senders(
         for kind in accounting_sender.kinds:
             senders[kind] = accounting_sender
     # --- end #329
+    # --- #124 owner WhatsApp: messages to a member's own phone, wired only with the channel on.
+    from app.clients.owner_whatsapp.factory import build_owner_whatsapp
+
+    owner_port = build_owner_whatsapp(settings)
+    if owner_port is not None:
+        from app.services.owner_channel_delivery import OwnerWhatsAppSender
+
+        owner_sender = OwnerWhatsAppSender(
+            _sessions(sessions), owner_port, language=settings.owner_whatsapp_template_language
+        )
+        for kind in owner_sender.kinds:
+            senders[kind] = owner_sender
+    # --- end #124
     return senders
 
 
