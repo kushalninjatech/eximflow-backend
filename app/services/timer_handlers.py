@@ -496,6 +496,11 @@ def default_registry() -> TimerHandlerRegistry:
 
     register_billing_timers(registry)
     # --- end #187
+    # --- #130 daily brief: a member's morning brief on WhatsApp is due (queues the brief task).
+    from app.services.daily_brief_service import register_daily_brief_timers
+
+    register_daily_brief_timers(registry)
+    # --- end #130
     return registry
 
 

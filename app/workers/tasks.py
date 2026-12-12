@@ -95,3 +95,7 @@ import_module("app.workers.owner_channel")
 import_module("app.workers.voice")
 
 # --- end #127
+
+# --- #130 owner Purser: WhatsApp answers and the daily brief (registers its tasks on import)
+import_module("app.workers.daily_brief")
+# --- end #130

@@ -995,3 +995,18 @@ def install() -> None:  # type: ignore[no-redef]
 
 
 # --- end #124
+
+
+# --- #130 daily brief: linking a number or saving WhatsApp choices arms the member's next brief.
+_install_before_daily_brief = install
+
+
+def install() -> None:  # type: ignore[no-redef]
+    """Called at app and worker start-up (idempotent)."""
+    _install_before_daily_brief()
+    from app.services.daily_brief_service import install as install_daily_brief
+
+    install_daily_brief()
+
+
+# --- end #130

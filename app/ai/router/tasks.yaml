@@ -557,6 +557,21 @@ tasks:
     cost_ceiling_usd: "0.02"
     allow_bank_details: false
   # --- end #107
+  # --- #130 daily brief: re-words the code-computed facts of a member's morning brief; the
+  # template brief goes when Purser is off, the model fails or a number isn't in the facts.
+  brief_wording:
+    tier: fast
+    feature: purser
+    mode: structured
+    prompt_version: v1
+    output_schema: daily_brief.v1
+    effort: low
+    max_tokens: 1024
+    timeout_s: 30
+    second_opinion: false
+    cost_ceiling_usd: "0.02"
+    allow_bank_details: false
+  # --- end #130
 
   onboarding_read:
     # Old documents into proposed masters (#663, ADR 0724). Low-cost first, frontier on escalation;

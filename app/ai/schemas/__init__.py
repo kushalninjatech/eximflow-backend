@@ -12,6 +12,7 @@ from app.ai.router.selector import schema_root
 from app.ai.schemas.buyer_po import BuyerPoExtraction
 from app.ai.schemas.coa_reading import CoaReading
 from app.ai.schemas.compose_assist import ComposeAssist
+from app.ai.schemas.daily_brief import DailyBriefWording  # --- #130 daily brief
 from app.ai.schemas.desk_selection import DeskSelection
 from app.ai.schemas.document_extraction import DocumentReading, DocumentTypeGuess, NameEquivalence
 
@@ -68,6 +69,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "template_draft.v1": TemplateDraft,
     # --- end #662
     "voice_note_facts.v1": VoiceNoteFacts,  # --- #127 voice notes
+    "daily_brief.v1": DailyBriefWording,  # --- #130 daily brief
 }
 
 
