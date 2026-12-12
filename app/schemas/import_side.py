@@ -13,7 +13,7 @@ not the read-only `Decimal4`. Every read carries an example that validates again
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
@@ -362,6 +362,18 @@ LandedCostComponent = Literal[
 # What has no record yet, so it counts as zero.
 LandedCostMissing = Literal["goods_value", "duty", "freight", "insurance", "bank"]
 LandedCostFlag = Literal["recoverability_unknown"]
+# Possible double counting, flagged and never excluded.
+LandedCostWarning = Literal[
+    "freight_in_goods_value", "insurance_in_goods_value", "destination_charges_overlap"
+]
+
+
+def _rate_str(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+# An exchange rate as recorded (1 unit of the amount's currency in the landed-cost currency).
+FxRateOut = Annotated[Decimal, PlainSerializer(_rate_str, return_type=str, when_used="json")]
 
 
 class LandedCostAmounts(BaseModel):
@@ -393,8 +405,12 @@ class LandedCostSource(BaseModel):
     kind: LandedCostSourceKind
     id: uuid.UUID
     amount: Decimal4
-    # --- #103: the part of the landed cost it feeds (`amount` is in the landed-cost currency).
+    # --- #103: the part of the landed cost it feeds (`amount` is in the landed-cost currency),
+    # and the rate that converted it with its date (1 and no date: already in that currency; the
+    # declaration's exchange rate is dated the declaration's day).
     component: LandedCostComponent | None = None
+    rate: FxRateOut | None = None
+    rate_date: date | None = None
 
 
 class LandedCostUnconverted(BaseModel):
@@ -455,12 +471,16 @@ class LandedCostRead(BaseModel):
                     "id": "0193a7c2-6f00-7000-8000-0000000000f1",
                     "amount": "8000.0000",
                     "component": "broker",
+                    "rate": "1",
+                    "rate_date": None,
                 },
                 {
                     "kind": "vendor_bill",
                     "id": "0193a7c2-6f00-7000-8000-0000000000f2",
                     "amount": "42000.0000",
                     "component": "freight",
+                    "rate": "83.25",
+                    "rate_date": "2026-11-28",
                 },
             ],
             "missing": [],
@@ -474,6 +494,7 @@ class LandedCostRead(BaseModel):
                 }
             ],
             "flags": [],
+            "warnings": ["freight_in_goods_value"],
         }
     )
 
@@ -490,3 +511,4 @@ class LandedCostRead(BaseModel):
     missing: list[LandedCostMissing] = Field(default_factory=list)
     unconverted: list[LandedCostUnconverted] = Field(default_factory=list)
     flags: list[LandedCostFlag] = Field(default_factory=list)
+    warnings: list[LandedCostWarning] = Field(default_factory=list)

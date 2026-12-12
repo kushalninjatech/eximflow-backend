@@ -255,6 +255,8 @@ async def test_ac1_cn_in_import_lines_tie_and_igst_is_only_recoverable(
             "id": str(ids["quote"]),
             "amount": "50000.0000",
             "component": "freight",
+            "rate": "1",
+            "rate_date": None,
         }
     ]
     insurance = [s for s in read["sources"] if s["component"] == "insurance"]
@@ -264,8 +266,12 @@ async def test_ac1_cn_in_import_lines_tie_and_igst_is_only_recoverable(
             "id": str(ids["declaration"]),
             "amount": "5000.0000",
             "component": "insurance",
+            "rate": "1",
+            "rate_date": None,
         }
     ]
+    # the quote's destination THC and the customs job's charges may overlap: flagged, kept
+    assert read["warnings"] == ["destination_charges_overlap"]
 
 
 async def test_ac2_weight_basis_mixed_units_and_missing_weight(
@@ -368,3 +374,19 @@ async def test_ac7_tenant_isolation(
     assert (await client.get(url(sid), headers=ws.headers())).status_code == 200
     assert (await client.get(url(sid), headers=other_ws.headers())).status_code == 404
     assert (await client.get(url(str(uuid.uuid4())), headers=ws.headers())).status_code == 404
+
+
+async def test_quantity_basis_in_units_that_dont_convert_is_422(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    sid, _ = await import_with_lines(
+        client,
+        ws,
+        inr_line("600000", quantity="10", quantity_unit="C62"),
+        inr_line("400000", quantity="3000", quantity_unit="KGM"),
+    )
+    await add_costs(client, ws, sid)
+    r = await client.get(url(sid, "quantity"), headers=ws.headers())
+    assert (r.status_code, code(r)) == (422, "landed_cost_mixed_units")
+    assert r.json()["details"]["units"] == ["C62", "KGM"]
+    assert (await client.get(url(sid, "value"), headers=ws.headers())).status_code == 200

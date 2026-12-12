@@ -12,6 +12,10 @@ LANDED_COST: Final[dict[str, str]] = {
         "We can't spread the costs by {basis}: line {lines} has no {basis}. Add it to the "
         "shipment lines or pick another basis."
     ),
+    "mixed_units": (
+        "We can't spread the costs by quantity: the lines are counted in units that don't "
+        "convert to one another ({units}). Spread by value or gross weight instead."
+    ),
     "costs_hidden": "Your role can't see what we pay suppliers, so it can't see landed cost.",
 }
 

@@ -7,7 +7,8 @@ remainder (the component total minus the sum of the rounded shares, positive or 
 the line with the largest basis figure (ties: the lowest line number), so every component, and so
 the landed total, ties exactly to the shipment total. Only when that would make the largest line's
 share negative (a tiny total over many lines, where half-up rounding overshoots) is the excess taken
-back one minor unit at a time from the lines in order of size. Goods value is per line already.
+back one minor unit at a time from the lines in order of size. A negative total (a credit) is
+spread as its absolute value and every share negated. Goods value is per line already.
 """
 
 from __future__ import annotations
@@ -90,17 +91,55 @@ def gross_weight_kg(weight: Decimal | None, unit: str | None) -> Decimal | None:
         return None
 
 
+class MixedUnitsError(ValueError):
+    """Line quantities in units that don't convert to one another (pieces and kilograms)."""
+
+    def __init__(self, units: Sequence[str]) -> None:
+        super().__init__(f"quantities in units that don't convert: {list(units)}")
+        self.units = list(units)
+
+
+def quantities_in_one_unit(
+    quantities: Sequence[tuple[Decimal | None, str | None]],
+) -> list[Decimal | None]:
+    """Line quantities as figures of one unit, so a quantity basis never adds kilograms to
+    tonnes as they stand: unchanged when every line uses the same unit, else each converted to the
+    first line's unit through the units table (Rec 20, same dimension). Units that don't convert
+    raise `MixedUnitsError` with the units, sorted."""
+    units = {u for q, u in quantities if q is not None and u is not None}
+    if len(units) <= 1:
+        return [q for q, _ in quantities]
+    target = next(u for q, u in quantities if q is not None and u is not None)
+    out: list[Decimal | None] = []
+    for q, u in quantities:
+        if q is None or u is None:
+            out.append(None)
+            continue
+        try:
+            out.append(convert(q, u, target))
+        except ValueError as exc:
+            raise MixedUnitsError(sorted(units)) from exc
+    return out
+
+
 def apportion(total: Decimal, figures: Sequence[Decimal], currency: str) -> list[Decimal]:
     """`total` spread over `figures` (all >= 0, sum > 0): each share rounded half up to the
-    currency's minor unit, the remainder on the largest figure (ties: the first)."""
+    currency's minor unit, the remainder on the largest figure (ties: the first). A negative
+    total (a credit) is spread as its absolute value and every share negated, so the shares
+    always add up to the total exactly and each has the total's sign or is zero."""
     if not figures:
         raise ValueError("nothing to apportion over")
+    if any(f < 0 for f in figures):
+        raise ValueError("figures can't be negative")
+    total = round_money(total, currency)
+    if total < 0:
+        # ZERO - share: a zero share stays 0, never -0.
+        return [ZERO - share for share in apportion(-total, figures, currency)]
     with localcontext() as ctx:
         ctx.prec = _PRECISION
         whole = sum(figures, ZERO)
         if whole <= 0:
             raise ValueError("the figures must add up to more than zero")
-        total = round_money(total, currency)
         shares = [round_money(total * f / whole, currency) for f in figures]
         remainder = total - sum(shares, ZERO)
         order = sorted(range(len(figures)), key=lambda i: (-figures[i], i))

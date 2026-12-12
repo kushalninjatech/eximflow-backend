@@ -10,6 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.core.access_policy import AccessPolicy, FieldClass, HiddenField, SensitiveResource
 from app.core.constants import Role
@@ -28,9 +30,11 @@ from app.services.import_side.landed_cost import (
     COMPONENTS,
     BasisMissingError,
     LineFacts,
+    MixedUnitsError,
     apportion,
     compute,
     gross_weight_kg,
+    quantities_in_one_unit,
 )
 from app.services.import_side.landed_cost_service import (
     LandedCostService,
@@ -187,8 +191,8 @@ class FakeRepo:
         return [r for r in self.rate_rows if start <= r.rate_date <= end]
 
 
-def shipment(direction: str = "import") -> Shipment:
-    return Shipment(id=uuid.uuid4(), tenant_id=TENANT, trade_direction=direction)
+def shipment(direction: str = "import", incoterm: str = "FOB") -> Shipment:
+    return Shipment(id=uuid.uuid4(), tenant_id=TENANT, trade_direction=direction, incoterm=incoterm)
 
 
 def line(no: int, value: str | None, currency: str | None = "INR", **kw: Any) -> ShipmentLine:
@@ -494,3 +498,163 @@ async def test_ac6_missing_insurance_bank_freight_and_duty() -> None:
     read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
     assert read.missing == ["insurance", "bank"]
     assert read.totals.insurance == D(0)
+
+
+# ---------------------------------------------------------------- fix round (review of #103)
+
+
+def test_negative_totals_tie_exactly() -> None:
+    # a credit is spread as its absolute value, every share negated
+    assert apportion(D("-100.01"), [D(1)] * 3, "INR") == [
+        D("-33.33"),
+        D("-33.34"),
+        D("-33.34"),
+    ]
+    assert apportion(D("-100.00"), [D(1)] * 3, "INR") == [
+        D("-33.34"),
+        D("-33.33"),
+        D("-33.33"),
+    ]
+    shares = apportion(D("-0.05"), [D(1)] * 7, "USD")
+    assert shares == [D("0.00")] * 2 + [D("-0.01")] * 5
+    assert sum(shares) == D("-0.05")
+    assert all(not s.is_signed() for s in shares if s == 0)  # no "-0.00"
+
+
+@settings(max_examples=400, deadline=None)
+@given(
+    total=st.decimals(min_value=D("-1000000"), max_value=D("1000000"), places=4, allow_nan=False),
+    figures=st.lists(
+        st.decimals(min_value=D(0), max_value=D("100000"), places=3, allow_nan=False),
+        min_size=1,
+        max_size=12,
+    ).filter(lambda fs: sum(fs) > 0),
+    currency=st.sampled_from(["INR", "USD", "JPY", "KWD"]),
+)
+def test_shares_always_tie_and_keep_the_totals_sign(
+    total: Decimal, figures: list[Decimal], currency: str
+) -> None:
+    from app.services.pricing import round_money
+
+    rounded = round_money(total, currency)
+    shares = apportion(total, figures, currency)
+    assert sum(shares) == rounded
+    for share in shares:
+        assert share == 0 or (share > 0) == (rounded > 0)
+
+
+def test_quantities_in_one_unit() -> None:
+    same = [(D(2), "C62"), (D(3), "C62")]
+    assert quantities_in_one_unit(same) == [D(2), D(3)]
+    assert quantities_in_one_unit([(D(1), "TNE"), (D(500), "KGM")]) == [D(1), D("0.5")]
+    with pytest.raises(MixedUnitsError) as exc:
+        quantities_in_one_unit([(D(1), "KGM"), (D(5), "C62")])
+    assert exc.value.units == ["C62", "KGM"]
+
+
+async def test_quantity_basis_same_unit() -> None:
+    repo = cn_in_import()
+    repo.line_rows = [
+        line(1, "600000", quantity=D(10), quantity_unit="C62"),
+        line(2, "400000", quantity=D(30), quantity_unit="C62"),
+    ]
+    read = await service(repo).get(repo.shipment_row.id, "quantity")  # type: ignore[union-attr]
+    assert [ln.broker for ln in read.lines] == [D(2500), D(7500)]
+
+
+async def test_quantity_basis_converts_units_of_one_dimension() -> None:
+    repo = cn_in_import()
+    repo.line_rows = [
+        line(1, "600000", quantity=D(1), quantity_unit="TNE"),
+        line(2, "400000", quantity=D(3000), quantity_unit="KGM"),
+    ]
+    read = await service(repo).get(repo.shipment_row.id, "quantity")  # type: ignore[union-attr]
+    # 1 t : 3,000 kg, not 1 : 3,000
+    assert [ln.broker for ln in read.lines] == [D(2500), D(7500)]
+    # the unit cost stays per the line's own unit
+    assert [ln.unit for ln in read.lines] == ["TNE", "KGM"]
+
+
+async def test_quantity_basis_refuses_units_that_dont_convert() -> None:
+    repo = cn_in_import()
+    repo.line_rows = [
+        line(1, "600000", quantity=D(10), quantity_unit="C62"),
+        line(2, "400000", quantity=D(3000), quantity_unit="KGM"),
+    ]
+    with pytest.raises(UnprocessableError) as exc:
+        await service(repo).get(repo.shipment_row.id, "quantity")  # type: ignore[union-attr]
+    assert exc.value.details == {"code": "landed_cost_mixed_units", "units": ["C62", "KGM"]}
+    # other bases don't need the quantities to add up
+    read = await service(repo).get(repo.shipment_row.id, "value")  # type: ignore[union-attr]
+    assert read.totals.landed_total > 0
+
+
+async def test_sources_carry_the_rate_and_its_date() -> None:
+    repo = cn_in_import()
+    repo.line_rows = [line(1, "7200", "USD"), line(2, "4800", "USD")]
+    repo.declaration = declaration(currency="USD", exchange_rate=D("83.3333"))
+    usd = charge("Broker fee", "100", currency="USD", position=3)
+    repo.charges.append(usd)
+    repo.rate_rows = [RateRow("USD", "INR", date(2026, 11, 28), D("83.25"), uuid.uuid4())]
+    read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
+    goods = [s for s in read.sources if s.kind == "shipment_line"]
+    assert {(s.rate, s.rate_date) for s in goods} == {(D("83.3333"), ON)}
+    [fee] = [s for s in read.sources if s.id == usd.id]
+    assert (fee.amount, fee.rate, fee.rate_date) == (D("8325.00"), D("83.25"), date(2026, 11, 28))
+    inr = next(s for s in read.sources if s.kind == "customs_duty_line")
+    assert (inr.rate, inr.rate_date) == (D(1), None)
+    dumped = read.model_dump(mode="json")
+    assert {"rate": "83.25", "rate_date": "2026-11-28"}.items() <= next(
+        s for s in dumped["sources"] if s["id"] == str(usd.id)
+    ).items()
+
+
+@pytest.mark.parametrize(
+    ("incoterm", "expected"),
+    [
+        ("CIF", ["freight_in_goods_value", "insurance_in_goods_value"]),
+        ("CIP", ["freight_in_goods_value", "insurance_in_goods_value"]),
+        ("CFR", ["freight_in_goods_value"]),
+        ("CPT", ["freight_in_goods_value"]),
+        ("FOB", []),
+        ("EXW", []),
+    ],
+)
+async def test_incoterm_double_counting_is_flagged_not_excluded(
+    incoterm: str, expected: list[str]
+) -> None:
+    repo = cn_in_import()
+    repo.shipment_row = shipment(incoterm=incoterm)
+    repo.quote_rows = [r for r in repo.quote_rows if r.charge_code == "OCEAN"]
+    read = await service(repo).get(repo.shipment_row.id)
+    assert read.warnings == expected
+    assert read.totals.freight == D(40000)  # still counted
+    assert read.totals.insurance == D(5000)
+
+
+async def test_no_incoterm_warning_without_a_separate_cost() -> None:
+    repo = FakeRepo(shipment_row=shipment(incoterm="CIF"), line_rows=[line(1, "1000")])
+    read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
+    assert read.warnings == []
+
+
+async def test_destination_charges_overlap() -> None:
+    repo = cn_in_import()  # the quote has destination THC; the customs job has charges
+    read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
+    assert read.warnings == ["destination_charges_overlap"]
+    assert read.totals.port == D(5000)  # nothing excluded
+    repo.charges = []
+    read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
+    assert read.warnings == []
+    repo = cn_in_import()
+    repo.quote_rows = [r for r in repo.quote_rows if r.charge_code == "OCEAN"]
+    read = await service(repo).get(repo.shipment_row.id)  # type: ignore[union-attr]
+    assert read.warnings == []
+
+
+async def test_a_value_without_a_currency_is_missing_not_dropped() -> None:
+    repo = cn_in_import()
+    repo.line_rows = [line(1, "600000"), line(2, "400000", currency=None)]
+    read = await service(repo).get(repo.shipment_row.id, "weight")  # type: ignore[union-attr]
+    assert "goods_value" in read.missing
+    assert read.totals.goods_value == D(600000)

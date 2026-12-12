@@ -54,23 +54,38 @@ from app.schemas.import_side import (
     LandedCostSource,
     LandedCostSourceKind,
     LandedCostUnconverted,
+    LandedCostWarning,
 )
 from app.services.freight.landed_cost import ChargeInput, landed_cost
-from app.services.fx_convert import Converter
+from app.services.fx_convert import Converted, Converter
 from app.services.import_side.landed_cost import (
     COMPONENTS,
     Basis,
     BasisMissingError,
     Component,
     LineFacts,
+    MixedUnitsError,
     compute,
     gross_weight_kg,
+    quantities_in_one_unit,
 )
 from app.services.payments.matching import FxRate
 from app.services.pricing import round_money
 
 ZERO = Decimal(0)
 PORT_CHARGE = re.compile(r"port|terminal|thc|wharf", re.IGNORECASE)
+# Incoterms (2020 and the older ones still quoted) whose seller price includes the main carriage,
+# and those whose seller insures it or carries the risk to the destination.
+FREIGHT_INCLUDED: Final = frozenset(
+    {"CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP", "DAT", "DDU", "DEQ", "DES", "CNF"}
+)
+INSURANCE_INCLUDED: Final = frozenset(
+    {"CIF", "CIP", "DAP", "DPU", "DDP", "DAT", "DDU", "DEQ", "DES"}
+)
+# Freight quote lines at destination that a customs broker or port also charges.
+DESTINATION_CODES: Final = frozenset(
+    {ChargeCode.THC.value, ChargeCode.DO.value, ChargeCode.CUSTOMS.value}
+)
 BASIS_LABELS: Final[dict[Basis, str]] = {
     "value": "value",
     "weight": "gross weight",
@@ -144,7 +159,8 @@ class LandedCostService:
             for ln in lines
             if ln.value_amount is not None and ln.value_currency is not None
         ]
-        if any(ln.value_amount is None for ln in lines):
+        # A value without its currency can't be counted: listed as missing, never dropped quietly.
+        if any(ln.value_amount is None or ln.value_currency is None for ln in lines):
             missing.append("goods_value")
 
         if declaration is None:
@@ -172,11 +188,16 @@ class LandedCostService:
                 )
 
         quote = await self._repo.chosen_quote(shipment.id)
+        destination_lines = False
         if quote is None:
             missing.append("freight")
         else:
             on_quote = (quote.received_at or quote.created_at).date()
             quote_lines = await self._repo.quote_lines(quote.id)
+            destination_lines = any(
+                ln.side == ChargeSide.DESTINATION.value and ln.charge_code in DESTINATION_CODES
+                for ln in quote_lines
+            )
             totals: dict[str, Decimal] = {}
             if quote_lines:
                 priced = landed_cost(
@@ -206,7 +227,8 @@ class LandedCostService:
         else:
             items.append(insurance)
 
-        for charge in await self._repo.job_charges(shipment.id):
+        charges = await self._repo.job_charges(shipment.id)
+        for charge in charges:
             items.append(
                 CostItem(
                     charge_component(charge.description),
@@ -222,6 +244,8 @@ class LandedCostService:
         if not any(i.component == "bank" for i in extra):
             missing.append("bank")
         items.extend(extra)
+
+        warnings = _warnings(shipment.incoterm, items, destination_lines and bool(charges))
 
         everything = goods_items + items
         currencies = {base, *(i.currency for i in everything)}
@@ -251,10 +275,8 @@ class LandedCostService:
             if value is None:
                 unconvertible(item)
                 continue
-            goods[item.id] = value
-            sources.append(
-                LandedCostSource(kind=item.kind, id=item.id, amount=value, component=item.component)
-            )
+            goods[item.id] = value.amount
+            sources.append(_source(item, value))
 
         costs: dict[LandedCostComponent, Decimal] = {}
         for item in items:
@@ -263,13 +285,21 @@ class LandedCostService:
                 unconvertible(item)
                 continue
             costs[item.component] = costs.get(item.component, ZERO) + found.amount
-            sources.append(
-                LandedCostSource(
-                    kind=item.kind, id=item.id, amount=found.amount, component=item.component
-                )
-            )
+            sources.append(_source(item, found))
 
-        facts = [_facts(ln, basis, goods.get(ln.id)) for ln in lines]
+        try:
+            quantities = quantities_in_one_unit([(ln.quantity, ln.quantity_unit) for ln in lines])
+        except MixedUnitsError as exc:
+            if basis == "quantity":
+                raise UnprocessableError(
+                    LANDED_COST["mixed_units"].format(units=", ".join(exc.units)),
+                    details={"code": "landed_cost_mixed_units", "units": exc.units},
+                ) from exc
+            quantities = [None for _ in lines]
+        facts = [
+            _facts(ln, basis, goods.get(ln.id), quantity)
+            for ln, quantity in zip(lines, quantities, strict=True)
+        ]
         try:
             result = compute(
                 facts,
@@ -314,6 +344,7 @@ class LandedCostService:
             missing=missing,
             unconverted=unconverted,
             flags=flags,
+            warnings=warnings,
         )
 
     def costs_visible(self) -> bool:
@@ -347,30 +378,66 @@ def _goods_in_base(
     declaration: CustomsDeclaration | None,
     base: str,
     converters: _Converters,
-) -> Decimal | None:
-    """A line's value in the base currency: the declaration's exchange rate when it converts this
-    currency to the workspace's, else the recorded rate; None without either."""
-    if item.currency == base:
-        return round_money(item.amount, base)
+) -> Converted | None:
+    """A line's value in the base currency: the declaration's exchange rate (dated the
+    declaration's day) when it converts this currency to the workspace's, else the recorded rate;
+    None without either."""
     if (
-        declaration is not None
+        item.currency != base
+        and declaration is not None
         and declaration.exchange_rate is not None
         and declaration.currency == item.currency
         and declaration.base_currency == base
     ):
-        return round_money(item.amount * declaration.exchange_rate, base)
-    found = converters.at(item.on).convert(item.amount, item.currency)
-    return None if found is None else found.amount
+        return Converted(
+            round_money(item.amount * declaration.exchange_rate, base),
+            declaration.exchange_rate,
+            declaration.declaration_date,
+        )
+    return converters.at(item.on).convert(item.amount, item.currency)
 
 
-def _facts(line: ShipmentLine, basis: Basis, goods: Decimal | None) -> LineFacts:
+def _source(item: CostItem, converted: Converted) -> LandedCostSource:
+    """A source with the amount in base currency and the rate that converted it (1 and no date
+    for an amount already in base currency)."""
+    return LandedCostSource(
+        kind=item.kind,
+        id=item.id,
+        amount=converted.amount,
+        component=item.component,
+        rate=converted.rate,
+        rate_date=converted.rate_date,
+    )
+
+
+def _warnings(
+    incoterm: str | None, items: Sequence[CostItem], destination_overlap: bool
+) -> list[LandedCostWarning]:
+    """Possible double counting, flagged and never excluded: the incoterm puts freight or
+    insurance in the supplier's price while a separate freight or insurance cost is counted too;
+    or the freight quote carries destination charges (THC, DO, customs) while the customs job has
+    port or broker charges as well."""
+    term = (incoterm or "").strip().upper()
+    out: list[LandedCostWarning] = []
+    if term in FREIGHT_INCLUDED and any(i.component == "freight" for i in items):
+        out.append("freight_in_goods_value")
+    if term in INSURANCE_INCLUDED and any(i.component == "insurance" for i in items):
+        out.append("insurance_in_goods_value")
+    if destination_overlap:
+        out.append("destination_charges_overlap")
+    return out
+
+
+def _facts(
+    line: ShipmentLine, basis: Basis, goods: Decimal | None, quantity: Decimal | None
+) -> LineFacts:
     figure: Decimal | None
     if basis == "value":
         figure = goods
     elif basis == "weight":
         figure = gross_weight_kg(line.gross_weight, line.weight_unit)
     else:
-        figure = line.quantity
+        figure = quantity
     return LineFacts(
         line_id=line.id,
         line_no=line.line_no,
