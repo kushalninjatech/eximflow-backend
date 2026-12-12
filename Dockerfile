@@ -40,6 +40,8 @@ ARG APP_VERSION=0.1.0
 # it, scans fall back to vision reading.
 RUN set -eux; \
     apt-get update; \
+    # Security fixes released after the pinned base image (OpenSSL, GnuTLS, ...).
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 \
         libfontconfig1 fonts-dejavu-core fonts-liberation2 ca-certificates tini; \
