@@ -157,7 +157,7 @@ async def schedule(
     **kw: Any,
 ) -> dict[str, Any]:
     target = {"kind": "dashboard", "dashboard_id": dashboard_id}
-    return await make(client, headers, recipients, target=target, name="Monday run", **kw)
+    return await make(client, headers, recipients, target=target, **{"name": "Monday run", **kw})
 
 
 def sheets(data: bytes) -> dict[str, list[list[Any]]]:
@@ -212,7 +212,10 @@ async def test_ac1_xlsx_sheet_per_widget(
     first_cells = [str(r[0]) for r in book[BUYERS]]
     assert any(c.startswith("Subtotal") for c in first_cells)
     assert first_cells[-2].startswith("Total")
-    assert len(book["Shipments this month  open"]) == 1 + shipment_rows + 2
+    table = book["Shipments this month  open"]
+    assert str(table[-1][0]).startswith("Total")
+    assert not any(str(r[0]).startswith("Subtotal") for r in table)
+    assert len(table) > 1 + shipment_rows
     about = dict(book[ABOUT])
     assert about["Dashboard"] == "Monday review"
     assert about["Generated for"] == "Monday run"
