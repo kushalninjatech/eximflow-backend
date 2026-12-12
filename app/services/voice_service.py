@@ -134,6 +134,15 @@ MAX_SECONDS: Final = Decimal(20 * 60)
 # Recordings this long are calls or meetings: read with `meeting_notes` (several speakers,
 # agreed follow-ups) instead of `voice_note_read`.
 MEETING_SECONDS: Final = Decimal(5 * 60)
+# A note still `transcribing` this long after its last change has lost its worker: it may be
+# transcribed again (the person's typed text is accepted at any time).
+STALE_TRANSCRIBING: Final = timedelta(minutes=15)
+
+
+def transcribing_is_stale(updated_at: datetime, now: datetime) -> bool:
+    return now - updated_at >= STALE_TRANSCRIBING
+
+
 # A quote may sit up to this far past the recorded duration (rounding of the client's measure).
 END_SLACK_MS: Final = 1000
 FOUR_PLACES: Final = Decimal("0.0001")
@@ -237,6 +246,8 @@ def transcript_json(
         "edited_by_person": False,
         "translated_text": None,
         "language": transcript.language,
+        # False until the reading's suggestions are saved: a redelivered job resumes there.
+        "read": False,
     }
 
 
@@ -423,7 +434,9 @@ class VoiceNoteService:
         `require_ai(VOICE_NOTES)`: with the feature off it never gets here (409)."""
         note = await self._require(note_id, lock=True)
         self._writable(note)
-        if note.status == VoiceNoteStatus.TRANSCRIBING.value:
+        if note.status == VoiceNoteStatus.TRANSCRIBING.value and not transcribing_is_stale(
+            note.updated_at, clock.now()
+        ):
             raise _conflict("busy", "voice_note_busy")
         if note.status == VoiceNoteStatus.TRANSCRIBED.value:
             raise _conflict("already_transcribed", "voice_note_transcribed")
@@ -445,8 +458,8 @@ class VoiceNoteService:
     ) -> VoiceNoteRead:
         note = await self._require(note_id, lock=True)
         self._writable(note)
-        if note.status == VoiceNoteStatus.TRANSCRIBING.value:
-            raise _conflict("busy", "voice_note_busy")
+        # Allowed while `transcribing` too (manual twin): the person's text wins, and the job
+        # does not overwrite a transcribed note.
         ensure_version(expected_version, note.version)
         changes: dict[str, Any] = {}
         if "transcript_text" in data.model_fields_set:
@@ -1044,8 +1057,10 @@ class VoiceProcessor:
         mode = await self._features.mode(ctx, AIFeature.VOICE_NOTES)
         if mode is AIMode.OFF:
             return ProcessOutcome.OFF
-        if note.archived or note.status == VoiceNoteStatus.TRANSCRIBED.value:
+        if note.archived:
             return ProcessOutcome.SKIPPED
+        if note.status == VoiceNoteStatus.TRANSCRIBED.value:
+            return await self._resume(ctx, note, mode)
         if VOICE_TRANSCRIBE not in self._router.config.tasks:
             # No speech vendor yet (owner decision 3): the note stays stored, a person types it.
             log.info("voice_transcribe_not_configured")
@@ -1072,9 +1087,39 @@ class VoiceProcessor:
         if note.untrusted or note.origin == VoiceNoteOrigin.PARTY_WHATSAPP.value:
             await self._to_inbox(ctx, note, transcript.text)
             return ProcessOutcome.TRANSCRIBED
-        facts = await self._read_facts(ctx, note, transcript)
-        if facts is not None:
-            await self._save_proposals(ctx, note, facts[0])
+        await self._read_and_save(ctx, note, transcript)
+        return ProcessOutcome.TRANSCRIBED
+
+    async def _read_and_save(
+        self, ctx: TenantContext, note: _Snapshot, transcript: Transcript
+    ) -> bool:
+        read = await self._read_facts(ctx, note, transcript)
+        if read is None:
+            return False
+        facts, run_id, model, prompt_version = read
+        return await self._save_proposals(ctx, note, facts, run_id, model, prompt_version)
+
+    async def _resume(self, ctx: TenantContext, snap: _Snapshot, mode: AIMode) -> ProcessOutcome:
+        """A redelivered job on a transcribed note: if the transcript was saved by the job but its
+        suggestions were never written (the worker died in between), read it now; else nothing."""
+        if mode is not AIMode.ON or snap.untrusted:
+            return ProcessOutcome.SKIPPED
+        if snap.origin == VoiceNoteOrigin.PARTY_WHATSAPP.value:
+            return ProcessOutcome.SKIPPED
+        async with tenant_session(ctx, self._sessions) as s:
+            note = await VoiceNoteRepository(s).get_note(snap.id)
+            raw = (note.transcript or {}) if note is not None else {}
+            if note is None or note.transcript_edited or raw.get("read") is not False:
+                return ProcessOutcome.SKIPPED
+            if await VoiceNoteProposalRepository(s).for_notes([snap.id]):
+                return ProcessOutcome.SKIPPED
+        transcript = Transcript(
+            text=str(raw.get("text") or ""),
+            language=raw.get("language"),
+            duration_s=snap.duration_seconds,
+            segments=[TranscriptSegment.model_validate(x) for x in raw.get("segments") or []],
+        )
+        await self._read_and_save(ctx, snap, transcript)
         return ProcessOutcome.TRANSCRIBED
 
     # ---------------------------------------------------------------- steps
@@ -1090,6 +1135,12 @@ class VoiceProcessor:
             note = await VoiceNoteRepository(s).get_note(note_id, lock=True)
             if note is None or note.status == VoiceNoteStatus.TRANSCRIBED.value:
                 return False
+            if (
+                status is VoiceNoteStatus.TRANSCRIBING
+                and note.status == VoiceNoteStatus.TRANSCRIBING.value
+                and not transcribing_is_stale(note.updated_at, clock.now())
+            ):
+                return False  # another worker holds it
             note.status = status.value
             note.failure_reason = failure
             note.version += 1
@@ -1228,12 +1279,28 @@ class VoiceProcessor:
         return checked, result.run.id, result.model, result.prompt_version
 
     async def _save_proposals(
-        self, ctx: TenantContext, note: _Snapshot, facts: Sequence[CheckedFact]
-    ) -> None:
+        self,
+        ctx: TenantContext,
+        note: _Snapshot,
+        facts: Sequence[CheckedFact],
+        run_id: uuid.UUID,
+        model: str | None,
+        prompt_version: str,
+    ) -> bool:
+        """Each suggestion keeps its evidence and the run, model and prompt version that produced
+        it (hard rule 5), in its `evidence` document."""
         async with tenant_session(ctx, self._sessions) as s:
+            row = await VoiceNoteRepository(s).get_note(note.id, lock=True)
+            if row is None or row.transcript_edited:
+                return False  # a person typed the transcript meanwhile: theirs stands
             proposals = VoiceNoteProposalRepository(s)
             if await proposals.for_notes([note.id]):
-                return  # a redelivered task: the suggestions are already there
+                return False  # a redelivered task: the suggestions are already there
+            provenance: dict[str, JsonValue] = {
+                "ai_run_id": str(run_id),
+                "model": model,
+                "prompt_version": prompt_version,
+            }
             for c in facts:
                 await proposals.add(
                     VoiceNoteProposal(
@@ -1246,17 +1313,33 @@ class VoiceProcessor:
                         subject_id=note.subject_id,
                         assignee_user_id=c.assignee_user_id,
                         confidence=_confidence(c.fact.confidence),
-                        evidence=c.fact.evidence.model_dump(mode="json"),
+                        evidence={**c.fact.evidence.model_dump(mode="json"), **provenance},
                         status=VoiceProposalStatus.PROPOSED.value,
                     )
                 )
+            if row.transcript is not None:
+                row.transcript = {**row.transcript, "read": True}
+            await AuditRepository(s).record(
+                ctx,
+                action=AuditAction.UPDATE,
+                subject_type=SUBJECT,
+                subject_id=note.id,
+                summary=COPY["proposals_ready"],
+                changes={"proposals": {"from": 0, "to": len(facts)}},
+                ai_run_id=run_id,
+            )
             await EventRepository(s).append(
                 ctx,
                 type="voice_note.proposals_ready",
                 subject_type=SUBJECT,
                 subject_id=note.id,
-                payload={"voice_note_id": str(note.id), "count": len(facts)},
+                payload={
+                    "voice_note_id": str(note.id),
+                    "count": len(facts),
+                    "ai_run_id": str(run_id),
+                },
             )
+            return True
 
     # ---------------------------------------------------------------- shadow (ADR 0212)
 

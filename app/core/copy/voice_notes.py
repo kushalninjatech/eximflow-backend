@@ -33,6 +33,7 @@ VOICE_NOTES: Final[dict[str, str]] = {
     "failed_unreadable": "We couldn't make out the recording. Type the note yourself.",
     "uploaded": "Voice note uploaded",
     "transcribed": "Voice note transcribed",
+    "proposals_ready": "AI suggestions read from the voice note",
     "transcript_edited": "Voice note transcript edited",
     "subject_changed": "Voice note linked to a record",
     "archived_line": "Voice note archived",

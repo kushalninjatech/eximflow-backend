@@ -8,6 +8,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from contextlib import AbstractAsyncContextManager
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -21,19 +22,23 @@ from app.clients.composio.fake import FakeComposioClient
 from app.clients.queue.fake import FakeTaskQueue
 from app.clients.scanning.fake import MARKER, FakeScanner
 from app.clients.storage.fake import FakeStorage
+from app.core import clock
 from app.core.ai_usage import Meter
 from app.core.config import get_settings
 from app.core.constants import ActorType, Role
 from app.core.owner_channel_constants import VoiceNoteOrigin
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
+from app.models.ai_run import AIRun
 from app.models.approval import Approval
+from app.models.audit import AuditLog, DomainEvent
 from app.models.comment import Comment
 from app.models.memory import MemoryItem
 from app.models.message import Message, MessageThread
 from app.models.purser import PurserConversation
 from app.models.shadow import ShadowRun
 from app.models.task import Task
+from app.models.voice_note import VoiceNote, VoiceNoteProposal
 from app.repositories.ai_run import AIRunRepositories, ai_run_repositories
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_run_service import AIRunService
@@ -770,3 +775,140 @@ async def test_list_search_subject_archive_and_restore(
         409,
         "voice_note_not_archived",
     )
+
+
+# ---------------------------------------------------------------- fix round: provenance, stale, resume
+
+
+async def test_proposals_carry_run_model_and_prompt_version(
+    client: httpx.AsyncClient, ws: Workspace, h: VoiceHarness, processor: VoiceProcessor
+) -> None:
+    got = await transcribed(client, ws, h, processor, Reading([fact("task", "Chase CoA", QUOTE)]))
+    note_id = uuid.UUID(got["id"])
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        (p,) = (
+            await s.execute(
+                select(VoiceNoteProposal).where(VoiceNoteProposal.voice_note_id == note_id)
+            )
+        ).scalars()
+        run_id = uuid.UUID(p.evidence["ai_run_id"])
+        run = (await s.execute(select(AIRun).where(AIRun.id == run_id))).scalar_one()
+        assert run.task == "voice_note_read"
+        assert p.evidence["model"] == run.model
+        assert p.evidence["model"]
+        assert p.evidence["prompt_version"] == run.prompt_version
+        assert p.evidence["quote"] == QUOTE
+        audit = (
+            await s.execute(
+                select(AuditLog).where(AuditLog.subject_id == note_id, AuditLog.ai_run_id == run_id)
+            )
+        ).scalar_one()
+        assert audit.summary
+        event = (
+            await s.execute(
+                select(DomainEvent).where(
+                    DomainEvent.subject_id == note_id,
+                    DomainEvent.type == "voice_note.proposals_ready",
+                )
+            )
+        ).scalar_one()
+        assert event.payload["ai_run_id"] == str(run_id)
+
+
+async def _set_transcribing(ws: Workspace, note_id: uuid.UUID, age: timedelta) -> None:
+    async with tenant_session(sys_ctx(ws), ws.sessions) as s:
+        note = await s.get(VoiceNote, note_id)
+        assert note is not None
+        note.status = "transcribing"
+        note.updated_at = clock.now() - age
+
+
+async def test_person_types_while_transcribing_and_their_text_wins(
+    client: httpx.AsyncClient, ws: Workspace, h: VoiceHarness, processor: VoiceProcessor
+) -> None:
+    r = await upload(client, ws)
+    note = await ok(r, 201)
+    note_id = uuid.UUID(note["id"])
+    await _set_transcribing(ws, note_id, timedelta(0))
+    got = await client.get(f"{URL}/{note_id}", headers=ws.headers())
+    typed = await ok(
+        await client.patch(
+            f"{URL}/{note_id}",
+            json={"transcript_text": "Typed by a person."},
+            headers={**ws.headers(), "If-Match": etag(got)},
+        )
+    )
+    assert typed["status"] == "transcribed"
+    assert typed["transcript"]["edited_by_person"] is True
+    # The job arriving later changes nothing: no speech, no model, the typed text stands.
+    assert await processor.process(sys_ctx(ws), note_id) is ProcessOutcome.SKIPPED
+    assert h.speech_calls() == h.model_calls() == 0
+    after = await ok(await client.get(f"{URL}/{note_id}", headers=ws.headers()))
+    assert after["transcript"]["text"] == "Typed by a person."
+    assert after["proposals"] == []
+
+
+async def test_stale_transcribing_can_be_run_again(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    h: VoiceHarness,
+    processor: VoiceProcessor,
+    queue: FakeTaskQueue,
+) -> None:
+    note = await ok(await upload(client, ws), 201)
+    note_id = uuid.UUID(note["id"])
+    queue.enqueued.clear()
+    # A live worker holds it: refused, and a second job does not start.
+    await _set_transcribing(ws, note_id, timedelta(minutes=2))
+    problem(
+        await client.post(f"{URL}/{note_id}/transcribe", headers=ws.headers()),
+        409,
+        "voice_note_busy",
+    )
+    assert await processor.process(sys_ctx(ws), note_id) is ProcessOutcome.SKIPPED
+    assert h.speech_calls() == 0
+    # Its worker died 16 minutes ago: transcribe again.
+    await _set_transcribing(ws, note_id, timedelta(minutes=16))
+    await ok(await client.post(f"{URL}/{note_id}/transcribe", headers=ws.headers()), 202)
+    assert [t.task for t in queue.enqueued] == [TRANSCRIBE_TASK]
+    h.speech.push("voice_transcribe", transcript())
+    h.llm.push("voice_note_read", Reading([fact("task", "Chase CoA", QUOTE)]).json())
+    assert await processor.process(sys_ctx(ws), note_id) is ProcessOutcome.TRANSCRIBED
+    got = await ok(await client.get(f"{URL}/{note_id}", headers=ws.headers()))
+    assert got["status"] == "transcribed"
+    assert len(got["proposals"]) == 1
+
+
+async def test_redelivery_resumes_the_reading_after_a_crash(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    h: VoiceHarness,
+    processor: VoiceProcessor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    note = await ok(await upload(client, ws), 201)
+    note_id = uuid.UUID(note["id"])
+    h.speech.push("voice_transcribe", transcript())
+
+    async def crash(*_: Any) -> bool:
+        raise RuntimeError("worker lost")
+
+    monkeypatch.setattr(processor, "_read_and_save", crash)
+    with pytest.raises(RuntimeError):
+        await processor.process(sys_ctx(ws), note_id)
+    monkeypatch.undo()
+    mid = await ok(await client.get(f"{URL}/{note_id}", headers=ws.headers()))
+    assert mid["status"] == "transcribed"
+    assert mid["proposals"] == []
+
+    # Redelivered: no second transcription or meter count, the reading runs and is saved.
+    h.llm.push("voice_note_read", Reading([fact("task", "Chase CoA", QUOTE)]).json())
+    assert await processor.process(sys_ctx(ws), note_id) is ProcessOutcome.TRANSCRIBED
+    assert h.speech_calls() == 1
+    assert h.model_calls() == 1
+    assert await used(ws, Meter.VOICE_MINUTES) == Decimal("0.1")
+    got = await ok(await client.get(f"{URL}/{note_id}", headers=ws.headers()))
+    assert [p["kind"] for p in got["proposals"]] == ["task"]
+    # And once read, a further redelivery does nothing.
+    assert await processor.process(sys_ctx(ws), note_id) is ProcessOutcome.SKIPPED
+    assert h.model_calls() == 1

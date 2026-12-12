@@ -6,7 +6,7 @@ in `tests/integration/voice/`."""
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
@@ -40,6 +40,7 @@ from app.services.voice_service import (
     party_note_message,
     sniff_audio,
     store_incoming_note,
+    transcribing_is_stale,
 )
 from tests.voice_support import M4A, MP3, OGG, PDF, WAV, WEBM, voice_harness
 
@@ -193,8 +194,17 @@ async def test_without_a_speech_vendor_the_note_stays_stored(tenant_a: TenantCon
 
 @pytest.mark.parametrize(
     "note",
-    [snapshot(status=VoiceNoteStatus.TRANSCRIBED.value), snapshot(archived=True)],
-    ids=["transcribed", "archived"],
+    [
+        # A transcribed party note: never read for suggestions (the DB resume path is covered
+        # by the integration tests).
+        snapshot(
+            status=VoiceNoteStatus.TRANSCRIBED.value,
+            origin=VoiceNoteOrigin.PARTY_WHATSAPP.value,
+            untrusted=True,
+        ),
+        snapshot(archived=True),
+    ],
+    ids=["transcribed_party_note", "archived"],
 )
 async def test_redelivered_or_archived_notes_are_skipped(
     tenant_a: TenantContext, note: _Snapshot
@@ -255,3 +265,9 @@ async def test_whatsapp_notes_are_checked_like_uploads(
 
 def test_feature_is_voice_notes() -> None:
     assert AIFeature.VOICE_NOTES.value == "voice_notes"
+
+
+def test_transcribing_goes_stale_after_15_minutes() -> None:
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+    assert not transcribing_is_stale(now - timedelta(minutes=14, seconds=59), now)
+    assert transcribing_is_stale(now - timedelta(minutes=15), now)
