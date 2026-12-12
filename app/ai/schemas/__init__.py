@@ -30,6 +30,7 @@ from app.ai.schemas.lc_clause_review import LcClauseReview  # --- #200
 from app.ai.schemas.money_at_risk import MoneyAtRiskDraft, MoneyAtRiskRanking  # --- #671
 from app.ai.schemas.payment_advice import PaymentAdviceExtraction
 from app.ai.schemas.recovery_wording import RecoveryWording
+from app.ai.schemas.regwatch import PackChangeExtraction, RegRelevance  # --- #169
 from app.ai.schemas.report_query import ReportQuery
 from app.ai.schemas.report_summary import ReportSummaryOutput  # --- #107
 from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
@@ -68,6 +69,10 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "template_draft.v1": TemplateDraft,
     # --- end #662
     "voice_note_facts.v1": VoiceNoteFacts,  # --- #127 voice notes
+    # --- #169 regulatory watch
+    "reg_relevance.v1": RegRelevance,
+    "pack_change_proposal.v1": PackChangeExtraction,
+    # --- end #169
 }
 
 
