@@ -270,7 +270,8 @@ Rules added by this plan:
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
 | `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
-| `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
+| `POST /share-links` · `DELETE /share-links/{id}` | Read-only share link | SHP-21, POR-01 | P1 | change |
+| `GET /public/shares/{token}` · `GET /public/shares/{token}/documents/{document_id}/download` | The public share page, no login (#222): the shared shipment and documents; download a shared document (signed URL, at most 5 minutes; only when the link allows downloads) | POR-01 | P1 | main |
 | `POST/GET /shipments/{id}/drive-sync` · `PATCH /shipments/{id}/drive-sync/{sync_id}` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
 
 ## 8. Customs (J)
@@ -393,6 +394,7 @@ Rules added by this plan:
 | `POST /tax-returns/uploads` · `GET /tax-returns/uploads` · `GET /tax-returns/uploads/{upload_id}/lines` · `GET /tax-returns/checks` | IGST refund pre-check: GSTR-1 Table 6A uploaded per GSTIN and period (versioned), matched field by field to the open IGST refund claims' shipping bills (#864; never filed) | INC-04 | C6 | main |
 | `GET/POST /scrips` · `GET/PATCH /scrips/{id}` · `POST /scrips/{id}/utilise` · `POST /scrips/{id}/transfer` · `DELETE /scrips/{id}/movements/{movement_id}` | Duty-credit scrips (RoDTEP/RoSCTL e-scrips): register, use against imports, transfer, reverse an entry (ADR 0377) | INC-03 | P1 | main |
 | `GET /scrips/sales` · `GET /scrips/summary` · `POST /scrips/{id}/movements/{movement_id}/receipts` · `DELETE /scrips/{id}/movements/{movement_id}/receipts/{receipt_id}` | Scrip sales: payment due, money received matched to receipts, unpaid sales, register report with average discount (#868) | INC-03 | P1 | main |
+| `GET /tax-refunds/schemes` · `POST /tax-refunds/calculate` · `GET/POST /tax-refunds/claims` · `GET/PATCH /tax-refunds/claims/{id}` · `POST /tax-refunds/claims/{id}/events` · `DELETE /tax-refunds/claims/{id}/events/{event_id}` | Unutilised ITC refunds (GST RFD-01): zero-rated and inverted-duty calculator with the working, claim register with stages, amounts and reply deadlines (#867) | INC-05 | P1 | main |
 | `/licences` CRUD + `GET/POST /licences/{id}/links` | AA/EPCG entitlements, obligations, links to SB/BoE lines | LIC-01–03 | P1 | main |
 | `POST /licences/{id}/links/from-declaration` · `POST /licences/{id}/transitions` | Link lines of a filed customs declaration (same currency, `declaration` source); record the closing application and the authority's closing (ADR 0376); the read carries `next_due` and `closing_due_on` for the compliance calendar | LIC-02, LIC-03 | P1 | main |
 | `GET/POST /export-licences` | Export licence register (ADR 0284): holder entity, regime, authority, number, kind (individual, global, general such as an OGEL or GAET), validity, value and quantity caps with balances, status (valid, expired, exhausted, not yet valid); filters `regime`, `valid_on`, `q` | ECL-01 | P1 | main |
@@ -471,6 +473,7 @@ Rules added by this plan:
 | Endpoint | Purpose | Screens | Phase | Status |
 |---|---|---|---|---|
 | `/approvals` list/get/approve/reject · `/automations` · `PUT …/policy` | Approvals and automations | AI-02–06 | AI | main |
+| `POST /approvals/{id}/step-up` · `POST /approvals/{id}/step-up/decide` | Approvals from the phone: a one-time 15-minute step-up link (409 `not_phone_eligible` for bank details, payments, filings, deletion) and deciding through it after re-verifying the second factor; approval cards with one-time buttons go through the owner WhatsApp webhook (#125, ADR 0210 §7) | AI-02, AI-15 | AG3 | main |
 | `GET /automations/{key}/readiness` | Readiness of each action × recipient class to run on its own: gate, evidence, missing items (ADR 0213) | AI-06 | AI | main |
 | `/rule-suggestions` CRUD + accept/reject | Rule suggestions | AI-08 | AI | change — missing: `PATCH /rule-suggestions/{id}`, `DELETE /rule-suggestions/{id}` |
 | `POST /purser/conversations` · `GET /purser/conversations` · `GET …/{id}` · `GET/POST …/{id}/messages` (streams over `/stream`) · `POST …/{id}/archive` · `POST …/{id}/restore` | Purser (the message body takes an optional `answer_language`: Purser answers in the language asked in, ASCII digits, figures untouched; 422 `answer_language_unsupported`) | AI-01 | AI | main |
