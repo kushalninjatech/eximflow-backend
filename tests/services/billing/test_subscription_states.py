@@ -77,13 +77,14 @@ class FakePlans:
             ("growth", "INR"),
             ("scale", "USD"),
             ("scale", "INR"),
+            ("lite", "INR"),
             (EARLY_ACCESS_PLAN, "USD"),
             (EARLY_ACCESS_PLAN, "INR"),
         }
     )
 
     async def get(self, code: str) -> BillingPlan | None:
-        if code not in ("growth", "scale", "retired", EARLY_ACCESS_PLAN):
+        if code not in ("growth", "scale", "lite", "retired", EARLY_ACCESS_PLAN):
             return None
         return BillingPlan(
             code=code,
@@ -98,6 +99,9 @@ class FakePlans:
 
     async def entitlements(self, code: str) -> list[BillingPlanEntitlement]:
         rows = [BillingPlanEntitlement(plan_code=code, key="seats_included", int_value=D(10))]
+        if code == "lite":  # a plan that names one meter only
+            key = f"meter:{Meter.AI_DRAFTS.value}"
+            return [*rows, BillingPlanEntitlement(plan_code=code, key=key, int_value=D(50))]
         for meter in Meter:
             value = None if code == "scale" else METERS_GROWTH[meter]
             rows.append(
@@ -513,3 +517,50 @@ def test_only_subscription_service_constructs_workspace_subscription() -> None:
                 if name == "WorkspaceSubscription":
                     offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert offenders == []
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def test_change_plan_clears_meters_the_plan_does_not_name() -> None:
+    h = harness(make_row(S.ACTIVE))
+    await h.service.change_plan("growth")
+    assert h.allowances.set == {m: (D(1000), None) for m in Meter}
+    await h.service.change_plan("lite")
+    expected = {m: (None, None) for m in Meter} | {Meter.AI_DRAFTS: (D(50), None)}
+    assert h.allowances.set == expected
+
+
+async def test_cancel_at_period_end_arms_the_period_end_when_no_timer_exists() -> None:
+    end = NOW + timedelta(days=3)
+    h = harness(make_row(S.ACTIVE, current_period_end=end))
+    assert h.timers.by_key == {}
+    await h.service.cancel(at_period_end=True, reason="season over")
+    assert [t["due_at"] for t in h.pending(PERIOD_END_TIMER)] == [end]
+    with clock.frozen_at(end + timedelta(seconds=1)):
+        assert await h.service.on_period_end() is True
+    assert h.row.status == "cancelled"
+
+
+async def test_cancel_at_period_end_arms_again_after_the_period_timer_fired() -> None:
+    end = NOW + timedelta(days=3)
+    row = make_row(S.ACTIVE, current_period_end=end)
+    h = harness(row)
+    await h.service.renew(period_start=row.current_period_start, period_end=end)
+    # The period's timer already fired (a no-op: no cancel was asked for then).
+    for timer in h.timers.by_key.values():
+        timer["status"] = "fired"
+    await h.service.cancel(at_period_end=True, reason="season over")
+    assert [t["due_at"] for t in h.pending(PERIOD_END_TIMER)] == [end]
+    # A repeated cancel adds nothing.
+    await h.service.cancel(at_period_end=True, reason="again")
+    assert len(h.pending(PERIOD_END_TIMER)) == 1
+
+
+async def test_period_refusal_has_its_own_copy() -> None:
+    h = harness(make_row(S.ACTIVE))  # on growth, not Early access
+    with pytest.raises(ConflictError) as err:
+        await h.service.set_early_access_period(period_start=P0, period_end=P1)
+    assert err.value.details is not None
+    assert err.value.details["action"] == "record_early_access_period"
+    assert "Early access month" in err.value.message

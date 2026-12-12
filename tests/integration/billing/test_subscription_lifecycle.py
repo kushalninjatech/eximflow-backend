@@ -184,8 +184,8 @@ async def test_period_end_cancels_when_asked(paid_default: None, ws: Workspace) 
     end = now + timedelta(days=30)
     await run(ws, "activate", period_start=now, period_end=end)
     await run(ws, "cancel", at_period_end=True, reason="season over")
-    [timer] = await timers(ws, PERIOD_END_TIMER)
-    assert timer.due_at == end
+    # The period's own timer, and the one the cancel arms (in case the first already fired).
+    assert [t.due_at for t in await timers(ws, PERIOD_END_TIMER)] == [end, end]
     await fire(ws, end + timedelta(seconds=1))
     sub = await subscription(ws)
     assert sub is not None

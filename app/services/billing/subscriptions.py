@@ -62,6 +62,8 @@ FALLBACK_CURRENCY: Final = "USD"
 class Action(StrEnum):
     START_TRIAL = "start_trial"
     START_EARLY_ACCESS = "start_early_access"
+    # Not a transition: the Early access cycle recording its month (refused off that plan).
+    RECORD_EARLY_ACCESS_PERIOD = "record_early_access_period"
     ACTIVATE = "activate"
     RENEW = "renew"
     PAYMENT_FAILED = "payment_failed"
@@ -302,7 +304,7 @@ class SubscriptionService:
         """The Early access cycle granted a new month: record that month as the current period."""
         row = await self._subs.get_mine(lock=True)
         if row is None or row.plan_code != EARLY_ACCESS_PLAN:
-            refuse(_status(row), Action.START_EARLY_ACCESS)
+            refuse(_status(row), Action.RECORD_EARLY_ACCESS_PERIOD)
         _check_period(period_start, period_end)
         row.current_period_start = period_start
         row.current_period_end = period_end
@@ -361,6 +363,10 @@ class SubscriptionService:
         row, status = await self._locked(action)
         if at_period_end:
             row.cancel_at_period_end = True
+            # Armed again here under its own key: the period's timer may have fired already (as a
+            # no-op, and a fired timer stays fired) or never existed. Its dedupe key makes a
+            # repeated cancel harmless, and a second timer at the same time finds nothing to do.
+            await self._schedule_period_end(row, suffix="cancel")
         else:
             await self._to_cancelled(row, status)
         return await self._record(row, action, extra={"reason": reason[:500]})
@@ -479,12 +485,14 @@ class SubscriptionService:
 
     async def _apply_allowances(self, code: str) -> None:
         """Each `meter:<m>` entitlement of the plan becomes the workspace's allowance on `m`
-        (NULL = no allowance); each meter keeps its chosen pause/continue behaviour."""
+        (NULL = no allowance); a meter the plan has no entitlement for is cleared to NULL, never
+        left at the old plan's value. Each meter keeps its chosen pause/continue behaviour."""
+        included: dict[Meter, Decimal | None] = dict.fromkeys(Meter)
         for entitlement in await self._plans.entitlements(code):
-            if not entitlement.key.startswith(METER_PREFIX):
-                continue
-            meter = Meter(entitlement.key.removeprefix(METER_PREFIX))
-            await self._allowances.set_allowance(meter, entitlement.int_value, behaviour=None)
+            if entitlement.key.startswith(METER_PREFIX):
+                included[Meter(entitlement.key.removeprefix(METER_PREFIX))] = entitlement.int_value
+        for meter, value in included.items():
+            await self._allowances.set_allowance(meter, value, behaviour=None)
 
     async def _to_past_due(self, row: WorkspaceSubscription, status: SubscriptionStatus) -> None:
         now = clock.now()
@@ -503,14 +511,10 @@ class SubscriptionService:
         if row.trial_ends_at is not None:
             await self._schedule(TRIAL_END_TIMER, row, row.trial_ends_at, key=None)
 
-    async def _schedule_period_end(self, row: WorkspaceSubscription) -> None:
+    async def _schedule_period_end(self, row: WorkspaceSubscription, *, suffix: str = "") -> None:
         if row.current_period_end is not None and row.current_period_start is not None:
-            await self._schedule(
-                PERIOD_END_TIMER,
-                row,
-                row.current_period_end,
-                key=row.current_period_start.isoformat(),
-            )
+            key = row.current_period_start.isoformat() + (f":{suffix}" if suffix else "")
+            await self._schedule(PERIOD_END_TIMER, row, row.current_period_end, key=key)
 
     async def _schedule(
         self, kind: str, row: WorkspaceSubscription, due_at: datetime, *, key: str | None

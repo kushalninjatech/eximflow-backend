@@ -27,6 +27,7 @@ BILLING_LIFECYCLE: Final[dict[str, str]] = {
     "action_change_plan": "moved to another plan",
     "action_reactivate": "reactivated",
     "action_start_early_access": "put on Early access",
+    "action_record_early_access_period": "given an Early access month",
 }
 
 TIMER_KIND_LABELS.update(
