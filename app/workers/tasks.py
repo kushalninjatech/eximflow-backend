@@ -91,3 +91,7 @@ import_module("app.workers.money_at_risk_tasks")
 import_module("app.workers.owner_channel")
 
 # --- end #124
+# --- #127 voice notes (registers its task on import)
+import_module("app.workers.voice")
+
+# --- end #127
