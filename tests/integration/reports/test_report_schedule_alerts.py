@@ -53,7 +53,7 @@ async def emails_for(ws: Workspace) -> list[Any]:
         await sql(
             ws,
             "SELECT payload FROM outbox WHERE kind = 'notification.email'"
-            " AND subject_type = 'report_schedule'",
+            " AND subject_type = 'notification'",
         )
     )
 
@@ -205,7 +205,7 @@ async def test_ac3_run_files_expire_after_30_days(
     key = f"report-schedules/{run['id']}.xlsx"
     due = SLOT + timedelta(days=30)
     [(subject_type, subject_id, due_at, payload, dedupe, status)] = await _expire_timers(ws)
-    assert (subject_type, str(subject_id), due_at) == ("report_schedule_run", run["id"], due)
+    assert (subject_type, subject_id, due_at) == ("report_schedule_run", run["id"], due)
     assert payload == {"storage_key": key}
     assert (dedupe, status) == (f"{EXPIRE}:{run['id']}", "pending")
 
