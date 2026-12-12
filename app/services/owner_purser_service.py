@@ -402,6 +402,7 @@ class OwnerPurserService:
                 or link.user_id != user_id
                 or link.verified_at is None
                 or link.revoked_at is not None
+                or link.address is None  # erased (#1076); only revoked rows can be
                 or link.active_tenant_id != ctx.tenant_id
             ):
                 return None
