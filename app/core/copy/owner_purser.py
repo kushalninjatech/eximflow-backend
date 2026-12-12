@@ -20,10 +20,14 @@ OWNER_PURSER: Final[dict[str, str]] = {
     ),
     "no_answer": "I couldn't answer that just now. Try again, or open EximFlow.",
     "link_line": "{label}: {url}",
+    # Template parameter 1 of an answer sent outside WhatsApp's 24-hour window.
+    "reply_title": "Answer from EximFlow AI",
     # The daily brief (facts are computed by code; a model may only re-word them).
     "brief_title": "Your daily brief",
+    "brief_title_named": "Your daily brief: {workspace}",
     "brief_greeting": "Good morning.",
     "brief_text": "{greeting} {body}",
+    "brief_text_named": "{greeting} {workspace}: {body}",
     "brief_separator": " · ",
     "brief_nothing": "Nothing needs you today.",
     "fact_approvals_one": "1 approval waits for you",

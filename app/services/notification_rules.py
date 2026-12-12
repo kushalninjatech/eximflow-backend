@@ -997,7 +997,8 @@ def install() -> None:  # type: ignore[no-redef]
 # --- end #124
 
 
-# --- #130 daily brief: linking a number or saving WhatsApp choices arms the member's next brief.
+# --- #130 daily brief: linking a number or saving WhatsApp choices arms the member's next brief;
+# owner Purser: a member's own transcribed WhatsApp voice note queues Purser's answer.
 _install_before_daily_brief = install
 
 
@@ -1007,6 +1008,10 @@ def install() -> None:  # type: ignore[no-redef]
     from app.services.daily_brief_service import install as install_daily_brief
 
     install_daily_brief()
+    # A member's own transcribed WhatsApp voice note is a question for Purser.
+    from app.services.owner_purser_service import install as install_owner_purser
+
+    install_owner_purser()
 
 
 # --- end #130

@@ -46,6 +46,7 @@ from app.clients.llm.base import LLMMessage, TextPart
 from app.clients.queue.base import TaskQueue
 from app.core import clock
 from app.core.ai_features import AIFeature
+from app.core.config import get_settings
 from app.core.constants import ActorType, TaskQueueName
 from app.core.copy.owner_purser import OWNER_PURSER
 from app.core.logging import get_logger
@@ -74,7 +75,12 @@ from app.repositories import event_hooks
 from app.repositories.approval import ApprovalRepositories
 from app.repositories.dashboard import DashboardRepository
 from app.repositories.event_hooks import HookScope
-from app.repositories.owner_channel import OwnerChannelDirectory, WhatsAppTarget
+from app.repositories.identity import TenantRepository
+from app.repositories.owner_channel import (
+    OwnerChannelDirectory,
+    UserChannelRepository,
+    WhatsAppTarget,
+)
 from app.repositories.owner_purser import OwnerPurserRepository
 from app.repositories.payments import PaymentLookups, PaymentRepositories
 from app.repositories.reliability import OutboxRepository, TimerRepository
@@ -151,19 +157,27 @@ def brief_facts(dash: OwnerDashboard) -> list[BriefFact]:
     return facts
 
 
-def compose(lines: Sequence[str]) -> str:
+def compose(lines: Sequence[str], workspace: str | None = None) -> str:
+    """The brief's text: greeting and workspace name (code, never the model), then the lines."""
     body = OWNER_PURSER["brief_separator"].join(lines) if lines else OWNER_PURSER["brief_nothing"]
     if not body.endswith((".", "…")):
         body += "."
-    return OWNER_PURSER["brief_text"].format(greeting=OWNER_PURSER["brief_greeting"], body=body)
+    greeting = OWNER_PURSER["brief_greeting"]
+    if workspace:
+        return OWNER_PURSER["brief_text_named"].format(
+            greeting=greeting, workspace=" ".join(workspace.split())[:80], body=body
+        )
+    return OWNER_PURSER["brief_text"].format(greeting=greeting, body=body)
 
 
-def template_text(facts: Sequence[BriefFact]) -> str:
+def template_text(facts: Sequence[BriefFact], workspace: str | None = None) -> str:
     """The deterministic brief (Purser off, no facts to word, or the wording was refused)."""
-    return compose([f.text for f in facts])
+    return compose([f.text for f in facts], workspace)
 
 
-def accept_wording(output: DailyBriefWording | None, facts: Sequence[BriefFact]) -> str | None:
+def accept_wording(
+    output: DailyBriefWording | None, facts: Sequence[BriefFact], workspace: str | None = None
+) -> str | None:
     """The model's brief, or None: every fact worded exactly once, no unknown fact, and every
     number in a line is a number of that line's own fact."""
     if output is None or not facts:
@@ -182,7 +196,7 @@ def accept_wording(output: DailyBriefWording | None, facts: Sequence[BriefFact])
         lines.append(text)
     if seen != set(by_id):
         return None
-    return compose(lines)
+    return compose(lines, workspace)
 
 
 def facts_json(facts: Sequence[BriefFact]) -> str:
@@ -275,6 +289,8 @@ def _audience(event: DomainEvent) -> list[uuid.UUID]:
 async def schedule_on_choice(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> int:
     """A member linked a number or saved their choices: arm their next brief if `digest` is
     chosen (moving a pending one for the same day). Returns how many were armed."""
+    if get_settings().owner_whatsapp_provider == "none":
+        return 0
     users = _audience(event)
     targets = await scope.repo(OwnerChannelDirectory).whatsapp_targets(users)
     armed = 0
@@ -309,12 +325,7 @@ def make_brief_handler(
             return
         day = str(job.payload.get("day") or job.due_at.date().isoformat())
         target = (await uow.repo(OwnerChannelDirectory).whatsapp_targets([user_id])).get(user_id)
-        if (
-            target is None
-            or target.membership_id != membership_id
-            or target.user_channel_id != job.subject_id
-            or DIGEST not in target.kinds
-        ):
+        if target is None or target.membership_id != membership_id or DIGEST not in target.kinds:
             return
         after = max(clock.now(), job.due_at) + timedelta(minutes=1)
         await schedule_next_brief(uow.timers, ctx.tenant_id, target, after=after)
@@ -367,6 +378,9 @@ class DailyBriefService:
         self._features = features
 
     async def send(self, ctx: TenantContext, *, membership_id: uuid.UUID, day: str) -> BriefResult:
+        if get_settings().owner_whatsapp_provider == "none":
+            # The channel is off in this deployment (as for alerts, `route_alerts`).
+            return BriefResult(BriefOutcome.SKIPPED)
         system = TenantContext(tenant_id=ctx.tenant_id, actor_type=ActorType.SYSTEM)
         key = brief_key(membership_id, day)
         async with tenant_session(system, self._sessions) as s:
@@ -384,6 +398,13 @@ class DailyBriefService:
                 or DIGEST not in target.kinds
             ):
                 return BriefResult(BriefOutcome.SKIPPED)
+            # A number is answered by one workspace at a time (its link's active workspace): a
+            # member of several gets the brief of that one only.
+            link = await UserChannelRepository(s).get(target.user_channel_id)
+            if link is None or link.active_tenant_id != ctx.tenant_id:
+                return BriefResult(BriefOutcome.SKIPPED)
+            tenant = await TenantRepository(s).get(ctx.tenant_id)
+            workspace = tenant.name if tenant is not None else None
             if await OwnerPurserRepository(s).queued(key):
                 return BriefResult(BriefOutcome.DUPLICATE)
         if not ({Permission.TRADE_READ, Permission.FINANCE_READ} & set(user.permissions)):
@@ -399,8 +420,13 @@ class DailyBriefService:
                 alerts=AlertFeedService(hctx, s, user),
             ).dashboard(DashboardPeriod.MONTH)
         facts = brief_facts(dashboard)
-        worded = await self._word(hctx, facts)
-        text = (worded or template_text(facts))[:ALERT_TEXT_MAX]
+        worded = await self._word(hctx, facts, workspace)
+        text = (worded or template_text(facts, workspace))[:ALERT_TEXT_MAX]
+        title = (
+            OWNER_PURSER["brief_title_named"].format(workspace=" ".join(workspace.split())[:80])
+            if workspace
+            else OWNER_PURSER["brief_title"]
+        )
         async with tenant_session(system, self._sessions) as s:
             await OutboxRepository(s).enqueue(
                 tenant_id=ctx.tenant_id,
@@ -414,9 +440,9 @@ class DailyBriefService:
                     "alert_kind": DIGEST,
                     "notification_kind": BRIEF_NOTIFICATION_KIND,
                     "template": OwnerTemplate.ALERT.value,
-                    "params": [OWNER_PURSER["brief_title"], text[:1024]],
+                    "params": [title, text[:1024]],
                     "text": text,
-                    "summary": OWNER_PURSER["brief_title"],
+                    "summary": title[:300],
                 },
                 idempotency_key=key,
                 now=clock.now(),
@@ -425,7 +451,9 @@ class DailyBriefService:
             )
         return BriefResult(BriefOutcome.SENT, text, worded is not None)
 
-    async def _word(self, ctx: TenantContext, facts: Sequence[BriefFact]) -> str | None:
+    async def _word(
+        self, ctx: TenantContext, facts: Sequence[BriefFact], workspace: str | None = None
+    ) -> str | None:
         """The model's wording, or None (Purser off: no call at all)."""
         if self._router is None or not facts:
             return None
@@ -458,7 +486,7 @@ class DailyBriefService:
             return None
         if not result.ok or result.output is None:
             return None
-        return accept_wording(result.output, facts)
+        return accept_wording(result.output, facts, workspace)
 
 
 __all__ = [

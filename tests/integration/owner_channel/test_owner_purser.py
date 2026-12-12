@@ -33,7 +33,7 @@ from app.clients.ratelimit.fake import MemoryRateLimiter
 from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.config import get_settings
-from app.core.constants import ActorType
+from app.core.constants import ActorType, Role
 from app.core.owner_channel_constants import VoiceNoteOrigin, VoiceNoteStatus
 from app.core.owner_purser_constants import (
     DAILY_BRIEF_TASK,
@@ -45,7 +45,8 @@ from app.core.owner_whatsapp_constants import OWNER_WHATSAPP_SEND_KIND
 from app.core.tenancy import TenantContext
 from app.db.session import tenant_session
 from app.models.voice_note import VoiceNote
-from app.services import notification_rules
+from app.repositories.activity import EventRepository
+from app.services import notification_rules, owner_purser_service
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.approval_service import ApprovalSettings
 from app.services.daily_brief_service import (
@@ -56,6 +57,7 @@ from app.services.daily_brief_service import (
 from app.services.outbox_dispatcher import DispatchReport, OutboxDispatcher
 from app.services.owner_channel_delivery import OwnerWhatsAppSender
 from app.services.owner_purser_service import AnswerOutcome, OwnerPurserService
+from app.services.provisioning_service import ProvisioningService
 from app.services.purser.sources import ModuleSources
 from app.services.timer_dispatch_service import TimerDispatchService
 from app.services.timer_handlers import TimerHandlerRegistry
@@ -149,9 +151,11 @@ async def _linked(
     *,
     kinds: list[str] | None = None,
     timezone: str | None = None,
+    headers: dict[str, str] | None = None,
+    phone: str | None = None,
 ) -> str:
-    headers = ws.headers()
-    phone = _phone()
+    headers = headers or ws.headers()
+    phone = phone or _phone()
     r = await client.post(LINK, json={"phone": phone}, headers=headers)
     assert r.status_code == 202, r.text
     await _dispatch(ws, fake)
@@ -338,7 +342,9 @@ async def test_ac2_draft_becomes_approval(
     # Nothing was sent to the buyer: the draft has no outbox item.
     assert await _rows(ws, "SELECT id FROM outbox WHERE approval_id = :a", a=str(approval[0])) == []
     [reply] = await _replies(ws, owner_whatsapp, phone)
-    assert f"{APP_URL}/approvals/{approval[0]}" in reply
+    # Approvals have no detail page in the web app yet: the link is the list.
+    assert f"{APP_URL}/approvals" in reply
+    assert str(approval[0]) not in reply
     # A typed request drafts without the voice flag.
     pr.script(
         call(
@@ -523,6 +529,7 @@ async def test_ac5_purser_off(
     replies = await _replies(ws, owner_whatsapp, phone)
     notices = [r for r in replies if r.startswith("AI answers are off")]
     assert len(notices) == 1  # at most once a day
+    assert result.text is not None
     assert any(result.text in r for r in replies)
     assert pr.fake.calls == []
     assert await _rows(ws, "SELECT id FROM purser_conversations") == []
@@ -571,3 +578,143 @@ async def test_ac6_isolation(
         text="Where is EXP-0377?",
     )
     assert wrong is AnswerOutcome.IGNORED
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+async def _fire_brief(ws: Workspace) -> tuple[FakeTaskQueue, datetime]:
+    [timer] = await _rows(
+        ws, "SELECT due_at FROM timers WHERE kind = :k AND status = 'pending'", k=DAILY_BRIEF_TIMER
+    )
+    fake_queue = FakeTaskQueue()
+    registry = TimerHandlerRegistry()
+    register_daily_brief_timers(registry, lambda: fake_queue)
+    await TimerDispatchService(ws.sessions, registry).fire_due(
+        _ctx(ws), now=timer[0] + timedelta(seconds=1)
+    )
+    return fake_queue, timer[0]
+
+
+async def test_brief_survives_a_number_change(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    pr: PurserRouter,
+) -> None:
+    old = await _linked(client, ws, owner_whatsapp, kinds=["digest"], timezone="Asia/Kolkata")
+    # The same day, a new number: the pending brief moves (same key) but was armed for the old
+    # link; it must still fire, re-arm and reach the new number.
+    new = _phone()
+    r = await client.post(LINK, json={"phone": new}, headers=ws.headers())
+    assert r.status_code == 202, r.text
+    await _dispatch(ws, owner_whatsapp)
+    code = [m for m in owner_whatsapp.sent if m.to == new and m.template == "link_code"][-1]
+    r = await client.post(VERIFY, json={"code": code.params[0]}, headers=ws.headers())
+    assert r.status_code == 200, r.text
+    fake_queue, due = await _fire_brief(ws)
+    [task] = [t for t in fake_queue.enqueued if t.task == DAILY_BRIEF_TASK]
+    timers = await _rows(
+        ws, "SELECT due_at, status FROM timers WHERE kind = :k ORDER BY due_at", k=DAILY_BRIEF_TIMER
+    )
+    assert [t[1] for t in timers] == ["fired", "pending"]
+    assert timers[1][0] - due == timedelta(days=1)
+    result = await _brief(ws, pr).send(
+        _ctx(ws),
+        membership_id=uuid.UUID(str(task.payload["membership_id"])),
+        day=str(task.payload["day"]),
+    )
+    assert result.outcome is BriefOutcome.SENT
+    assert await _replies(ws, owner_whatsapp, new)
+    assert await _replies(ws, owner_whatsapp, old) == []
+
+
+async def test_voice_note_transcribed_queues_purser(
+    ws: Workspace, owner_whatsapp: FakeOwnerWhatsApp
+) -> None:
+    fake_queue = FakeTaskQueue()
+    owner_purser_service.install(queue=lambda: fake_queue)
+    try:
+        membership = await _membership(ws)
+        notes: dict[str, uuid.UUID] = {}
+        for origin, untrusted in (
+            (VoiceNoteOrigin.OWNER_WHATSAPP, False),
+            (VoiceNoteOrigin.PARTY_WHATSAPP, True),
+            (VoiceNoteOrigin.OWNER_APP, False),
+        ):
+            note_id = uuid.uuid4()
+            notes[origin.value] = note_id
+            async with tenant_session(_ctx(ws), ws.sessions) as s:
+                s.add(
+                    VoiceNote(
+                        id=note_id,
+                        tenant_id=ws.tenant_id,
+                        origin=origin.value,
+                        recorded_by_membership_id=None if untrusted else membership,
+                        duration_seconds=Decimal("4.0"),
+                        size_bytes=900,
+                        mime_type="audio/ogg",
+                        object_key=f"voice-notes/{note_id}.ogg",
+                        status=VoiceNoteStatus.TRANSCRIBED.value,
+                        transcript={"text": "Remind Busan about the CoA."},
+                        untrusted=untrusted,
+                        created_by=ws.owner_id,
+                        updated_by=ws.owner_id,
+                    )
+                )
+                await s.flush()
+                await EventRepository(s).append(
+                    _ctx(ws),
+                    type="voice_note.transcribed",
+                    subject_type="voice_note",
+                    subject_id=note_id,
+                    payload={"voice_note_id": str(note_id), "version": 2},
+                )
+        queued = [t for t in fake_queue.enqueued if t.task == OWNER_PURSER_TASK]
+        assert [t.payload for t in queued] == [
+            {"voice_note_id": str(notes[VoiceNoteOrigin.OWNER_WHATSAPP.value])}
+        ]
+        assert queued[0].ctx.tenant_id == ws.tenant_id
+    finally:
+        owner_purser_service.install()
+
+
+async def test_brief_for_the_active_workspace_only(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    other_ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    pr: PurserRouter,
+) -> None:
+    phone = await _linked(client, ws, owner_whatsapp, kinds=["digest"])
+    [email] = await _rows(ws, "SELECT email FROM users WHERE id = :u", u=str(ws.owner_id))
+    await ProvisioningService(other_ws.sessions).add_member(
+        other_ws.tenant_id,
+        email=email[0],
+        full_name="Owner Member",
+        role=Role.ADMIN,
+        auth_provider="fake",
+        auth_subject=ws.owner_subject,
+    )
+    there = other_ws.headers(ws.owner_subject)
+    # The same number, verified from the other workspace: that one is now the active one.
+    await _linked(client, other_ws, owner_whatsapp, kinds=["digest"], headers=there, phone=phone)
+    day = clock.now().date().isoformat()
+    here = await _brief(ws, pr).send(_ctx(ws), membership_id=await _membership(ws), day=day)
+    assert here.outcome is BriefOutcome.SKIPPED
+    [other_membership] = await _rows(
+        other_ws, "SELECT id FROM memberships WHERE user_id = :u", u=str(ws.owner_id)
+    )
+    result = await _brief(other_ws, pr).send(
+        _ctx(other_ws), membership_id=uuid.UUID(str(other_membership[0])), day=day
+    )
+    assert result.outcome is BriefOutcome.SENT
+    [name] = await _rows(
+        other_ws, "SELECT name FROM tenants WHERE id = :t", t=str(other_ws.tenant_id)
+    )
+    assert result.text is not None
+    assert f"{' '.join(name[0].split())[:80]}:" in result.text
+    await _dispatch(other_ws, owner_whatsapp)
+    briefs = [m for m in owner_whatsapp.sent if m.to == phone and m.template != "link_code"]
+    assert len(briefs) == 1
+    assert briefs[0].params[0].startswith("Your daily brief: ")

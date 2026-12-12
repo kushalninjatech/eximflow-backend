@@ -27,11 +27,13 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import JsonValue
 
 from app.ai.purser.citations import MARKER
 from app.ai.purser.planner import Done, PlannerResult, PurserPlanner
@@ -39,11 +41,12 @@ from app.ai.purser.skills import BuiltinSkill
 from app.ai.purser.skills.owner_whatsapp import OWNER_WHATSAPP_SKILL
 from app.ai.purser.tools import RecordRef, permitted_tools
 from app.ai.router.router import ModelRouter, RunContext
+from app.clients.queue.base import TaskQueue
 from app.clients.stream.base import StreamMessage
 from app.core import clock
 from app.core.ai_features import AIFeature
 from app.core.approval_constants import RiskFlag
-from app.core.constants import ActorType
+from app.core.constants import ActorType, TaskQueueName
 from app.core.copy.owner_purser import OWNER_PURSER
 from app.core.ids import new_id
 from app.core.logging import get_logger
@@ -51,6 +54,7 @@ from app.core.owner_channel_constants import VoiceNoteOrigin, VoiceNoteStatus
 from app.core.owner_purser_constants import (
     ANSWER_MAX_CHARS,
     ANSWER_MAX_LINKS,
+    OWNER_PURSER_TASK,
     bound_conversation_id,
 )
 from app.core.owner_whatsapp_constants import (
@@ -63,9 +67,12 @@ from app.core.owner_whatsapp_constants import (
 from app.core.purser_constants import ConversationStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
+from app.models.audit import DomainEvent
 from app.models.purser import PurserConversation
+from app.repositories import event_hooks
 from app.repositories.ai_workspace_settings import AIWorkspaceSettingsRepository
 from app.repositories.approval import ApprovalRepositories
+from app.repositories.event_hooks import HookScope
 from app.repositories.owner_channel import OwnerChannelDirectory, UserChannelRepository
 from app.repositories.owner_purser import OwnerPurserRepository
 from app.repositories.purser import (
@@ -91,9 +98,10 @@ log = get_logger("owner_purser")
 RECORD_PATHS: dict[str, str] = {
     "shipment": "/shipments/{id}",
     "party": "/parties/{id}",
-    "approval": "/approvals/{id}",
     "invoice": "/payments/invoices/{id}",
-    "document": "/documents/{id}",
+    # No detail page in the web app yet: the list.
+    "approval": "/approvals",
+    "document": "/documents",
 }
 _SPACES = re.compile(r"[ \t]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
@@ -456,7 +464,7 @@ class OwnerPurserService:
                     "user_id": str(member.user.user_id),
                     "to": member.address,
                     "template": OwnerTemplate.ALERT.value,
-                    "params": [text[:1024], text[:1024]],
+                    "params": [OWNER_PURSER["reply_title"], text[:1024]],
                     "text": text[:ALERT_TEXT_MAX],
                 },
                 idempotency_key=key,
@@ -471,6 +479,57 @@ class OwnerPurserService:
         )
 
 
+# ---------------------------------------------------------------- voice notes (event hook)
+
+VOICE_HOOK_NAME = "owner_purser_voice_notes"
+VOICE_EVENTS = frozenset({"voice_note.transcribed"})
+_voice_queue: Callable[[], TaskQueue] | None = None
+
+
+def _queue() -> TaskQueue:
+    if _voice_queue is not None:
+        return _voice_queue()
+    from app.clients.queue.factory import get_task_queue
+
+    return get_task_queue()
+
+
+async def queue_voice_question(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> bool:
+    """The member's own WhatsApp voice note was transcribed: once this commits, queue Purser's
+    answer to it (`voice_origin` drafts). A party's note, an app upload or an untrusted one is
+    not a question for Purser. Returns whether a task was queued."""
+    if event.subject_id is None:
+        return False
+    note = await scope.repo(VoiceNoteRepository).get_note(event.subject_id)
+    if (
+        note is None
+        or note.origin != VoiceNoteOrigin.OWNER_WHATSAPP.value
+        or note.untrusted
+        or note.recorded_by_membership_id is None
+    ):
+        return False
+    task_ctx = TenantContext(tenant_id=ctx.tenant_id, actor_type=ActorType.SYSTEM)
+    payload: dict[str, JsonValue] = {"voice_note_id": str(note.id)}
+
+    async def enqueue() -> None:
+        await _queue().enqueue(OWNER_PURSER_TASK, task_ctx, payload, queue=TaskQueueName.AI_FAST)
+
+    scope.repo(OwnerPurserRepository).after_commit(enqueue)
+    return True
+
+
+async def _voice_hook(scope: HookScope, ctx: TenantContext, event: DomainEvent) -> None:
+    await queue_voice_question(scope, ctx, event)
+
+
+def install(queue: Callable[[], TaskQueue] | None = None) -> None:
+    """Called with the notification hooks at app and worker start-up (idempotent). `queue` is
+    for tests; the default is the Celery queue."""
+    global _voice_queue
+    _voice_queue = queue
+    event_hooks.register(VOICE_HOOK_NAME, VOICE_EVENTS, _voice_hook)
+
+
 __all__ = [
     "RECORD_PATHS",
     "AnswerOutcome",
@@ -478,7 +537,9 @@ __all__ = [
     "ChannelTurn",
     "OwnerPurserService",
     "channel_text",
+    "install",
     "local_day",
     "notice_key",
+    "queue_voice_question",
     "reply_key",
 ]

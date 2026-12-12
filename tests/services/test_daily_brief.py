@@ -249,3 +249,36 @@ def test_brief_inside_quiet_hours_waits_for_their_end() -> None:
     at, day = next_brief_at(now, zone="Asia/Kolkata", quiet_start=time(22), quiet_end=time(9, 30))
     assert at == datetime(2026, 12, 12, 4, 0, tzinfo=UTC)  # 09:30 IST
     assert day == "2026-12-12"
+
+
+def test_the_brief_names_its_workspace() -> None:
+    assert template_text(FACTS, "Sandbox Exports  Pvt") == (
+        "Good morning. Sandbox Exports Pvt: 3 approvals wait for you · 2 shipments at risk "
+        "(EXP-0418, EXP-0421) · USD 42,300.00 overdue 60+ days."
+    )
+    good = wording(
+        ("approvals", "3 approvals"),
+        ("at_risk", "EXP-0418, EXP-0421"),
+        ("overdue_60", "USD 42,300"),
+    )
+    assert accept_wording(good, FACTS, "Acme 2") == (
+        "Good morning. Acme 2: 3 approvals · EXP-0418, EXP-0421 · USD 42,300."
+    )
+
+
+async def test_no_brief_while_the_channel_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("OWNER_WHATSAPP_PROVIDER", "none")
+    get_settings.cache_clear()
+    try:
+        pr = make_router()
+        # No database is touched: `sessions` is None.
+        result = await DailyBriefService(None, pr.router).send(  # type: ignore[arg-type]
+            CTX, membership_id=uuid.UUID(int=1), day="2026-12-12"
+        )
+        assert result.outcome.value == "skipped"
+        assert pr.fake.calls == []
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
