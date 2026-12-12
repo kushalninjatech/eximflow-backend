@@ -8,7 +8,20 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, delete, exists, func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import InstrumentedAttribute
@@ -92,6 +105,40 @@ class OutboxRepository(BaseRepository[OutboxItem]):
             .returning(OutboxItem.id)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def mask_recipient(
+        self, *, subject_type: str, subject_id: uuid.UUID, kind: str, mask: str
+    ) -> int:
+        """Erasure (#1092): replace `payload.to` with `mask` on every item of the subject, and
+        cancel those still pending (nothing may go to a number that is being erased). Items
+        already masked are left alone. Returns the number of items changed."""
+        recipient = OutboxItem.payload["to"].astext
+        stmt = (
+            update(OutboxItem)
+            .where(
+                OutboxItem.subject_type == subject_type,
+                OutboxItem.subject_id == subject_id,
+                OutboxItem.kind == kind,
+                OutboxItem.payload.has_key("to"),
+                recipient.is_distinct_from(mask),
+            )
+            .values(
+                payload=func.jsonb_set(
+                    OutboxItem.payload,
+                    text("'{to}'::text[]"),
+                    func.to_jsonb(cast(mask, Text)),
+                ),
+                status=case(
+                    (
+                        OutboxItem.status == OutboxStatus.PENDING.value,
+                        OutboxStatus.CANCELLED.value,
+                    ),
+                    else_=OutboxItem.status,
+                ),
+            )
+            .returning(OutboxItem.id)
+        )
+        return len((await self.db.execute(stmt)).all())
 
     async def tenants_with_due(self, *, now: datetime, max_tenants: int) -> list[uuid.UUID]:
         rows = await self.db.execute(
