@@ -33,6 +33,7 @@ from openpyxl.utils import get_column_letter
 
 from app.clients.pdf.base import PdfRenderer, RenderedFile
 from app.core import copy
+from app.core.copy.report_schedule_dashboards import REPORT_SCHEDULE_DASHBOARDS
 from app.core.record_constants import ExportFormat
 from app.core.report_constants import ColumnType
 from app.core.reports import Column, Group
@@ -150,11 +151,18 @@ def _amount_rows(columns: Sequence[Column], aggregate: Aggregate) -> list[dict[s
 
 
 class _XlsxWriter:
-    def __init__(self, layout: ReportLayout, spool: IO[bytes]) -> None:
+    def __init__(
+        self,
+        layout: ReportLayout,
+        spool: IO[bytes],
+        *,
+        book: Workbook | None = None,
+        sheet_title: str | None = None,
+    ) -> None:
         self._layout = layout
         self._spool = spool
-        self._book = Workbook(write_only=True)
-        self._sheet = self._book.create_sheet(title=_sheet_title(layout.title))
+        self._book = book if book is not None else Workbook(write_only=True)
+        self._sheet = self._book.create_sheet(title=sheet_title or _sheet_title(layout.title))
         self._sheet.freeze_panes = "A2"
         for n, c in enumerate(layout.columns, start=1):
             width = max(10, min(40, len(c.title) + 4))
@@ -219,18 +227,19 @@ class _XlsxWriter:
             self._sheet.append(out)
 
     def finish(self) -> None:
-        about = self._book.create_sheet(title=copy.REPORTS["about_sheet"])
-        about.column_dimensions["A"].width = 26
-        about.column_dimensions["B"].width = 80
-        for label, value in self._layout.about:
-            about.append([self._about_bold(about, label), safe_text(value)])
+        _write_about(self._book, self._layout.about)
         self._book.save(self._spool)
 
-    @staticmethod
-    def _about_bold(sheet: Any, value: str) -> Cell:
-        out = _write_cell(sheet, safe_text(value))
-        out.font = _BOLD
-        return out
+
+def _write_about(book: Workbook, lines: Sequence[tuple[str, str]]) -> None:
+    """The closing "About" sheet: bold labels in column A, values in column B."""
+    about = book.create_sheet(title=copy.REPORTS["about_sheet"])
+    about.column_dimensions["A"].width = 26
+    about.column_dimensions["B"].width = 80
+    for label, value in lines:
+        bold: Cell = _write_cell(about, safe_text(label))
+        bold.font = _BOLD
+        about.append([bold, safe_text(value)])
 
 
 def _sheet_title(title: str) -> str:
@@ -427,3 +436,172 @@ class ReportFileBuilder:
 
 
 _NO_GROUP = object()
+
+
+# --- #892 dashboard files
+_SHEET_MAX = 31
+_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _unique_sheet_name(title: str, taken: set[str]) -> str:
+    """`_sheet_title` rules, unique case-insensitively among `taken` (lower-cased names, which
+    this adds to): a clash becomes ` (2)`, ` (3)`... with the base cut to keep 31 characters."""
+    base = _sheet_title(title)
+    name, n = base, 1
+    while name.lower() in taken:
+        n += 1
+        suffix = f" ({n})"
+        name = base[: _SHEET_MAX - len(suffix)] + suffix
+    taken.add(name.lower())
+    return name
+
+
+def sheet_names(titles: Sequence[str], reserved: str) -> list[str]:
+    """One worksheet name per title: no `[]:*?/\\`, at most 31 characters, `Report` when empty,
+    unique case-insensitively and never `reserved` (the About sheet's name)."""
+    taken = {reserved.lower()}
+    return [_unique_sheet_name(t, taken) for t in titles]
+
+
+@dataclass(frozen=True)
+class DashboardSection:
+    """One widget's table: its title (unsanitised), layout, group subtotals and report total."""
+
+    title: str
+    layout: ReportLayout
+    group_totals: Mapping[object, Aggregate]
+    group_labels: Mapping[object, str]
+    total: Aggregate
+
+
+class SectionWriter:
+    """Feeds one section's rows in report order (as `ReportFileBuilder.add`); `close` writes the
+    last subtotal and the total."""
+
+    def __init__(self, section: DashboardSection, writer: _XlsxWriter | _PdfWriter) -> None:
+        self.section = section
+        self.writer = writer
+        self.rows_written = 0
+        self._current: object = _NO_GROUP
+        self._closed = False
+
+    def _close_group(self) -> None:
+        if self._current is _NO_GROUP:
+            return
+        aggregate = self.section.group_totals.get(self._current)
+        if aggregate is not None:
+            self.writer.amounts(copy.REPORTS["subtotal"], aggregate)
+
+    def add(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        group = self.section.layout.group
+        if group is None:
+            self.writer.rows(rows)
+            self.rows_written += len(rows)
+            return
+        start = 0
+        for n, raw in enumerate(rows):
+            key = raw.get(group.column)
+            if key != self._current:
+                self.writer.rows(rows[start:n])
+                self._close_group()
+                self._current = key
+                label = self.section.group_labels.get(key) or copy.REPORTS["none"]
+                self.writer.group(label)
+                start = n
+        self.writer.rows(rows[start:])
+        self.rows_written += len(rows)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self.section.layout.group is not None:
+            self._close_group()
+        if isinstance(self.writer, _PdfWriter):
+            self.writer.amounts(copy.REPORTS["total"], self.section.total, kind="total")
+        else:
+            self.writer.amounts(copy.REPORTS["total"], self.section.total)
+
+    def pdf_view(self) -> dict[str, Any]:
+        writer = self.writer
+        assert isinstance(writer, _PdfWriter)
+        return {
+            "title": self.section.title or self.section.layout.title,
+            "headers": [
+                {"label": c.title, "numeric": c.type in _NUMERIC} for c in writer.layout.columns
+            ],
+            "body": writer.body,
+            "notes": list(writer.layout.notes),
+        }
+
+
+class DashboardFileBuilder:
+    """One XLSX sheet or PDF section per section, in order; one About sheet or notes block."""
+
+    def __init__(
+        self,
+        fmt: ExportFormat,
+        spool: IO[bytes],
+        *,
+        title: str,
+        about: Sequence[tuple[str, str]],
+        not_included: Sequence[tuple[str, str]],
+    ) -> None:
+        if fmt not in (ExportFormat.XLSX, ExportFormat.PDF):
+            raise ValueError("a dashboard file is XLSX or PDF")
+        self._fmt = fmt
+        self._spool = spool
+        self._title = title
+        self._about = list(about)
+        self._not_included = list(not_included)
+        self._book: Workbook | None = (
+            Workbook(write_only=True) if fmt is ExportFormat.XLSX else None
+        )
+        self._taken = {copy.REPORTS["about_sheet"].lower()}
+        self._sections: list[SectionWriter] = []
+        self._open: SectionWriter | None = None
+
+    @property
+    def rows_written(self) -> int:
+        return sum(s.rows_written for s in self._sections)
+
+    def section(self, section: DashboardSection) -> SectionWriter:
+        if self._open is not None:
+            self._open.close()
+        writer: _XlsxWriter | _PdfWriter
+        if self._book is not None:
+            name = _unique_sheet_name(section.title, self._taken)
+            writer = _XlsxWriter(section.layout, self._spool, book=self._book, sheet_title=name)
+        else:
+            writer = _PdfWriter(section.layout)
+        self._open = SectionWriter(section, writer)
+        self._sections.append(self._open)
+        return self._open
+
+    async def finish(self, pdf: PdfRenderer | None) -> RenderedFile:
+        if self._open is not None:
+            self._open.close()
+        labelled = [
+            (REPORT_SCHEDULE_DASHBOARDS["about_not_included"], f"{t}: {reason}")
+            for t, reason in self._not_included
+        ]
+        if self._book is None:
+            if pdf is None:  # pragma: no cover - wiring error
+                raise RuntimeError("a PDF renderer is needed for PDF dashboards")
+            view = {
+                "title": self._title,
+                "meta": [f"{label}: {value}" for label, value in self._about],
+                "sections": [s.pdf_view() for s in self._sections],
+                "not_included_label": REPORT_SCHEDULE_DASHBOARDS["about_not_included"],
+                "not_included": [value for _, value in labelled],
+            }
+            return await pdf.render(render(_dashboard_template(), view))
+        _write_about(self._book, [*self._about, *labelled])
+        self._book.save(self._spool)
+        self._spool.seek(0)
+        return RenderedFile(data=self._spool.read(), mime_type=_XLSX_MIME, extension=".xlsx")
+
+
+@cache
+def _dashboard_template() -> str:
+    return resources.files("app.services.reports").joinpath("dashboard.html.j2").read_text("utf-8")
