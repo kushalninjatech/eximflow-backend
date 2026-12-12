@@ -225,11 +225,11 @@ class ReportScheduleRepository:
     # --- #893 report schedule alerts
     async def recent_scheduled_statuses(
         self, schedule_id: uuid.UUID, limit: int
-    ) -> builtins.list[str]:
-        """Statuses of the schedule's latest `trigger = 'schedule'` runs, newest first
+    ) -> builtins.list[tuple[str, str | None]]:
+        """`(status, error)` of the schedule's latest `trigger = 'schedule'` runs, newest first
         (ran_at DESC, id DESC)."""
         stmt = (
-            select(ReportScheduleRun.status)
+            select(ReportScheduleRun.status, ReportScheduleRun.error)
             .where(
                 ReportScheduleRun.schedule_id == schedule_id,
                 ReportScheduleRun.trigger == "schedule",
@@ -237,6 +237,6 @@ class ReportScheduleRepository:
             .order_by(ReportScheduleRun.ran_at.desc(), ReportScheduleRun.id.desc())
             .limit(limit)
         )
-        return list((await self.db.execute(stmt)).scalars())
+        return [(status, error) for status, error in (await self.db.execute(stmt)).all()]
 
     # --- end #893

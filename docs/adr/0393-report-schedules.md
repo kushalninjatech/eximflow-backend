@@ -146,8 +146,8 @@ Supersedes the Part-1 limits bullet about dashboards: a run of a dashboard targe
   member. A schedule whose **scheduled runs fail three times in a row** tells those members and the
   schedule's creator (even without `settings:manage`).
 - **Three in a row**: the runner counts the latest `trigger = schedule` runs (one query, at most
-  three rows) and puts `consecutive_failures`, `created_by` and `name` on the `run_failed` event.
-  The notice goes out once, on the run that makes three; a success resets the count. Manual runs
+  four rows: one past the threshold, so the 4th failure is told apart from the 3rd) and puts `consecutive_failures`, `created_by` and `name` on the `run_failed` event.
+  The notice goes out once, on the run that makes three; a success, or a run refused for lost access, resets the count (it restarts after a resume). Manual runs
   count 0 and never alert; runs refused with `creator_no_access` never alert (the pause notice
   covers them).
 - **Stored files** are deleted 30 days after the run by a timer `report_schedule.file_expire`

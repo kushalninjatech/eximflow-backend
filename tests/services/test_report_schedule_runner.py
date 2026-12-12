@@ -127,7 +127,9 @@ class FakeSchedules:
     async def active_members_by_ids(self, _ids: Any) -> dict[Any, Any]:
         return {}
 
-    async def recent_scheduled_statuses(self, *_a: object, **_k: object) -> list[str]:
+    async def recent_scheduled_statuses(
+        self, *_a: object, **_k: object
+    ) -> list[tuple[str, str | None]]:
         return []
 
 

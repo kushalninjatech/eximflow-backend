@@ -735,8 +735,13 @@ class ReportScheduleRunner:
             schedule.id, FAILURES_BEFORE_ALERT + 1
         )
         count = 0
-        for status in latest:
-            if status != ScheduleRunStatus.FAILED.value:
+        for status, error in latest:
+            # A success or a pause for lost access ends the streak: counting restarts after a
+            # resume.
+            if (
+                status != ScheduleRunStatus.FAILED.value
+                or error == ScheduleRunError.CREATOR_NO_ACCESS.value
+            ):
                 break
             count += 1
         return count

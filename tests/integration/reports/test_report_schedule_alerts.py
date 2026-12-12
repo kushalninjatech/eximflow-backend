@@ -16,6 +16,7 @@ from app.clients.storage.fake import FakeStorage
 from app.core import clock
 from app.core.constants import Role
 from app.db.session import tenant_session
+from app.models.report_schedule import ReportScheduleRun
 from app.repositories.reliability import TimerRepository
 from tests.integration.conftest import Workspace
 from tests.integration.reports.support import book_data, ok
@@ -277,3 +278,54 @@ async def test_ac3_skipped_empty_run_arms_no_timer(
     [run] = await runs(ws, made["id"])
     assert run["status"] == "skipped_empty"
     assert await _expire_timers(ws) == []
+
+
+async def past_runs(ws: Workspace, sid: str, *errors: str) -> None:
+    """Earlier scheduled runs, oldest first, all failed with the given error codes."""
+    async with tenant_session(system(ws), ws.sessions) as s:
+        for number, error in enumerate(errors):
+            s.add(
+                ReportScheduleRun(
+                    tenant_id=ws.tenant_id,
+                    schedule_id=uuid.UUID(sid),
+                    ran_at=NOW - timedelta(hours=len(errors) - number),
+                    status="failed",
+                    recipient_count=0,
+                    trigger="schedule",
+                    error=error,
+                )
+            )
+        await s.flush()
+
+
+async def test_ac2_lost_access_then_resume_counts_two_without_alert(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    creator = await ws.add_member(Role.SALES)
+    sid = (await make(client, creator, [{"user_id": await user_id(ws, creator)}]))["id"]
+    # Failed for lost access, then resumed: two failures count 1, 2 and nobody is told.
+    await past_runs(ws, sid, "creator_no_access")
+    await break_report(ws, sid)
+    await fire(ws, SLOT)
+    await fire(ws, NEXT)
+    assert await failures(ws, sid) == [1, 2]
+    assert await mine(client, ws.headers()) == []
+
+
+async def test_ac2_failures_before_a_lost_access_pause_do_not_count(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    creator = await ws.add_member(Role.SALES)
+    sid = (await make(client, creator, [{"user_id": await user_id(ws, creator)}], name="Two"))["id"]
+    # Three failures, a pause for lost access, a resume: the next three count 1, 2, 3 and the
+    # third tells once.
+    bad = "report_unavailable"
+    await past_runs(ws, sid, bad, bad, bad, "creator_no_access")
+    await break_report(ws, sid)
+    await fire(ws, SLOT)
+    await fire(ws, NEXT)
+    assert await mine(client, ws.headers()) == []
+    await fire(ws, NEXT + timedelta(days=1))
+    assert await failures(ws, sid) == [1, 2, 3]
+    [n] = await mine(client, ws.headers())
+    assert n["title"] == "Report schedule Two needs attention"
