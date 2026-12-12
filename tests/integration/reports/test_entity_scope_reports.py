@@ -593,7 +593,7 @@ async def test_tenant_wide_reports_ignore_the_entity_scope(
     so one sent is refused like any filter the report doesn't have. Nothing else is entity-scoped
     in its SQL."""
     s = await _setup(client, ws)
-    assert TENANT_WIDE == {ReportKey.LICENCES}
+    assert set(TENANT_WIDE) == {ReportKey.LICENCES}
     numbers = []
     for n in range(2):
         body = {
