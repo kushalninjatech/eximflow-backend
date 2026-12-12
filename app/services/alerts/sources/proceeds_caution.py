@@ -31,9 +31,6 @@ from app.services.payments_support import pack_for
 
 SUBJECT_TYPE = "customs_declaration"
 _ZERO = Decimal(0)
-# --- #1058 on a money-at-risk line for a further currency of a bill owed in several: the bill's
-# first currency (the feed alert's). The line's key gains its own currency (`money_key_for`).
-PRIMARY_CURRENCY_PARAM = "primary_currency"
 
 
 def countdown_href(declaration_id: object) -> str:
@@ -63,18 +60,16 @@ class ProceedsCautionSource:
         """The alerts feed: one alert per bill. Its text names every currency owed; its amount is
         the first one (the feed carries one amount, and hides it from members who can't see
         money)."""
-        return [
-            _alert(actx, bill, bill.owed[0], primary=True) for bill in await self._bills(db, actx)
-        ]
+        return [_alert(actx, bill, bill.owed[0], bill.owed) for bill in await self._bills(db, actx)]
 
     async def money_lines(self, db: DbSession, actx: AlertContext) -> list[RawAlert]:
         """--- #1058 money at risk: one alert per bill and currency owed (USD 5,000 and EUR 2,000
-        give two), each with its own amount, the shape `proceeds_deadline` lines have. The first
-        currency's alert is the feed's own; each further one carries `PRIMARY_CURRENCY_PARAM`."""
+        give two), each with its own amount and text naming only its own currency, the shape
+        `proceeds_deadline` lines have. Money at risk keys each line by its currency."""
         return [
-            _alert(actx, bill, owed, primary=index == 0)
+            _alert(actx, bill, owed, [owed])
             for bill in await self._bills(db, actx)
-            for index, owed in enumerate(bill.owed)
+            for owed in bill.owed
         ]
 
     async def _bills(self, db: DbSession, actx: AlertContext) -> list[_Bill]:
@@ -124,18 +119,20 @@ class _Bill:
 
 
 def _alert(
-    actx: AlertContext, bill: _Bill, amount: tuple[str, Decimal], *, primary: bool
+    actx: AlertContext,
+    bill: _Bill,
+    amount: tuple[str, Decimal],
+    named: list[tuple[str, Decimal]],
 ) -> RawAlert:
+    """`amount` is the alert's one amount; `named` the currencies its text names."""
     row = bill.row
     params = {
         "ref": row.shipping_bill_number,
         "date": day_text(bill.risk.limit_on),
         "customer": row.customer_name or PROCEEDS_CAUTION_TEXT["no_customer"],
-        "amount": _amount_text(actx, bill.owed),
+        "amount": _amount_text(actx, named),
         "rule": bill.rule,
     }
-    if not primary:
-        params[PRIMARY_CURRENCY_PARAM] = bill.owed[0][0]
     return RawAlert(
         kind=AlertKind.PROCEEDS_CAUTION_RISK,
         severity=bill.risk.severity,

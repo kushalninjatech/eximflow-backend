@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
@@ -25,10 +26,7 @@ from app.models.tenant import Tenant
 from app.schemas.export_proceeds import ExportProceedsRow, ProceedsAmount
 from app.services.alerts.registry import AlertContext
 from app.services.alerts.sources import proceeds_caution
-from app.services.alerts.sources.proceeds_caution import (
-    PRIMARY_CURRENCY_PARAM,
-    ProceedsCautionSource,
-)
+from app.services.alerts.sources.proceeds_caution import ProceedsCautionSource
 from app.services.money_at_risk.service import (
     MoneyAtRiskParts,
     _line,
@@ -60,11 +58,14 @@ def amount(currency: str, invoiced: str, received: str = "0") -> ProceedsAmount:
 
 
 def bill(
-    *amounts: ProceedsAmount, number: str = "SB-4410021", due: date = DUE
+    *amounts: ProceedsAmount,
+    number: str = "SB-4410021",
+    due: date = DUE,
+    declaration_id: uuid.UUID | None = None,
 ) -> ExportProceedsRow:
     days_left = (due - TODAY).days
     return ExportProceedsRow.model_construct(
-        declaration_id=uuid.uuid4(),
+        declaration_id=declaration_id or uuid.uuid4(),
         shipping_bill_number=number,
         customer_name="Rhein Chemie Synthetic GmbH",
         open=True,
@@ -120,8 +121,8 @@ def test_ac1_one_line_per_currency(rows: list[ExportProceedsRow]) -> None:
     ]
     assert all(isinstance(i.amount, Decimal) for i in items)
     base = f"proceeds_caution_risk:customs_declaration:{sb.declaration_id}"
-    # The first currency's line keeps the feed alert's key; the further one adds its currency.
-    assert [i.key for i in items] == [base, f"{base}:USD"]
+    # Every line's key carries its own currency: stable whatever else the bill still owes.
+    assert [i.key for i in items] == [f"{base}:EUR", f"{base}:USD"]
     for i in items:
         assert i.raw.subject_id == sb.declaration_id
         assert i.raw.due_on == LIMIT
@@ -144,8 +145,10 @@ def test_ac1_money_lines_raw_alerts(rows: list[ExportProceedsRow]) -> None:
     rows.append(sb)
     raws = asyncio.run(SOURCE.money_lines(cast(Any, object()), actx()))
     assert [r.amount for r in raws] == [("EUR", Decimal("2000")), ("USD", Decimal("5000"))]
-    assert PRIMARY_CURRENCY_PARAM not in raws[0].params
-    assert raws[1].params[PRIMARY_CURRENCY_PARAM] == "EUR"
+    # Each line's text names only its own currency.
+    assert [r.params["amount"] for r in raws] == ["EUR 2,000.00", "USD 5,000.00"]
+    hidden = asyncio.run(SOURCE.money_lines(cast(Any, object()), actx(visible=False)))
+    assert [r.params["amount"] for r in hidden] == ["an amount in EUR", "an amount in USD"]
 
 
 def test_single_currency_bill_is_unchanged(rows: list[ExportProceedsRow]) -> None:
@@ -153,10 +156,50 @@ def test_single_currency_bill_is_unchanged(rows: list[ExportProceedsRow]) -> Non
     rows.append(sb)
     got = asyncio.run(collect(cast(Any, object()), actx(), None, [CAUTION]))
     (item,) = got.items
-    assert item.key == f"proceeds_caution_risk:customs_declaration:{sb.declaration_id}"
+    assert item.key == f"proceeds_caution_risk:customs_declaration:{sb.declaration_id}:USD"
     assert (item.currency, item.amount) == ("USD", Decimal("12000"))
     (raw,) = asyncio.run(SOURCE.money_lines(cast(Any, object()), actx()))
-    assert PRIMARY_CURRENCY_PARAM not in raw.params
+    assert raw.params["amount"] == "USD 12,000.00"
+
+
+class _FirstSeen:
+    """The stored rows' first-seen dates, by key."""
+
+    def __init__(self, seen: dict[str, date]) -> None:
+        self.seen = seen
+
+    async def first_seen(self, keys: Collection[str]) -> dict[str, date]:
+        return {k: d for k, d in self.seen.items() if k in keys}
+
+
+def test_first_currency_paid_off_keeps_the_other_line(rows: list[ExportProceedsRow]) -> None:
+    """EUR is paid off: the USD line keeps its key, so its stored row (and first-seen date)
+    carries on, and no row moves from EUR to USD."""
+    sb = two_currencies()
+    rows.append(sb)
+    ctx = actx()
+    before = asyncio.run(collect(cast(Any, object()), ctx, None, [CAUTION])).items
+    usd_key = next(i.key for i in before if i.currency == "USD")
+    eur_key = next(i.key for i in before if i.currency == "EUR")
+
+    rows[0] = bill(
+        amount("USD", "5000"),
+        amount("EUR", "2000", received="2000"),
+        declaration_id=sb.declaration_id,
+    )
+    (after,) = asyncio.run(collect(cast(Any, object()), ctx, None, [CAUTION])).items
+    assert (after.key, after.currency, after.amount) == (usd_key, "USD", Decimal("5000"))
+    assert eur_key != usd_key
+
+    service = _service()
+    seen_on = date(2026, 11, 20)
+    service._items = cast(Any, _FirstSeen({usd_key: seen_on, eur_key: date(2026, 11, 1)}))
+    parts = MoneyAtRiskParts(
+        tenant=None, actx=ctx, items=[after], recovered=[], recovered_since=date(2026, 4, 1)
+    )
+    built = asyncio.run(service._build(parts, Figures("INR", {}), []))
+    (line,) = built.items
+    assert (line.key, line.currency, line.first_seen_on) == (usd_key, "USD", seen_on)
 
 
 def test_paid_currency_gives_no_line(rows: list[ExportProceedsRow]) -> None:
@@ -222,7 +265,6 @@ def test_ac3_feed_one_alert_naming_both(rows: list[ExportProceedsRow]) -> None:
     assert alert.kind is AlertKind.PROCEEDS_CAUTION_RISK
     assert alert.subject_id == sb.declaration_id
     assert alert.params["amount"] == "EUR 2,000.00 and USD 5,000.00"
-    assert PRIMARY_CURRENCY_PARAM not in alert.params
     message = ALERT_FEED["proceeds_caution_risk"]["message"].format_map(alert.params)
     assert message == "Rhein Chemie Synthetic GmbH · EUR 2,000.00 and USD 5,000.00 not yet realised"
     # The feed's one amount: the first currency owed.

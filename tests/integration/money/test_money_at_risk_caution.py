@@ -79,7 +79,8 @@ async def test_ac1_ac3_line_and_grand_total_once(client: httpx.AsyncClient, ws: 
     body = await get(client, ws.headers())
 
     (line,) = _caution(body)
-    assert line["key"] == f"{KIND}:customs_declaration:{sb['id']}"
+    # --- #1058 one line per currency: the key carries it
+    assert line["key"] == f"{KIND}:customs_declaration:{sb['id']}:USD"
     assert (line["currency"], line["amount"], line["base_amount"]) == (
         "USD",
         "12000.0000",
@@ -148,7 +149,8 @@ async def test_ac2_past_the_limit(client: httpx.AsyncClient, ws: Workspace) -> N
         )
     )
     (alert,) = feed["items"]
-    assert alert["key"] == line["key"]
+    # --- #1058 the line's key is the alert's plus the line's currency
+    assert line["key"] == f"{alert['key']}:USD"
     assert alert["severity"] == "critical"
 
 
@@ -183,7 +185,7 @@ async def test_ac6_snapshot_stores_the_kind_and_excludes_it(
     ctx = TenantContext(tenant_id=ws.tenant_id, actor_type=ActorType.SYSTEM)
     report = await MoneyAtRiskSnapshot(ws.sessions).snapshot_tenant(ctx, now=NOW)
     assert report.items == 2
-    key = f"{KIND}:customs_declaration:{made['sb']['id']}"
+    key = f"{KIND}:customs_declaration:{made['sb']['id']}:USD"  # --- #1058
     rows = await _rows(
         ws,
         "SELECT item_key, kind, subject_type, currency, last_amount, resolution"

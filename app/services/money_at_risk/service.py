@@ -99,10 +99,7 @@ from app.services.alerts.sources.money import (
 )
 from app.services.alerts.sources.money_at_risk import incentives_unclaimed, scrips_expiring
 from app.services.alerts.sources.proceeds import ProceedsAlertSource
-from app.services.alerts.sources.proceeds_caution import (  # --- #998, #1058
-    PRIMARY_CURRENCY_PARAM,
-    ProceedsCautionSource,
-)
+from app.services.alerts.sources.proceeds_caution import ProceedsCautionSource  # --- #998
 from app.services.approval_service import ApprovalService
 from app.services.money_at_risk.ai import (
     AI_RANK_MAX,
@@ -228,10 +225,9 @@ def risk_item(raw: RawAlert, today: date) -> RiskItem | None:
     # --- #998 the limit has passed (or the bill is on the caution list): the alert is critical
     if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
         passed = raw.severity is AlertSeverity.CRITICAL
-        # --- #1058 a bill owed in several currencies: the first currency's line keeps the feed
-        # alert's key, each further one adds its currency (one line per currency).
-        if raw.params.get(PRIMARY_CURRENCY_PARAM, currency) != currency:
-            key = f"{key}:{currency}"
+        # --- #1058 one line per bill and currency: the key carries the currency, so a line keeps
+        # its key (and its stored row) whichever other currencies the bill still owes.
+        key = f"{key}:{currency}"
     return RiskItem(
         key=key,
         kind=kind,
