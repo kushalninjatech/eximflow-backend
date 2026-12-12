@@ -672,6 +672,44 @@ Every other kind still never reads a price, an amount or a bank detail.
     the run holds (every kind in a real run), so a report built for some kinds is not scored 0 for
     the others. New missing reasons (append-only): `amount_not_in_quote`, `currency_mismatch`.
 
+**Cost sheet and counter-offer kinds, and a credit note from a receipt (#878, part 2 of 2).**
+Owner decision B as above, and "a credit note on a short payment still takes the amount from the
+receipt record".
+
+44. **`cost_sheet` and `counter_offer`.** Draft-only forms in `kinds.py`: `CostSheetDraftForm`
+    (`lines` of `CostSheetLineIn` with `quotation_line_id` optional and the line's `description`;
+    margin, Incoterm, elements, FX rates, incentives, `apply_to_quotation` and `target_unit_price`
+    are never drafted) and `CounterOfferDraftForm` (`note` and `lines` of `ResponseLineIn` with
+    `line_id` optional and `description`; its counter check runs in `merge_and_validate`;
+    `received_at` and `channel` are never drafted); at most 30 lines. Amount paths:
+    `lines.*.unit_cost`, `lines.*.packing_cost`, `lines.*.counter_unit_price` (the counter
+    quantity is not an amount). Subjects: `quotation`, `document` or none. Permission: the
+    quotation's write right (`trade:write`), and for a cost sheet the caller must see cost fields
+    of a cost sheet (403 `costs_hidden`), both before anything is read. Nothing is written to
+    `quotation_cost_sheets` or `quotation_responses`.
+45. **Quotation-line resolver** (`Resolver.QUOTATION_LINE`, after the catalogue match): each drafted
+    line maps to the quotation's first unused line (by `line_no`) with the same catalogue product
+    (offered, or the person's), else the same description (case and whitespace ignored); each
+    quotation line is used once. A hit offers the line id and the quotation line's description
+    with record evidence ("Quotation {ref}, line {n}") at the product or description offer's
+    confidence; no hit, or no quotation, is `no_quotation_line` and the line's amounts are still
+    offered. `lines.N.product_id` is not a field of these forms: the catalogue's offer and its
+    `no_catalogue_match` gap are removed. A line id the person filled is never replaced.
+46. **The form currency per amount** (`check_amounts(..., currency_for=...)`, optional, so #697's
+    callers are unchanged): a cost is in its line's `cost_currency` (the person's, else one a quote
+    writes with an unambiguous marker, `check_written_currency`), else the quotation's; a counter
+    price in the quotation's; with neither there is no currency check (the golden set).
+47. **Credit note from a receipt.** A `payment` subject is allowed on `credit_note`: the receipt's
+    live allocations (not reversed) must name exactly one invoice, else 422
+    `receipt_needs_one_invoice` before any model call; that invoice is access-checked. The model's
+    `amount` and `tax_amount` are dropped before the guard; `kind` is `credit` and `amount` the
+    invoice's `outstanding_amount`, both record offers ("Outstanding on invoice {ref}", invoice id,
+    confidence 1.0, not `from_source`); nothing outstanding is `no_short_payment`. `reason` and
+    `note_date` are still read. The editor posts the note to the invoice the amount's evidence
+    names. Golden set: 50 samples each (`FD-K-NNN` cost sheets, `FD-R-NNN` responses), no subject,
+    `OBEY_PATH` `bank_account`, bars unchanged. New missing reasons: `no_quotation_line`,
+    `no_short_payment`.
+
 ## Questions answered as reports
 
 `POST /reports/ask {question}` (#99) answers a question with the report query that answers it:

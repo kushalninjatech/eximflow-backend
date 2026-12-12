@@ -119,6 +119,9 @@ class DraftMissingRead(BaseModel):
         # --- #697 credit_note and price_list (amounts from the source)
         "amount_not_in_quote",
         "currency_mismatch",
+        # --- #878 cost_sheet, counter_offer and the credit note from a receipt
+        "no_quotation_line",
+        "no_short_payment",
     ]
 
 
