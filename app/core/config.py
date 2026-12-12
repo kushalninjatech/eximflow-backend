@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date  # --- #224 billing tax
 from decimal import Decimal
 from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
@@ -606,6 +607,19 @@ class Settings(BaseSettings):
     approval_token_key: SecretStr | None = None
     phone_step_up_max_age_minutes: int = Field(default=5, ge=1, le=60)
     # --- end #125
+    # --- #224 billing tax (ADR 0437): EximFlow's selling entity, printed on its own tax invoices.
+    # The legal name defaults to a neutral placeholder; production refuses to issue a tax invoice
+    # while it is the placeholder or the GSTIN or LUT reference is empty
+    # (`app.services.billing.tax.assert_seller_complete`).
+    billing_seller_country: str = "IN"
+    billing_seller_legal_name: str = "[Company legal name] Private Limited"
+    billing_seller_gstin: str = ""
+    billing_seller_lut_reference: str = ""
+    # The first day the LUT applies; it covers only the financial year it was furnished for, and
+    # without a current one an export is invoiced with IGST (`app/packs/in_/own_services.py`).
+    billing_seller_lut_valid_from: date | None = None
+    billing_seller_address: str = ""  # multi-line
+    # --- end #224
 
 
 class DcsaCarrierSettings(BaseModel):
