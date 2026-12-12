@@ -5711,20 +5711,20 @@ items:
   - id: IN-GST-RFD01-ZERO-RATED
     country: IN
     topic: Rule 89(4) refund of unutilised ITC on zero-rated supplies under LUT
-    assumed: "Refund = (C + D) x Net ITC / Adjusted Total Turnover, where C is the lower of the goods exported without payment of tax and 1.5 times the value of like goods supplied domestically (Notification 16/2020-CT), D the zero-rated services on a payments-received basis, Net ITC the credit on inputs and input services; claims are computed on the combined ITC, not per tax head."
+    assumed: "Refund = (C + D) x Net ITC / Adjusted Total Turnover, where C is the lower of the goods exported without payment of tax and 1.5 times the value of like goods supplied domestically (Notification 16/2020-CT), D the zero-rated services on a payments-received basis, Net ITC the credit on inputs and input services; claims are computed on the combined ITC, not per tax head; the refund rests on CGST Act s.54(3)(i) (zero-rated supplies without payment of tax)."
     used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_ZERO_RATED, screen INC-05).
     why: A wrong formula or definition overstates or understates the claim the exporter files and the amount shown as owed by the government.
-    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.89(4) formula and (A)-(F), (C) as substituted by Notification 16/2020-CT; Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: Explanation to r.89(4) (export value = lower of shipping bill FOB and invoice value). The current consolidated text (taxinformation.cbic.gov.in) did not open; later amendments not checked."
+    source: "CBIC, CGST Rules 2017 as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf), read 2026-12-12: r.89(4) formula and (A)-(F), (C) as substituted by Notification 16/2020-CT; Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: Explanation to r.89(4) (export value = lower of shipping bill FOB and invoice value). The current consolidated text (taxinformation.cbic.gov.in) did not open; later amendments not checked. CGST Act s.54(3)(i) not read (cited in legal_basis to verify)."
     expert: tax adviser
     anchors:
       - {data: "pack:IN:tax_refund_scheme:IN_ITC_ZERO_RATED"}
   - id: IN-GST-RFD01-INVERTED
     country: IN
     topic: Rule 89(5) refund of unutilised ITC on an inverted duty structure
-    assumed: "Maximum refund = {inverted turnover x Net ITC / Adjusted Total Turnover} - {tax payable on it x (Net ITC / ITC availed on inputs and input services)}, Net ITC being the credit on inputs only; applies to applications filed on or after 05.07.2022; a negative result is no refund."
+    assumed: "Maximum refund = {inverted turnover x Net ITC / Adjusted Total Turnover} - {tax payable on it x (Net ITC / ITC availed on inputs and input services)}, Net ITC being the credit on inputs only; applies to applications filed on or after 05.07.2022; a negative result is no refund; the refund rests on CGST Act s.54(3)(ii) (inverted duty structure)."
     used_in: The ITC refund calculator and the working kept on each refund claim (IN_ITC_INVERTED_DUTY, screen INC-05).
     why: A wrong formula overstates or understates an inverted-duty refund claim.
-    source: "Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: para 8(d) substitution in r.89(5); Circular 181/13/2022-GST (https://cbic-gst.gov.in/pdf/Circular-181-13-2022-GST-Clarification-refund-related-issues-10112022.pdf), read 2026-12-12: applies to applications filed on or after 05.07.2022; CGST Rules as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf): r.89(5) Explanation (a) Net ITC on inputs. The chapter 15/27 restriction of Notification 09/2022-CT(Rate) is not modelled."
+    source: "Notification 14/2022-CT (https://cbic-gst.gov.in/pdf/central-tax/NN-14-2022-English.pdf), read 2026-12-12: para 8(d) substitution in r.89(5); Circular 181/13/2022-GST (https://cbic-gst.gov.in/pdf/Circular-181-13-2022-GST-Clarification-refund-related-issues-10112022.pdf), read 2026-12-12: applies to applications filed on or after 05.07.2022; CGST Rules as amended to 24.09.2021 (https://cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf): r.89(5) Explanation (a) Net ITC on inputs. The chapter 15/27 restriction of Notification 09/2022-CT(Rate) is not modelled. CGST Act s.54(3)(ii) not read (cited in legal_basis to verify)."
     expert: tax adviser
     anchors:
       - {data: "pack:IN:tax_refund_scheme:IN_ITC_INVERTED_DUTY:2022-07-05.."}

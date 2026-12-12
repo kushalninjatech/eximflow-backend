@@ -95,7 +95,11 @@ async def test_round_trip(private_stack: PrivateStack) -> None:
     assert script is not None
     below = script.down_revision
     assert isinstance(below, str)
-    await asyncio.to_thread(command.downgrade, cfg, below)
-    assert await _flags(engine) == {}
-    await asyncio.to_thread(command.upgrade, cfg, "head")
+    try:
+        # Step down to 0908 first: later migrations re-chained on top of it go before it.
+        await asyncio.to_thread(command.downgrade, cfg, "0908")
+        await asyncio.to_thread(command.downgrade, cfg, below)
+        assert await _flags(engine) == {}
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
     await _assert_created(engine)

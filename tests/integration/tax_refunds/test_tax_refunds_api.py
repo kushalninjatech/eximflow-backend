@@ -403,6 +403,16 @@ async def test_ac3_claim_register_and_stages(client: httpx.AsyncClient, ws: Work
     problem(await stage(client, ws, draft, "withdrawn"), 422, "note_required")
     gone = ok(await stage(client, ws, draft, "withdrawn", note="Duplicate of the CA's claim"))
     assert (gone["status"], gone["next_events"]) == ("withdrawn", [])
+    # Undoing the withdrawal once a new claim holds the period: 409, nothing changes.
+    newer = ok(await create(client, ws, period_from="2025-10-01", period_to="2025-12-31"), 201)
+    problem(await reverse(client, ws, gone, gone["events"][-1]["id"]), 409, "tax_refund_exists")
+    still = ok(await client.get(f"{CLAIMS}/{gone['id']}", headers=ws.headers()))
+    assert (still["status"], still["version"]) == ("withdrawn", gone["version"])
+    assert still["events"][-1]["reversed_at"] is None
+    # Once the newer one is withdrawn too, the first can be reopened.
+    ok(await stage(client, ws, newer, "withdrawn", note="Entered twice"))
+    reopened = ok(await reverse(client, ws, gone, gone["events"][-1]["id"]))
+    assert (reopened["status"], reopened["version"]) == ("draft", gone["version"] + 1)
     # Unknown claim.
     r = await client.get(f"{CLAIMS}/{uuid.uuid4()}", headers=ws.headers())
     assert r.status_code == 404, r.text
@@ -559,7 +569,7 @@ def memo_events_live(claim: dict[str, Any]) -> list[str]:
 async def test_ac5_permissions_tenant_and_entity_scope(
     client: httpx.AsyncClient, ws: Workspace, make_workspace: WorkspaceFactory
 ) -> None:
-    await register(ws, GSTIN)
+    default = await register(ws, GSTIN)
     claim = ok(await create(client, ws), 201)
     item = f"{CLAIMS}/{claim['id']}"
 
@@ -612,6 +622,9 @@ async def test_ac5_permissions_tenant_and_entity_scope(
     assert len(await rows(other, "SELECT id FROM tax_refund_claim_events")) == 0
 
     # A member limited to another entity: 403 on the claim, none listed.
+    claim = ok(
+        await stage(client, ws, claim, "filed", reference="AA2406260012345", amount="600000")
+    )
     second = await second_entity(client, ws)
     await register(ws, OTHER_GSTIN, entity_id=second)
     member, membership_id = await member_headers(client, ws, Role.FINANCE)
@@ -633,6 +646,13 @@ async def test_ac5_permissions_tenant_and_entity_scope(
         403,
         "entity_forbidden",
     )
+    r = await client.delete(
+        f"{item}/events/{claim['events'][0]['id']}",
+        params={"reason": "x"},
+        headers=if_match(member, claim["version"]),
+    )
+    problem(r, 403, "entity_forbidden")
+    assert ok(await client.get(item, headers=ws.headers()))["events"][0]["reversed_at"] is None
     assert ok(await client.get(CLAIMS, headers=member))["items"] == []
     # Their own entity's GSTIN goes through; the default entity's is refused.
     r = await create(client, ws, headers=member, entity_id=str(second), tax_id=OTHER_GSTIN)
@@ -642,11 +662,11 @@ async def test_ac5_permissions_tenant_and_entity_scope(
         client,
         ws,
         headers=member,
-        entity_id=None,
+        entity_id=str(default),
         tax_id=GSTIN,
         period_from="2025-04-01",
         period_to="2025-06-30",
     )
-    assert r.status_code in (403, 422), r.text
+    problem(r, 403, "entity_forbidden")
     listed = ok(await client.get(CLAIMS, headers=member))
     assert [c["id"] for c in listed["items"]] == [theirs["id"]]

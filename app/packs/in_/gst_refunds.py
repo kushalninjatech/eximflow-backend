@@ -1,6 +1,6 @@
 """India: refunds of unutilised input tax credit on Form GST RFD-01 (#867).
 
-Two refunds of accumulated ITC (CGST Act s.54(3)), worked out from figures a person enters (from
+Two refunds of accumulated ITC (CGST Act s.54(3), not read: see below), worked out from figures a person enters (from
 GSTR-3B and the books). EximFlow never calls the GST portal and never files.
 
 Sources read 2026-12-12 (official only):
@@ -39,7 +39,9 @@ Sources read 2026-12-12 (official only):
   end of the tax period (after its GSTR-3B) and the balance when the application is filed.
 
 Not read: the consolidated text after 2022 (taxinformation.cbic.gov.in did not open), so later
-amendments to rr.89-92 are not ruled out; the CGST Act s.54(6)-(7) (90 % provisional refund for
+amendments to rr.89-92 are not ruled out; the CGST Act s.54(3) (the refund of unutilised ITC
+on zero-rated supplies without payment of tax, clause (i), and on an inverted duty structure,
+clause (ii): cited in `legal_basis` as a reference to verify) and s.54(6)-(7) (90 % provisional refund for
 zero-rated supplies, the order within 60 days). Everything here ships `to_verify` until a tax
 adviser confirms it (verify register: IN-GST-RFD01-ZERO-RATED, IN-GST-RFD01-INVERTED,
 IN-GST-REFUND-STAGES, IN-GST-REFUND-LEDGER-CAP, IN-GST-REFUND-ROUNDING).

@@ -688,11 +688,29 @@ class TaxRefundService:
             raise ConflictError(
                 TAX_REFUNDS["not_latest_event"], details={"code": "not_latest_event"}
             )
+        restored = fold(live[:-1])
+        # Undoing a rejection or withdrawal reopens the claim: another live claim may have taken
+        # its scheme, tax id and period since (the unique index would refuse it).
+        if (
+            TaxRefundStatus(claim.status) in (S.REJECTED, S.WITHDRAWN)
+            and restored.status not in (S.REJECTED, S.WITHDRAWN)
+            and await self._r.claims.live_claim_exists(
+                scheme_code=claim.scheme_code,
+                tax_id=claim.tax_id,
+                period_from=claim.period_from,
+                period_to=claim.period_to,
+                excluding=claim.id,
+            )
+        ):
+            raise ConflictError(
+                TAX_REFUNDS["tax_refund_exists"].format(tax_id=claim.tax_id),
+                details={"code": "tax_refund_exists"},
+            )
         ensure_version(expected_version, claim.version)
         before = _snapshot(claim)
         event.reversed_at = clock.now()
         event.reversal_reason = reason
-        self._apply(claim, fold(live[:-1]))
+        self._apply(claim, restored)
         claim.version += 1
         claim.updated_by = self._ctx.actor_id
         await self._r.claims.flush()
