@@ -95,3 +95,8 @@ import_module("app.workers.owner_channel")
 import_module("app.workers.voice")
 
 # --- end #127
+
+# --- #659 member WhatsApp: member messages into the inbox (registers its task on import)
+import_module("app.workers.member_whatsapp")
+
+# --- end #659
