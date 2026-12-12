@@ -22,6 +22,9 @@ from app.repositories.base import BaseRepository
 
 # A claim without a reply deadline sorts after every dated one.
 _NO_DATE = date(9999, 12, 31)
+# Days from a period's end back to this date sort latest period first. (Not `_NO_DATE`: asyncpg
+# sends `date.max` as 'infinity', which can't be subtracted.)
+_EPOCH = date(2000, 1, 1)
 
 
 class TaxRefundRepository(BaseRepository[TaxRefundClaim]):
@@ -95,10 +98,10 @@ class TaxRefundRepository(BaseRepository[TaxRefundClaim]):
         limit: int | None,
     ) -> tuple[builtins.list[TaxRefundClaim], str | None]:
         """Live claims, reply deadline soonest first (none last), then latest period first, then
-        id; keyset-paged on (deadline or 9999-12-31, days from period end to 9999-12-31, id)."""
+        id; keyset-paged on (deadline or 9999-12-31, days from period end to 2000-01-01, id)."""
         due = func.coalesce(TaxRefundClaim.reply_due_on, literal(_NO_DATE, Date))
         # Ascending on this is descending on `period_to` (date - date is a day count).
-        later = literal(_NO_DATE, Date) - TaxRefundClaim.period_to
+        later = literal(_EPOCH, Date) - TaxRefundClaim.period_to
         stmt = select(TaxRefundClaim).where(TaxRefundClaim.archived_at.is_(None))
         if statuses:
             stmt = stmt.where(TaxRefundClaim.status.in_(statuses))
@@ -130,7 +133,7 @@ class TaxRefundRepository(BaseRepository[TaxRefundClaim]):
         rows = rows[:size]
         last = rows[-1]
         return rows, encode_cursor(
-            (last.reply_due_on or _NO_DATE, (_NO_DATE - last.period_to).days, last.id)
+            (last.reply_due_on or _NO_DATE, (_EPOCH - last.period_to).days, last.id)
         )
 
     # ---------------------------------------------------------------- events
