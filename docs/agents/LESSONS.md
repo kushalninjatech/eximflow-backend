@@ -767,3 +767,36 @@ It reapplies table rows (`| \``) only. When dev removed or rewrote the hunk's co
 - `ruff format` after every keep-both merge (s15c, train 9): keep-both on the onboarding train revived a stale stub assert in `test_onboarding_contract` (#851) and duplicate imports (#852); both stopped the chain on ruff.
 - A bot re-chain commit makes a local push fail (s15c, train 8): `train_finish` printed "pushed" after a rejected push. Before pushing a branch the alembic bot touched, `git merge origin/<branch>`; check `git push`'s exit code.
 - A CONFLICTING PR never starts CI (§ CI throughput): #859 sat with no run for 30 min. When a PR has no run, check `mergeable` first.
+
+### A migration test that downgrades its own revision must step down to it first (2026-12-12, s18, trains M and Q)
+- **Symptom:** train M's tail went red in `test_migration_0890`: the downgrade ran 0890's refusal from the wrong revision, because later re-chained migrations (0887…) sat on top.
+- **Rule:** read `down_revision` from the script (never a literal), then `command.downgrade(cfg, REVISION)` before `command.downgrade(cfg, below)`, and `upgrade head` in `finally`. #998's 0904 test had the same bug; review caught it.
+
+### A stacked ticket that rewrites its parent's line gives a duplicate YAML key after the parent squashes (2026-12-12, s18, train O)
+- **Symptom:** `train_go` stopped on #944: `verify_register.yaml` duplicate key `assumed` in two entries.
+- **Cause:** #944 extended an `assumed:` line #943 added. After #943 was squash-merged, merging dev into #944 conflicted and `keep_both_merge.py` kept both lines.
+- **Rule:** keep the child's line (it extends the parent's); `yaml_dupkeys.py` catches it before merge. The same applies to markdown tables (keep-both splices duplicate rows and blank lines) and to `evals/gates.yaml`, where a keep-both can move a threshold line under the wrong job (train P, #683).
+
+### Eval recorders: `Settings.llm_provider_mode` defaults to "live" (2026-12-12, s18, #696)
+- **Symptom:** #696's recorder checked `settings.llm_provider_mode != "live"`, which the default passes; with keys in `.env` it would make paid calls without being asked.
+- **Rule:** a recorder needs an explicit opt-in that is not the default (a required `--live` flag, or `LLM_PROVIDER_MODE` read from `os.environ`), plus a key-present check that builds no SDK client, plus a hermetic test that it refuses without the opt-in.
+
+### Graders: count items, credit each truth once (2026-12-12, s18, #683, #691)
+- **Symptom:** #683's grader counted distinct keys per sample, and #691's credited a repeated proposal again, so a wrong duplicate never lowered precision.
+- **Rule:** precision = correct items / all items mapped (repeats and invented keys included); each expected pair is credited once (`label@block` when a label repeats). Match labels on whole tokens, not substrings ("Date" ≠ "Due Date"). A gate test must make the real "misread" run fail, never a hand-made metric.
+
+### Money-at-risk line keys must be stable per currency (2026-12-12, s18, #1058)
+- **Symptom (review):** the first currency kept the alert's key and others added `:<currency>`; when the first was paid off the next took the plain key, the upsert moved the row between currencies (stale `first_amount`, `first_seen_on`) and the remaining line was resolved CLEARED.
+- **Rule:** a line key never depends on which other lines exist: `money_key(...) + ":<currency>"` for every line.
+
+### A model-written extra is trusted only when the evidence quote writes it (2026-12-12, s18, #694, #695, #697, #878)
+- An offset, sign, unit, hazard class or currency that the model adds is dropped unless the quoted span writes it ("class" needs the word nearby; `$`, `US$`, `Rs`, `₹`, `¥` are marker sets that refuse a mismatch). Amounts and record ids come from the record, never the model.
+
+### Drafting a kind needs the permission that saving it needs (2026-12-12, s18, #879)
+- Check the save route's `require` for each kind's `create_schema` (cost sheet and counter-offer: `trade:write`; `lc_application`: `finance:write`). A required `KindSpec.permission` makes a new kind without one fail mypy, which is how train P caught #878 × #879. A deliberate change to route dependencies may edit exactly the affected entries in `tests/scripts/route_order.json`, with orchestrator approval on the issue; never regenerate the file.
+
+### Module-level structlog loggers break `capture_logs` (2026-12-12, s18)
+- A logger bound at import time keeps its processors, so `structlog.testing.capture_logs()` sees nothing. Look the logger up per call (`structlog.get_logger()` inside the function) where tests assert log events.
+
+### Stack dependent tickets on the approved branch, not on dev (2026-12-12, s18)
+- 942→943→944, 694→695→697→(878, 879), 281→1027, 971→1043, 998→1058 were built on the parent's approved branch and reviewed with `git diff <parent>...HEAD`; the train merges the parent first. This kept them moving while the parent waited for a train.
