@@ -26,11 +26,13 @@ from app.db.session import tenant_session
 from tests.integration.buying.support import ctx
 from tests.integration.buying.test_job_work_api import World, sent, w
 from tests.integration.conftest import Workspace
-from tests.integration.documents.conftest import URL, uploaded
+
+# The documents module's fakes (storage, queue, scanner) for the upload test.
+from tests.integration.documents.conftest import URL, app, queue, scanner, storage, uploaded
 from tests.integration.links_support import new_shipment
 from tests.integration.test_migrations import ROOT, empty_db
 
-__all__ = ["empty_db", "w"]
+__all__ = ["app", "empty_db", "queue", "scanner", "storage", "w"]
 
 CODE = "JOB_WORK_CHALLAN"
 REVISION = "0913"
@@ -157,7 +159,7 @@ def test_ac5_downgrade_and_upgrade(empty_db: Config) -> None:
     dsn = empty_db.attributes["dsn"]
     assert isinstance(dsn, SecretStr)
     url = dsn.get_secret_value()
-    assert PARENT is not None
+    assert isinstance(PARENT, str)
     command.upgrade(empty_db, PARENT)
     assert _codes(url) == []
 
