@@ -214,4 +214,8 @@ def test_resolutions_and_rules() -> None:
     assert resolution_for(charge, "payment", None) is R.CLEARED
     assert resolution_for(charge, "payment", SubjectState("allocated")) is R.CLEARED
     assert set(NO_FEED_KINDS) <= set(RULES)
-    assert [k.value for k in MoneyAtRiskKind][-2:] == ["refund_held", "bank_overcharge"]
+    assert [k.value for k in MoneyAtRiskKind][-3:] == [
+        "refund_held",
+        "bank_overcharge",
+        "proceeds_caution_risk",  # --- #998
+    ]

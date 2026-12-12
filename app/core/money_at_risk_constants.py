@@ -20,6 +20,8 @@ class MoneyAtRiskKind(StrEnum):
     # --- #672 refunds held and bank charges
     REFUND_HELD = "refund_held"
     BANK_OVERCHARGE = "bank_overcharge"
+    # --- #998 money at risk: proceeds near the regulator's limit (the #885 alert)
+    PROCEEDS_CAUTION_RISK = "proceeds_caution_risk"
 
 
 class MoneyAtRiskResolution(StrEnum):
@@ -44,6 +46,8 @@ class SuggestedActionCode(StrEnum):
     # --- #672 refunds held and bank charges
     FOLLOW_UP_REFUND = "follow_up_refund"
     DISPUTE_BANK_CHARGES = "dispute_bank_charges"
+    # --- #998 money at risk: proceeds near the regulator's limit
+    CHASE_BUYER_BEFORE_LIMIT = "chase_buyer_before_limit"
 
 
 # A scrip with a balance is listed this many days before it expires.
@@ -87,3 +91,10 @@ class ChargeDisputeOutcome(StrEnum):
 
 
 BANK_CHARGE_DISPUTE_SUBJECT: Final = "bank_charge_dispute"
+
+
+# --- #998 money at risk: proceeds near the regulator's limit
+# Kinds whose money is already counted under another kind (a caution alert only fires for a bill
+# already overdue, listed under `proceeds_deadline`): listed with their own kind total, but left
+# out of the grand total, the dashboard figure and the recovered figure.
+NOT_IN_GRAND_TOTAL: Final = frozenset({MoneyAtRiskKind.PROCEEDS_CAUTION_RISK})

@@ -36,6 +36,7 @@ from app.core.copy.money_at_risk import (
     MONEY_AT_RISK_TEXT,
 )
 from app.core.copy.money_at_risk_ai import MONEY_AT_RISK_AI_TEXT
+from app.core.copy.money_at_risk_caution import MONEY_AT_RISK_CAUTION_TEXT  # --- #998
 from app.core.exceptions import NotFoundError, UnprocessableError
 from app.core.fx_constants import FxContractStatus
 from app.core.logging import get_logger
@@ -45,12 +46,13 @@ from app.core.money_at_risk_constants import (
     MONEY_AT_RISK_SUBJECT,
     MONEY_AT_RISK_TENANT_TASK,
     NO_FEED_KINDS,
+    NOT_IN_GRAND_TOTAL,  # --- #998
     MoneyAtRiskKind,
     MoneyAtRiskResolution,
     SuggestedActionCode,
     money_key,
 )
-from app.core.money_constants import DashboardPeriod
+from app.core.money_constants import AlertSeverity, DashboardPeriod
 from app.core.payment_constants import IncentiveStatus, InvoiceStatus, RealisationStatus
 from app.core.permissions import Permission
 from app.core.provenance import ContentProvenance, Provenance
@@ -97,6 +99,7 @@ from app.services.alerts.sources.money import (
 )
 from app.services.alerts.sources.money_at_risk import incentives_unclaimed, scrips_expiring
 from app.services.alerts.sources.proceeds import ProceedsAlertSource
+from app.services.alerts.sources.proceeds_caution import ProceedsCautionSource  # --- #998
 from app.services.approval_service import ApprovalService
 from app.services.money_at_risk.ai import (
     AI_RANK_MAX,
@@ -135,6 +138,7 @@ type Rule = Callable[[DbSession, AlertContext], Awaitable[list[RawAlert]]]
 type DirectRule = Callable[[DbSession, AlertContext], Awaitable[Direct]]
 
 _PROCEEDS = ProceedsAlertSource()
+_CAUTION = ProceedsCautionSource()  # --- #998
 
 # Per money kind: the feed kind whose source decides who may read it, and the rule function.
 RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
@@ -151,6 +155,8 @@ RULES: Final[dict[MoneyAtRiskKind, tuple[AlertKind, Rule | DirectRule]]] = {
     # --- #672 refunds held and bank charges: the feed kind only decides who may read them
     MoneyAtRiskKind.REFUND_HELD: (REFUND_HELD_FEED_KIND, collect_refunds_held),
     MoneyAtRiskKind.BANK_OVERCHARGE: (BANK_OVERCHARGE_FEED_KIND, collect_bank_overcharges),
+    # --- #998 proceeds near the regulator's limit: #885's source, reused as is
+    MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: (AlertKind.PROCEEDS_CAUTION_RISK, _CAUTION.collect),
 }
 
 # The feed kind a raw alert carries → the money kind.
@@ -163,6 +169,8 @@ MONEY_KIND_OF: Final[dict[AlertKind, MoneyAtRiskKind]] = {
     AlertKind.EBRC_MISSING: MoneyAtRiskKind.EBRC_MISSING,
     AlertKind.FORWARD_COVER_MATURING: MoneyAtRiskKind.FORWARD_COVER_UNUSED,
     AlertKind.LC_PRESENTATION_CLOSING: MoneyAtRiskKind.LC_PRESENTATION_CLOSING,
+    # --- #998
+    AlertKind.PROCEEDS_CAUTION_RISK: MoneyAtRiskKind.PROCEEDS_CAUTION_RISK,
 }
 
 _ACTION: Final[dict[MoneyAtRiskKind, SuggestedActionCode]] = {
@@ -173,6 +181,8 @@ _ACTION: Final[dict[MoneyAtRiskKind, SuggestedActionCode]] = {
     MoneyAtRiskKind.EBRC_MISSING: SuggestedActionCode.CHASE_BANK_CERTIFICATE,
     MoneyAtRiskKind.FORWARD_COVER_UNUSED: SuggestedActionCode.USE_OR_ROLL_OVER_COVER,
     MoneyAtRiskKind.LC_PRESENTATION_CLOSING: SuggestedActionCode.PRESENT_DOCUMENTS,
+    # --- #998
+    MoneyAtRiskKind.PROCEEDS_CAUTION_RISK: SuggestedActionCode.CHASE_BUYER_BEFORE_LIMIT,
 }
 
 ALL_KINDS: Final = tuple(MoneyAtRiskKind)
@@ -211,6 +221,9 @@ def risk_item(raw: RawAlert, today: date) -> RiskItem | None:
         action = SuggestedActionCode.CLEAR_BLOCKER
     if kind is MoneyAtRiskKind.PROCEEDS_DEADLINE and passed:
         action = SuggestedActionCode.REQUEST_EXTENSION
+    # --- #998 the limit has passed (or the bill is on the caution list): the alert is critical
+    if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
+        passed = raw.severity is AlertSeverity.CRITICAL
     return RiskItem(
         key=money_key(kind, raw.subject_type, raw.subject_id),
         kind=kind,
@@ -250,6 +263,19 @@ def one_item_per_claim(items: Sequence[RiskItem]) -> builtins.list[RiskItem]:
     return [i for i in items if not (i.kind in CLAIM_KINDS and i.raw.subject_id in held)]
 
 
+# --- #998 money listed under two kinds counts once in the grand total
+def in_grand_total(kind: MoneyAtRiskKind) -> bool:
+    return kind not in NOT_IN_GRAND_TOTAL
+
+
+def grand_total_amounts(items: Sequence[RiskItem]) -> builtins.list[Amount]:
+    """The amounts behind the grand total: every item except the kinds counted elsewhere."""
+    return [Amount(i.currency, i.amount, 1) for i in items if in_grand_total(i.kind)]
+
+
+# --- end #998
+
+
 def order_key(item: RiskItem, base_amount: Decimal | None) -> tuple[int, Decimal, int, int, str]:
     """Base amount, largest first; items without one after those with one (largest original
     amount first); then the earliest due date (none last); then the key."""
@@ -276,6 +302,8 @@ def explanation(item: RiskItem, today: date) -> str:
         template_key = "proceeds_deadline_passed"
     elif item.action is SuggestedActionCode.CLEAR_BLOCKER:
         template_key = "incentive_unclaimed_blocked"
+    elif item.kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK and item.passed:  # --- #998
+        template_key = "proceeds_caution_risk_passed"
     params = _Params(
         amount=f"{item.currency} {item.amount:,.2f}",
         ref=raw.subject_ref or MONEY_AT_RISK_TEXT["no_ref"],
@@ -285,6 +313,8 @@ def explanation(item: RiskItem, today: date) -> str:
     )
     if item.kind in NO_FEED_KINDS:  # --- #672 their own params (programme, bank, date, ...)
         params.update(raw.params)
+    if item.kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:  # --- #998 the pack's own label
+        params["rule"] = raw.params.get("rule") or MONEY_AT_RISK_CAUTION_TEXT["no_rule"]
     return MONEY_AT_RISK_EXPLANATIONS[template_key].format_map(params)
 
 
@@ -297,6 +327,9 @@ def resolution_for(
         return resolve_refund_held(state if subject_type == "incentive_claim" else None)
     if kind is MoneyAtRiskKind.BANK_OVERCHARGE:
         return resolve_bank_overcharge(state)
+    # --- #998 never lost; its money's recovery is counted once, under `proceeds_deadline`
+    if kind is MoneyAtRiskKind.PROCEEDS_CAUTION_RISK:
+        return MoneyAtRiskResolution.CLEARED
     cleared = MoneyAtRiskResolution.CLEARED
     if state is None:
         return cleared
@@ -830,16 +863,19 @@ class MoneyAtRiskService:
         if self._ctx.entity_scope is None and entity_scope(self._db.sync_session) is None:
             recovered = [
                 Amount(r.currency, r.amount, r.count)
-                for r in await self._items.recovered(since, [k.value for k in kinds])
+                for r in await self._items.recovered(
+                    since,
+                    [k.value for k in kinds if in_grand_total(k)],  # --- #998
+                )
             ]
         return MoneyAtRiskParts(tenant, actx, items, recovered, since, collected.capped)
 
     def block(self, parts: MoneyAtRiskParts, fig: Figures) -> MoneyAtRiskBlock:
         """The owner dashboard's figure, at the dashboard's rates (the same listed rates)."""
         return MoneyAtRiskBlock(
-            total=fig.make(Amount(i.currency, i.amount, 1) for i in parts.items),
+            total=fig.make(grand_total_amounts(parts.items)),  # --- #998
             recovered=fig.make(parts.recovered) if parts.recovered is not None else None,
-            count=len(parts.items),
+            count=sum(1 for i in parts.items if in_grand_total(i.kind)),
             href="/money-at-risk",
         )
 
@@ -861,7 +897,7 @@ class MoneyAtRiskService:
         suggested = await self._suggested([i for i, _ in shown], today)
         ranking = await self._ai_rows.ranking([i.key for i in parts.items])
         first_seen = await self._items.first_seen([i.key for i, _ in shown])
-        total = fig.make(Amount(i.currency, i.amount, 1) for i in parts.items)
+        total = fig.make(grand_total_amounts(parts.items))  # --- #998
         return MoneyAtRisk(
             generated_at=parts.actx.now,
             as_of=today,
@@ -882,6 +918,7 @@ class MoneyAtRiskService:
                     total=fig.make(
                         Amount(i.currency, i.amount, 1) for i in parts.items if i.kind is kind
                     ),
+                    in_grand_total=in_grand_total(kind),  # --- #998
                 )
                 for kind in ALL_KINDS
             ],
