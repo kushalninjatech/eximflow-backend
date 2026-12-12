@@ -80,6 +80,9 @@ class UserChannel(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Base):
     # Phone approvals are suspended until then after a number change or re-registration.
     suspended_until: Mapped[datetime | None] = mapped_column(default=None)
     revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    # --- #124 (migration 0907): the member's last message from this number; free text is allowed
+    # within 24 hours of it (WhatsApp's service window), templates otherwise.
+    last_inbound_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class MemberChannelPref(

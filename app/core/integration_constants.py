@@ -95,6 +95,8 @@ class WebhookSource(StrEnum):
     TERMINAL49 = "terminal49"
     DCSA = "dcsa"
     FAKE_TRACKING = "fake_tracking"
+    # --- #124 owner channel on WhatsApp (migration 0907): one row per inbound provider message id.
+    OWNER_WHATSAPP = "owner_whatsapp"
 
 
 class WebhookEventStatus(StrEnum):
