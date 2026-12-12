@@ -270,8 +270,14 @@ async def test_ac1_cn_in_import_lines_tie_and_igst_is_only_recoverable(
             "rate_date": None,
         }
     ]
-    # the quote's destination THC and the customs job's charges may overlap: flagged, kept
-    assert read["warnings"] == ["destination_charges_overlap"]
+    # possible double counting is flagged, never excluded: the fixture's shipment is CIF (the
+    # supplier's price includes freight and insurance) and the quote's destination THC may
+    # overlap the customs job's charges
+    assert read["warnings"] == [
+        "freight_in_goods_value",
+        "insurance_in_goods_value",
+        "destination_charges_overlap",
+    ]
 
 
 async def test_ac2_weight_basis_mixed_units_and_missing_weight(
