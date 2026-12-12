@@ -40,14 +40,14 @@ from evals.synth.report_questions import (
 def test_golden_set_is_deterministic_and_sized() -> None:
     qs = generate()
     assert qs == generate()
-    assert len(qs) == 300
-    assert len({q.id for q in qs}) == 300
+    assert len(qs) == 320
+    assert len({q.id for q in qs}) == 320
     texts = [q.text for q in qs]
-    assert len(set(texts)) == 300
+    assert len(set(texts)) == 320
     assert [(a, b) for a in texts for b in texts if a != b and a in b] == []
     answerable = [q for q in qs if q.expected]
     refused = [q for q in qs if not q.expected]
-    assert (len(answerable), len(refused)) == (255, 45)
+    assert (len(answerable), len(refused)) == (275, 45)
     for key in ReportKey:
         n = sum(
             1 for q in answerable if q.world is World.IN and q.expected[0].report_key == key.value
@@ -238,7 +238,7 @@ async def test_oracle_run_scores_perfectly() -> None:
     assert report.failed_rate == 0.0
     assert report.dropped_rate == 0.0
     assert report.unsupported_with_alternative == 1.0
-    assert calls == 300
+    assert calls == 320
 
 
 async def test_a_wrong_or_invalid_answer_is_counted() -> None:
@@ -276,5 +276,5 @@ async def test_a_wrong_or_invalid_answer_is_counted() -> None:
     answered_refusal = next(r for r in report.results if r.id == refusal.id)
     assert answered_refusal.status is ReportQuestionStatus.ANSWERED
     assert not answered_refusal.refused
-    assert report.exact_report_query == pytest.approx(253 / 255)
+    assert report.exact_report_query == pytest.approx(273 / 275)
     assert report.unsupported_refused == pytest.approx(44 / 45)

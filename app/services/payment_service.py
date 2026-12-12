@@ -41,6 +41,7 @@ from app.repositories.archive import Dependents
 from app.repositories.fx_contract import FxContractRepository
 from app.repositories.money import FxFilters
 from app.repositories.payments import MatchableInvoice, PaymentLookups, PaymentRepositories
+from app.repositories.scrip import ScripRepository
 from app.schemas.money import AdvanceHold, AdvanceRead
 from app.schemas.pagination import Page
 from app.schemas.payments import (
@@ -57,6 +58,7 @@ from app.schemas.payments import (
     PaymentRead,
     PaymentSettingsRead,
     PaymentSettingsUpdate,
+    ScripSaleUseRead,
     StatementImportResult,
     StatementIssueRead,
     SuggestionLineRead,
@@ -392,6 +394,7 @@ class PaymentService:
         realised = await RealisedFxCalculator(self._r.realised_fx, self._r.fx_rates).detail(
             base, FxFilters(payment_id=payment.id)
         )
+        scrip_uses, scrip_total = await self._scrip_sale_uses(payment.id)
         return PaymentDetail(
             **payment_read(payment).model_dump(),
             allocations=[
@@ -405,6 +408,8 @@ class PaymentService:
             advances=await self._advance_reads(advances, refs),
             realised_fx=realised,
             forward_utilisations=await self._forward_utilisations(payment.id),
+            scrip_sale_uses=scrip_uses,
+            scrip_sales_amount=scrip_total,
         )
 
     # --- #240 forward utilisation
@@ -421,6 +426,31 @@ class PaymentService:
             )
             for u, c in rows
         ]
+
+    # --- #910 scrip-sale uses
+    async def _scrip_sale_uses(
+        self, payment_id: uuid.UUID
+    ) -> tuple[builtins.list[ScripSaleUseRead], Decimal]:
+        rows = await ScripRepository(self._r.payments.db).receipts_for_payment(payment_id)
+        uses = [
+            ScripSaleUseRead(
+                receipt_id=r.id,
+                scrip_id=s.id,
+                scrip_number=s.number,
+                programme_code=s.programme_code,
+                scrip_archived=s.archived_at is not None,
+                movement_id=m.id,
+                counterparty=m.counterparty or "",
+                buyer_party_id=m.buyer_party_id,
+                amount=r.amount,
+                received_on=r.received_on,
+                reference=r.reference,
+                reversed_at=r.reversed_at,
+                reversal_reason=r.reversal_reason,
+            )
+            for r, m, s in rows
+        ]
+        return uses, sum((u.amount for u in uses if u.reversed_at is None), Decimal(0))
 
     async def _advance_reads(
         self,

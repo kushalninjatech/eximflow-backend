@@ -86,3 +86,8 @@ import_module("app.workers.onboarding")
 # --- #661 money at risk (registers its tasks and beat entry on import)
 import_module("app.workers.money_at_risk_tasks")
 # --- end #661
+
+# --- #124 owner WhatsApp: inbound media copied to storage (registers its task on import)
+import_module("app.workers.owner_channel")
+
+# --- end #124
