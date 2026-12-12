@@ -294,7 +294,9 @@ async def steps(
 
 
 @pytest.mark.usefixtures("frozen_clock")
+@pytest.mark.parametrize("attempt", range(40))
 async def test_ac3_rolled_container_flow(
+    attempt: int,
     client: httpx.AsyncClient,
     ws: Workspace,
     desk_runtime: DeskRuntime,
@@ -337,7 +339,11 @@ async def test_ac3_rolled_container_flow(
     assert fake_llm.calls[0].request.task == TASK
 
     rows = {a.action_type: a for a in await approvals(ws, case.id)}
-    assert set(rows) == {"submit_shipping_instructions", "send_buyer_update", "send_reminder"}
+    assert set(rows) == {
+        "submit_shipping_instructions",
+        "send_buyer_update",
+        "send_reminder",
+    }, (first.results, second.results, second.selection_source)
     forwarder_contact = await contact_of(client, ws, forwarder)
     buyer_contact = await contact_of(client, ws, buyer)
     si = rows["submit_shipping_instructions"]
