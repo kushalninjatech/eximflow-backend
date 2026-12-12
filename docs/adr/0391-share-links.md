@@ -78,3 +78,42 @@ the public page the link opens is #222, and full portals are P2.
 - `WEB_APP_URL` must be set per cell; it defaults to `http://localhost:3000`.
 - Moving to the approval path later is additive: an action type, its CHECK value, an applier, and
   a `ProposalCreate` that can carry `manual`.
+
+<!-- --- #222 public share -->
+## Public view (#222, POR-01)
+
+- **Routes.** `GET /api/v1/public/shares/{token}` (`get_public_share`) and
+  `GET /api/v1/public/shares/{token}/documents/{document_id}/download`
+  (`download_public_share_document`), tag `public`, no auth dependency: the token is the only
+  credential. Every response, problems included, carries `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`; the request's log context carries
+  the path with the secret replaced (`shl_<key_id>.***`).
+- **Resolution.** `parse` (malformed → 404 `share_not_found`), `tenant_for_share_link` in a session
+  with no tenant (NULL → 404), then the tenant's own transaction as `system`: the link by key id,
+  `matches` in constant time (mismatch → 404), and only then the state: revoked → 410
+  `share_revoked`, expired → 410 `share_expired`, pending approval → 404. A deleted workspace is
+  404. The 410s use the `not-found` problem type (there is no `gone` class) with status 410.
+- **What is shown.** Workspace name, country and a signed logo URL (5 minutes); the link's
+  recipient name, expiry, download flag and note (never the recipient's email); the shipment's
+  ref, buyer PO number (from its sales order), mode, POL/POD (port name and country), planned
+  ETD/ETA, actual departure/arrival (the `SAILED`/`ARRIVED` milestones), carrier, vessel and
+  voyage from the current booking, the goods (distinct line descriptions), numbered live
+  containers and milestones. The invoice value (the shipment's cargo value) only with
+  `show_commercial`.
+- **Documents** (`visible_documents`, pure). Only finalised (`locked_at`), live documents of the
+  link's shipment, never a bank statement. A whole-shipment link shows the latest finalised
+  version of each lineage at view time and never an `internal` document; a document set shows
+  exactly its chosen documents that are still final, in the chosen order. Commercial documents,
+  shown only with `show_commercial`, are those whose type's category is `commercial`,
+  `insurance` or `financial`, plus any document that shows supplier costs (ADR 0025). The
+  catalogue files the packing list under `commercial`, so a plain link doesn't show it.
+- **Views and downloads.** A successful view runs one UPDATE (`view_count + 1`,
+  `last_viewed_at`), no audit row. A download needs `allow_download` (else 403
+  `download_not_allowed`) and a shown document (else 404 `document_not_shared`), returns
+  `DocumentService.download_url` with a TTL of at most 5 minutes, and writes one audit row on the
+  shipment: action `share_link.downloaded`, changes `{document_id, share_link_id}`, actor
+  `system`, no IP.
+- **Limit.** `LimitScope.PUBLIC_SHARE`: 60 requests a minute per client IP across both routes,
+  counted before the token is read; fails open like the invitation preview (the secret has 256
+  random bits).
+<!-- --- end #222 -->

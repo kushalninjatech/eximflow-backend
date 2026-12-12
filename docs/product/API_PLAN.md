@@ -270,7 +270,8 @@ Rules added by this plan:
 | `GET /shipments/{id}/tracking` · `GET/POST /shipments/{id}/tracking/subscriptions` · `DELETE …/{subscription_id}` · `POST /webhooks/tracking/{provider}` | Carrier tracking: events, positions, free time | SHP-03h | P2/AI | main |
 | `GET /shipments/{id}/exceptions` · `GET …/{exception_id}` · `POST …/{exception_id}/choose` · `POST /shipments/{id}/exceptions/plan` | Recovery plans for a broken schedule (rolled container) | SHP-03h | P2/AI | main |
 | `GET /exceptions` | Recovery plans across all shipments, with each shipment ref | AIA-07 | P2/AI | main |
-| `POST /share-links` · `DELETE /share-links/{id}` · `GET /public/shares/{token}` | Read-only share link | SHP-21, POR-01 | P1 | change — missing: `GET /public/shares/{id}` |
+| `POST /share-links` · `DELETE /share-links/{id}` | Read-only share link | SHP-21, POR-01 | P1 | change |
+| `GET /public/shares/{token}` · `GET /public/shares/{token}/documents/{document_id}/download` | The public share page, no login (#222): the shared shipment and documents; download a shared document (signed URL, at most 5 minutes; only when the link allows downloads) | POR-01 | P1 | main |
 | `POST/GET /shipments/{id}/drive-sync` · `PATCH /shipments/{id}/drive-sync/{sync_id}` | Save the shipment's final documents to the workspace's cloud drive (proposed in Approvals; keep in sync proposes each new final version); its folders, uploads and waiting saves (#332, ADR 0418) | SHP-03 | C3 | main |
 
 ## 8. Customs (J)
