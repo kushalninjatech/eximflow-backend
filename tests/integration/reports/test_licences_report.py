@@ -368,3 +368,33 @@ async def test_ac4_export_isolation_queries(
         large = await report(client, h, "licences", group_by="type")
     assert large["totals"]["count"] > small["totals"]["count"]
     assert len(many) == len(few)
+
+
+async def test_missing_rate_blanks_base_amounts_and_totals(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    """A USD licence with no USD rate: its base amounts are blank, and the totals they would
+    join are blank too (`strict_total`), never a partial sum. Percent fulfilled needs no rate."""
+    inr = await _licence(client, ws, number="SYN-AA-INR", required="100000.00")
+    await _export(client, ws, inr, "25000.00", "SB-3000001")
+    usd = await _licence(client, ws, number="SYN-AA-NORATE", currency="USD", required="50000.00")
+    await _export(client, ws, usd, "10000.00", "SB-3000002")
+    data = await report(client, ws.headers(), "licences")
+    rows = _by_licence(data)
+    row = rows["SYN-AA-NORATE"]
+    assert (row["eo_required_base"], row["eo_fulfilled_base"], row["eo_balance_base"]) == (
+        None,
+        None,
+        None,
+    )
+    assert row["fulfilled"] == "20.00"
+    assert rows["SYN-AA-INR"]["eo_balance_base"] == "75000.00"
+    for column in ("eo_required_base", "eo_fulfilled_base", "eo_balance_base"):
+        assert total(data["totals"], column) == [("INR", None)], column
+    by_type = await report(client, ws.headers(), "licences", group_by="type")
+    (block,) = by_type["groups"]
+    assert total(block, "eo_balance_base") == [("INR", None)]
+    # With the rate recorded the same report totals again.
+    await fx(client, ws, "USD", "INR", "84.00", "2026-11-30")
+    data = await report(client, ws.headers(), "licences")
+    assert total(data["totals"], "eo_balance_base") == [("INR", "3435000.00")]

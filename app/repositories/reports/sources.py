@@ -1144,6 +1144,8 @@ def freight_report(ctx: ReportSqlContext) -> Source:
 
 # --- #314 licences report (ADR 0394)
 
+_LICENCE_PERCENT_SCALE: Final = 2
+
 
 def _licence_fulfilled(a: Any) -> Any:
     """What the licence's export links have discharged, exactly as the ledger computes it
@@ -1193,8 +1195,6 @@ def licences(ctx: ReportSqlContext) -> Source:
         .where(a.archived_at.is_(None))
     )
 
-
-_LICENCE_PERCENT_SCALE: Final = 2
 
 # --- end #314
 
