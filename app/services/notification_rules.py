@@ -978,3 +978,20 @@ async def accounting_needs_reconnect(rc: RuleContext, event: DomainEvent) -> lis
 
 RULES["accounting.needs_reconnect"] = accounting_needs_reconnect
 # --- end #329
+
+
+# --- #124 owner WhatsApp: a WhatsApp delivery beside the in-app notifications. The same rules
+# feed `owner_channel_delivery.route_alerts`, registered as its own hook (own savepoint) by
+# `install`, so the API and the workers pick it up wherever notifications are installed.
+_install_notifications = install
+
+
+def install() -> None:  # type: ignore[no-redef]
+    """Called at app and worker start-up (idempotent)."""
+    _install_notifications()
+    from app.services.owner_channel_delivery import install as install_owner_whatsapp
+
+    install_owner_whatsapp()
+
+
+# --- end #124

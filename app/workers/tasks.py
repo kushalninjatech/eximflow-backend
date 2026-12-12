@@ -87,6 +87,10 @@ import_module("app.workers.onboarding")
 import_module("app.workers.money_at_risk_tasks")
 # --- end #661
 
+# --- #124 owner WhatsApp: inbound media copied to storage (registers its task on import)
+import_module("app.workers.owner_channel")
+
+# --- end #124
 # --- #127 voice notes (registers its task on import)
 import_module("app.workers.voice")
 

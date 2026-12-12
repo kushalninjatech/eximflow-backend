@@ -388,6 +388,9 @@ class ViewPage(StrEnum):
     IGST_CHECK = "igst-check"
     COMMISSIONS = "commissions"
     # --- end #1029
+    # --- #314 licences report page
+    REPORT_LICENCES = "report:licences"
+    # --- end #314
 
 
 class ViewLayout(StrEnum):

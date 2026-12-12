@@ -250,3 +250,41 @@ Key `freight`, one row per live shipment.
   both exist. `on_time`: ARRIVED at or before the shipment's `baseline_eta`; null until both exist.
 - Same engine, limits and visibility rules as the margin report. Grouping is by choice (`lane`,
   `carrier`, `forwarder`, `etd_month`); the engine has no default group.
+
+## Licence obligations (`licences`, #314, RPT-14)
+
+Each live duty-relief licence (the E09 ledger, ADR 0376) with the export obligation required,
+fulfilled and left in the base currency, percent fulfilled, the obligation deadline and status.
+Read permission is `trade:read` or `finance:read` (`_MONEY_READ`); the three amounts are
+`Sensitivity.AMOUNTS`. Default sort: the obligation deadline (`eo_deadline`), earliest first.
+
+**Pack-driven.** The report exists only where the workspace's pack defines duty-relief
+programmes (`ProgrammeKind.RELIEF`: IN Advance Authorisation, EPCG, EOU/SEZ; the EU's inward
+processing and the rest; UAE, US, Vietnam...). `pack_terms` fills `PackTerms.licence_programmes`
+from the pack; `Report.requires_licences` makes `available` refuse it with an empty list (404
+`not_available`, as the realisation and incentive reports), and `resolve` narrows the `type`
+options to the pack's own programmes. It is not a `ReportRequirement` of its own (the catalogue
+test fixes that set). The catalogue's own `type` options are every pack's relief programmes, built
+from the pack registry (hard rule 9: the core names none); terms not built from a pack (no
+`licence_programmes`) follow `incentives`, since a relief is a kind of incentive programme. The
+`type` codes are the pack's programme codes (`ADVANCE_AUTHORISATION`, not "AA").
+
+**Values are the ledger's.** `eo_required_base` is the licence's `eo_required_value`;
+`eo_fulfilled_base` is the sum of its `export` links' values, the very aggregate of
+`ReliefRepository.fulfilled` (which `GET /licences/{id}` shows as `eo_fulfilled_value`), as a
+LATERAL subquery in the one SELECT. `eo_balance_base` is required less fulfilled, never below
+zero. `fulfilled` is fulfilled / required × 100 to two decimals in the licence's own currency
+(blank when nothing is required; above 100 when over-fulfilled). Status and deadline are the
+ledger's columns. A test compares each row with the licence endpoint.
+
+**Base currency.** Licences are kept in their own currency; the three amounts convert at the
+report rate (`to_base`, totals from the unrounded `*_exact` values, ADR 0109 §4). A missing rate
+leaves the row's amount blank and the totals blank (`strict_total`). The contract has no
+licence-currency column, so `base_of` is unset and the missing-rates note doesn't name it.
+
+**Migration 0905.** The ticket expected none; the report keys and view pages are CHECK-constrained,
+so `exports.report` gains `licences` and the saved-view and view-preference pages gain
+`report:licences` (the pattern of migration 0835).
+
+**Golden questions.** The report-question golden set (`evals/synth/report_questions.py`) gains 20
+IN questions for the report; the set grows to 320 (owner-approved premise edit on #314).

@@ -588,7 +588,7 @@ async def test_ac8_part1_limits_and_failures(
     assert "rm@bank.example" not in outbox_text
     assert "cfo@buyer.example" not in outbox_text
     [d] = await runs(ws, dashboard)
-    assert (d["status"], d["error"]) == ("failed", "target_not_supported")
+    assert (d["status"], d["error"]) == ("failed", "dashboard_unavailable")
     assert (await schedule_row(ws, dashboard))[0] == "active"
 
     # An unexpected error: retried on the first attempt, a failed run on the second.
