@@ -247,5 +247,12 @@ Flash-Lite and its peers) and use a frontier model only when it is needed.
    `hs_suggest`: gated by #97 (`hs_suggestions`, `top3_accuracy >= 0.9`) before its caller ships;
    its switch is inert until then. `document_fields_vision`: the `document_reading` nightly (#63);
    its values are never auto-accepted without calibrated tenant thresholds.
+   <!-- --- #683 template sample evals -->
+   `template_from_sample` (#683): `template_draft.v1` is an escalation schema (escalate below
+   0.6 confidence, when #662's checks would drop more than 20 % of the mapped items, or when no
+   block survives); the low-cost route (`gemini-3.5-flash-lite`, ceiling 0.10, frontier escalation
+   2.00) is ready but **not switched**: it waits for a recording that passes the
+   `template_sample` gate (ADR 0712, "Eval gate and routing").
+   <!-- --- end #683 -->
 8. **Later.** A self-hosted or fine-tuned model slots in as another `provider` (an adapter plus a
    model-table entry with its price, family and regions) and competes on the same gates.

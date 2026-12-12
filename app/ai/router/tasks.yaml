@@ -656,3 +656,25 @@ tasks:
     cost_ceiling_usd: "2.00"
     allow_bank_details: false
   # --- end #662
+  # --- #683 template sample evals (ADR 0712 "Eval gate and routing"; ADR 0013 Amendment 2).
+  # Ready but OFF: template_from_sample stays on #662's frontier entry above until a committed
+  # recording of the primary below passes the `template_sample` gate
+  # (evals/suites/template_sample/test_template_sample_record.py, then the replay test). To switch
+  # on, replace #662's entry with this one (uncommented). It must equal
+  # evals/suites/template_sample/route.py::LOW_COST_ROUTE (tests/evals/test_template_sample_replay.py).
+  # template_from_sample:
+  #   tier: fast
+  #   primary: gemini-3.5-flash-lite
+  #   fallbacks: [gpt-6-luna, claude-haiku-5-5]
+  #   feature: form_drafts
+  #   mode: structured
+  #   prompt_version: v1
+  #   output_schema: template_draft.v1
+  #   effort: medium
+  #   max_tokens: 8192
+  #   timeout_s: 180
+  #   second_opinion: false
+  #   cost_ceiling_usd: "0.10"
+  #   allow_bank_details: false
+  #   escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.6", max_weak: 0, required: []}
+  # --- end #683

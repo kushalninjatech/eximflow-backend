@@ -91,6 +91,14 @@ SUITES: tuple[SuiteSpec, ...] = (
         for desk in ("documentation", "logistics", "collections", "sales")
     ),
     SuiteSpec("form_drafts", EvalLevel.L1, True, ("evals/suites/form_drafts",), "eval"),
+    # --- #683 template sample evals: graded offline from the committed recording by the replay
+    # gate in CI (tests/evals/test_template_sample_replay.py), which skips until the route switches.
+    SuiteSpec(
+        "template_sample", EvalLevel.L1, True,
+        planned="graded from the committed recording once template_from_sample switches to the "
+        "low-cost tier (evals/suites/template_sample; the owner records it)",
+    ),
+    # --- end #683
     SuiteSpec("report_questions", EvalLevel.L1, True, ("evals/suites/report_questions",), "eval"),
     SuiteSpec("translation", EvalLevel.L1, True, planned="multilingual drafts arrive in AG3"),
     SuiteSpec("voice", EvalLevel.L1, True, planned="voice notes arrive in AG3"),

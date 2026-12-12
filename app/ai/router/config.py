@@ -283,3 +283,10 @@ def load_router_config(path: Path = TASKS_FILE) -> RouterConfig:
 @lru_cache
 def get_router_config() -> RouterConfig:
     return load_router_config()
+
+
+# --- #683 template sample evals: `template_from_sample` may take a low-cost primary with one
+# frontier escalation (its rule: `escalation.template_draft_reason`). The route itself switches in
+# `tasks.yaml` only once a committed recording passes the `template_sample` gate.
+ESCALATION_SCHEMAS = ESCALATION_SCHEMAS | {"template_draft.v1"}
+# --- end
