@@ -81,6 +81,8 @@ class UserChannelRepository(BaseRepository[UserChannel]):
             "verification_attempts": 0,
             "locale": None,
             "opted_in_at": None,
+            "active_tenant_id": None,
+            "last_inbound_at": None,
             "version": UserChannel.version + 1,
         }
 
