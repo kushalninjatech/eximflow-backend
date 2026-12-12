@@ -46,7 +46,7 @@ from app.core.logging import get_logger
 from app.core.platform_ops_constants import ProposalStatus
 from app.core.tenancy import TenantContext
 from app.db.session import SessionMaker, tenant_session
-from app.repositories.platform_ops import RegWatchRepository, new_pack_change_proposal
+from app.repositories.platform_ops import RegWatchRepository
 from app.repositories.reliability import TimerRepository
 from app.services.platform_ops_service import PlatformOpsService
 from app.services.regwatch import (
@@ -56,7 +56,7 @@ from app.services.regwatch import (
     SNAPSHOT_SUBJECT,
     WORKFLOW,
 )
-from app.services.regwatch.diff import changed_lines, quote_in
+from app.services.regwatch.diff import changed_lines, quote_in, quote_supports
 from app.services.regwatch.targets import PackTarget, pack_targets, resolve_target, same_value
 
 log = get_logger("regwatch")
@@ -91,7 +91,7 @@ class Built:
     dropped: list[tuple[str, str]]  # (target_key, reason)
 
 
-def _kind_of(content_type: str) -> ContentKind:
+def kind_of(content_type: str) -> ContentKind:
     return ALLOWED_CONTENT_TYPES.get(content_type, ContentKind.HTML)
 
 
@@ -160,6 +160,9 @@ def build_proposals(
             continue
         if not quote_in(change.quote, page.text):
             dropped.append((key, "quote_not_verbatim"))
+            continue
+        if not quote_supports(change.quote, change.proposed_value):
+            dropped.append((key, "quote_too_short"))
             continue
         if change.effective_to is not None and change.effective_to < change.effective_from:
             dropped.append((key, "effective_range"))
@@ -261,8 +264,8 @@ class RegWatchAI:
             url=url,
             content_hash=digest,
             fetched_at=fetched_at,
-            text=page_text(_kind_of(ctype), body),
-            previous_text=page_text(_kind_of(pctype or ctype), before) if pkey else "",
+            text=page_text(kind_of(ctype), body),
+            previous_text=page_text(kind_of(pctype or ctype), before) if pkey else "",
         )
 
     async def enabled(self) -> bool:
@@ -486,12 +489,12 @@ class RegWatchAI:
             repo = RegWatchRepository(db)
             if await repo.proposals_for_snapshot(page.snapshot_id):
                 return "already_proposed"
-            for values in built.proposals:
-                await repo.add_proposal(new_pack_change_proposal(**values))
+            # ON CONFLICT DO NOTHING: two workers finishing the same step write each datum once.
+            created = await repo.insert_proposals(built.proposals)
         log.info(
             "regwatch_proposals_created",
             snapshot_id=str(page.snapshot_id),
-            created=len(built.proposals),
+            created=created,
             dropped=len(built.dropped),
         )
-        return f"proposed:{len(built.proposals)}"
+        return f"proposed:{created}"

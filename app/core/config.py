@@ -589,8 +589,9 @@ class Settings(BaseSettings):
     billing_past_due_grace_days: int = Field(default=14, ge=0)
     # --- end #187
     # --- #169 regulatory watch (ADR 0269): the AI side runs in the platform workspace; with it off,
-    # fetching and change detection still run and raise "source changed" items for a person.
-    ai_regulatory_watch_enabled: bool = True
+    # fetching and change detection still run and raise "source changed" items for a person. Off
+    # until its eval gate (`regulatory_extraction`) passes.
+    ai_regulatory_watch_enabled: bool = False
     # How regulator pages are fetched: `http` (the guarded client) | `fake` (development/test).
     web_fetch_provider: str = "http"
     web_fetch_user_agent: str = "EximFlowRegWatch/1.0 (+https://eximflow.com/regwatch)"

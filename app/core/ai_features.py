@@ -126,6 +126,11 @@ SHADOW_FEATURES: Final = frozenset(
     }
 )
 
+# --- #169 features only the platform workspace runs (EximFlow staff tooling): a tenant's
+# `/ai/features` never lists them and a tenant can't set them (404 `ai_feature_unknown`).
+PLATFORM_ONLY_FEATURES: Final = frozenset({AIFeature.REGULATORY_WATCH})
+# --- end #169
+
 # The workspace-wide switch (`PUT /ai/features/all`).
 MASTER_KEY: Final = "all"
 

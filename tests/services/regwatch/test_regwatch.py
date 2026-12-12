@@ -14,7 +14,13 @@ from app.clients.web_fetch.text import page_text
 from app.core.ai_features import AIFeature
 from app.core.platform_ops_constants import ProposalKind, ProposalStatus, ProposalValueType
 from app.core.tenancy import TenantContext
-from app.services.regwatch.diff import changed_lines, content_hash, quote_in
+from app.services.regwatch.diff import (
+    changed_lines,
+    content_hash,
+    quote_in,
+    quote_supports,
+    same_text,
+)
 from app.services.regwatch.extract import PageCopy, RegWatchAI, build_proposals
 from app.services.regwatch.targets import pack_targets, resolve_target, same_value
 from tests.services.regwatch.support import (
@@ -188,3 +194,60 @@ def test_timers_are_registered_and_labelled() -> None:
     for task in ("reg_relevance", "reg_change_extract"):
         assert copy.AI_RUN_TASK_SUMMARIES[task]
         assert "agent" not in copy.AI_RUN_TASK_SUMMARIES[task].lower()
+
+
+def test_short_quotes_must_hold_the_value() -> None:
+    p = page()
+    # "twelve months" is on the page verbatim but too short to support "12" on its own.
+    built = build_proposals(
+        p, read(change("12", quote="twelve months")), None, allowed_targets=[TARGET], ai_run_id=None
+    )
+    assert built.dropped == [(TARGET, "quote_too_short")]
+    assert quote_supports("twelve months", "12") is False
+    assert quote_supports("12 months", "12") is True
+    assert quote_supports(QUOTE, "12") is True
+    assert quote_supports(" ", "") is False
+
+
+def test_markup_only_changes_are_not_changes() -> None:
+    a = b"<html><body><div id='x1'><p>Notice 41: nine months.</p></div><script>t=1</script></body></html>"
+    b = b"<html><body>\n<section class='y'>\n  <p>Notice 41:   nine months.</p></section><script>t=2</script></body></html>"
+    assert content_hash(a) != content_hash(b)
+    assert same_text(page_text(ContentKind.HTML, a), page_text(ContentKind.HTML, b))
+    c = b"<p>Notice 41: twelve months.</p>"
+    assert not same_text(page_text(ContentKind.HTML, a), page_text(ContentKind.HTML, c))
+    # Pages without text (a scanned PDF) fall back to the bytes: never "same text".
+    assert not same_text("", "")
+
+
+async def test_platform_only_feature_is_hidden_and_refused_for_workspaces(
+    tenant_a: TenantContext,
+) -> None:
+    import pytest
+
+    from app.core.ai_features import PLATFORM_ONLY_FEATURES
+    from app.core.exceptions import NotFoundError
+    from app.services.ai_feature_service import AIFeatureService
+    from app.services.platform_ops_service import PlatformOpsService
+    from tests.ai_switches import deployment
+    from tests.services.test_ai_feature_service import FakeRepo, Recorder
+
+    assert AIFeature.REGULATORY_WATCH in PLATFORM_ONLY_FEATURES
+
+    def svc(ctx: TenantContext) -> AIFeatureService:
+        return AIFeatureService(ctx, FakeRepo(), Recorder(), Recorder(), deployment=deployment())  # type: ignore[arg-type]
+
+    tenant = svc(tenant_a)
+    keys = [f.key for f in (await tenant.overview()).features]
+    assert AIFeature.REGULATORY_WATCH not in keys
+    assert AIFeature.SMART_INBOX in keys
+    for enabled in (True, False):
+        with pytest.raises(NotFoundError) as exc:
+            await tenant.set("regulatory_watch", enabled)
+        assert exc.value.details == {"code": "ai_feature_unknown"}
+
+    platform = svc(PlatformOpsService.platform_context())
+    assert AIFeature.REGULATORY_WATCH in [f.key for f in (await platform.overview()).features]
+    view = await platform.set("regulatory_watch", False)
+    row = next(f for f in view.features if f.key is AIFeature.REGULATORY_WATCH)
+    assert row.workspace_enabled is False

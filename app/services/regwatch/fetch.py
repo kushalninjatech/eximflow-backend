@@ -2,7 +2,8 @@
 
 Runs with AI on or off. A fetch the `WebFetcher` refuses (robots, size, time, SSRF, content type)
 marks the source `blocked_by_terms` (robots) or `failing`, and nothing is stored. A fetched page
-whose SHA-256 equals the last stored copy only updates `last_checked_at`. The first copy is the
+whose SHA-256 or normalised text equals the last stored copy's only updates `last_checked_at`
+(markup-only changes are not changes). The first copy is the
 baseline (`changed` false). A different copy is stored in object storage (key by hash, so a
 redelivered task writes the same object) and recorded as a `reg_snapshots` row with
 `changed = true` and `diff_from` the previous copy: the "source changed" item a person sees in
@@ -18,6 +19,7 @@ from datetime import timedelta
 
 from app.clients.storage.base import ObjectStorage
 from app.clients.web_fetch.base import FetchRefusal, WebFetcher, WebFetchError
+from app.clients.web_fetch.text import page_text
 from app.core import clock
 from app.core.logging import get_logger
 from app.core.platform_ops_constants import RegSourceStatus
@@ -25,8 +27,8 @@ from app.db.session import DbSession, SessionMaker, tenant_session
 from app.repositories.platform_ops import RegWatchRepository, new_reg_snapshot
 from app.repositories.reliability import TimerRepository
 from app.services.platform_ops_service import PlatformOpsService
-from app.services.regwatch.diff import content_hash
-from app.services.regwatch.extract import RegWatchAI, snapshot_key
+from app.services.regwatch.diff import content_hash, same_text
+from app.services.regwatch.extract import RegWatchAI, kind_of, snapshot_key
 from app.services.regwatch.sources import arm_check
 
 log = get_logger("regwatch")
@@ -82,6 +84,13 @@ class RegWatchChecker:
             await self._arm_next(db, source_id, source.fetch_interval_hours)
             if last is not None and last.content_hash == digest:
                 return CheckOutcome("unchanged", snapshot_id=last.id)
+            if last is not None:
+                # Same text in different markup (session tokens, ads, layout): not a change.
+                before = await self._storage.get(self._ctx, last.object_key)
+                text = page_text(page.kind, page.body, page.charset)
+                if same_text(page_text(kind_of(last.content_type), before, page.charset), text):
+                    log.info("regwatch_markup_only", source_id=str(source_id))
+                    return CheckOutcome("unchanged", snapshot_id=last.id)
             await self._storage.put(self._ctx, key, page.body, page.content_type)
             snap = await repo.add_snapshot(
                 new_reg_snapshot(

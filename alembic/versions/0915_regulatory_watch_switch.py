@@ -1,4 +1,4 @@
-"""Regulatory watch: the `regulatory_watch` AI switch
+"""Regulatory watch: the `regulatory_watch` AI switch; one proposal per datum per snapshot
 
 Revision ID: 0915
 Revises: 0912
@@ -6,7 +6,9 @@ Create Date: 2026-12-12
 
 Written by hand (#169, ADR 0269). The regulatory-watch tables already exist (0615); this only
 widens `ai_feature_settings.feature` from what the database allows *now* (other branches widen it
-too), as in 0736. The downgrade deletes the settings rows that use `regulatory_watch` and removes
+too), as in 0736, and adds `uq_pack_change_proposals_snapshot_target` (one proposal per datum path
+per fetched copy, so a redelivered extraction step inserts nothing). The downgrade drops the index,
+deletes the settings rows that use `regulatory_watch` and removes
 exactly that value from the CHECK (values other modules added stay).
 """
 
@@ -26,6 +28,7 @@ depends_on: str | Sequence[str] | None = None
 FEATURE = "regulatory_watch"
 TABLE, COLUMN = "ai_feature_settings", "feature"
 NAME = f"ck_{TABLE}_{COLUMN}_valid"
+PROPOSAL_INDEX = "uq_pack_change_proposals_snapshot_target"
 
 
 def _live_values() -> tuple[str, ...]:
@@ -53,9 +56,17 @@ def upgrade() -> None:
     current = _live_values()
     if FEATURE not in current:
         _set((*current, FEATURE))
+    op.create_index(
+        PROPOSAL_INDEX,
+        "pack_change_proposals",
+        ["snapshot_id", "target_key"],
+        unique=True,
+        postgresql_where=sa.text("snapshot_id IS NOT NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(PROPOSAL_INDEX, table_name="pack_change_proposals")
     op.execute(f"ALTER TABLE {TABLE} NO FORCE ROW LEVEL SECURITY")
     op.execute(f"DELETE FROM {TABLE} WHERE {COLUMN} = '{FEATURE}'")
     op.execute(f"ALTER TABLE {TABLE} FORCE ROW LEVEL SECURITY")

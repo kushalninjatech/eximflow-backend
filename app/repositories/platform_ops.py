@@ -127,7 +127,9 @@ class PlatformOpsRepository(BaseRepository[PlatformOperator]):
 
 # --- #169 regulatory watch: sources, snapshots and proposals (global tables, no DELETE).
 from sqlalchemy import func  # noqa: E402
+from sqlalchemy.dialects.postgresql import insert as pg_insert  # noqa: E402
 
+from app.core.ids import new_id  # noqa: E402
 from app.models.platform_ops import (  # noqa: E402
     PackChangeProposal,
     RegSnapshot,
@@ -209,11 +211,6 @@ class RegWatchRepository(BaseRepository[RegSource]):
         stmt = stmt.order_by(RegSnapshot.fetched_at.desc(), RegSnapshot.id.desc()).limit(limit)
         return [(s, r) for s, r in (await self.db.execute(stmt)).tuples()]
 
-    async def add_proposal(self, row: PackChangeProposal) -> PackChangeProposal:
-        self.db.add(row)
-        await self.db.flush()
-        return row
-
     async def proposal_counts(self, snapshot_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         if not snapshot_ids:
             return {}
@@ -223,6 +220,22 @@ class RegWatchRepository(BaseRepository[RegSource]):
             .group_by(PackChangeProposal.snapshot_id)
         )
         return {sid: int(n) for sid, n in (await self.db.execute(stmt)).tuples() if sid}
+
+    async def insert_proposals(self, rows: list[dict[str, Any]]) -> int:
+        """Insert proposals; one already there for the same snapshot and datum path
+        (`uq_pack_change_proposals_snapshot_target`) is skipped. Returns how many were new."""
+        if not rows:
+            return 0
+        stmt = (
+            pg_insert(PackChangeProposal)
+            .values([{"id": new_id(), **row} for row in rows])
+            .on_conflict_do_nothing(
+                index_elements=["snapshot_id", "target_key"],
+                index_where=PackChangeProposal.snapshot_id.is_not(None),
+            )
+            .returning(PackChangeProposal.id)
+        )
+        return len((await self.db.execute(stmt)).all())
 
     async def proposals_for_snapshot(self, snapshot_id: uuid.UUID) -> list[PackChangeProposal]:
         stmt = (
@@ -239,10 +252,6 @@ def new_reg_source(**values: Any) -> RegSource:
 
 def new_reg_snapshot(**values: Any) -> RegSnapshot:
     return RegSnapshot(**values)
-
-
-def new_pack_change_proposal(**values: Any) -> PackChangeProposal:
-    return PackChangeProposal(**values)
 
 
 # --- end #169

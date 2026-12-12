@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.router.recording import InMemoryRecorder
@@ -34,6 +34,7 @@ from app.models.ai_feature import AIFeatureSetting
 from app.models.ai_usage import AIUsageEvent
 from app.models.outbox import Timer
 from app.models.platform_ops import OpsAudit, PackChangeProposal, RegSnapshot
+from app.repositories.platform_ops import RegWatchRepository, new_reg_snapshot, new_reg_source
 from app.services import regwatch
 from app.services.ai_feature_service import AIFeatureGate
 from app.services.ai_usage_service import UsageMeter
@@ -75,8 +76,17 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> FakeTaskQueue:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def ai_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The switch is off by default until its eval gate passes (#169): these tests turn it on."""
+    monkeypatch.setenv("AI_REGULATORY_WATCH_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
-def ai_off(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def ai_off(ai_on: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AI_REGULATORY_WATCH_ENABLED", "false")
     get_settings.cache_clear()
     yield
@@ -332,6 +342,10 @@ async def test_ac4_ai_off_diff_items(
 
     # The same page again is no new item; nothing stored twice.
     assert (await pipeline.checker.check(uuid.UUID(source["id"]))).status == "unchanged"
+    # Nor is the same text in other markup (a new script nonce, a wrapper element).
+    restyled = AFTER.replace(b"<body>", b"<body><div class='v2'><script>n=7</script>", 1)
+    pipeline.fetcher.set(url, FakePage(restyled))
+    assert (await pipeline.checker.check(uuid.UUID(source["id"]))).status == "unchanged"
     async with system_session(pipeline.sessions) as s:
         n = (
             await s.execute(
@@ -495,3 +509,59 @@ async def test_migration_0915_allows_the_switch(
             )
         ).scalar_one()
     assert stored is True
+    async with system_session(api_sessions) as s:
+        index = (
+            await s.execute(
+                text(
+                    "SELECT indexdef FROM pg_indexes WHERE tablename = 'pack_change_proposals' "
+                    "AND indexname = 'uq_pack_change_proposals_snapshot_target'"
+                )
+            )
+        ).scalar_one()
+    assert "UNIQUE" in index
+    assert "(snapshot_id, target_key)" in index
+
+    # A second insert of the same datum for the same snapshot is skipped (ON CONFLICT DO NOTHING).
+    async with system_session(api_sessions) as s:
+        repo = RegWatchRepository(s)
+        src = await repo.add_source(
+            new_reg_source(pack="IN", regulator=REGULATOR, url=new_url(), kind="html")
+        )
+        snap = await repo.add_snapshot(
+            new_reg_snapshot(
+                source_id=src.id,
+                fetched_at=clock.now(),
+                content_hash="a" * 64,
+                object_key="regwatch/x",
+                content_type="text/html",
+                size_bytes=1,
+            )
+        )
+        row = {
+            "pack": "IN",
+            "kind": "parameter",
+            "target_key": TARGET,
+            "target_label": "Realisation period",
+            "value_type": "months",
+            "proposed_value": "12",
+            "effective_from": date(2027, 4, 1),
+            "summary": "Twelve months.",
+            "source_id": src.id,
+            "snapshot_id": snap.id,
+        }
+        assert await repo.insert_proposals([row]) == 1
+        assert await repo.insert_proposals([row, {**row, "proposed_value": "15"}]) == 0
+        assert len(await repo.proposals_for_snapshot(snap.id)) == 1
+
+
+async def test_platform_only_switch_is_not_a_workspace_setting(
+    client: httpx.AsyncClient, ws: Workspace
+) -> None:
+    r = await client.get("/api/v1/ai/features", headers=ws.headers())
+    assert r.status_code == 200, r.text
+    assert "regulatory_watch" not in [f["key"] for f in r.json()["features"]]
+    r = await client.put(
+        "/api/v1/ai/features/regulatory_watch", headers=ws.headers(), json={"enabled": False}
+    )
+    assert r.status_code == 404, r.text
+    assert r.json()["details"]["code"] == "ai_feature_unknown"
