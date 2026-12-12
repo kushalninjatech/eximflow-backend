@@ -1,7 +1,7 @@
 """statement column rules per company bank account
 
 Revision ID: 0911
-Revises: 0904
+Revises: 0907
 Create Date: 2026-12-12
 
 Written by hand (ticket #266). `company_bank_accounts.statement_csv_rule` jsonb NULL: how the
@@ -19,7 +19,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0911"
-down_revision: str | None = "0904"
+down_revision: str | None = "0907"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
