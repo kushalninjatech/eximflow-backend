@@ -6,6 +6,7 @@ the membership and the workspace."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import secrets
@@ -58,7 +59,7 @@ PREFS = f"{LINK}/preferences"
 HOOK = f"{API}/webhooks/owner-whatsapp"
 APPROVALS = f"{API}/approvals"
 SECRET = "synthetic-owner-whatsapp-secret"
-STEP_UP = re.compile(r"/approvals/([0-9a-f-]{36})/step-up\?token=([A-Za-z0-9_-]{43})")
+STEP_UP = re.compile(r"/approvals/([0-9a-f-]{36})/step-up#token=([A-Za-z0-9_-]{43})")
 
 
 @pytest.fixture
@@ -402,7 +403,12 @@ async def test_ac4_tier_c_never(
     client: httpx.AsyncClient, ws: Workspace, owner_whatsapp: FakeOwnerWhatsApp
 ) -> None:
     phone = await _linked(client, ws, owner_whatsapp)
-    for action in (ActionType.CHANGE_BANK_DETAILS, ActionType.MOVE_MONEY):
+    for action in (
+        ActionType.CHANGE_BANK_DETAILS,
+        ActionType.MOVE_MONEY,
+        ActionType.ACCEPT_LC_AMENDMENT,
+        ActionType.CHANGE_BUYER_COMMITMENT,
+    ):
         approval_id = await _insert(ws, action, f"Decide {action.value}")
         card = await _card(ws, owner_whatsapp, phone)
         assert card.params[0] == f"Decide {action.value}"
@@ -548,3 +554,89 @@ async def test_viewer_cannot_start_step_up(
     assert r.status_code == 403
     r = await client.post(f"{APPROVALS}/{uuid.uuid4()}/step-up", headers=ws.headers())
     assert r.status_code == 404
+
+
+# ------------------------------------------------------------------- review round (#125)
+
+
+async def _member_user(ws: Workspace, headers: dict[str, str]) -> str:
+    subject = headers["Authorization"].split(":")[2]
+    [row] = await _rows(ws, "SELECT id FROM users WHERE email = :e", e=f"{subject}@example.test")
+    return str(row[0])
+
+
+async def _card_for(ws: Workspace, fake: FakeOwnerWhatsApp, phone: str) -> SentMessage:
+    cards = [m for m in fake.sent if m.to == phone and m.template == "approval_card"]
+    assert cards, fake.sent
+    return cards[-1]
+
+
+async def test_two_members_tapping_at_once_decide_once(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    forwarder: Recipient,
+) -> None:
+    owner_phone = await _linked(client, ws, owner_whatsapp)
+    admin = await ws.add_member(Role.ADMIN)
+    admin_phone = await _linked(client, ws, owner_whatsapp, headers=admin)
+    approval_id = await _tier_a(ws, forwarder)
+    await _dispatch(ws, owner_whatsapp)
+    owner_card = await _card_for(ws, owner_whatsapp, owner_phone)
+    admin_card = await _card_for(ws, owner_whatsapp, admin_phone)
+    await asyncio.gather(
+        _tap(
+            client, owner_whatsapp, owner_phone, type="button", button_id=owner_card.buttons[0].id
+        ),
+        _tap(
+            client, owner_whatsapp, admin_phone, type="button", button_id=admin_card.buttons[0].id
+        ),
+    )
+    status, via, _, _ = await _approval(ws, approval_id)
+    assert (status, via) == ("approved", "whatsapp")
+    items = await _rows(ws, "SELECT kind FROM outbox WHERE approval_id = :i", i=str(approval_id))
+    assert [r[0] for r in items] == ["message.send"]
+    decided = [a for a in await _audits(ws, approval_id) if a.get("decided_via") == "whatsapp"]
+    assert len(decided) == 1
+    used = [r for r in await _tokens(ws, approval_id) if r[1] is not None]
+    assert len(used) == 1
+
+
+async def test_a_malformed_step_up_token_is_refused_not_a_500(
+    client: httpx.AsyncClient, ws: Workspace, forwarder: Recipient
+) -> None:
+    approval_id = await _tier_a(ws, forwarder)
+    decide = f"{APPROVALS}/{approval_id}/step-up/decide"
+    r = await client.post(decide, json={"token": "tökén-é", "action": "approve"}, headers=_mfa(ws))
+    assert r.status_code == 422, r.text
+    r = await client.post(decide, json={"token": "abc", "action": "approve"}, headers=_mfa(ws))
+    assert r.status_code == 409, r.text
+    assert r.json()["details"]["code"] == "phone_token_invalid"
+    assert (await _approval(ws, approval_id))[0] == "pending"
+
+
+@pytest.mark.parametrize(
+    ("column", "value"), [("role", "viewer"), ("status", "disabled")], ids=["demoted", "disabled"]
+)
+async def test_a_member_demoted_or_disabled_after_the_card_cannot_decide(
+    client: httpx.AsyncClient,
+    ws: Workspace,
+    owner_whatsapp: FakeOwnerWhatsApp,
+    forwarder: Recipient,
+    column: str,
+    value: str,
+) -> None:
+    admin = await ws.add_member(Role.ADMIN)
+    phone = await _linked(client, ws, owner_whatsapp, headers=admin)
+    approval_id = await _tier_a(ws, forwarder)
+    card = await _card(ws, owner_whatsapp, phone)
+    assert card.buttons
+    user_id = await _member_user(ws, admin)
+    async with tenant_session(_ctx(ws), ws.sessions) as s:
+        await s.execute(
+            text(f"UPDATE memberships SET {column} = :v WHERE user_id = :u"),
+            {"v": value, "u": user_id},
+        )
+    await _tap(client, owner_whatsapp, phone, type="button", button_id=card.buttons[0].id)
+    assert (await _approval(ws, approval_id))[0] == "pending"
+    assert all(r[1] is None for r in await _tokens(ws, approval_id))

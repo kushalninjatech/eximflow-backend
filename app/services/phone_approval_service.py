@@ -5,7 +5,9 @@ from the owner WhatsApp webhook (#124), and step-up links decided on the web.
 is applied here, always choosing the stricter tier where the ADR and the ticket differ):
 
 - **C, never on the phone**: `change_bank_details`, `move_money`, `government_filing`,
-  `delete_data`, `verify_agent_endpoint`. The card says "Open EximFlow to decide"; no buttons, no
+  `delete_data`, `verify_agent_endpoint`, and the LC and buyer-commitment decisions
+  (`accept_lc_discrepancies`, `submit_lc_application`, `accept_lc_amendment`,
+  `change_buyer_commitment`). The card says "Open EximFlow to decide"; no buttons, no
   step-up link, and `POST /approvals/{id}/step-up` answers 409 `not_phone_eligible`.
 - **B, step-up**: anything `affects_money`; `send_payment_reminder`; any risk flag or a first
   contact; actions that are neither messages nor `finalize_document`; an amount above the member's
@@ -108,6 +110,11 @@ TIER_C: frozenset[ActionType] = frozenset(
         ActionType.GOVERNMENT_FILING,
         ActionType.DELETE_DATA,
         ActionType.VERIFY_AGENT_ENDPOINT,
+        # Orchestrator decision (#125 review): LC and buyer-commitment decisions are web only.
+        ActionType.ACCEPT_LC_DISCREPANCIES,
+        ActionType.SUBMIT_LC_APPLICATION,
+        ActionType.ACCEPT_LC_AMENDMENT,
+        ActionType.CHANGE_BUYER_COMMITMENT,
     }
 )
 # Messages that always need step-up although they move no money themselves (new payment terms).
@@ -163,7 +170,8 @@ def tier_of(approval: Approval, membership: Membership | None) -> PhoneTier:
 
 
 def step_up_url(settings: Settings, approval_id: uuid.UUID, token: str) -> str:
-    return f"{settings.web_app_url.rstrip('/')}/approvals/{approval_id}/step-up?token={token}"
+    # In the fragment: never sent to a server, so it stays out of access logs and referrers.
+    return f"{settings.web_app_url.rstrip('/')}/approvals/{approval_id}/step-up#token={token}"
 
 
 def money_text(amount: Decimal | None, currency: str | None) -> str:
@@ -511,9 +519,12 @@ class PhoneApprovalButtons:
         if refusal is not None:
             raise _RefusedError(refusal, row)
         assert row is not None
-        approval = await s_repos.approvals.get(row.approval_id)
+        approval = await s_repos.approvals.get(row.approval_id)  # entity-scoped read
         if approval is None:
             raise _RefusedError("invalid", row)
+        # Lock and re-read the row: two taps (or a tap and the web) must not both decide; the
+        # identity map would otherwise keep the status read before the lock.
+        await s_repos.session.refresh(approval, with_for_update=True)
         if (
             approval.status != ApprovalStatus.PENDING.value
             or approval.version != row.approval_version
@@ -642,6 +653,10 @@ class StepUpService:
             raise UnprocessableError(PHONE_APPROVALS["reason_required"])
         key = tokens.token_key(self._settings)
         now = clock.now()
+        if not tokens.well_formed(body.token):
+            raise ConflictError(
+                PHONE_APPROVALS["token_invalid"], details={"code": "phone_token_invalid"}
+            )
         token_repo = ApprovalTokenRepository(self._r.session)
         row = await token_repo.by_hash(tokens.hash_token(key, body.token), lock=True)
         refusal = check_token(
@@ -654,6 +669,10 @@ class StepUpService:
             approval_id=approval_id,
         )
         approval = await self._visible(approval_id)
+        # Lock and re-read: a concurrent decision (web, phone, another link) is seen here.
+        await self._r.session.refresh(approval, with_for_update=True)
+        if refusal is None and row is not None and approval.status != ApprovalStatus.PENDING.value:
+            refusal = "decided"
         if refusal is None and row is not None and approval.version != row.approval_version:
             refusal = "decided"
         if refusal is not None:

@@ -147,8 +147,22 @@ def test_tiers() -> None:
         ActionType.GOVERNMENT_FILING,
         ActionType.DELETE_DATA,
         ActionType.VERIFY_AGENT_ENDPOINT,
+        # LC and buyer-commitment decisions: web only (orchestrator decision, #125 review).
+        ActionType.ACCEPT_LC_DISCREPANCIES,
+        ActionType.SUBMIT_LC_APPLICATION,
+        ActionType.ACCEPT_LC_AMENDMENT,
+        ActionType.CHANGE_BUYER_COMMITMENT,
     ):
         assert phone_tier(action.value) is PhoneTier.C
+        # Whatever the phone limit.
+        tier = phone_tier(
+            action.value,
+            money_amount=Decimal(1),
+            money_currency="USD",
+            limit_amount=Decimal(1000000),
+            limit_currency="USD",
+        )
+        assert tier is PhoneTier.C
     assert phone_tier("not_an_action") is PhoneTier.C
     # B: money, payment reminders, risk flags, first contact, other decisions.
     assert phone_tier(ActionType.SELECT_FREIGHT_QUOTE.value) is PhoneTier.B

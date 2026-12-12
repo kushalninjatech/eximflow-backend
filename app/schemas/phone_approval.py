@@ -21,7 +21,9 @@ class StepUpLink(BaseModel):
 class StepUpDecision(StrictModel):
     """Decide through a step-up link: the link's one-time token, and approve or reject."""
 
-    token: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    token: Annotated[
+        str, StringConstraints(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    ]
     action: Literal["approve", "reject"]
     # Required to reject (as on the web), ignored to approve.
     reason: (

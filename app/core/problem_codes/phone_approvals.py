@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from typing import Final
 
+from app.core.config import Settings
 from app.core.problem_codes import ProblemCode
+
+# The configured default (deterministic in the OpenAPI contract, whatever the environment says).
+_MAX_AGE: Final = Settings.model_fields["phone_step_up_max_age_minutes"].default
 
 NOT_PHONE_ELIGIBLE: Final = ProblemCode(
     "not_phone_eligible",
@@ -23,5 +27,5 @@ PHONE_STEP_UP_REQUIRED: Final = ProblemCode(
     "phone_step_up_required",
     403,
     "Deciding through a step-up link needs a second factor verified in the last few minutes.",
-    {"max_age_minutes": 5},
+    {"max_age_minutes": _MAX_AGE},
 )
