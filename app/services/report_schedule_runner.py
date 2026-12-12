@@ -727,10 +727,13 @@ class ReportScheduleRunner:
 
     async def _consecutive_failures(self, schedule: ReportSchedule, run: ReportScheduleRun) -> int:
         """How many of the schedule's latest scheduled runs (this one included) failed in a row,
-        at most `FAILURES_BEFORE_ALERT`; 0 for a manual run."""
+        at most `FAILURES_BEFORE_ALERT + 1` (one more than the alert needs, so the 4th failure is
+        told apart from the 3rd); 0 for a manual run."""
         if run.trigger != ScheduleRunTrigger.SCHEDULE.value:
             return 0
-        latest = await self._schedules.recent_scheduled_statuses(schedule.id, FAILURES_BEFORE_ALERT)
+        latest = await self._schedules.recent_scheduled_statuses(
+            schedule.id, FAILURES_BEFORE_ALERT + 1
+        )
         count = 0
         for status in latest:
             if status != ScheduleRunStatus.FAILED.value:

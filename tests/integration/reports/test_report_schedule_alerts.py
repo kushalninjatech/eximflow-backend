@@ -151,7 +151,7 @@ async def test_ac2_third_failure_in_a_row_tells_once(
 
     # The 4th failure notifies nobody.
     await fire(ws, day3 + timedelta(days=1))
-    assert await failures(ws, sid) == [1, 2, 3, 3]
+    assert await failures(ws, sid) == [1, 2, 3, 4]
     assert len(await mine(client, owner)) == 1
 
     # A manual failure counts 0 and notifies nobody.
@@ -216,11 +216,10 @@ async def test_ac3_run_files_expire_after_30_days(
     paused = await ok(
         await client.post(f"{URL}/{sid}/pause", headers={**owner, "If-Match": f'W/"{version}"'})
     )
-    await ok(
-        await client.post(
-            f"{URL}/{sid}/archive", headers={**owner, "If-Match": f'W/"{paused["version"]}"'}
-        )
+    archived = await client.delete(
+        f"{URL}/{sid}", headers={**owner, "If-Match": f'W/"{paused["version"]}"'}
     )
+    assert archived.status_code == 204
     assert [t[5] for t in await _expire_timers(ws)] == ["pending"]
     assert await pending(ws, sid) == []
 
