@@ -337,8 +337,31 @@ class DutyComputeResult(BaseModel):
 
 LandedCostBasis = Literal["value", "weight", "quantity"]
 LandedCostSourceKind = Literal[
-    "customs_job_charge", "freight_quote", "vendor_bill", "outgoing_payment"
+    "customs_job_charge",
+    "freight_quote",
+    "vendor_bill",
+    "outgoing_payment",
+    # --- #103 landed cost: goods value, duty lines and the declaration's insurance
+    "shipment_line",
+    "customs_duty_line",
+    "customs_declaration",
 ]
+# --- #103 landed cost: which part of the landed cost a source or an unconverted amount feeds.
+LandedCostComponent = Literal[
+    "goods_value",
+    "duty",
+    "non_recoverable_tax",
+    "recoverable_tax",
+    "freight",
+    "insurance",
+    "broker",
+    "port",
+    "bank",
+    "other",
+]
+# What has no record yet, so it counts as zero.
+LandedCostMissing = Literal["goods_value", "duty", "freight", "insurance", "bank"]
+LandedCostFlag = Literal["recoverability_unknown"]
 
 
 class LandedCostAmounts(BaseModel):
@@ -370,6 +393,19 @@ class LandedCostSource(BaseModel):
     kind: LandedCostSourceKind
     id: uuid.UUID
     amount: Decimal4
+    # --- #103: the part of the landed cost it feeds (`amount` is in the landed-cost currency).
+    component: LandedCostComponent | None = None
+
+
+class LandedCostUnconverted(BaseModel):
+    """#103: an amount with no recorded rate to the landed-cost currency: listed, left out of
+    every total, never guessed."""
+
+    kind: LandedCostSourceKind
+    id: uuid.UUID
+    component: LandedCostComponent
+    amount: Decimal4
+    currency: CurrencyCode
 
 
 class LandedCostRead(BaseModel):
@@ -418,13 +454,26 @@ class LandedCostRead(BaseModel):
                     "kind": "customs_job_charge",
                     "id": "0193a7c2-6f00-7000-8000-0000000000f1",
                     "amount": "8000.0000",
+                    "component": "broker",
                 },
                 {
                     "kind": "vendor_bill",
                     "id": "0193a7c2-6f00-7000-8000-0000000000f2",
                     "amount": "42000.0000",
+                    "component": "freight",
                 },
             ],
+            "missing": [],
+            "unconverted": [
+                {
+                    "kind": "customs_job_charge",
+                    "id": "0193a7c2-6f00-7000-8000-0000000000f3",
+                    "component": "port",
+                    "amount": "150.0000",
+                    "currency": "AED",
+                }
+            ],
+            "flags": [],
         }
     )
 
@@ -435,3 +484,9 @@ class LandedCostRead(BaseModel):
     totals: LandedCostAmounts
     recoverable_tax: Decimal4
     sources: list[LandedCostSource]
+    # --- #103: costs with no record yet (counted as zero), amounts without a rate (left out of
+    # the totals) and warnings (`recoverability_unknown`: a levy the pack doesn't say is
+    # creditable, counted as non-recoverable tax).
+    missing: list[LandedCostMissing] = Field(default_factory=list)
+    unconverted: list[LandedCostUnconverted] = Field(default_factory=list)
+    flags: list[LandedCostFlag] = Field(default_factory=list)
