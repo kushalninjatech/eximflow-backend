@@ -582,6 +582,12 @@ class Settings(BaseSettings):
     # Language of the owner templates. TODO(verify): per-member language once templates exist.
     owner_whatsapp_template_language: str = "en"
     # --- end #124
+    # --- #187 billing lifecycle (ADR 0435): the plan a new workspace starts on (`early_access`:
+    # the free plan, no trial; a paid plan code starts that plan's trial), and the days a
+    # past-due subscription keeps running before it is cancelled.
+    billing_default_plan: str = "early_access"
+    billing_past_due_grace_days: int = Field(default=14, ge=0)
+    # --- end #187
 
 
 class DcsaCarrierSettings(BaseModel):

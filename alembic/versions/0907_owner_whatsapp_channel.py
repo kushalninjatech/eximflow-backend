@@ -1,7 +1,7 @@
 """owner whatsapp channel: webhook source and service window
 
 Revision ID: 0907
-Revises: 0904
+Revises: 0905
 Create Date: 2026-12-12
 
 Written by hand (ticket #124, owner channel on WhatsApp; tables from #108 / migration 0597).
@@ -28,7 +28,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0907"
-down_revision: str | None = "0904"
+down_revision: str | None = "0905"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
