@@ -85,6 +85,10 @@ class AIFeature(StrEnum):
     # person accepts or dismisses; nothing is ever "cleared" by AI. Joins SHADOW_FEATURES with its
     # first twin's `ShadowJob` (app/core/shadow.py), as the desks do.
     COMPLIANCE_ASSIST = "compliance_assist"
+    # --- #169 regulatory watch (ADR 0269): proposes country-pack changes from regulators' pages,
+    # for EximFlow staff; runs only in the platform workspace and is never billed. Off, fetching
+    # and change detection still raise "source changed" items for a person.
+    REGULATORY_WATCH = "regulatory_watch"
 
 
 class AIMode(StrEnum):

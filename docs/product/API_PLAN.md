@@ -505,6 +505,7 @@ Rules added by this plan:
 | `POST /ops/v1/credits/rates` | Operators: add a platform-wide rate-card row, effective now or later, never retroactive | — | V1 | main |
 | `GET/PUT /ops/v1/limits/defaults` · `GET/PUT /ops/v1/workspaces/{id}/limits` | Operators: monthly caps on each AI meter plus seats, as a platform default and a per-workspace override; none by default, `alert_only` or `pause` (ADR 0763) | — | V1 | main |
 | `GET/PUT /ops/v1/workspaces/{id}/ai-override` | Operators: turn all AI or chosen AI features off for one workspace, above its own settings (reason `platform_override`, ADR 0706) | — | V1 | main |
+| `GET/POST /ops/v1/reg-sources` · `GET/PATCH /ops/v1/reg-sources/{id}` · `GET /ops/v1/reg-changes` | Operators: regulators' pages watched per country pack (address, regulator, kind, fetch interval shown as `schedule`, status); "source changed" items detected deterministically, AI on or off; AI proposals of pack changes follow when on (#169, ADR 0269) | — | V1.2 | main |
 
 ---
 

@@ -95,3 +95,7 @@ import_module("app.workers.owner_channel")
 import_module("app.workers.voice")
 
 # --- end #127
+
+# --- #169 regulatory watch (registers its tasks on import)
+import_module("app.workers.regwatch")
+# --- end #169
