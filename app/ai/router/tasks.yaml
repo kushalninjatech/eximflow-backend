@@ -678,3 +678,46 @@ tasks:
   #   allow_bank_details: false
   #   escalation: {tier: frontier, cost_ceiling_usd: "2.00", min_confidence: "0.6", max_weak: 0, required: []}
   # --- end #683
+  # --- #127 voice notes (AG3.3, ADR 0210 §7, ADR 0463): a person's voice note or a call
+  # recording, read into suggestions with a quoted span each. Transcripts are untrusted: readers.
+  voice_note_read:
+    tier: fast
+    feature: voice_notes
+    mode: structured
+    prompt_version: v1
+    output_schema: voice_note_facts.v1
+    temperature: 0
+    effort: low
+    max_tokens: 4096
+    timeout_s: 60
+    second_opinion: false
+    cost_ceiling_usd: "0.05"
+    allow_bank_details: false
+  meeting_notes:
+    tier: fast
+    feature: voice_notes
+    mode: structured
+    prompt_version: v1
+    output_schema: voice_note_facts.v1
+    temperature: 0
+    effort: low
+    max_tokens: 8192
+    timeout_s: 120
+    second_opinion: false
+    cost_ceiling_usd: "0.10"
+    allow_bank_details: false
+  # Ready but OFF until the speech vendor is chosen (owner decision 3, #118): a transcribe task
+  # names a speech model and `speech_models` stays empty until then
+  # (tests/ai/test_router_ext_config.py). Without it, `voice_transcribe` is not configured and a
+  # voice note stays `stored` for a person to type (the manual twin). To switch on, add the
+  # vendor's entry under `speech_models` and uncomment:
+  # voice_transcribe:
+  #   feature: voice_notes
+  #   mode: transcribe
+  #   prompt_version: v1
+  #   output_schema: transcript.v1
+  #   primary: <speech model id>
+  #   timeout_s: 120
+  #   second_opinion: false
+  #   cost_ceiling_usd: "0.30"
+  # --- end #127

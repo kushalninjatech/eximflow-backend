@@ -35,6 +35,7 @@ from app.ai.schemas.report_summary import ReportSummaryOutput  # --- #107
 from app.ai.schemas.swift_text import SwiftText  # --- #56 swift_text
 from app.ai.schemas.template_draft import TemplateDraft  # --- #662 template from a sample
 from app.ai.schemas.transcript import Transcript
+from app.ai.schemas.voice_note import VoiceNoteFacts  # --- #127 voice notes
 
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "import_column_mapping.v1": ImportColumnMapping,
@@ -66,6 +67,7 @@ OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     # --- #662 template from a sample
     "template_draft.v1": TemplateDraft,
     # --- end #662
+    "voice_note_facts.v1": VoiceNoteFacts,  # --- #127 voice notes
 }
 
 

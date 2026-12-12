@@ -115,8 +115,10 @@ SHADOW_FEATURES: Final = frozenset(
         AIFeature.FREIGHT_QUOTES,
         AIFeature.LIVE_TRACKING,
         AIFeature.COLLECTIONS,
+        # --- #127 voice notes: transcription and reading write `voice_note_reading` shadow runs.
+        AIFeature.VOICE_NOTES,
         # The four desks join when their shadow runs exist (desk `ShadowJob`s, ADR 0456);
-        # voice_notes and translation join with their ShadowJobs (#127, #131).
+        # translation joins with its ShadowJob (#131).
     }
 )
 

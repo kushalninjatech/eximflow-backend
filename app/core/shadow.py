@@ -45,6 +45,8 @@ class ShadowJob(StrEnum):
     FREIGHT_QUOTE_READING = "freight_quote_reading"
     # Live tracking: an update to the buyer after departure, arrival or an ETA slip.
     BUYER_UPDATES = "buyer_updates"
+    # --- #127 voice notes: what a voice note would have proposed (tasks, notes, replies...).
+    VOICE_NOTE_READING = "voice_note_reading"
 
 
 JOB_FEATURE: Final[dict[ShadowJob, AIFeature]] = {
@@ -55,6 +57,7 @@ JOB_FEATURE: Final[dict[ShadowJob, AIFeature]] = {
     ShadowJob.PAYMENT_MATCHING: AIFeature.COLLECTIONS,
     ShadowJob.FREIGHT_QUOTE_READING: AIFeature.FREIGHT_QUOTES,
     ShadowJob.BUYER_UPDATES: AIFeature.LIVE_TRACKING,
+    ShadowJob.VOICE_NOTE_READING: AIFeature.VOICE_NOTES,  # --- #127
 }
 
 # How long a comparator waits for the person's action before it closes a run (from the run).
@@ -66,6 +69,7 @@ OBSERVE_WINDOW: Final[dict[ShadowJob, timedelta]] = {
     ShadowJob.PAYMENT_MATCHING: timedelta(days=14),
     ShadowJob.FREIGHT_QUOTE_READING: timedelta(days=14),
     ShadowJob.BUYER_UPDATES: timedelta(days=3),
+    ShadowJob.VOICE_NOTE_READING: timedelta(days=7),  # --- #127
 }
 
 
